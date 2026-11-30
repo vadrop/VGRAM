@@ -1,0 +1,76 @@
+# VadoGram IPA on Codemagic (spare builder when GitHub has no free Mac).
+# Free personal plan: 500 macOS M2 minutes a month, builds up to 120 minutes.
+# Setup: add the app in Codemagic from GitHub (vadrop/VadoGram-iOS), create the variable group
+# "telegram_credentials" with secure TELEGRAM_API_ID and TELEGRAM_API_HASH, then start
+# "VadoGram IPA" on the branch main. The IPA appears in the build's Artifacts.
+workflows:
+  vadogram-ipa:
+    name: VadoGram IPA
+    instance_type: mac_mini_m2
+    max_build_duration: 120
+    environment:
+      xcode: "27.1"
+      groups:
+        - telegram_credentials
+    cache:
+      cache_paths:
+        - $HOME/vadogram-bazel
+    scripts:
+      - name: Fetch submodules
+        script: |
+          set -euo pipefail
+          git submodule update --init --recursive --jobs=8 --depth=1 || git submodule update --init --recursive --jobs=8
+      - name: Import fake codesigning certificates
+        script: python3 build-system/Make/ImportCertificates.py --path build-system/fake-codesigning/certs
+      - name: Generate build configuration
+        script: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os
+          # Same configuration as the GitHub workflow: own bundle, own api_id, Swiftgram backend off.
+          sg_config = json.dumps({
+              "api_url": "https://localhost.invalid",
+              "webapp_url": "https://localhost.invalid",
+              "bot_username": "",
+              "iaps": [],
+          }, separators=(",", ":"))
+          cfg = {
+              "bundle_id": "app.vadrop.vadogram",
+              "api_id": os.environ["TELEGRAM_API_ID"],
+              "api_hash": os.environ["TELEGRAM_API_HASH"],
+              "team_id": "C67CF9S4VU",
+              "app_center_id": "0",
+              "is_internal_build": "false",
+              "is_appstore_build": "true",
+              "appstore_id": "686449807",
+              "app_specific_url_scheme": "vadogram",
+              "premium_iap_product_id": "",
+              "enable_siri": False,
+              "enable_icloud": False,
+              "sg_config": sg_config,
+          }
+          with open("build-system/ci-configuration.json", "w") as f:
+              json.dump(cfg, f, indent=2)
+          print("Configuration written: bundle app.vadrop.vadogram, own api_id, Swiftgram backend off")
+          PY
+      - name: Build
+        script: |
+          set -euo pipefail
+          OFFSET="$(cat build_number_offset)"
+          VERSION=$(python3 -c 'import json;print(json.load(open("versions.json"))["app"])')
+          NUMBER="$((OFFSET + ${BUILD_NUMBER:-1}))"
+          python3 -u build-system/Make/Make.py \
+            --bazelUserRoot="$HOME/vadogram-bazel" \
+            build \
+            --configurationPath="build-system/ci-configuration.json" \
+            --continueOnError \
+            --codesigningInformationPath=build-system/fake-codesigning \
+            --configuration=release_arm64 \
+            --buildNumber="$NUMBER" \
+            --outputBuildArtifactsPath="build/artifacts" 2>&1 | tee build.log | tail -300
+          SRC=$(ls build/artifacts/*.ipa | head -1)
+          cp "$SRC" "build/artifacts/VadoGram-${VERSION}-${NUMBER}.ipa"
+          shasum -a 256 "build/artifacts/VadoGram-${VERSION}-${NUMBER}.ipa"
+    artifacts:
+      - build/artifacts/VadoGram-*.ipa
+      - build.log

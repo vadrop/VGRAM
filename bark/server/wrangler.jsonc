@@ -1,0 +1,25 @@
+{
+    // VadoGram Bark server (based on cwxiaos/bark-worker, GPL-3.0)
+    "name": "vadogram-bark",
+    "main": "main.js",
+    "compatibility_date": "2026-03-01",
+    "compatibility_flags": [
+        "nodejs_compat"
+    ],
+    // Logs stay off: the worker never needs to keep anything about your notifications.
+    "observability": {
+        "enabled": false
+    },
+    "d1_databases": [
+        {
+            "binding": "database",
+            "database_name": "vadogram-bark"
+        }
+    ],
+    "keep_vars": true,
+    "vars": {
+        "ALLOW_NEW_DEVICE": "true",
+        "ALLOW_QUERY_NUMS": "true",
+        "ROOT_PATH": "/"
+    }
+}
