@@ -382,6 +382,15 @@ public enum VadoGramSettings {
         set { set("vadogram.avatarGlowFromPhoto", newValue) }
     }
 
+    /// Seconds a ghost-mode message is scheduled ahead (VGram). AyuGram uses 12.
+    public static var ghostSendDelaySeconds: Int {
+        get {
+            let value = UserDefaults.standard.integer(forKey: "vadogram.ghostSendDelaySeconds")
+            return value > 0 ? value : 12
+        }
+        set { UserDefaults.standard.set(newValue, forKey: "vadogram.ghostSendDelaySeconds") }
+    }
+
     public static var viewOnceActions: Bool {
         get { return bool("vadogram.viewOnceActions", false) }
         set { set("vadogram.viewOnceActions", newValue) }

@@ -1255,7 +1255,7 @@ public final class PendingMessageManager {
                         }
                     } else if let attribute = attribute as? OutgoingScheduleInfoMessageAttribute {
                         flags |= Int32(1 << 10)
-                        scheduleTime = attribute.scheduleTime
+                        scheduleTime = vgGhostScheduleTime(attribute.scheduleTime, network: network)
                         if let repeatPeriod = attribute.repeatPeriod {
                             flags |= Int32(1 << 24)
                             scheduleRepeatPeriod = repeatPeriod
@@ -1778,7 +1778,7 @@ public final class PendingMessageManager {
                         }
                     } else if let attribute = attribute as? OutgoingScheduleInfoMessageAttribute {
                         flags |= Int32(1 << 10)
-                        scheduleTime = attribute.scheduleTime
+                        scheduleTime = vgGhostScheduleTime(attribute.scheduleTime, network: network)
                         if let repeatPeriod = attribute.repeatPeriod {
                             flags |= Int32(1 << 24)
                             scheduleRepeatPeriod = repeatPeriod
@@ -2450,4 +2450,20 @@ public final class PendingMessageManager {
     public func synchronouslyLookupCorrelationId(correlationId: Int64) -> MessageId? {
         return self.correlationIdToSentMessageId.with { $0.mapping[correlationId] }
     }
+}
+
+
+// MARK: VGram — a ghost-mode message is scheduled a few seconds ahead so sending it never shows you online. A photo or
+// video can take longer to upload than that, so its time is set again when the request goes out: never less than
+// the chosen delay from the server's clock. A schedule the user picked (further ahead) is left as it is.
+private func vgGhostScheduleTime(_ scheduleTime: Int32, network: Network) -> Int32 {
+    guard UserDefaults.standard.bool(forKey: "vadogram.ghostSendDelay"), SGSimpleSettings.shared.ghostOnlineStatus else {
+        return scheduleTime
+    }
+    let delay = Int32(VadoGramSettings.ghostSendDelaySeconds)
+    let now = network.getApproximateRemoteTimestamp()
+    if scheduleTime - now < delay && scheduleTime > now - 3600 {
+        return now + delay
+    }
+    return scheduleTime
 }

@@ -9353,7 +9353,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         // never shows you online (from AyuGram by mapix and BananaGram). Not in secret chats or the scheduled list.
         var scheduleTime = scheduleTimeIn
         if scheduleTime == nil, !postpone, UserDefaults.standard.bool(forKey: "vadogram.ghostSendDelay"), SGSimpleSettings.shared.ghostOnlineStatus, case .peer = self.chatLocation, self.chatLocation.peerId?.namespace != Namespaces.Peer.SecretChat, self.presentationInterfaceState.subject != .scheduledMessages, self.presentationInterfaceState.sendPaidMessageStars == nil {
-            scheduleTime = self.context.account.network.getApproximateRemoteTimestamp() + 12
+            scheduleTime = self.context.account.network.getApproximateRemoteTimestamp() + Int32(VadoGramSettings.ghostSendDelaySeconds)
         }
         var defaultThreadId: Int64?
         var defaultReplyMessageSubject: EngineMessageReplySubject?

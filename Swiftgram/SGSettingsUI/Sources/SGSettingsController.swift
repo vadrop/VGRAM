@@ -247,6 +247,7 @@ private enum SGOneFromManySetting: String {
     case vgDeletedMarkStyle // MARK: VGram
     case vgAppFont
     case vgEditedMarkStyle
+    case vgGhostSendDelaySeconds
 }
 
 private enum SGSliderSetting: String {
@@ -460,6 +461,7 @@ private func SGControllerEntries(presentationData: PresentationData, callListSet
     entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.GlassBubbles.Notice", lang)))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgGhostSendDelay, value: VadoGramSettings.ghostSendDelay, text: i18n("VGram.GhostSendDelay", lang), enabled: true))
     entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.GhostSendDelay.Notice", lang)))
+    entries.append(.oneFromManySelector(id: id.count, section: .vgSending, settingName: .vgGhostSendDelaySeconds, text: i18n("VGram.GhostSendDelay.Seconds", lang), value: "\(VadoGramSettings.ghostSendDelaySeconds) " + i18n("VGram.Seconds", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgDimAdPosts, value: VadoGramSettings.dimAdPosts, text: i18n("VGram.DimAdPosts", lang), enabled: true))
     entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.DimAdPosts.Notice", lang)))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgConfirmTelegramLinks, value: VadoGramSettings.confirmTelegramLinks, text: i18n("VGram.ConfirmTelegramLinks", lang), enabled: true))
@@ -1372,6 +1374,14 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
                         askForRestart?()
                     }))
                 }
+            // MARK: VGram — how long a ghost-mode message waits on the server before it is published
+            case .vgGhostSendDelaySeconds:
+                for value in [5, 8, 10, 12, 15] {
+                    options.append(SGOneFromManyOption(title: "\(value) " + i18n("VGram.Seconds", presentationData.strings.baseLanguageCode), isSelected: VadoGramSettings.ghostSendDelaySeconds == value, action: {
+                        VadoGramSettings.ghostSendDelaySeconds = value
+                        simplePromise.set(true)
+                    }))
+                }
             // MARK: VGram — marks as text, icon or both
             case .vgDeletedMarkStyle, .vgEditedMarkStyle:
                 let isDeleted = setting == .vgDeletedMarkStyle
@@ -1662,7 +1672,7 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
             VGBlock([.bool(.ghostModeAll), .bool(.ghostReadReceipts), .bool(.ghostOnlineStatus), .bool(.ghostTyping), .bool(.vgOfflineAfterSending)], footer: vgT("Режим призрака включает все пункты «Не…». Каждый можно изменить отдельно.", "Ghost mode turns on every \"Don't…\" item. Each can be changed on its own.")),
             VGBlock([.bool(.vgReadOnSend)]),
             VGBlock([.bool(.vgGhostHideTyping), .bool(.vgGhostHideRecording), .bool(.vgGhostHideUploading)]),
-            VGBlock([.bool(.vgGhostSendDelay)]),
+            VGBlock([.bool(.vgGhostSendDelay), .many(.vgGhostSendDelaySeconds)]),
             VGBlock([.bool(.vgGhostSilentSend)]),
             VGBlock([.bool(.warnOnStoriesOpen)]),
             VGBlock([.bool(.storyStealthMode)]),
