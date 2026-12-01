@@ -2270,6 +2270,10 @@ public final class PendingMessageManager {
         return applyUpdateMessage(postbox: postbox, stateManager: stateManager, message: message, cacheReferenceKey: content.cacheReferenceKey, result: result, accountPeerId: self.accountPeerId, pendingMessageEvent: { [weak self] pendingMessageDelivered in
             queue.async {
                 if let strongSelf = self {
+                    // MARK: VGram — a sent message shows you online for a moment: that is your last seen now
+                    if message.id.namespace != Namespaces.Message.ScheduledCloud && message.id.namespace != Namespaces.Message.ScheduledLocal {
+                        UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "vadogram.lastOnlineAt")
+                    }
                     // MARK: VGram — with ghost online on, tell Telegram you are offline right after each sent message (from AyuGram by mapix)
                     if SGSimpleSettings.shared.ghostOnlineStatus && VadoGramSettings.offlineAfterSending {
                         let _ = (strongSelf.network.request(Api.functions.account.updateStatus(offline: .boolTrue))

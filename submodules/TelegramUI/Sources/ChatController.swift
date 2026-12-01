@@ -9346,9 +9346,15 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         }
     }
         
-    func transformEnqueueMessages(_ messages: [EnqueueMessage], silentPosting silentPostingIn: Bool, scheduleTime: Int32? = nil, repeatPeriod: Int32? = nil, postpone: Bool = false) -> [EnqueueMessage] {
+    func transformEnqueueMessages(_ messages: [EnqueueMessage], silentPosting silentPostingIn: Bool, scheduleTime scheduleTimeIn: Int32? = nil, repeatPeriod: Int32? = nil, postpone: Bool = false) -> [EnqueueMessage] {
         // MARK: VGram — in ghost mode messages go out without a sound for the recipient (from BananaGram)
         let silentPosting = silentPostingIn || (UserDefaults.standard.bool(forKey: "vadogram.ghostSilentSend") && SGSimpleSettings.shared.ghostOnlineStatus)
+        // MARK: VGram — in ghost mode a message goes out as a scheduled one about 12 seconds later, so sending it
+        // never shows you online (from AyuGram by mapix and BananaGram). Not in secret chats or the scheduled list.
+        var scheduleTime = scheduleTimeIn
+        if scheduleTime == nil, !postpone, UserDefaults.standard.bool(forKey: "vadogram.ghostSendDelay"), SGSimpleSettings.shared.ghostOnlineStatus, case .peer = self.chatLocation, self.chatLocation.peerId?.namespace != Namespaces.Peer.SecretChat, self.presentationInterfaceState.subject != .scheduledMessages, self.presentationInterfaceState.sendPaidMessageStars == nil {
+            scheduleTime = self.context.account.network.getApproximateRemoteTimestamp() + 12
+        }
         var defaultThreadId: Int64?
         var defaultReplyMessageSubject: EngineMessageReplySubject?
         switch self.chatLocation {

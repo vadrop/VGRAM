@@ -1312,6 +1312,16 @@ public final class AvatarNode: ASDisplayNode {
     public let contentNode: ContentNode
     private var vgGlowObserver: NSObjectProtocol?
     private var vgGlowLayer: CAShapeLayer?
+    private var vgGlowMask: CAGradientLayer?
+    /// The row's edges in the avatar's coordinates. The glow fades out before them, so a row with another
+    /// background (a pinned chat) shows no hard cut through the glow.
+    public var glowVerticalBounds: ClosedRange<CGFloat>? {
+        didSet {
+            if self.glowVerticalBounds != oldValue {
+                self.vgUpdateGlow()
+            }
+        }
+    }
 
     private func vgUpdateGlow() {
         if !Thread.isMainThread {
@@ -1350,6 +1360,27 @@ public final class AvatarNode: ASDisplayNode {
         glow.shadowRadius = radius
         glow.shadowOpacity = 0.8
         glow.shadowPath = path
+        if let row = self.glowVerticalBounds {
+            let mask: CAGradientLayer
+            if let current = self.vgGlowMask {
+                mask = current
+            } else {
+                mask = CAGradientLayer()
+                self.vgGlowMask = mask
+            }
+            mask.frame = glow.bounds
+            mask.colors = [UIColor.clear.cgColor, UIColor.black.cgColor, UIColor.black.cgColor, UIColor.clear.cgColor]
+            let height = glow.bounds.height
+            let lower = max(0.0, min(height, row.lowerBound + spread))
+            let upper = max(lower, min(height, row.upperBound + spread))
+            let fade = min(6.0, (upper - lower) * 0.5)
+            if height > 0.0 {
+                mask.locations = [NSNumber(value: Double(lower / height)), NSNumber(value: Double((lower + fade) / height)), NSNumber(value: Double((upper - fade) / height)), NSNumber(value: Double(upper / height))]
+            }
+            glow.mask = mask
+        } else {
+            glow.mask = nil
+        }
         CATransaction.commit()
     }
     private var storyIndicator: ComponentView<Empty>?

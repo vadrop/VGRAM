@@ -134,6 +134,11 @@ private func supportsDualCameraCapture(forRoundVideo: Bool, mode: NeoCameraImpl.
     if forRoundVideo && DeviceModel.current == .iPhoneXR {
         return false
     }
+    // MARK: VGram — 60 FPS rounds: a two-camera session runs at 30 FPS at most, so the front camera would drop
+    // back to 30. With 60 FPS on, rounds use one camera at a time and switching restarts it.
+    if forRoundVideo && ((UserDefaults.standard.object(forKey: "vadogram.roundVideo60FPS") as? Bool) ?? true) {
+        return false
+    }
     let positions: [AVCaptureDevice.Position] = [.back, .front]
     return positions.allSatisfy { position in
         guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: position) else {

@@ -362,6 +362,11 @@ public enum VadoGramSettings {
         set { set("vadogram.glassBubbles", newValue) }
     }
 
+    public static var ghostSendDelay: Bool {
+        get { return bool("vadogram.ghostSendDelay", false) }
+        set { set("vadogram.ghostSendDelay", newValue) }
+    }
+
     public static var viewOnceActions: Bool {
         get { return bool("vadogram.viewOnceActions", false) }
         set { set("vadogram.viewOnceActions", newValue) }

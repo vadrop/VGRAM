@@ -4557,6 +4557,10 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                     transition.updatePosition(node: strongSelf.avatarNode, position: avatarFrame.offsetBy(dx: -avatarFrame.minX, dy: -avatarFrame.minY).center.offsetBy(dx: avatarScaleOffset, dy: 0.0))
                     transition.updateBounds(node: strongSelf.avatarNode, bounds: CGRect(origin: CGPoint(), size: avatarFrame.size))
                     transition.updateTransformScale(node: strongSelf.avatarNode, scale: avatarScale)
+                    // MARK: VGram — avatar glow fades out before the row's edges (no seam between pinned and other chats)
+                    let vgGlowScale = max(0.00001, avatarScale)
+                    let vgGlowCenterY = avatarFrame.midY
+                    strongSelf.avatarNode.glowVerticalBounds = ((-vgGlowCenterY) / vgGlowScale + avatarFrame.height * 0.5) ... ((itemHeight - vgGlowCenterY) / vgGlowScale + avatarFrame.height * 0.5)
                     strongSelf.avatarNode.updateSize(size: avatarFrame.size)
                     strongSelf.updateVideoVisibility()
                     

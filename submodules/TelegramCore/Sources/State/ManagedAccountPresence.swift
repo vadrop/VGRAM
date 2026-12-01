@@ -49,6 +49,10 @@ private final class AccountPresenceManagerImpl {
         // an explicit offline ping so any previous online state is cleared, and the online
         // refresh timer is not started.
         let isOnline = isOnline && !SGSimpleSettings.shared.ghostOnlineStatus
+        // MARK: VGram — remember when Telegram last saw you online, for your own "last seen" (only you see it)
+        if isOnline || self.onlineTimer != nil {
+            UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "vadogram.lastOnlineAt")
+        }
         if isOnline {
             let timer = SignalKitTimer(timeout: 30.0, repeat: false, completion: { [weak self] in
                 guard let strongSelf = self else {

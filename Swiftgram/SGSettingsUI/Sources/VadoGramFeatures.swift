@@ -33,7 +33,10 @@ private var vgLastOnlineObserver: NSObjectProtocol?
 public func vgStartLastOnlineTracking() {
     if vgLastOnlineObserver == nil {
         vgLastOnlineObserver = NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main, using: { _ in
-            UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "vadogram.lastOnlineAt")
+            // In ghost mode Telegram never saw you come online, so leaving the app changes nothing.
+            if !SGSimpleSettings.shared.ghostOnlineStatus {
+                UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "vadogram.lastOnlineAt")
+            }
         })
     }
 }

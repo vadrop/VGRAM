@@ -169,6 +169,7 @@ private enum SGBoolSetting: String {
     case vgConfirmUnpin
     case vgRoundFromGallery
     case vgViewOnceActions
+    case vgGhostSendDelay
     case vgGlassBubbles
     case vgAvatarGlow
     case vgHideReplyEmoji
@@ -454,6 +455,8 @@ private func SGControllerEntries(presentationData: PresentationData, callListSet
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgAvatarGlow, value: VadoGramSettings.avatarGlow, text: i18n("VGram.AvatarGlow", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgGlassBubbles, value: VadoGramSettings.glassBubbles, text: i18n("VGram.GlassBubbles", lang), enabled: true))
     entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.GlassBubbles.Notice", lang)))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgGhostSendDelay, value: VadoGramSettings.ghostSendDelay, text: i18n("VGram.GhostSendDelay", lang), enabled: true))
+    entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.GhostSendDelay.Notice", lang)))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgCleanLinks, value: VadoGramSettings.cleanLinks, text: i18n("VGram.CleanLinks", lang), enabled: true))
     entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.CleanLinks.Notice", lang)))
     entries.append(.disclosure(id: id.count, section: .vgSending, link: .stopWords, text: i18n("VGram.StopWords", lang)))
@@ -1108,6 +1111,8 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
             NotificationCenter.default.post(name: Notification.Name("vadogram.avatarGlowChanged"), object: nil)
         case .vgGlassBubbles:
             VadoGramSettings.glassBubbles = value
+        case .vgGhostSendDelay:
+            VadoGramSettings.ghostSendDelay = value
         case .vgCleanLinks:
             VadoGramSettings.cleanLinks = value
         case .vgHideViaBot:
@@ -1641,6 +1646,7 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
             VGBlock([.bool(.ghostModeAll), .bool(.ghostReadReceipts), .bool(.ghostOnlineStatus), .bool(.ghostTyping), .bool(.vgOfflineAfterSending)], footer: vgT("Режим призрака включает все пункты «Не…». Каждый можно изменить отдельно.", "Ghost mode turns on every \"Don't…\" item. Each can be changed on its own.")),
             VGBlock([.bool(.vgReadOnSend)]),
             VGBlock([.bool(.vgGhostHideTyping), .bool(.vgGhostHideRecording), .bool(.vgGhostHideUploading)]),
+            VGBlock([.bool(.vgGhostSendDelay)]),
             VGBlock([.bool(.vgGhostSilentSend)]),
             VGBlock([.bool(.warnOnStoriesOpen)]),
             VGBlock([.bool(.storyStealthMode)]),
@@ -1861,9 +1867,10 @@ private func vgArrangeEntries(_ entries: [SGControllerEntry], page: VadoGramSett
     var result: [SGControllerEntry] = []
     var nextId = 0
     var blockIndex = 0
-    func emit(header: String?, keys: [VGRow], footer: String?) {
-        let present = keys.filter { rows[$0] != nil }
-        if present.isEmpty {
+    // BananaGram layout: a setting that has a description stands in a block of its own with the description under
+    // it; settings without one share a block. The block's header goes on top, its footer at the bottom.
+    func emitGroup(header: String?, keys: [VGRow], footer: String?) {
+        if keys.isEmpty {
             return
         }
         let section = SGControllerSection.block(blockIndex)
@@ -1872,22 +1879,46 @@ private func vgArrangeEntries(_ entries: [SGControllerEntry], page: VadoGramSett
             result.append(.header(id: nextId, section: section, text: header.uppercased(), badge: nil))
             nextId += 1
         }
-        for key in present {
+        for key in keys {
             for entry in rows[key] ?? [] {
                 result.append(vgRelabel(entry, id: nextId, section: section))
                 nextId += 1
             }
         }
-        let footerText = footer ?? present.compactMap { key -> String? in
-            guard let list = notes[key], !list.isEmpty else {
-                return nil
-            }
-            return list.joined(separator: "\n\n")
-        }.joined(separator: "\n\n")
-        if !footerText.isEmpty {
-            result.append(.notice(id: nextId, section: section, text: footerText))
+        if let footer, !footer.isEmpty {
+            result.append(.notice(id: nextId, section: section, text: footer))
             nextId += 1
         }
+    }
+    func emit(header: String?, keys: [VGRow], footer: String?) {
+        let present = keys.filter { rows[$0] != nil }
+        if present.isEmpty {
+            return
+        }
+        var pendingHeader = header
+        var plain: [VGRow] = []
+        func flushPlain(footer: String?) {
+            if !plain.isEmpty {
+                emitGroup(header: pendingHeader, keys: plain, footer: footer)
+                pendingHeader = nil
+                plain = []
+            }
+        }
+        for (index, key) in present.enumerated() {
+            let isLast = index == present.count - 1
+            if let list = notes[key], !list.isEmpty {
+                flushPlain(footer: nil)
+                var text = list.joined(separator: "\n\n")
+                if isLast, let footer, !footer.isEmpty {
+                    text += "\n\n" + footer
+                }
+                emitGroup(header: pendingHeader, keys: [key], footer: text)
+                pendingHeader = nil
+            } else {
+                plain.append(key)
+            }
+        }
+        flushPlain(footer: footer)
     }
 
     if page == .search {
@@ -1897,14 +1928,17 @@ private func vgArrangeEntries(_ entries: [SGControllerEntry], page: VadoGramSett
         }
         let trimmed = (query ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if trimmed.isEmpty {
-            result.append(.notice(id: nextId, section: .search, text: vgT("Начни вводить название настройки: например «призрак», «кружок» или «скрыть».", "Start typing a setting's name: for example \"ghost\", \"round\" or \"hide\".").string(lang)))
-            return result
+            result.append(.notice(id: nextId, section: .search, text: vgT("Начни вводить название настройки, и список ниже сузится: например «призрак», «кружок» или «скрыть».", "Start typing a setting's name and the list below narrows: for example \"ghost\", \"round\" or \"hide\".").string(lang)))
+            nextId += 1
         }
         var found = false
         for resultPage in VadoGramSettingsPage.allCases where resultPage != .search {
             let keys = vgLayout(resultPage).flatMap { $0.rows }.filter { key in
                 guard let list = rows[key] else {
                     return false
+                }
+                if trimmed.isEmpty {
+                    return true
                 }
                 if list.contains(where: { vgRowTitle($0).lowercased().contains(trimmed) }) {
                     return true

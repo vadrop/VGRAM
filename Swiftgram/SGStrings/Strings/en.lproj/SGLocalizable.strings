@@ -726,7 +726,7 @@
 "VGram.RoundTapFocus" = "Tap to focus in round videos";
 "VGram.EditLocally.Restore" = "Restore original";
 "VGram.ShowOwnLastSeen" = "Your own last seen in profile";
-"VGram.ShowOwnLastSeen.Notice" = "When you last left VGram. Only you see it, in your own profile.";
+"VGram.ShowOwnLastSeen.Notice" = "When Telegram last saw you online. In ghost mode it replaces \"online\" in your own profile. Only you see it.";
 "VGram.OwnLastSeen.Label" = "last seen";
 "VGram.OwnLastSeen.Today" = "today at";
 "VGram.OwnLastSeen.Yesterday" = "yesterday at";
@@ -783,3 +783,5 @@
 "VGram.Hidden.Hide" = "Hide";
 "VGram.Hidden.Show" = "Show again";
 "VGram.Hidden.Open" = "Open this account";
+"VGram.GhostSendDelay" = "Send delay in ghost mode";
+"VGram.GhostSendDelay.Notice" = "The message goes out as a scheduled one about 12 seconds later, so you never show online. Works while online is hidden.";

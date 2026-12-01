@@ -720,7 +720,7 @@
 "VGram.RoundTapFocus" = "Фокус по нажатию в кружке";
 "VGram.EditLocally.Restore" = "Вернуть оригинал";
 "VGram.ShowOwnLastSeen" = "Своё «был(а) в сети» в профиле";
-"VGram.ShowOwnLastSeen.Notice" = "Когда ты последний раз выходил из VGram. Видно только тебе в своём профиле.";
+"VGram.ShowOwnLastSeen.Notice" = "Когда Telegram последний раз видел тебя в сети. В режиме призрака показывается вместо «в сети» в твоём профиле. Видно только тебе.";
 "VGram.OwnLastSeen.Label" = "был(а) в сети";
 "VGram.OwnLastSeen.Today" = "сегодня в";
 "VGram.OwnLastSeen.Yesterday" = "вчера в";
@@ -777,3 +777,5 @@
 "VGram.Hidden.Hide" = "Скрыть";
 "VGram.Hidden.Show" = "Показать снова";
 "VGram.Hidden.Open" = "Открыть этот аккаунт";
+"VGram.GhostSendDelay" = "Задержка отправки в режиме призрака";
+"VGram.GhostSendDelay.Notice" = "Сообщение уходит как отложенное примерно через 12 секунд, поэтому ты не появляешься в сети. Работает, когда скрыт онлайн.";

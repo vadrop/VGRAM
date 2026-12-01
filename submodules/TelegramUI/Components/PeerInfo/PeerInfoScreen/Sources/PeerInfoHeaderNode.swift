@@ -1,4 +1,5 @@
 import SGSimpleSettings // MARK: Swiftgram
+import SGStrings // MARK: VGram
 import Foundation
 import UIKit
 import AsyncDisplayKit
@@ -1340,7 +1341,29 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                 let subtitleColor: UIColor
                 subtitleColor = .white
                 
-                subtitleStringText = presentationData.strings.Presence_online
+                var vgOwnSubtitle = presentationData.strings.Presence_online
+                // MARK: VGram — in ghost mode your own profile shows when Telegram last saw you online (only you see it)
+                if VadoGramSettings.showOwnLastSeen && SGSimpleSettings.shared.ghostOnlineStatus {
+                    let lastOnline = UserDefaults.standard.double(forKey: "vadogram.lastOnlineAt")
+                    if lastOnline > 0 {
+                        let lang = presentationData.strings.baseLanguageCode
+                        let date = Date(timeIntervalSince1970: lastOnline)
+                        let formatter = DateFormatter()
+                        formatter.dateFormat = "HH:mm"
+                        let time = formatter.string(from: date)
+                        let when: String
+                        if Calendar.current.isDateInToday(date) {
+                            when = i18n("VGram.OwnLastSeen.Today", lang) + " " + time
+                        } else if Calendar.current.isDateInYesterday(date) {
+                            when = i18n("VGram.OwnLastSeen.Yesterday", lang) + " " + time
+                        } else {
+                            formatter.dateFormat = "dd.MM.yyyy HH:mm"
+                            when = formatter.string(from: date)
+                        }
+                        vgOwnSubtitle = i18n("VGram.OwnLastSeen.Label", lang) + " " + when
+                    }
+                }
+                subtitleStringText = vgOwnSubtitle
                 subtitleAttributes = MultiScaleTextState.Attributes(font: Font.regular(17.0), color: subtitleColor)
                 smallSubtitleAttributes = MultiScaleTextState.Attributes(font: Font.regular(16.0), color: .white, shadowColor: titleShadowColor)
                 
