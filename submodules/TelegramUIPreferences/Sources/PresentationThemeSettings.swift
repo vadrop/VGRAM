@@ -714,17 +714,39 @@ public struct PresentationThemeSettings: Codable {
         return resources
     }
     
+    // MARK: VGram — the default look follows the phone: light black-and-white in light mode (light grey gradient
+    // wallpaper, light grey incoming and graphite outgoing bubbles, near-black accent) and the dark gradient one in
+    // dark mode (white accent, graphite bubbles, wallpaper from near-black to soft white).
+    public static let vgLightAccent = PresentationThemeAccentColor(
+        index: 9002,
+        baseColor: .preset,
+        accentColor: 0xff1c1c1e,
+        bubbleColors: [0xff8e8e93, 0xff7c7c80],
+        wallpaper: .gradient(TelegramWallpaper.Gradient(id: nil, colors: [0xfff2f2f7, 0xffc7c7cc, 0xffa1a1a6, 0xffe5e5ea], settings: WallpaperSettings()))
+    )
+
+    public static let vgDarkAccent = PresentationThemeAccentColor(
+        index: 9001,
+        baseColor: .preset,
+        accentColor: 0xffffffff,
+        bubbleColors: [0xff2c2c2e, 0xff3a3a3c],
+        wallpaper: .gradient(TelegramWallpaper.Gradient(id: nil, colors: [0xff0a0a0b, 0xff1c1c1e, 0xff3a3a3c, 0xffc7c7cc], settings: WallpaperSettings()))
+    )
+
+    /// The VGram themes put on top of any settings: day and night accents, switching with the system appearance.
+    public func withVGramDefaultThemes() -> PresentationThemeSettings {
+        var accents = self.themeSpecificAccentColors
+        accents[PresentationThemeReference.builtin(.day).index] = PresentationThemeSettings.vgLightAccent
+        accents[PresentationThemeReference.builtin(.night).index] = PresentationThemeSettings.vgDarkAccent
+        var wallpapers = self.themeSpecificChatWallpapers
+        wallpapers.removeValue(forKey: PresentationThemeReference.builtin(.day).index)
+        wallpapers.removeValue(forKey: PresentationThemeReference.builtin(.night).index)
+        return PresentationThemeSettings(theme: .builtin(.day), themePreferredBaseTheme: self.themePreferredBaseTheme, themeSpecificAccentColors: accents, themeSpecificChatWallpapers: wallpapers, useSystemFont: self.useSystemFont, fontSize: self.fontSize, listsFontSize: self.listsFontSize, chatBubbleSettings: self.chatBubbleSettings, automaticThemeSwitchSetting: AutomaticThemeSwitchSetting(force: false, trigger: .system, theme: .builtin(.night)), largeEmoji: self.largeEmoji, reduceMotion: self.reduceMotion)
+    }
+
     public static var defaultSettings: PresentationThemeSettings {
-        // MARK: VGram — the first-launch theme: Telegram's dark theme with a white accent, graphite bubbles and a
-        // gradient wallpaper that runs from near-black to soft white. Minimal, black and white.
-        let vgAccent = PresentationThemeAccentColor(
-            index: 9001,
-            baseColor: .preset,
-            accentColor: 0xffffffff,
-            bubbleColors: [0xff2c2c2e, 0xff3a3a3c],
-            wallpaper: .gradient(TelegramWallpaper.Gradient(id: nil, colors: [0xff0a0a0b, 0xff1c1c1e, 0xff3a3a3c, 0xffc7c7cc], settings: WallpaperSettings()))
-        )
-        return PresentationThemeSettings(theme: .builtin(.night), themePreferredBaseTheme: [:], themeSpecificAccentColors: [PresentationThemeReference.builtin(.night).index: vgAccent], themeSpecificChatWallpapers: [:], useSystemFont: true, fontSize: .regular, listsFontSize: .regular, chatBubbleSettings: .default, automaticThemeSwitchSetting: AutomaticThemeSwitchSetting(force: false, trigger: .system, theme: .builtin(.night)), largeEmoji: true, reduceMotion: false)
+        let base = PresentationThemeSettings(theme: .builtin(.day), themePreferredBaseTheme: [:], themeSpecificAccentColors: [:], themeSpecificChatWallpapers: [:], useSystemFont: true, fontSize: .regular, listsFontSize: .regular, chatBubbleSettings: .default, automaticThemeSwitchSetting: AutomaticThemeSwitchSetting(force: false, trigger: .system, theme: .builtin(.night)), largeEmoji: true, reduceMotion: false)
+        return base.withVGramDefaultThemes()
     }
     
     public init(theme: PresentationThemeReference, themePreferredBaseTheme: [Int64: TelegramBaseTheme], themeSpecificAccentColors: [Int64: PresentationThemeAccentColor], themeSpecificChatWallpapers: [Int64: TelegramWallpaper], useSystemFont: Bool, fontSize: PresentationFontSize, listsFontSize: PresentationFontSize, chatBubbleSettings: PresentationChatBubbleSettings, automaticThemeSwitchSetting: AutomaticThemeSwitchSetting, largeEmoji: Bool, reduceMotion: Bool) {

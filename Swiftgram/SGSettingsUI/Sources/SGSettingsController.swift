@@ -322,6 +322,7 @@ private enum SGDisclosureLink: String {
     case islandLabelText // MARK: VGram — text under the Dynamic Island
     case bookmarksList // MARK: VGram — bookmarks
     case callRecordingsList // MARK: VGram — call recordings
+    case vgApplyThemes // MARK: VGram — the VGram light and dark themes
     case clearDeletedLog // MARK: VGram — clear the deleted and edited journal
     case hiddenAccounts // MARK: VGram — hidden accounts
 }
@@ -555,6 +556,7 @@ private func SGControllerEntries(presentationData: PresentationData, callListSet
     entries.append(.disclosure(id: id.count, section: .vgSending, link: .vlessAdd, text: i18n("VGram.Vless.Add", lang)))
     entries.append(.disclosure(id: id.count, section: .vgSending, link: .bookmarksList, text: i18n("VGram.Bookmarks", lang)))
     entries.append(.disclosure(id: id.count, section: .vgSending, link: .callRecordingsList, text: i18n("VGram.CallRec.List", lang)))
+    entries.append(.disclosure(id: id.count, section: .vgSending, link: .vgApplyThemes, text: i18n("VGram.ApplyThemes", lang)))
     entries.append(.disclosure(id: id.count, section: .vgSending, link: .clearDeletedLog, text: i18n("DeletedLog.Clear", lang)))
     entries.append(.oneFromManySelector(id: id.count, section: .vgSending, settingName: .vgDeletedLogLimit, text: i18n("VGram.DeletedLogLimit", lang), value: vgDeletedLogLimitTitle(UserDefaults.standard.integer(forKey: "vadogram.deletedLogLimit"), lang), enabled: true))
     entries.append(.disclosure(id: id.count, section: .vgSending, link: .islandLabelText, text: i18n("VGram.IslandLabel.Text", lang) + ": " + vgIslandLabelTextValue()))
@@ -1696,6 +1698,13 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
                 pushControllerImpl?(vgBookmarksController(context: context))
             case .callRecordingsList:
                 pushControllerImpl?(vgCallRecordingsController(context: context))
+            case .vgApplyThemes:
+                let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+                let lang = presentationData.strings.baseLanguageCode
+                let _ = updatePresentationThemeSettingsInteractively(accountManager: context.sharedContext.accountManager, { settings in
+                    return settings.withVGramDefaultThemes()
+                }).start()
+                presentControllerImpl?(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: i18n("VGram.ApplyThemes.Done", lang), timeout: 2.5, customUndoText: nil), elevatedLayout: false, action: { _ in return false }), nil)
             case .clearDeletedLog:
                 let presentationData = context.sharedContext.currentPresentationData.with { $0 }
                 let lang = presentationData.strings.baseLanguageCode
@@ -2060,6 +2069,7 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
         ]
     case .appearance:
         return [
+            VGBlock(vgT("Тема", "Theme"), [.link(.vgApplyThemes)], footer: vgT("Светлая чёрно-белая днём и тёмная градиентная, когда на телефоне тёмный режим. Переключается сама вместе с системой.", "Light black-and-white by day and the dark gradient one when the phone is in dark mode. It switches by itself with the system.")),
             VGBlock(vgT("Сезонные эффекты", "Seasonal effects"), [.bool(.vgBananaSnow), .many(.vgParticlesKind), .many(.vgParticlesDensity), .many(.vgParticlesSize), .many(.vgParticlesSpeed), .many(.vgParticlesColor), .bool(.vgParticlesTilt), .bool(.vgParticlesChatList), .bool(.vgParticlesChats)]),
             VGBlock(vgT("Живость", "Motion"), [.bool(.vgLiveBackground), .many(.vgSendAnimation), .bool(.vgHaptics)]),
             VGBlock(vgT("Шрифт", "Font"), [.many(.vgAppFont)]),

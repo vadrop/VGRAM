@@ -888,3 +888,5 @@
 "VGram.AvatarAccentPlaceholder" = "Аватарки без фото в цвет акцента";
 "VGram.SendReadReceipt" = "Отправить прочтение";
 "VGram.GhostHideListened" = "Не отмечать голосовые и кружки прослушанными";
+"VGram.ApplyThemes" = "Включить тему VGram";
+"VGram.ApplyThemes.Done" = "Тема VGram включена: светлая днём, тёмная в тёмном режиме";

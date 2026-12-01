@@ -894,3 +894,5 @@
 "VGram.AvatarAccentPlaceholder" = "Photo-less avatars in the accent colour";
 "VGram.SendReadReceipt" = "Send read receipt";
 "VGram.GhostHideListened" = "Don't mark voice and round messages as listened";
+"VGram.ApplyThemes" = "Turn on the VGram theme";
+"VGram.ApplyThemes.Done" = "VGram theme on: light by day, dark in dark mode";

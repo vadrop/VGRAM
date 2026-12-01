@@ -427,7 +427,8 @@ public final class PeerInfoGiftsCoverComponent: Component {
                     let collapse = patternScaleValueAt(fraction: min(1.0, component.avatarTransitionFraction * 1.33), t: 0.25, reverse: false)
                     let avatarRadius = component.avatarSize.width / 2.0
                     let radiusX = (avatarRadius + 30.0 + CGFloat(ring) * 24.0) * (1.0 - collapse)
-                    let radiusY = radiusX * 0.5
+                    // Wide ellipses that still clear the avatar at the top and bottom, so a planet is never hidden behind it.
+                    let radiusY = (avatarRadius + 22.0 + CGFloat(ring) * 10.0) * (1.0 - collapse)
                     let duration = 20.0 + Double(ring) * 8.0
                     let phase = Double(slot) / Double(max(1, ringCount)) + Double(ring) * 0.17
                     iconLayer.vgSetOrbit(center: component.avatarCenter, radiusX: radiusX, radiusY: radiusY, duration: duration, phase: phase, clockwise: ring % 2 == 0)

@@ -3,6 +3,7 @@ import SGIAP
 import SGPayWall
 import SGProUI
 import SGSimpleSettings
+import SGSettingsUI // MARK: VGram — deleted-and-edited list and the assistant
 //
 import Foundation
 import UIKit
