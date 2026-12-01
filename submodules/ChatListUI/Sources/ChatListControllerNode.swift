@@ -1765,7 +1765,7 @@ final class ChatListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
                 leftInset: layout.safeInsets.left,
                 rightInset: layout.safeInsets.right,
                 trailingButtonsInset: layout.navigationBarTrailingButtonsInset,
-                search: (UserDefaults.standard.bool(forKey: "vadogram.hideChatListSearch") && self.location == .chatList(groupId: .root) && !self.isSearchDisplayControllerActive) ? nil : ChatListNavigationBar.Search(isEnabled: true), // MARK: VGram — hide search
+                search: (UserDefaults.standard.bool(forKey: "vadogram.hideChatListSearch") && self.location == .chatList(groupId: .root) && self.isSearchDisplayControllerActive == nil) ? nil : ChatListNavigationBar.Search(isEnabled: true), // MARK: VGram — hide search
                 activeSearch: self.isSearchDisplayControllerActive,
                 primaryContent: headerContent?.primaryContent,
                 secondaryContent: headerContent?.secondaryContent,
