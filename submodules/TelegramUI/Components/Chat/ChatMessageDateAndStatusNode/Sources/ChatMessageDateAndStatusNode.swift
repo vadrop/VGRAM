@@ -271,6 +271,7 @@ public class ChatMessageDateAndStatusNode: ASDisplayNode {
         var canViewReactionList: Bool
         var animationCache: AnimationCache
         var animationRenderer: MultiAnimationRenderer
+        var vgForwardCount: Int? // MARK: VGram — forward counter
         
         public init(
             context: AccountContext,
@@ -296,7 +297,8 @@ public class ChatMessageDateAndStatusNode: ASDisplayNode {
             hasAutoremove: Bool,
             canViewReactionList: Bool,
             animationCache: AnimationCache,
-            animationRenderer: MultiAnimationRenderer
+            animationRenderer: MultiAnimationRenderer,
+            vgForwardCount: Int? = nil
         ) {
             self.context = context
             self.presentationData = presentationData
@@ -322,6 +324,7 @@ public class ChatMessageDateAndStatusNode: ASDisplayNode {
             self.canViewReactionList = canViewReactionList
             self.animationCache = animationCache
             self.animationRenderer = animationRenderer
+            self.vgForwardCount = vgForwardCount
         }
     }
     
@@ -623,7 +626,12 @@ public class ChatMessageDateAndStatusNode: ASDisplayNode {
                 }
             }
             if let impressionCount = arguments.impressionCount {
-                updatedDateText = (UserDefaults.standard.bool(forKey: "vadogram.exactCounters") ? "\(impressionCount)" : compactNumericCountString(impressionCount, decimalSeparator: arguments.presentationData.dateTimeFormat.decimalSeparator)) + " " + updatedDateText // MARK: VGram — exact counters
+                let vgExact = UserDefaults.standard.bool(forKey: "vadogram.exactCounters")
+                var vgCounts = vgExact ? "\(impressionCount)" : compactNumericCountString(impressionCount, decimalSeparator: arguments.presentationData.dateTimeFormat.decimalSeparator) // MARK: VGram — exact counters
+                if let forwardCount = arguments.vgForwardCount, forwardCount > 0 {
+                    vgCounts += " \u{21AA} " + (vgExact ? "\(forwardCount)" : compactNumericCountString(forwardCount, decimalSeparator: arguments.presentationData.dateTimeFormat.decimalSeparator))
+                }
+                updatedDateText = vgCounts + " " + updatedDateText
             }
             
             let dateFont = Font.regular(floor(arguments.presentationData.fontSize.baseDisplaySize * 11.0 / 17.0))

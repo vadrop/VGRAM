@@ -955,7 +955,7 @@ public class ChatMessageReplyInfoNode: ASDisplayNode {
                 node.backgroundView.frame = backgroundFrame
                 
                 var pattern: MessageInlineBlockBackgroundView.Pattern?
-                if let backgroundEmojiId = author?.backgroundEmojiId {
+                if let backgroundEmojiId = author?.backgroundEmojiId, !UserDefaults.standard.bool(forKey: "vadogram.hideReplyEmoji") { // MARK: VGram
                     pattern = MessageInlineBlockBackgroundView.Pattern(
                         context: arguments.context,
                         fileId: backgroundEmojiId,

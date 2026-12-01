@@ -337,6 +337,21 @@ public enum VadoGramSettings {
         set { set("vadogram.disableStoryCreation", newValue) }
     }
 
+    public static var forwardCounter: Bool {
+        get { return bool("vadogram.forwardCounter", false) }
+        set { set("vadogram.forwardCounter", newValue) }
+    }
+
+    public static var hideChatListSearch: Bool {
+        get { return bool("vadogram.hideChatListSearch", false) }
+        set { set("vadogram.hideChatListSearch", newValue) }
+    }
+
+    public static var hideReplyEmoji: Bool {
+        get { return bool("vadogram.hideReplyEmoji", false) }
+        set { set("vadogram.hideReplyEmoji", newValue) }
+    }
+
     public static var viewOnceActions: Bool {
         get { return bool("vadogram.viewOnceActions", false) }
         set { set("vadogram.viewOnceActions", newValue) }

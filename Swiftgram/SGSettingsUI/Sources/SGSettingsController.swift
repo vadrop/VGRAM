@@ -168,6 +168,9 @@ private enum SGBoolSetting: String {
     case vgConfirmUnpin
     case vgRoundFromGallery
     case vgViewOnceActions
+    case vgHideReplyEmoji
+    case vgHideChatListSearch
+    case vgForwardCounter
     case vgDisableStoryCreation
     case vgBananaSnow
     case vgGhostSilentSend
@@ -440,6 +443,9 @@ private func SGControllerEntries(presentationData: PresentationData, callListSet
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgBananaSnow, value: VadoGramSettings.bananaSnow, text: i18n("VGram.Snow", lang), enabled: true))
     entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.Snow.Notice", lang)))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgDisableStoryCreation, value: VadoGramSettings.disableStoryCreation, text: i18n("VGram.DisableStoryCreation", lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgForwardCounter, value: VadoGramSettings.forwardCounter, text: i18n("VGram.ForwardCounter", lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgHideChatListSearch, value: VadoGramSettings.hideChatListSearch, text: i18n("VGram.HideChatListSearch", lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgHideReplyEmoji, value: VadoGramSettings.hideReplyEmoji, text: i18n("VGram.HideReplyEmoji", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgCleanLinks, value: VadoGramSettings.cleanLinks, text: i18n("VGram.CleanLinks", lang), enabled: true))
     entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.CleanLinks.Notice", lang)))
     entries.append(.disclosure(id: id.count, section: .vgSending, link: .stopWords, text: i18n("VGram.StopWords", lang)))
@@ -1079,6 +1085,12 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
             BananaSnowSettings.enabled = value
         case .vgDisableStoryCreation:
             VadoGramSettings.disableStoryCreation = value
+        case .vgForwardCounter:
+            VadoGramSettings.forwardCounter = value
+        case .vgHideChatListSearch:
+            VadoGramSettings.hideChatListSearch = value
+        case .vgHideReplyEmoji:
+            VadoGramSettings.hideReplyEmoji = value
         case .vgCleanLinks:
             VadoGramSettings.cleanLinks = value
         case .vgHideViaBot:
@@ -1592,11 +1604,11 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
         return [
             VGBlock([.link(.pageMessageSending), .link(.pageMessageActions)]),
             VGBlock(vgT("Отображение", "Display"), [.bool(.secondsInMessages)]),
-            VGBlock([.bool(.vgExactCounters)]),
+            VGBlock([.bool(.vgExactCounters), .bool(.vgForwardCounter)]),
             VGBlock([.bool(.wideChannelPosts)]),
             VGBlock(vgT("Размер стикеров", "Sticker size"), [.slider(.stickerSize)]),
             VGBlock([.bool(.vgHidePaidReactions), .bool(.vgHideGiftButton), .bool(.hideReactions), .bool(.vgForwardDate)]),
-            VGBlock(vgT("Вид чата", "Chat view"), [.bool(.vgPlainReplies), .bool(.vgIgnoreChatWallpapers), .bool(.vgHideShareButton), .bool(.hideChannelBottomButton), .bool(.vgHidePinBar)]),
+            VGBlock(vgT("Вид чата", "Chat view"), [.bool(.vgPlainReplies), .bool(.vgHideReplyEmoji), .bool(.vgIgnoreChatWallpapers), .bool(.vgHideShareButton), .bool(.hideChannelBottomButton), .bool(.vgHidePinBar)]),
             VGBlock([.bool(.disableScrollToNextChannel), .bool(.disableScrollToNextTopic)]),
             VGBlock([.bool(.vgHashtagInChat)]),
             VGBlock(vgT("Боты и служебные сообщения", "Bots and service messages"), [.bool(.vgHideViaBot), .bool(.vgHideBusinessBotPanel), .bool(.vgHideGreeting)]),
@@ -1657,7 +1669,7 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
     case .chatList:
         return [
             VGBlock(vgT("Список чатов", "Chat list"), [.bool(.compactChatList), .bool(.compactMessagePreview)]),
-            VGBlock(vgT("Папки", "Folders"), [.bool(.compactFolderNames), .bool(.foldersAtBottom), .bool(.vgHideConnecting), .many(.allChatsTitleLengthOverride)]),
+            VGBlock(vgT("Папки", "Folders"), [.bool(.compactFolderNames), .bool(.foldersAtBottom), .bool(.vgHideConnecting), .bool(.vgHideChatListSearch), .many(.allChatsTitleLengthOverride)]),
             VGBlock([.bool(.allChatsHidden)]),
             VGBlock([.bool(.rememberLastFolder)]),
             VGBlock([.bool(.vgHideBirthdays)]),
