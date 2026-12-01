@@ -615,6 +615,7 @@ extension ChatControllerImpl {
                                 messages.append(.message(text: isLast ? text : "", attributes: isLast ? attributes : [], inlineStickers: [:], mediaReference: mediaReference, threadId: strongSelf.chatLocation.threadId, replyToMessageId: nil, replyToStoryId: nil, localGroupingKey: groupingKey, correlationId: nil, bubbleUpEmojiOrStickersets: []))
                             }
                             messages = self.transformEnqueueMessages(messages, silentPosting: silentPosting, scheduleTime: scheduleTime, repeatPeriod: nil, postpone: false)
+                            attachmentController?.dismiss(animated: true) // MARK: VGram — the menu always closes after a send
                             self.presentPaidMessageAlertIfNeeded(completion: { [weak self] postpone in
                                 self?.sendMessages(messages, media: true, postpone: postpone)
                             })
@@ -672,7 +673,7 @@ extension ChatControllerImpl {
                         }, presentFiles: { [weak self, weak attachmentController] in
                             attachmentController?.dismiss(animated: true)
                             self?.presentICloudFileGallery(documentTypes: ["public.mp3", "public.mpeg-4-audio", "public.aac-audio", "org.xiph.flac"])
-                        }, presentDocumentScanner: nil, send: { [weak self] mediaReferences, silentPosting, scheduleTime, caption in
+                        }, presentDocumentScanner: nil, send: { [weak self, weak attachmentController] mediaReferences, silentPosting, scheduleTime, caption in
                             guard let self else {
                                 return
                             }
@@ -701,6 +702,7 @@ extension ChatControllerImpl {
                                 messages.append(.message(text: isLast ? text : "", attributes: isLast ? attributes : [], inlineStickers: [:], mediaReference: mediaReference, threadId: strongSelf.chatLocation.threadId, replyToMessageId: nil, replyToStoryId: nil, localGroupingKey: groupingKey, correlationId: nil, bubbleUpEmojiOrStickersets: []))
                             }
                             messages = self.transformEnqueueMessages(messages, silentPosting: silentPosting, scheduleTime: scheduleTime, repeatPeriod: nil, postpone: false)
+                            attachmentController?.dismiss(animated: true) // MARK: VGram — the menu always closes after a send
                             self.presentPaidMessageAlertIfNeeded(completion: { [weak self] postpone in
                                 self?.sendMessages(messages, media: true, postpone: postpone)
                             })
@@ -1737,6 +1739,7 @@ extension ChatControllerImpl {
             if let channel = peer as? TelegramChannel, channel.isRestrictedBySlowmode {
                 slowModeEnabled = true
             }
+            weak var vgFilePickerController: ViewController?
             let controller = fileMediaPickerController(
                 context: self.context,
                 updatedPresentationData: self.updatedPresentationData,
@@ -1772,8 +1775,17 @@ extension ChatControllerImpl {
                 getCaptionPanelView: { [weak self] in
                     return self?.getCaptionPanelView(isFile: true)
                 },
-                completion: completion
+                completion: { signals, silentPosting, scheduleTime, parameters in
+                    completion(signals, silentPosting, scheduleTime, parameters)
+                    // MARK: VGram — the file picker always closes once the files are handed over
+                    Queue.mainQueue().after(0.6, {
+                        if let controller = vgFilePickerController, controller.view.window != nil {
+                            controller.dismiss(animated: true)
+                        }
+                    })
+                }
             )
+            vgFilePickerController = controller
             self.chatDisplayNode.dismissInput()
             self.push(controller)
         })

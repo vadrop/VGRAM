@@ -637,6 +637,10 @@ public func makeAttachmentFileControllerImpl(
                     dismissImpl?()
                 }
             } else {
+                // MARK: VGram — the list closes at once, and the file is sent even when Telegram does not answer the
+                // fresh copy request (the copy already on the phone is used then), so a tap never does nothing.
+                dismissImpl?()
+                let localMessage = message
                 let _ = (context.engine.messages.getMessagesLoadIfNecessary([message.id], strategy: .cloud(skipLocal: true))
                 |> `catch` { _ in
                     return .single(.result([]))
@@ -647,11 +651,14 @@ public func makeAttachmentFileControllerImpl(
                     }
                     return .single(result)
                 }
+                |> take(1)
+                |> timeout(6.0, queue: Queue.mainQueue(), alternate: .single([]))
                 |> deliverOnMainQueue).startStandalone(next: { messages in
                     if let message = messages.first, let file = message.media.first(where: { $0 is TelegramMediaFile }) as? TelegramMediaFile {
                         send([.message(message: MessageReference(message), media: file)], false, nil, nil)
+                    } else if let file = localMessage.media.first(where: { $0 is TelegramMediaFile }) as? TelegramMediaFile {
+                        send([.message(message: MessageReference(localMessage), media: file)], false, nil, nil)
                     }
-                    dismissImpl?()
                 })
             }
         },
@@ -980,6 +987,9 @@ public func makeAttachmentFileControllerImpl(
                     }
                     return .single(result)
                 }
+                // MARK: VGram — no answer from Telegram: send the copies already on the phone instead of nothing
+                |> take(1)
+                |> timeout(6.0, queue: Queue.mainQueue(), alternate: .single([]))
                 ).start(next: { peer, remoteMessages in
                     guard let peer, let peerReference = PeerReference(peer) else {
                         return
