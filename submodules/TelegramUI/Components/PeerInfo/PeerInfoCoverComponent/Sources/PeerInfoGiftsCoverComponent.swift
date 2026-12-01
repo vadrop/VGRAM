@@ -199,7 +199,7 @@ public final class PeerInfoGiftsCoverComponent: Component {
             return best?.0
         }
 
-        public func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        override public func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
             if gestureRecognizer === self.vgPanRecognizer || gestureRecognizer is UILongPressGestureRecognizer {
                 return self.vgBubbleId(at: gestureRecognizer.location(in: self)) != nil
             }
@@ -269,9 +269,7 @@ public final class PeerInfoGiftsCoverComponent: Component {
             let needed = self.isCurrentlyInHierarchy && self.vgBodies.values.contains(where: { $0.isActive })
             if needed, self.vgDisplayLink == nil {
                 let link = CADisplayLink(target: VGDisplayLinkTarget(self), selector: #selector(VGDisplayLinkTarget.step(_:)))
-                if #available(iOS 15.0, *) {
-                    link.preferredFrameRateRange = CAFrameRateRange(minimum: 30.0, maximum: 60.0, preferred: 60.0)
-                }
+                link.preferredFrameRateRange = CAFrameRateRange(minimum: 30.0, maximum: 60.0, preferred: 60.0)
                 link.add(to: .main, forMode: .common)
                 self.vgDisplayLink = link
                 self.vgLastStep = 0.0

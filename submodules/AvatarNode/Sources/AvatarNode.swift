@@ -297,7 +297,7 @@ public func vgPlaceholderLetterColor(_ colors: [UIColor]) -> UIColor {
         var r: CGFloat = 0.0, g: CGFloat = 0.0, b: CGFloat = 0.0, a: CGFloat = 0.0
         if !color.getRed(&r, green: &g, blue: &b, alpha: &a) {
             var w: CGFloat = 0.0
-            color.getWhite(&w, alpha: &a)
+            _ = color.getWhite(&w, alpha: &a)
             r = w; g = w; b = w
         }
         total += 0.2126 * r + 0.7152 * g + 0.0722 * b
