@@ -892,3 +892,5 @@
 "VGram.Notify.AlsoEdited" = "Also edited: %@";
 "VGram.AssistantButton" = "Assistant button in the chat list";
 "VGram.AvatarAccentPlaceholder" = "Photo-less avatars in the accent colour";
+"VGram.SendReadReceipt" = "Send read receipt";
+"VGram.GhostHideListened" = "Don't mark voice and round messages as listened";

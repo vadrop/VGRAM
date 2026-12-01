@@ -1,4 +1,6 @@
 import Foundation
+import SGSimpleSettings
+import SGStrings
 import UIKit
 import SwiftSignalKit
 import ContextUI
@@ -366,6 +368,14 @@ func chatContextMenuItems(context: AccountContext, peerId: EnginePeer.Id, promoI
                             }
                         }
                         
+                        // MARK: VGram — in ghost mode, send the read receipt for this one chat on purpose (from AyuGram)
+                        if !isCommunity, SGSimpleSettings.shared.ghostReadReceipts, peerId.namespace != Namespaces.Peer.SecretChat {
+                            items.append(.action(ContextMenuActionItem(text: i18n("VGram.SendReadReceipt", strings.baseLanguageCode), icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/MarkAsRead"), color: theme.contextMenu.primaryColor) }, action: { _, f in
+                                let _ = (context.engine.messages.togglePeersUnreadMarkInteractively(peerIds: [peerId], setToValue: false)
+                                |> then(sgPushPeerReadState(account: context.account, peerId: peerId))).startStandalone()
+                                f(.default)
+                            })))
+                        }
                         if !isCommunity {
                             if isUnread {
                                 items.append(.action(ContextMenuActionItem(text: strings.ChatList_Context_MarkAsRead, icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/MarkAsRead"), color: theme.contextMenu.primaryColor) }, action: { _, f in

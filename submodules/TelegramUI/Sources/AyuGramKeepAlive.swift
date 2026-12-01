@@ -515,7 +515,7 @@ final class AyuGramBackgroundNotifier {
         }
         let engine = TelegramEngine(account: account)
         for message in messages where message.flags.contains(.Incoming) && message.id.peerId.namespace != Namespaces.Peer.SecretChat {
-            for media in message.media {
+            for (mediaIndex, media) in message.media.enumerated() {
                 var reference: MediaResourceReference?
                 var contentType: MediaResourceUserContentType = .other
                 if let image = media as? TelegramMediaImage, let representation = largestImageRepresentation(image.representations) {
@@ -538,7 +538,7 @@ final class AyuGramBackgroundNotifier {
                 guard let reference else {
                     continue
                 }
-                let key = "\(account.id.int64):\(reference.resource.id.stringRepresentation)"
+                let key = "\(account.id.int64):\(message.id.peerId.toInt64()):\(message.id.namespace):\(message.id.id):\(mediaIndex)"
                 if AyuGramBackgroundNotifier.vgPrefetchDisposables[key] != nil {
                     continue
                 }

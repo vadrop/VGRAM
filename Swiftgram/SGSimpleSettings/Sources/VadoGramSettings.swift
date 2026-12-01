@@ -506,6 +506,11 @@ public enum VadoGramSettings {
         set { set("vadogram.avatarAccentPlaceholder", newValue) }
     }
 
+    public static var ghostHideListened: Bool {
+        get { return bool("vadogram.ghostHideListened", false) }
+        set { set("vadogram.ghostHideListened", newValue) }
+    }
+
     public static var viewOnceActions: Bool {
         get { return bool("vadogram.viewOnceActions", false) }
         set { set("vadogram.viewOnceActions", newValue) }

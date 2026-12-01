@@ -164,6 +164,10 @@ func vgPresentGhostQuickSettings(presentationData: PresentationData, present: @e
                 VadoGramSettings.ghostHideUploading = value
                 vgGhostChanged()
             }),
+            ActionSheetSwitchItem(title: i18n("VGram.GhostHideListened", lang), isOn: VadoGramSettings.ghostHideListened, action: { value in
+                VadoGramSettings.ghostHideListened = value
+                vgGhostChanged()
+            }),
             ActionSheetSwitchItem(title: presentationData.strings.Story_StealthMode_Title, isOn: settings.storyStealthMode, action: { value in
                 SGSimpleSettings.shared.storyStealthMode = value
                 vgGhostChanged()

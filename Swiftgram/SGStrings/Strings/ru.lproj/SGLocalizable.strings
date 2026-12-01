@@ -886,3 +886,5 @@
 "VGram.Notify.AlsoEdited" = "И изменено: %@";
 "VGram.AssistantButton" = "Кнопка ассистента в списке чатов";
 "VGram.AvatarAccentPlaceholder" = "Аватарки без фото в цвет акцента";
+"VGram.SendReadReceipt" = "Отправить прочтение";
+"VGram.GhostHideListened" = "Не отмечать голосовые и кружки прослушанными";

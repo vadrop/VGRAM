@@ -4,6 +4,7 @@
 import Foundation
 import AVFoundation
 import SwiftSignalKit
+import TelegramCore
 import TelegramVoip
 import GGCallAudio
 
