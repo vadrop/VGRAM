@@ -23,6 +23,7 @@ import WebKit
 import PeerNameColorScreen
 import UndoUI
 import PromptUI // MARK: VGram
+import LocalAuthentication // MARK: VGram — hidden accounts
 
 
 // MARK: VGram — a struct, so pages can make as many blocks (rounded cards) as they need
@@ -272,6 +273,7 @@ private enum SGDisclosureLink: String {
     case pageMessageActions
     case pageVoiceAndRound
     case vlessAdd // MARK: VGram — VLESS
+    case hiddenAccounts // MARK: VGram — hidden accounts
 }
 
 private struct PeerNameColorScreenState: Equatable {
@@ -456,6 +458,8 @@ private func SGControllerEntries(presentationData: PresentationData, callListSet
     entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.CleanLinks.Notice", lang)))
     entries.append(.disclosure(id: id.count, section: .vgSending, link: .stopWords, text: i18n("VGram.StopWords", lang)))
     entries.append(.disclosure(id: id.count, section: .vgSending, link: .vlessAdd, text: i18n("VGram.Vless.Add", lang)))
+    entries.append(.disclosure(id: id.count, section: .vgSending, link: .hiddenAccounts, text: i18n("VGram.Hidden.Title", lang)))
+    entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.Hidden.Notice", lang)))
     entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.Vless.Add.Notice", lang)))
     entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.StopWords.Notice", lang)))
     entries.append(.disclosure(id: id.count, section: .vgSending, link: .textRules, text: i18n("VadoGram.TextRules.Title", lang)))
@@ -1396,6 +1400,25 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
                         VadoGramSettings.stopWords = value
                     }
                 }), nil)
+            case .hiddenAccounts: // MARK: VGram — hidden accounts, behind Face ID / Touch ID / device passcode
+                let lang = context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode
+                let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+                let laContext = LAContext()
+                var laError: NSError?
+                guard laContext.canEvaluatePolicy(.deviceOwnerAuthentication, error: &laError) else {
+                    presentControllerImpl?(textAlertController(context: context, title: nil, text: i18n("VGram.Hidden.NeedPasscode", lang), actions: [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})]), nil)
+                    return
+                }
+                laContext.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: i18n("VGram.Hidden.Reason", lang), reply: { success, _ in
+                    Queue.mainQueue().async {
+                        guard success else {
+                            return
+                        }
+                        vgPresentHiddenAccountsSheet(context: context, present: { controller in
+                            presentControllerImpl?(controller, nil)
+                        })
+                    }
+                })
             case .vlessAdd: // MARK: VGram — add a vless:// profile, run through the built-in Xray
                 let lang = context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode
                 var initial = ""
@@ -1629,6 +1652,7 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
         return [
             VGBlock([.bool(.hidePhoneInSettings), .bool(.vgHideAllPhones)], footer: vgT("Режим стримера: скрывает номер телефона в Настройках и в чужих профилях.", "Streamer mode: hides phone numbers in Settings and in other profiles.")),
             VGBlock([.bool(.hideAccountInNotifications)]),
+            VGBlock(vgT("Скрытые аккаунты", "Hidden accounts"), [.link(.hiddenAccounts)]),
             VGBlock([.bool(.vgHideSecretScreenshots)]),
             VGBlock([.bool(.vgAllowScreenshots)]),
             VGBlock([.bool(.vgHideOnScreenRecording)]),
@@ -1912,4 +1936,63 @@ private func vgArrangeEntries(_ entries: [SGControllerEntry], page: VadoGramSett
         emit(header: vgT("Прочее", "Other").string(lang), keys: leftover, footer: nil)
     }
     return result
+}
+
+
+// MARK: VGram — hidden accounts sheet. Lists the other signed-in accounts; each can be hidden, shown again or
+// opened. Reached only after Face ID, Touch ID or the device passcode.
+private func vgPresentHiddenAccountsSheet(context: AccountContext, present: @escaping (ViewController) -> Void) {
+    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+    let lang = presentationData.strings.baseLanguageCode
+    let _ = (context.sharedContext.activeAccountContexts
+    |> take(1)
+    |> mapToSignal { primary, accounts, _ -> Signal<[(AccountRecordId, String)], NoError> in
+        let others = accounts.filter { $0.0 != primary?.account.id }
+        if others.isEmpty {
+            return .single([])
+        }
+        return combineLatest(others.map { record -> Signal<(AccountRecordId, String), NoError> in
+            let accountId = record.0
+            let accountContext = record.1
+            return accountContext.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: accountContext.account.peerId))
+            |> map { peer -> (AccountRecordId, String) in
+                return (accountId, peer?.debugDisplayTitle ?? "\(accountId.int64)")
+            }
+        })
+    }
+    |> deliverOnMainQueue).start(next: { list in
+        if list.isEmpty {
+            present(textAlertController(context: context, title: nil, text: i18n("VGram.Hidden.NoOther", lang), actions: [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})]))
+            return
+        }
+        let sheet = ActionSheetController(presentationData: presentationData)
+        var items: [ActionSheetItem] = [ActionSheetTextItem(title: i18n("VGram.Hidden.Pick", lang))]
+        for (accountId, name) in list {
+            let isHidden = VGHiddenAccounts.isHidden(accountId.int64)
+            items.append(ActionSheetButtonItem(title: (isHidden ? "\u{1F441}\u{FE0E} " : "") + name, color: .accent, action: { [weak sheet] in
+                sheet?.dismissAnimated()
+                let actions = ActionSheetController(presentationData: presentationData)
+                actions.setItemGroups([
+                    ActionSheetItemGroup(items: [
+                        ActionSheetTextItem(title: name),
+                        ActionSheetButtonItem(title: i18n(isHidden ? "VGram.Hidden.Show" : "VGram.Hidden.Hide", lang), color: .accent, action: { [weak actions] in
+                            actions?.dismissAnimated()
+                            VGHiddenAccounts.set(accountId.int64, hidden: !isHidden)
+                        }),
+                        ActionSheetButtonItem(title: i18n("VGram.Hidden.Open", lang), color: .accent, action: { [weak actions] in
+                            actions?.dismissAnimated()
+                            context.sharedContext.switchToAccount(id: accountId, fromSettingsController: nil, withChatListController: nil)
+                        })
+                    ]),
+                    ActionSheetItemGroup(items: [ActionSheetButtonItem(title: presentationData.strings.Common_Cancel, color: .accent, action: { [weak actions] in actions?.dismissAnimated() })])
+                ])
+                present(actions)
+            }))
+        }
+        sheet.setItemGroups([
+            ActionSheetItemGroup(items: items),
+            ActionSheetItemGroup(items: [ActionSheetButtonItem(title: presentationData.strings.Common_Cancel, color: .accent, action: { [weak sheet] in sheet?.dismissAnimated() })])
+        ])
+        present(sheet)
+    })
 }

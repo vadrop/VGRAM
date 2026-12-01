@@ -618,3 +618,31 @@ public enum AyuGramSecurity {
         return (entitlements["com.apple.developer.usernotifications.communication"] as? Bool) == true
     }()
 }
+
+// MARK: VGram — hidden accounts. Stored as AccountRecordId raw values. A hidden account is left out of
+// every account list and the account switcher, and sends no banners while another account is open.
+// It opens from VGram → Приватность → Скрытые аккаунты, behind Face ID, Touch ID or the device passcode.
+public enum VGHiddenAccounts {
+    public static let key = "vadogram.hiddenAccounts"
+    public static let changedNotification = Notification.Name("vadogram.hiddenAccountsChanged")
+
+    public static var ids: Set<Int64> {
+        let values = (UserDefaults.standard.array(forKey: VGHiddenAccounts.key) as? [NSNumber]) ?? []
+        return Set(values.map { $0.int64Value })
+    }
+
+    public static func isHidden(_ accountId: Int64) -> Bool {
+        return VGHiddenAccounts.ids.contains(accountId)
+    }
+
+    public static func set(_ accountId: Int64, hidden: Bool) {
+        var ids = VGHiddenAccounts.ids
+        if hidden {
+            ids.insert(accountId)
+        } else {
+            ids.remove(accountId)
+        }
+        UserDefaults.standard.set(ids.sorted().map { NSNumber(value: $0) }, forKey: VGHiddenAccounts.key)
+        NotificationCenter.default.post(name: VGHiddenAccounts.changedNotification, object: nil)
+    }
+}

@@ -551,6 +551,10 @@ final class AyuGramBackgroundNotifier {
     }
 
     private func post(account: Account, accountId: AccountRecordId, accountPeerId: EnginePeer.Id, message: EngineMessage, pictureMessage: EngineMessage?, count: Int) {
+        // MARK: VGram — a hidden account sends no banners while another account is open.
+        if accountId != self.primaryId && VGHiddenAccounts.isHidden(accountId.int64) {
+            return
+        }
         guard let presentationData = self.presentationData() else {
             return
         }

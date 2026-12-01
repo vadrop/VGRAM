@@ -774,3 +774,12 @@
 "VGram.Vless.Prompt" = "vless:// link";
 "VGram.Vless.Invalid" = "This VLESS link could not be read. Supported: tcp, ws, grpc, httpupgrade and xhttp with tls or reality.";
 "VGram.Vless.Added" = "VLESS added and turned on. It shows in the proxy list, where you can turn it off.";
+"VGram.Hidden.Title" = "Hidden accounts";
+"VGram.Hidden.Notice" = "A hidden account disappears from the account list and switcher and sends no notifications while another is open. It opens only from here, after Face ID or the device passcode. Calls to a hidden account still come through.";
+"VGram.Hidden.Reason" = "Show hidden accounts";
+"VGram.Hidden.NeedPasscode" = "Set a device passcode first: hidden accounts can't be protected without it.";
+"VGram.Hidden.NoOther" = "There are no other accounts. Add one and you can hide it.";
+"VGram.Hidden.Pick" = "An eye next to a name means the account is hidden.";
+"VGram.Hidden.Hide" = "Hide";
+"VGram.Hidden.Show" = "Show again";
+"VGram.Hidden.Open" = "Open this account";
