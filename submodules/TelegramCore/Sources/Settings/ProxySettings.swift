@@ -1,4 +1,5 @@
 import Foundation
+import TelegramVLESS
 import Postbox
 import SwiftSignalKit
 import MtProtoKit
@@ -20,6 +21,15 @@ extension ProxyServerSettings {
     }
 
     var mtProxySettings: MTSocksProxySettings {
+        // MARK: VGram — a VLESS profile goes through the local Xray SOCKS5 inbound. Until Xray is up,
+        // a closed loopback port is used, so nothing leaks around the tunnel.
+        if let vlessURL = self.vgVlessURL {
+            if let endpoint = VlessManager.shared.loopbackEndpoint(for: vlessURL) {
+                return MTSocksProxySettings(ip: endpoint.host, port: UInt16(clamping: endpoint.port), username: endpoint.user, password: endpoint.password, secret: nil)
+            } else {
+                return MTSocksProxySettings(ip: "127.0.0.1", port: 9, username: nil, password: nil, secret: nil)
+            }
+        }
         switch self.connection {
             case let .socks5(username, password):
                 return MTSocksProxySettings(ip: self.host, port: UInt16(clamping: self.port), username: username, password: password, secret: nil)
@@ -165,4 +175,27 @@ public func updateProxySettingsInteractively(transaction: AccountManagerModifier
         return PreferencesEntry(updated)
     })
     return hasChanges
+}
+
+
+// MARK: VGram — VLESS profiles (via XTLS/libxray, ported from BananaGram). A profile is stored as a
+// SOCKS5 entry whose user name holds the vless:// link and whose password is a fixed marker, so the
+// saved proxy list stays readable by every screen that already knows SOCKS5.
+public let vgVlessPasswordMarker = "vgram-vless"
+
+public extension ProxyServerSettings {
+    var vgVlessURL: String? {
+        if case let .socks5(username, password) = self.connection, password == vgVlessPasswordMarker, let username, username.hasPrefix("vless://") {
+            return username
+        }
+        return nil
+    }
+
+    static func vgVless(url: String) -> ProxyServerSettings? {
+        let trimmed = url.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard case let .success(profile) = VlessManager.validate(url: trimmed) else {
+            return nil
+        }
+        return ProxyServerSettings(host: profile.endpoint.host, port: Int32(clamping: profile.endpoint.port), connection: .socks5(username: trimmed, password: vgVlessPasswordMarker))
+    }
 }

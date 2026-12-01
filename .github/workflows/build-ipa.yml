@@ -76,6 +76,30 @@ jobs:
           cp -R "$GITHUB_WORKSPACE" /Users/Shared/
           mv "/Users/Shared/$(basename "$GITHUB_WORKSPACE")" /Users/Shared/telegram-ios
 
+      - name: Fetch libxray for VLESS
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # XTLS/libxray release, pinned by checksum (same archive BananaGram uses).
+          cd /Users/Shared/telegram-ios
+          mkdir -p third-party/libxray
+          curl -fsSL --retry 3 --retry-delay 10 --retry-all-errors -o /tmp/libxray-apple-cgo.zip "https://github.com/XTLS/libxray/releases/download/v26.9.9/libxray-apple-cgo.zip" || \
+            curl -fsSL --retry 5 --retry-delay 10 --retry-all-errors -H "Accept: application/octet-stream" -H "Authorization: Bearer $GH_TOKEN" \
+              -o /tmp/libxray-apple-cgo.zip "https://api.github.com/repos/XTLS/libxray/releases/assets/552003020"
+          echo "84a11f0923efb65be7631b3c4cac75bd4351fc13b9cc2394def6af5c1696e9fa  /tmp/libxray-apple-cgo.zip" | shasum -a 256 -c -
+          rm -rf /tmp/libxray-extract
+          unzip -q -o /tmp/libxray-apple-cgo.zip -d /tmp/libxray-extract
+          XCFW=$(find /tmp/libxray-extract -name "LibXray.xcframework" -type d | head -1)
+          test -n "$XCFW" || { echo "LibXray.xcframework not found in the archive"; exit 1; }
+          mkdir -p third-party/libxray/LibXray.xcframework
+          cp "$XCFW/Info.plist" third-party/libxray/LibXray.xcframework/
+          for slice in ios-arm64 ios-arm64-simulator ios-arm64_x86_64-simulator; do
+            if [ -d "$XCFW/$slice" ]; then
+              cp -R "$XCFW/$slice" third-party/libxray/LibXray.xcframework/
+            fi
+          done
+          ls third-party/libxray/LibXray.xcframework
+
       - name: Restore Bazel cache
         uses: actions/cache/restore@v4
         with:

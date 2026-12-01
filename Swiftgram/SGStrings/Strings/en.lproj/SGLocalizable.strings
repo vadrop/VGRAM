@@ -769,3 +769,8 @@
 "VGram.AvatarGlow" = "Avatar glow";
 "VGram.GlassBubbles" = "Glass bubbles";
 "VGram.GlassBubbles.Notice" = "Needs iOS 26. Applies when you reopen a chat.";
+"VGram.Vless.Add" = "Add VLESS";
+"VGram.Vless.Add.Notice" = "Paste a vless:// link. VGram starts the built-in Xray and routes Telegram through it. Calls go direct.";
+"VGram.Vless.Prompt" = "vless:// link";
+"VGram.Vless.Invalid" = "This VLESS link could not be read. Supported: tcp, ws, grpc, httpupgrade and xhttp with tls or reality.";
+"VGram.Vless.Added" = "VLESS added and turned on. It shows in the proxy list, where you can turn it off.";

@@ -763,3 +763,8 @@
 "VGram.AvatarGlow" = "Свечение аватарок";
 "VGram.GlassBubbles" = "Стеклянные пузыри";
 "VGram.GlassBubbles.Notice" = "Нужен iOS 26. Применится, когда снова откроешь чат.";
+"VGram.Vless.Add" = "Добавить VLESS";
+"VGram.Vless.Add.Notice" = "Вставь ссылку vless://. VGram запустит встроенный Xray и пустит Telegram через него. Звонки идут напрямую.";
+"VGram.Vless.Prompt" = "Ссылка vless://";
+"VGram.Vless.Invalid" = "Эту ссылку VLESS не получилось разобрать. Поддерживаются tcp, ws, grpc, httpupgrade и xhttp с tls или reality.";
+"VGram.Vless.Added" = "VLESS добавлен и включён. Он появится в списке прокси, там же его можно выключить.";

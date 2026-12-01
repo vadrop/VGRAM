@@ -271,6 +271,7 @@ private enum SGDisclosureLink: String {
     case pageMessageSending
     case pageMessageActions
     case pageVoiceAndRound
+    case vlessAdd // MARK: VGram — VLESS
 }
 
 private struct PeerNameColorScreenState: Equatable {
@@ -454,6 +455,8 @@ private func SGControllerEntries(presentationData: PresentationData, callListSet
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgCleanLinks, value: VadoGramSettings.cleanLinks, text: i18n("VGram.CleanLinks", lang), enabled: true))
     entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.CleanLinks.Notice", lang)))
     entries.append(.disclosure(id: id.count, section: .vgSending, link: .stopWords, text: i18n("VGram.StopWords", lang)))
+    entries.append(.disclosure(id: id.count, section: .vgSending, link: .vlessAdd, text: i18n("VGram.Vless.Add", lang)))
+    entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.Vless.Add.Notice", lang)))
     entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.StopWords.Notice", lang)))
     entries.append(.disclosure(id: id.count, section: .vgSending, link: .textRules, text: i18n("VadoGram.TextRules.Title", lang)))
     entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VadoGram.TextRules.Short", lang)))
@@ -1393,6 +1396,32 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
                         VadoGramSettings.stopWords = value
                     }
                 }), nil)
+            case .vlessAdd: // MARK: VGram — add a vless:// profile, run through the built-in Xray
+                let lang = context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode
+                var initial = ""
+                if let pasted = UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines), pasted.hasPrefix("vless://") {
+                    initial = pasted
+                }
+                presentControllerImpl?(promptController(context: context, text: i18n("VGram.Vless.Prompt", lang), value: initial, placeholder: "vless://", characterLimit: 4000, apply: { value in
+                    guard let value, !value.isEmpty else {
+                        return
+                    }
+                    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+                    guard let server = ProxyServerSettings.vgVless(url: value) else {
+                        presentControllerImpl?(textAlertController(context: context, title: nil, text: i18n("VGram.Vless.Invalid", lang), actions: [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})]), nil)
+                        return
+                    }
+                    let _ = updateProxySettingsInteractively(accountManager: context.sharedContext.accountManager, { settings in
+                        var settings = settings
+                        if !settings.servers.contains(server) {
+                            settings.servers.append(server)
+                        }
+                        settings.activeServer = server
+                        settings.enabled = true
+                        return settings
+                    }).start()
+                    presentControllerImpl?(textAlertController(context: context, title: nil, text: i18n("VGram.Vless.Added", lang), actions: [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})]), nil)
+                }), nil)
             case .voiceChanger:
                 pushControllerImpl?(vadoGramVoiceSettingsController(context: context))
             case .backup:
@@ -1671,6 +1700,7 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
         ]
     case .network:
         return [
+            VGBlock(vgT("VLESS", "VLESS"), [.link(.vlessAdd)]),
             VGBlock([.bool(.vgHideProxySponsor)]),
             VGBlock([.bool(.uploadSpeedBoost), .many(.downloadSpeedBoost)]),
             VGBlock([.link(.background)]),
