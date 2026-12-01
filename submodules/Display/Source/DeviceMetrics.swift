@@ -556,6 +556,6 @@ public enum DeviceMetrics: CaseIterable, Equatable {
     }
     
     public var showAppBadge: Bool {
-        return false // MARK: VGram — no app badge near the notch / Dynamic Island
+        return self.sgShowAppBadge && vgIslandLabelEnabled() // MARK: VGram — the app name under the Dynamic Island (can be turned off)
     }
 }

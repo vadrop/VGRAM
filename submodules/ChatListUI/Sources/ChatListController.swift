@@ -7024,6 +7024,7 @@ private final class ChatListLocationContext {
     var proxyButton: NavigationBarComponent.Button?
     var storyButton: NavigationBarComponent.Button?
     var ghostButton: NavigationBarComponent.Button? // MARK: VGram
+    var activityButton: NavigationBarComponent.Button? // MARK: VGram — deleted and edited
     
     var rightButtons: [NavigationBarComponent.Button] {
         var result: [NavigationBarComponent.Button] = []
@@ -7040,6 +7041,9 @@ private final class ChatListLocationContext {
         }
         if let ghostButton = self.ghostButton { // MARK: VGram
             result.append(ghostButton)
+        }
+        if let activityButton = self.activityButton { // MARK: VGram
+            result.append(activityButton)
         }
         if let proxyButton = self.proxyButton {
             result.append(proxyButton)
@@ -7480,6 +7484,7 @@ private final class ChatListLocationContext {
                 self.rightButton = nil
                 self.storyButton = nil
                 self.ghostButton = nil // MARK: VGram
+                self.activityButton = nil
                 self.proxyButton = nil
             }
             let title = !stateAndFilterId.state.selectedPeerIds.isEmpty ? presentationData.strings.ChatList_SelectedChats(Int32(stateAndFilterId.state.selectedPeerIds.count)) : defaultTitle
@@ -7497,6 +7502,7 @@ private final class ChatListLocationContext {
                 self.rightButton = nil
                 self.storyButton = nil
                 self.ghostButton = nil // MARK: VGram
+                self.activityButton = nil
                 self.proxyButton = nil
             }
             self.leftButton = NavigationBarComponent.Button(id: "done",
@@ -7610,6 +7616,21 @@ private final class ChatListLocationContext {
                     )
                 } else {
                     self.ghostButton = nil
+                }
+                // MARK: VGram — deleted and edited messages, with a dot while there is something new
+                if case .chatList(.root) = self.location, VadoGramSettings.activityButton {
+                    self.activityButton = NavigationBarComponent.Button(id: vgActivityHasUnseen() ? "vgActivityNew" : "vgActivity",
+                        content: .image(vgActivityButtonIcon(hasNew: vgActivityHasUnseen())),
+                        action: { [weak self] _ in
+                            guard let self, let parentController = self.parentController else {
+                                return
+                            }
+                            let controller = parentController.context.sharedContext.makeVGActivityLogController(context: parentController.context)
+                            (parentController.navigationController as? NavigationController)?.pushViewController(controller)
+                        }
+                    )
+                } else {
+                    self.activityButton = nil
                 }
                 
                 // MARK: Swiftgram

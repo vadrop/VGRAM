@@ -86,6 +86,17 @@ public class ChatMessageBackground: ASDisplayNode {
     private var rimView: GlassRimView?
     private var appliedGlassTint: UIColor?
     private weak var glassShapeImage: UIImage?
+
+    // MARK: VGram — bubble gradient and glow, in a colour picked in Appearance. Nothing exists while both are off.
+    private var vgAccentColor: UIColor?
+    private var vgAccentGradient: Bool = false
+    private var vgAccentGlow: Bool = false
+    private var vgAccentOutlineOnly: Bool = false
+    private var vgGradientView: UIView?
+    private var vgGradientLayer: CAGradientLayer?
+    private var vgGradientMaskView: UIImageView?
+    private var vgGlowView: UIImageView?
+    private weak var vgAccentShapeImage: UIImage?
     
     public var customHighlightColor: UIColor? {
         didSet {
@@ -127,6 +138,9 @@ public class ChatMessageBackground: ASDisplayNode {
         if self.glassStyle != nil {
             self.updateGlass()
         }
+        if self.vgAccentColor != nil {
+            self.vgUpdateAccent()
+        }
     }
     
     public func updateLayout(size: CGSize, transition: ContainedViewLayoutTransition) {
@@ -139,6 +153,9 @@ public class ChatMessageBackground: ASDisplayNode {
         self.updateTearMask(size: size, animation: .None)
         if self.glassView != nil {
             self.layoutGlass()
+        }
+        if self.vgGradientView != nil || self.vgGlowView != nil {
+            self.vgLayoutAccent()
         }
     }
 
@@ -153,6 +170,9 @@ public class ChatMessageBackground: ASDisplayNode {
         self.updateTearMask(size: size, animation: transition)
         if self.glassView != nil {
             self.layoutGlass()
+        }
+        if self.vgGradientView != nil || self.vgGlowView != nil {
+            self.vgLayoutAccent()
         }
     }
 
@@ -244,6 +264,118 @@ public class ChatMessageBackground: ASDisplayNode {
         self.outlineImageNode.isHidden = isGlass
         if isGlass {
             self.layoutGlass()
+        }
+    }
+
+    /// MARK: VGram — a soft gradient over the bubble and/or a glow around its edge in `color`. Pass nil to remove.
+    public func vgSetAccent(color: UIColor?, gradient: Bool, glow: Bool, outline: Bool = false) {
+        let color = (gradient || glow || outline) ? color : nil
+        if color == nil && self.vgAccentColor == nil {
+            return
+        }
+        self.vgAccentColor = color
+        self.vgAccentGradient = color != nil && gradient
+        self.vgAccentGlow = color != nil && (glow || outline)
+        self.vgAccentOutlineOnly = outline && !glow
+        self.vgUpdateAccent()
+    }
+
+    private func vgUpdateAccent() {
+        guard self.isNodeLoaded else {
+            return
+        }
+        var shapeImage: UIImage?
+        if let type = self.type, let graphics = self.graphics {
+            shapeImage = bubbleMaskForType(type, graphics: graphics)
+        }
+        guard let color = self.vgAccentColor, let shapeImage else {
+            self.vgGradientView?.removeFromSuperview()
+            self.vgGradientView = nil
+            self.vgGradientLayer = nil
+            self.vgGradientMaskView = nil
+            self.vgGlowView?.removeFromSuperview()
+            self.vgGlowView = nil
+            self.vgAccentShapeImage = nil
+            return
+        }
+        let shapeChanged = self.vgAccentShapeImage !== shapeImage
+        self.vgAccentShapeImage = shapeImage
+
+        if self.vgAccentGradient {
+            let gradientView: UIView
+            let gradientLayer: CAGradientLayer
+            let maskView: UIImageView
+            if let current = self.vgGradientView, let currentLayer = self.vgGradientLayer, let currentMask = self.vgGradientMaskView {
+                gradientView = current
+                gradientLayer = currentLayer
+                maskView = currentMask
+            } else {
+                gradientView = UIView()
+                gradientView.isUserInteractionEnabled = false
+                gradientLayer = CAGradientLayer()
+                gradientLayer.startPoint = CGPoint(x: 0.0, y: 0.0)
+                gradientLayer.endPoint = CGPoint(x: 1.0, y: 1.0)
+                gradientView.layer.addSublayer(gradientLayer)
+                maskView = UIImageView()
+                gradientView.mask = maskView
+                if let imageView = self.imageView {
+                    self.view.insertSubview(gradientView, aboveSubview: imageView)
+                } else {
+                    self.view.addSubview(gradientView)
+                }
+                self.vgGradientView = gradientView
+                self.vgGradientLayer = gradientLayer
+                self.vgGradientMaskView = maskView
+            }
+            gradientLayer.colors = [color.withAlphaComponent(0.45).cgColor, color.withAlphaComponent(0.12).cgColor, UIColor.clear.cgColor]
+            gradientLayer.locations = [0.0, 0.55, 1.0]
+            if shapeChanged || maskView.image == nil {
+                maskView.image = shapeImage
+            }
+        } else if let gradientView = self.vgGradientView {
+            gradientView.removeFromSuperview()
+            self.vgGradientView = nil
+            self.vgGradientLayer = nil
+            self.vgGradientMaskView = nil
+        }
+
+        if self.vgAccentGlow {
+            let glowView: UIImageView
+            if let current = self.vgGlowView {
+                glowView = current
+            } else {
+                glowView = UIImageView()
+                glowView.isUserInteractionEnabled = false
+                glowView.layer.shadowOffset = CGSize()
+                glowView.layer.shadowRadius = 7.0
+                glowView.layer.shadowOpacity = 0.85
+                self.view.insertSubview(glowView, at: 0)
+                self.vgGlowView = glowView
+            }
+            if shapeChanged || glowView.image == nil {
+                glowView.image = makeGlassRimImage(fromShape: shapeImage)
+            }
+            glowView.tintColor = color
+            glowView.layer.shadowColor = color.cgColor
+            glowView.layer.shadowOpacity = self.vgAccentOutlineOnly ? 0.0 : 0.85
+        } else if let glowView = self.vgGlowView {
+            glowView.removeFromSuperview()
+            self.vgGlowView = nil
+        }
+        self.vgLayoutAccent()
+    }
+
+    private func vgLayoutAccent() {
+        guard let imageFrame = self.imageFrame else {
+            return
+        }
+        if let gradientView = self.vgGradientView {
+            gradientView.frame = imageFrame
+            self.vgGradientLayer?.frame = gradientView.bounds
+            self.vgGradientMaskView?.frame = gradientView.bounds
+        }
+        if let glowView = self.vgGlowView {
+            glowView.frame = imageFrame
         }
     }
 
@@ -547,6 +679,9 @@ public class ChatMessageBackground: ASDisplayNode {
         self.outlineImageNode.image = outlineImage
         if self.glassStyle != nil || self.glassView != nil {
             self.updateGlass()
+        }
+        if self.vgAccentColor != nil {
+            self.vgUpdateAccent()
         }
     }
 

@@ -1499,7 +1499,7 @@ public final class ChatListNode: ListViewImpl {
                     }
                     
                 }
-                if !permanent {
+                if !permanent && !announcementId.hasPrefix(vgUpdateSuggestionIdPrefix) {
                     Queue.mainQueue().after(0.6) { [weak self] in
                         if let strongSelf = self {
                             dismissSGProvidedSuggestion(suggestionId: announcementId)

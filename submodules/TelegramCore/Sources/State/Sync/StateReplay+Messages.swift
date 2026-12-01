@@ -604,7 +604,7 @@ public func vgHasLocalEditOriginal(id: MessageId) -> Bool {
     return originals[vgLocalEditKey(id)] != nil
 }
 
-private func vgStoreUpdate(_ current: Message, text: String, entities: TextEntitiesMessageAttribute?) -> StoreMessage {
+private func vgStoreUpdate(_ current: Message, text: String, entities: TextEntitiesMessageAttribute?, media: [Media]? = nil) -> StoreMessage {
     var storeForwardInfo: StoreMessageForwardInfo?
     if let forwardInfo = current.forwardInfo {
         storeForwardInfo = StoreMessageForwardInfo(authorId: forwardInfo.author?.id, sourceId: forwardInfo.source?.id, sourceMessageId: forwardInfo.sourceMessageId, date: forwardInfo.date, authorSignature: forwardInfo.authorSignature, psaType: forwardInfo.psaType, flags: forwardInfo.flags)
@@ -613,24 +613,49 @@ private func vgStoreUpdate(_ current: Message, text: String, entities: TextEntit
     if let entities {
         attributes.append(entities)
     }
-    return StoreMessage(id: current.id, customStableId: nil, globallyUniqueId: current.globallyUniqueId, groupingKey: current.groupingKey, threadId: current.threadId, timestamp: current.timestamp, flags: StoreMessageFlags(current.flags), tags: current.tags, globalTags: current.globalTags, localTags: current.localTags, forwardInfo: storeForwardInfo, authorId: current.author?.id, text: text, attributes: attributes, media: current.media)
+    return StoreMessage(id: current.id, customStableId: nil, globallyUniqueId: current.globallyUniqueId, groupingKey: current.groupingKey, threadId: current.threadId, timestamp: current.timestamp, flags: StoreMessageFlags(current.flags), tags: current.tags, globalTags: current.globalTags, localTags: current.localTags, forwardInfo: storeForwardInfo, authorId: current.author?.id, text: text, attributes: attributes, media: media ?? current.media)
+}
+
+/// Keeps the original text, formatting and media of a message the first time it is changed on this device.
+private func vgRememberOriginal(_ current: Message, includeMedia: Bool) {
+    let key = vgLocalEditKey(current.id)
+    var originals = UserDefaults.standard.dictionary(forKey: vgLocalEditOriginalsKey) ?? [:]
+    var entry = (originals[key] as? [String: Any]) ?? [:]
+    if entry["text"] == nil {
+        entry["text"] = current.text
+        if let entities = current.textEntitiesAttribute {
+            let encoder = PostboxEncoder()
+            encoder.encodeRootObject(entities)
+            entry["entities"] = encoder.makeData()
+        }
+    }
+    if includeMedia && entry["media"] == nil {
+        var encoded: [Data] = []
+        for media in current.media {
+            let encoder = PostboxEncoder()
+            encoder.encodeRootObject(media)
+            encoded.append(encoder.makeData())
+        }
+        entry["media"] = encoded
+    }
+    originals[key] = entry
+    UserDefaults.standard.set(originals, forKey: vgLocalEditOriginalsKey)
+}
+
+// MARK: VGram — swap a message's photo, video or round video for another one on this device only. Nothing is sent.
+public func vgReplaceMediaLocally(postbox: Postbox, id: MessageId, media: Media) -> Signal<Void, NoError> {
+    return postbox.transaction { transaction -> Void in
+        transaction.updateMessage(id, update: { current in
+            vgRememberOriginal(current, includeMedia: true)
+            return .update(vgStoreUpdate(current, text: current.text, entities: current.textEntitiesAttribute, media: [media]))
+        })
+    }
 }
 
 public func vgEditMessageLocally(postbox: Postbox, id: MessageId, text: String) -> Signal<Void, NoError> {
     return postbox.transaction { transaction -> Void in
         transaction.updateMessage(id, update: { current in
-            let key = vgLocalEditKey(id)
-            var originals = UserDefaults.standard.dictionary(forKey: vgLocalEditOriginalsKey) ?? [:]
-            if originals[key] == nil {
-                var entry: [String: Any] = ["text": current.text]
-                if let entities = current.textEntitiesAttribute {
-                    let encoder = PostboxEncoder()
-                    encoder.encodeRootObject(entities)
-                    entry["entities"] = encoder.makeData()
-                }
-                originals[key] = entry
-                UserDefaults.standard.set(originals, forKey: vgLocalEditOriginalsKey)
-            }
+            vgRememberOriginal(current, includeMedia: false)
             return .update(vgStoreUpdate(current, text: text, entities: nil))
         })
     }
@@ -647,8 +672,18 @@ public func vgRestoreLocallyEditedMessage(postbox: Postbox, id: MessageId) -> Si
         if let data = entry["entities"] as? Data {
             entities = PostboxDecoder(buffer: MemoryBuffer(data: data)).decodeRootObject() as? TextEntitiesMessageAttribute
         }
+        var originalMedia: [Media]?
+        if let encoded = entry["media"] as? [Data] {
+            var decoded: [Media] = []
+            for data in encoded {
+                if let media = PostboxDecoder(buffer: MemoryBuffer(data: data)).decodeRootObject() as? Media {
+                    decoded.append(media)
+                }
+            }
+            originalMedia = decoded
+        }
         transaction.updateMessage(id, update: { current in
-            return .update(vgStoreUpdate(current, text: text, entities: entities))
+            return .update(vgStoreUpdate(current, text: text, entities: entities, media: originalMedia))
         })
         originals.removeValue(forKey: key)
         UserDefaults.standard.set(originals, forKey: vgLocalEditOriginalsKey)

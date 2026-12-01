@@ -354,7 +354,12 @@ public final class AvatarVideoNode: ASDisplayNode {
         self.videoItemLayer?.isVisibleForAnimations = isVisible
     }
     
-    public func updateLayout(size: CGSize, cornerRadius: CGFloat, transition: ContainedViewLayoutTransition) {
+    public func updateLayout(size: CGSize, cornerRadius cornerRadiusIn: CGFloat, transition: ContainedViewLayoutTransition) {
+        // MARK: VGram — with square avatars on, a round video avatar gets the same rounded square as the photo
+        var cornerRadius = cornerRadiusIn
+        if UserDefaults.standard.bool(forKey: "vadogram.squareAvatars"), size.width > 0.0, abs(cornerRadiusIn - size.width / 2.0) < 1.0 {
+            cornerRadius = floor(size.width * 0.25)
+        }
         self.validLayout = (size, cornerRadius)
         self.layer.cornerRadius = cornerRadius
         

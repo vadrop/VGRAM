@@ -4609,6 +4609,26 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
         }
         let isGlassBubble = strongSelf.backgroundNode.setGlass(tint: glassBubbleTint, isDark: item.presentationData.theme.theme.overallDarkAppearance, style: glassBubbleStyle)
         strongSelf.backgroundWallpaperNode.hidesContentForGlass = isGlassBubble
+        // MARK: VGram — bubble gradient and glow (Appearance → Bubbles), in the theme accent or a palette colour
+        let vgBubbleGradient = UserDefaults.standard.bool(forKey: "vadogram.bubbleGradient")
+        let vgBubbleGlow = UserDefaults.standard.bool(forKey: "vadogram.bubbleGlow")
+        let vgBubbleOutline = UserDefaults.standard.bool(forKey: "vadogram.bubbleOutline")
+        var vgBubbleAccent: UIColor?
+        var vgHasBubble = true
+        if case .none = backgroundType {
+            vgHasBubble = false
+        }
+        if (vgBubbleGradient || vgBubbleGlow || vgBubbleOutline) && vgHasBubble {
+            vgBubbleAccent = vgBubbleAccentColor(theme: item.presentationData.theme.theme)
+        }
+        strongSelf.backgroundNode.vgSetAccent(color: vgBubbleAccent, gradient: vgBubbleGradient, glow: vgBubbleGlow, outline: vgBubbleOutline)
+        // MARK: VGram — bubble opacity (Appearance → Bubble shape); the text and media stay solid
+        let vgBubbleOpacityValue = UserDefaults.standard.integer(forKey: "vadogram.bubbleOpacity")
+        let vgBubbleAlpha: CGFloat = (vgBubbleOpacityValue > 0 && vgBubbleOpacityValue < 100) ? CGFloat(vgBubbleOpacityValue) / 100.0 : 1.0
+        if strongSelf.backgroundNode.alpha != vgBubbleAlpha {
+            strongSelf.backgroundNode.alpha = vgBubbleAlpha
+            strongSelf.backgroundWallpaperNode.alpha = vgBubbleAlpha
+        }
         
         strongSelf.backgroundType = backgroundType
         
@@ -9540,4 +9560,13 @@ private func vgGlassBubbleReadableTintAlpha(tint: UIColor, textColor: UIColor, i
         alpha = min(1.0, alpha + 0.05)
     }
     return 1.0
+}
+
+// MARK: VGram — colour for the bubble gradient and glow: the theme accent, or a hex colour picked in Appearance
+private func vgBubbleAccentColor(theme: PresentationTheme) -> UIColor {
+    let value = UserDefaults.standard.string(forKey: "vadogram.bubbleAccentColor") ?? "theme"
+    if value.count == 6, let rgb = UInt32(value, radix: 16) {
+        return UIColor(rgb: rgb)
+    }
+    return theme.list.itemAccentColor
 }

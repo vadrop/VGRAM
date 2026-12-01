@@ -12,46 +12,48 @@ func vadoGramHubController(context: AccountContext) -> ViewController {
     return vadoGramListController(context: context, title: { _ in
         return "VGram"
     }, sections: { locale in
+        // MARK: VGram — laid out like AorusGram's menu: the wordmark on top, a search button at the top right,
+        // a few large groups, each row with a bold title, a grey line saying what is inside, and a plain white icon.
+        let row: (String, String, String) -> VadoGramListRow = { id, icon, titleKey in
+            return .richLink(id: id, icon: icon, title: i18n(titleKey, locale), subtitle: i18n("VGram.Hub.Sub." + id, locale))
+        }
         return [
-            // MARK: VGram — laid out like BananaGram's Extras: search, Sections, Interface; black and white icons
             VadoGramListSection([
-                .iconLink(id: "search", icon: "magnifyingglass", title: i18n("VGram.P.SearchRow", locale), label: "")
+                .logo
             ]),
             VadoGramListSection([
-                .header(i18n("VGram.Hub.Sections", locale)),
-                .iconLink(id: "ninja", icon: "bookmark.fill", title: i18n("VGram.P.Ninja", locale), label: ""),
-                .iconLink(id: "ghost", icon: "moon.circle.fill", title: i18n("VGram.P.Ghost", locale), label: ""),
-                .iconLink(id: "privacy", icon: "hand.raised.fill", title: i18n("VGram.P.Privacy", locale), label: ""),
-                .iconLink(id: "security", icon: "checkmark.shield.fill", title: i18n("VGram.P.Security", locale), label: ""),
-                .iconLink(id: "messages", icon: "bubble.left.and.bubble.right.fill", title: i18n("VGram.P.Messages", locale), label: ""),
-                .iconLink(id: "calls", icon: "mic.fill", title: i18n("VGram.P.Calls", locale), label: ""),
-                .iconLink(id: "profile", icon: "person.crop.circle.fill", title: i18n("VGram.P.Profile", locale), label: ""),
-                .iconLink(id: "network", icon: "globe", title: i18n("VGram.P.Network", locale), label: "")
+                row("ghost", "moon", "VGram.P.Ghost"),
+                row("privacy", "hand.raised", "VGram.P.Privacy"),
+                row("security", "lock.shield", "VGram.P.Security"),
+                row("ninja", "clock.arrow.circlepath", "VGram.P.Ninja")
             ]),
             VadoGramListSection([
-                .header(i18n("VGram.Hub.Look", locale)),
-                .iconLink(id: "chatList", icon: "folder.fill", title: i18n("VGram.P.ChatList", locale), label: ""),
-                .iconLink(id: "tabBar", icon: "list.bullet.rectangle.fill", title: i18n("VGram.P.TabBar", locale), label: ""),
-                .iconLink(id: "appearance", icon: "paintbrush.pointed.fill", title: i18n("VGram.P.Appearance", locale), label: ""),
-                .footer(i18n("VGram.Hub.Footer", locale))
+                row("messages", "bubble.left.and.bubble.right", "VGram.P.Messages"),
+                row("calls", "phone", "VGram.P.Calls"),
+                row("profile", "person.crop.circle", "VGram.P.Profile"),
+                row("network", "globe", "VGram.P.Network")
             ]),
             VadoGramListSection([
-                .header("VGram"),
-                .iconLink(id: "ai", icon: "sparkles", title: i18n("VGram.P.AI", locale), label: ""),
-                .iconLink(id: "backup", icon: "arrow.up.arrow.down", title: i18n("VGram.P.Backup", locale), label: "")
+                row("chatList", "list.bullet.rectangle", "VGram.P.ChatList"),
+                row("tabBar", "square.bottomhalf.filled", "VGram.P.TabBar"),
+                row("appearance", "paintbrush", "VGram.P.Appearance")
+            ]),
+            VadoGramListSection([
+                row("ai", "sparkles", "VGram.P.AI"),
+                row("backup", "arrow.up.arrow.down", "VGram.P.Backup")
             ]),
             VadoGramListSection([
                 .header("ViPN"),
-                .iconLink(id: "vipnConnect", icon: "bolt.horizontal", title: i18n("VadoGram.ViPN.Connect", locale), label: ""),
-                .iconLink(id: "vipnTrial", icon: "gift", title: i18n("VadoGram.ViPN.Trial", locale), label: ""),
-                .iconLink(id: "vipnChannel", icon: "megaphone", title: i18n("VadoGram.ViPN.Channel", locale), label: ""),
+                .richLink(id: "vipnConnect", icon: "bolt", title: i18n("VadoGram.ViPN.Connect", locale), subtitle: i18n("VGram.Hub.Sub.vipnConnect", locale)),
+                .richLink(id: "vipnTrial", icon: "gift", title: i18n("VadoGram.ViPN.Trial", locale), subtitle: i18n("VGram.Hub.Sub.vipnTrial", locale)),
+                .richLink(id: "vipnChannel", icon: "megaphone", title: i18n("VadoGram.ViPN.Channel", locale), subtitle: i18n("VGram.Hub.Sub.vipnChannel", locale)),
                 .footer(i18n("VadoGram.ViPN.Notice", locale))
             ]),
             VadoGramListSection([
                 .header(i18n("VadoGram.Hub.Links", locale)),
-                .iconLink(id: "channel", icon: "megaphone", title: i18n("VadoGram.Hub.Channel", locale), label: "@VGRAM_iOS"),
-                .iconLink(id: "chat", icon: "bubble.left.and.bubble.right", title: i18n("VadoGram.Hub.Chat", locale), label: ""),
-                .iconLink(id: "contact", icon: "paperplane", title: i18n("VadoGram.ContactDeveloper", locale), label: "@vadr0p"),
+                .richLink(id: "channel", icon: "megaphone", title: i18n("VadoGram.Hub.Channel", locale), subtitle: "@VGRAM_iOS"),
+                .richLink(id: "chat", icon: "bubble.left", title: i18n("VadoGram.Hub.Chat", locale), subtitle: i18n("VGram.Hub.Sub.chat", locale)),
+                .richLink(id: "contact", icon: "paperplane", title: i18n("VadoGram.ContactDeveloper", locale), subtitle: "@vadr0p"),
                 .footer(i18n("VadoGram.About.Notice", locale))
             ])
         ]
@@ -99,5 +101,7 @@ func vadoGramHubController(context: AccountContext) -> ViewController {
             break
         }
     }, toggle: { _, _ in
+    }, search: { controller in
+        (controller?.navigationController as? NavigationController)?.pushViewController(sgSettingsPageController(context: context, page: .search))
     })
 }

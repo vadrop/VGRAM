@@ -431,6 +431,11 @@ public class ChatMessageTextBubbleContentNode: ChatMessageBubbleContentNode {
                 if incoming && item.associatedData.isSuspiciousPeer, let entities = messageEntities {
                     messageEntities = entities.filter(\.isShownFromSuspiciousPeer)
                 }
+                // MARK: VGram — hide the "foreign agent" disclaimer paragraph (off by default)
+                if UserDefaults.standard.bool(forKey: "vadogram.hideForeignAgentLabel"), let stripped = vgStripForeignAgentLabel(text: rawText, entities: messageEntities) {
+                    rawText = stripped.text
+                    messageEntities = stripped.entities
+                }
                 
                 var formattedDateUpdatePeriod: Int32?
                 if let messageEntities {
@@ -1855,4 +1860,62 @@ extension ChatMessageTextBubbleContentNode: ChatMessageQuoteSourceContentNode {
         }
         return EngineMessageReplyQuote(text: trimmedText.string, offset: textSelection.offset, entities: trimmedText.entities, media: nil)
     }
+}
+
+// MARK: VGram — finds the Russian "foreign agent" disclaimer line and cuts it out, moving entity ranges to match.
+private let vgForeignAgentRegex: NSRegularExpression? = try? NSRegularExpression(pattern: "(ДАННОЕ\\s+СООБЩЕНИЕ|НАСТОЯЩИЙ\\s+МАТЕРИАЛ|ДАННЫЙ\\s+МАТЕРИАЛ)[^\\n]{0,600}?ИНОСТРАНН[^\\n]*", options: [.caseInsensitive])
+
+private func vgStripForeignAgentLabel(text: String, entities: [MessageTextEntity]?) -> (text: String, entities: [MessageTextEntity]?)? {
+    guard let regex = vgForeignAgentRegex else {
+        return nil
+    }
+    let nsText = text as NSString
+    let matches = regex.matches(in: text, options: [], range: NSRange(location: 0, length: nsText.length))
+    if matches.isEmpty {
+        return nil
+    }
+    var removed: [NSRange] = []
+    for match in matches {
+        var range = match.range
+        // Take the line break around it too, so no empty line is left behind.
+        while range.location + range.length < nsText.length, let scalar = UnicodeScalar(nsText.character(at: range.location + range.length)), CharacterSet.whitespacesAndNewlines.contains(scalar) {
+            range.length += 1
+        }
+        while range.location > 0, let scalar = UnicodeScalar(nsText.character(at: range.location - 1)), CharacterSet.whitespacesAndNewlines.contains(scalar) {
+            range.location -= 1
+            range.length += 1
+        }
+        removed.append(range)
+    }
+    let result = NSMutableString(string: nsText)
+    for range in removed.reversed() {
+        result.deleteCharacters(in: range)
+    }
+    let resultText = (result as String).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? text : (result as String)
+    if resultText == text {
+        return nil
+    }
+    func map(_ position: Int) -> Int {
+        var shift = 0
+        for range in removed {
+            if position >= range.location + range.length {
+                shift += range.length
+            } else if position > range.location {
+                shift += position - range.location
+            }
+        }
+        return position - shift
+    }
+    let mappedEntities: [MessageTextEntity]? = entities.map { list in
+        var result: [MessageTextEntity] = []
+        for entity in list {
+            let lower = map(entity.range.lowerBound)
+            let upper = map(entity.range.upperBound)
+            if upper > lower {
+                result.append(MessageTextEntity(range: lower ..< upper, type: entity.type))
+            }
+        }
+        return result
+    }
+    return (resultText, mappedEntities)
 }

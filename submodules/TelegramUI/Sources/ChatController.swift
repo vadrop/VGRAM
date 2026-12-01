@@ -2382,6 +2382,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                             })
                         }
                         
+                        vgHapticTap(.reaction) // MARK: VGram
                         let _ = updateMessageReactionsInteractively(account: strongSelf.context.account, messageIds: [message.id], reactions: mappedUpdatedReactions, isLarge: false, storeAsRecentlyUsed: false).startStandalone()
                     }
                 }
@@ -9348,7 +9349,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         
     func transformEnqueueMessages(_ messages: [EnqueueMessage], silentPosting silentPostingIn: Bool, scheduleTime scheduleTimeIn: Int32? = nil, repeatPeriod: Int32? = nil, postpone: Bool = false) -> [EnqueueMessage] {
         // MARK: VGram — in ghost mode messages go out without a sound for the recipient (from BananaGram)
-        let silentPosting = silentPostingIn || (UserDefaults.standard.bool(forKey: "vadogram.ghostSilentSend") && SGSimpleSettings.shared.ghostOnlineStatus)
+        let silentPosting = silentPostingIn || (UserDefaults.standard.bool(forKey: "vadogram.ghostSilentSend") && SGSimpleSettings.shared.ghostOnlineStatus) || UserDefaults.standard.bool(forKey: "vadogram.alwaysSilentSend") // MARK: VGram — always silent (option)
         // MARK: VGram — in ghost mode a message goes out as a scheduled one about 12 seconds later, so sending it
         // never shows you online (from AyuGram by mapix and BananaGram). Not in secret chats or the scheduled list.
         var scheduleTime = scheduleTimeIn
@@ -9481,6 +9482,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
     }
     
     func sendMessages(_ messages: [EnqueueMessage], media: Bool = false, postpone: Bool = false, commit: Bool = false, presentSchedulePickerInOverlay: Bool = false) {
+        vgHapticTap(.send) // MARK: VGram
         if case let .customChatContents(customChatContents) = self.subject {
             customChatContents.enqueueMessages(messages: messages)
             return

@@ -2,6 +2,7 @@
 import Foundation
 import UIKit
 import SwiftSignalKit
+import CoreMotion
 
 public enum BananaSnowSettings {
     public static let didChangeNotification = Notification.Name("BananaSnowSettings.didChange")
@@ -28,39 +29,57 @@ public enum BananaSnowSettings {
 /// the snow fill the view at once whenever it (re)starts. The look follows Telegram Desktop's
 /// `Ui::Snowflakes`: round dots and six-armed flakes.
 public final class BananaSnowView: UIView {
+    // MARK: VGram — the BananaGram snow, grown into seasonal effects: snow, sakura, summer fluff and
+    // fireflies, autumn leaves, or the current season. Kind, amount, size, speed, colour and where it
+    // shows are read from UserDefaults ("vadogram.particles*") and re-read on BananaSnowSettings.didChange.
     private struct Flake {
         let layer: CALayer
-        let isSnowflake: Bool
         let deathTime: Double
     }
 
-    private struct Sprites {
-        let dot: CGImage?
-        let snowflake: CGImage?
+    private struct Sprite {
+        let image: CGImage?
+        let minSide: CGFloat
+        let maxSide: CGFloat
+        let spins: Bool
+        let blinks: Bool
+        let weight: Double
+    }
+
+    private struct Config: Equatable {
+        var kind: String
+        var density: Double
+        var size: CGFloat
+        var speed: Double
+        var color: String
     }
 
     private static let tickInterval: Double = 0.2
     /// Flakes born per second per point of width: about 50 in the air on a phone.
     private static let birthRatePerPoint: Double = 1.0 / 140.0
-    /// After a longer pause between ticks (a stalled main thread) the snow is laid out anew instead of
-    /// being caught up birth by birth.
     private static let maxTickGap: Double = 2.0
     private static let keyframeInterval: Double = 0.5
-    private static let snowflakeShare: Double = 0.4
     private static let minSpeed: Double = 28.0
     private static let maxSpeed: Double = 72.0
-    private static let maxSide: CGFloat = 14.0
+
+    /// Where this view lives: "chatList" or "chat". Each place can be turned off on its own.
+    public var vgPlace: String = "chatList" {
+        didSet {
+            self.updateIsRunning()
+        }
+    }
 
     private var isDark = false
     private var isInBackground = false
-    private var sprites: Sprites?
+    private var sprites: [Sprite]?
+    private var config: Config = BananaSnowView.readConfig()
     private var flakes: [Flake] = []
-    /// The size the paths of the flakes in the air were laid out for.
     private var flakesSize = CGSize()
     private var timer: SwiftSignalKit.Timer?
     private var lastTickTime: Double = 0.0
     private var pendingBirths: Double = 0.0
     private var observers: [NSObjectProtocol] = []
+    private var motionManager: CMMotionManager?
 
     override public init(frame: CGRect) {
         super.init(frame: frame)
@@ -72,19 +91,36 @@ public final class BananaSnowView: UIView {
 
         let notificationCenter = NotificationCenter.default
         self.observers.append(notificationCenter.addObserver(forName: BananaSnowSettings.didChangeNotification, object: nil, queue: .main, using: { [weak self] _ in
-            self?.updateIsRunning()
+            guard let self else {
+                return
+            }
+            let config = BananaSnowView.readConfig()
+            if config != self.config {
+                self.config = config
+                self.sprites = nil
+                if self.timer != nil {
+                    self.refill()
+                }
+            }
+            self.updateIsRunning()
         }))
-        // Core Animation drops running animations when the app leaves the foreground, so the snow stops
-        // there and is laid out again on return.
         self.observers.append(notificationCenter.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main, using: { [weak self] _ in
             self?.isInBackground = true
             self?.updateIsRunning()
         }))
         self.observers.append(notificationCenter.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main, using: { [weak self] _ in
-            self?.isInBackground = false
-            self?.updateIsRunning()
+            guard let self else {
+                return
+            }
+            self.isInBackground = false
+            // The season may have turned while the app was away.
+            let config = BananaSnowView.readConfig()
+            if config != self.config {
+                self.config = config
+                self.sprites = nil
+            }
+            self.updateIsRunning()
         }))
-        // Apple HIG: decorative motion stops when Reduce Motion is on, and comes back when it is turned off.
         self.observers.append(notificationCenter.addObserver(forName: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil, queue: .main, using: { [weak self] _ in
             self?.updateIsRunning()
         }))
@@ -99,46 +135,94 @@ public final class BananaSnowView: UIView {
             NotificationCenter.default.removeObserver(observer)
         }
         self.timer?.invalidate()
+        self.motionManager?.stopDeviceMotionUpdates()
     }
 
-    /// White flakes over dark content, soft blue ones over light content.
     public func update(isDark: Bool) {
         if self.isDark == isDark {
             return
         }
         self.isDark = isDark
         self.sprites = nil
-
-        if self.flakes.isEmpty {
-            return
+        if !self.flakes.isEmpty {
+            self.refill()
         }
-        let sprites = self.currentSprites()
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        for flake in self.flakes {
-            flake.layer.contents = flake.isSnowflake ? sprites.snowflake : sprites.dot
-        }
-        CATransaction.commit()
     }
 
     override public func didMoveToWindow() {
         super.didMoveToWindow()
-
         self.updateIsRunning()
     }
 
     override public func layoutSubviews() {
         super.layoutSubviews()
-
         self.updateIsRunning()
     }
 
+    private static func readConfig() -> Config {
+        let defaults = UserDefaults.standard
+        var kind = defaults.string(forKey: "vadogram.particlesKind") ?? "snow"
+        if kind == "auto" {
+            let month = Calendar.current.component(.month, from: Date())
+            switch month {
+            case 3, 4, 5:
+                kind = "sakura"
+            case 6, 7, 8:
+                kind = "summer"
+            case 9, 10, 11:
+                kind = "leaves"
+            default:
+                kind = "snow"
+            }
+        }
+        func number(_ key: String, _ fallback: Double) -> Double {
+            let value = defaults.double(forKey: key)
+            return value > 0.0 ? value : fallback
+        }
+        return Config(
+            kind: kind,
+            density: number("vadogram.particlesDensity", 1.0),
+            size: CGFloat(number("vadogram.particlesSize", 1.0)),
+            speed: number("vadogram.particlesSpeed", 1.0),
+            color: defaults.string(forKey: "vadogram.particlesColor") ?? "mono"
+        )
+    }
+
+    private var isPlaceEnabled: Bool {
+        return (UserDefaults.standard.object(forKey: self.vgPlace == "chat" ? "vadogram.particlesChats" : "vadogram.particlesChatList") as? Bool) ?? true
+    }
+
     private var birthRate: Double {
-        return Double(self.bounds.width) * BananaSnowView.birthRatePerPoint
+        var kindFactor = 1.0
+        switch self.config.kind {
+        case "leaves":
+            kindFactor = 0.45
+        case "sakura":
+            kindFactor = 0.7
+        case "summer":
+            kindFactor = 0.6
+        default:
+            kindFactor = 1.0
+        }
+        return Double(self.bounds.width) * BananaSnowView.birthRatePerPoint * self.config.density * kindFactor
+    }
+
+    private var kindSpeed: Double {
+        switch self.config.kind {
+        case "summer":
+            return 0.45
+        case "sakura":
+            return 0.75
+        case "leaves":
+            return 0.9
+        default:
+            return 1.0
+        }
     }
 
     private func updateIsRunning() {
-        let shouldRun = self.window != nil && !self.isInBackground && !self.bounds.isEmpty && BananaSnowSettings.enabled && !UIAccessibility.isReduceMotionEnabled
+        let shouldRun = self.window != nil && !self.isInBackground && !self.bounds.isEmpty && BananaSnowSettings.enabled && self.isPlaceEnabled && !UIAccessibility.isReduceMotionEnabled
+        self.updateTilt(isRunning: shouldRun)
         if shouldRun {
             if self.timer == nil {
                 let timer = SwiftSignalKit.Timer(timeout: BananaSnowView.tickInterval, repeat: true, completion: { [weak self] in
@@ -148,13 +232,43 @@ public final class BananaSnowView: UIView {
                 timer.start()
                 self.refill()
             } else if self.flakesSize != self.bounds.size {
-                // The flakes in the air follow paths laid out for the old size (rotation, iPad split view).
                 self.refill()
             }
         } else if let timer = self.timer {
             timer.invalidate()
             self.timer = nil
             self.removeFlakes(where: { _ in true })
+        }
+    }
+
+    /// MARK: VGram — with "Effects follow the tilt" on, the whole layer of particles shifts a little as the phone tilts.
+    private func updateTilt(isRunning: Bool) {
+        let enabled = isRunning && UserDefaults.standard.bool(forKey: "vadogram.particlesTilt")
+        if enabled {
+            if self.motionManager == nil {
+                let manager = CMMotionManager()
+                guard manager.isDeviceMotionAvailable else {
+                    return
+                }
+                manager.deviceMotionUpdateInterval = 1.0 / 30.0
+                manager.startDeviceMotionUpdates(to: OperationQueue.main, withHandler: { [weak self] motion, _ in
+                    guard let self, let motion else {
+                        return
+                    }
+                    let maxShift: CGFloat = 28.0
+                    let x = max(-maxShift, min(maxShift, CGFloat(motion.gravity.x) * maxShift * 1.6))
+                    let y = max(-maxShift, min(maxShift, CGFloat(motion.gravity.y + 0.6) * maxShift))
+                    CATransaction.begin()
+                    CATransaction.setDisableActions(true)
+                    self.layer.sublayerTransform = CATransform3DMakeTranslation(x, y, 0.0)
+                    CATransaction.commit()
+                })
+                self.motionManager = manager
+            }
+        } else if let manager = self.motionManager {
+            manager.stopDeviceMotionUpdates()
+            self.motionManager = nil
+            self.layer.sublayerTransform = CATransform3DIdentity
         }
     }
 
@@ -177,13 +291,11 @@ public final class BananaSnowView: UIView {
         CATransaction.setDisableActions(true)
         while self.pendingBirths >= 1.0 {
             self.pendingBirths -= 1.0
-            // Births are spread over the elapsed interval so that flakes don't fall in step.
             self.addFlake(now: now, age: Double.random(in: 0.0 ... max(0.0, elapsed)))
         }
         CATransaction.commit()
     }
 
-    /// Replaces the flakes with the ones that would be in the air had it been snowing all along.
     private func refill() {
         let now = CACurrentMediaTime()
         self.removeFlakes(where: { _ in true })
@@ -191,9 +303,10 @@ public final class BananaSnowView: UIView {
         self.lastTickTime = now
         self.pendingBirths = 0.0
 
-        // The slowest of the biggest flakes stays in the air the longest.
-        let longestFall = (Double(self.bounds.height) + 2.0 * Double(BananaSnowView.maxSide)) / BananaSnowView.minSpeed + BananaSnowView.tickInterval
-        let count = Int(self.birthRate * longestFall)
+        let maxSide = 26.0 * Double(self.config.size)
+        let slowest = BananaSnowView.minSpeed * self.kindSpeed * self.config.speed
+        let longestFall = (Double(self.bounds.height) + 2.0 * maxSide) / max(1.0, slowest) + BananaSnowView.tickInterval
+        let count = min(400, Int(self.birthRate * longestFall))
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -203,16 +316,32 @@ public final class BananaSnowView: UIView {
         CATransaction.commit()
     }
 
-    /// Adds a flake born `age` seconds ago, or nothing if it would already have left the view.
+    private func pickSprite(_ sprites: [Sprite]) -> Sprite? {
+        let total = sprites.reduce(0.0, { $0 + $1.weight })
+        if total <= 0.0 {
+            return sprites.first
+        }
+        var value = Double.random(in: 0.0 ..< total)
+        for sprite in sprites {
+            if value < sprite.weight {
+                return sprite
+            }
+            value -= sprite.weight
+        }
+        return sprites.last
+    }
+
     private func addFlake(now: Double, age: Double) {
         let size = self.bounds.size
+        let sprites = self.currentSprites()
+        guard let sprite = self.pickSprite(sprites) else {
+            return
+        }
         // Nearer flakes are bigger, faster and brighter.
         let depth = Double.random(in: 0.0 ... 1.0)
-        let isSnowflake = Double.random(in: 0.0 ..< 1.0) < BananaSnowView.snowflakeShare
-        let side: CGFloat = isSnowflake ? (8.0 + 6.0 * CGFloat(depth)) : (2.5 + 4.0 * CGFloat(depth))
-        let speed = BananaSnowView.minSpeed + (BananaSnowView.maxSpeed - BananaSnowView.minSpeed) * depth
+        let side: CGFloat = (sprite.minSide + (sprite.maxSide - sprite.minSide) * CGFloat(depth)) * self.config.size
+        let speed = (BananaSnowView.minSpeed + (BananaSnowView.maxSpeed - BananaSnowView.minSpeed) * depth) * self.kindSpeed * self.config.speed
 
-        // A flake born up to a tick ago is still above the top edge, so new flakes never pop into view.
         let startY = -Double(side) - speed * BananaSnowView.tickInterval
         let fallDistance = Double(size.height + side) - startY
         let duration = fallDistance / speed
@@ -220,10 +349,11 @@ public final class BananaSnowView: UIView {
             return
         }
 
-        // Centring the slanted path on the view keeps most of the fall on screen whichever way it slants.
-        let drift = Double.random(in: -0.18 ... 0.18) * fallDistance
+        let driftShare = self.config.kind == "leaves" ? 0.3 : 0.18
+        let drift = Double.random(in: -driftShare ... driftShare) * fallDistance
         let startX = Double.random(in: 0.0 ... Double(size.width)) - drift / 2.0
-        let swayAmplitude = (isSnowflake ? 5.0 : 3.0) + 8.0 * Double.random(in: 0.0 ... 1.0)
+        let swayScale = (self.config.kind == "leaves" || self.config.kind == "sakura") ? 2.2 : 1.0
+        let swayAmplitude = ((sprite.spins ? 5.0 : 3.0) + 8.0 * Double.random(in: 0.0 ... 1.0)) * swayScale
         let swayPeriod = Double.random(in: 3.0 ... 6.0)
         let swayPhase = Double.random(in: 0.0 ..< 2.0 * Double.pi)
 
@@ -240,18 +370,16 @@ public final class BananaSnowView: UIView {
             points.append(NSValue(cgPoint: endPoint))
         }
 
-        let sprites = self.currentSprites()
         let flakeLayer = CALayer()
-        flakeLayer.contents = isSnowflake ? sprites.snowflake : sprites.dot
+        flakeLayer.contents = sprite.image
+        flakeLayer.contentsGravity = .resizeAspect
         flakeLayer.bounds = CGRect(origin: CGPoint(), size: CGSize(width: side, height: side))
-        // The model position is below the bottom edge, where the flake stays if its animation is cut short.
         flakeLayer.position = endPoint
         flakeLayer.opacity = Float(0.45 + 0.55 * depth)
 
         self.layer.addSublayer(flakeLayer)
         let beginTime = flakeLayer.convertTime(now, from: nil) - age
 
-        // Catmull-Rom through the samples keeps the sway smooth and the fall itself linear.
         let fall = CAKeyframeAnimation(keyPath: "position")
         fall.values = points
         fall.calculationMode = .cubic
@@ -260,7 +388,7 @@ public final class BananaSnowView: UIView {
         BananaSnowView.limitFrameRate(fall)
         flakeLayer.add(fall, forKey: "fall")
 
-        if isSnowflake {
+        if sprite.spins {
             let startAngle = Double.random(in: 0.0 ..< 2.0 * Double.pi)
             let spin = CABasicAnimation(keyPath: "transform.rotation.z")
             spin.fromValue = startAngle as NSNumber
@@ -270,8 +398,19 @@ public final class BananaSnowView: UIView {
             BananaSnowView.limitFrameRate(spin)
             flakeLayer.add(spin, forKey: "spin")
         }
+        if sprite.blinks {
+            let blink = CABasicAnimation(keyPath: "opacity")
+            blink.fromValue = 0.15 as NSNumber
+            blink.toValue = 1.0 as NSNumber
+            blink.duration = Double.random(in: 0.8 ... 1.8)
+            blink.autoreverses = true
+            blink.repeatCount = Float.infinity
+            blink.beginTime = beginTime + Double.random(in: 0.0 ... 1.5)
+            BananaSnowView.limitFrameRate(blink)
+            flakeLayer.add(blink, forKey: "blink")
+        }
 
-        self.flakes.append(Flake(layer: flakeLayer, isSnowflake: isSnowflake, deathTime: now - age + duration))
+        self.flakes.append(Flake(layer: flakeLayer, deathTime: now - age + duration))
     }
 
     private func removeFlakes(where predicate: (Flake) -> Bool) {
@@ -291,17 +430,65 @@ public final class BananaSnowView: UIView {
         CATransaction.commit()
     }
 
-    private func currentSprites() -> Sprites {
+    /// "mono": white on dark, grey on light. "natural": the season's own colours. A hex: everything in that colour.
+    private func color(natural: UIColor, lightNatural: UIColor? = nil) -> UIColor {
+        switch self.config.color {
+        case "natural":
+            return self.isDark ? natural : (lightNatural ?? natural)
+        case "mono", "":
+            return self.isDark ? .white : UIColor(white: 0.55, alpha: 1.0)
+        default:
+            if self.config.color.count == 6, let value = UInt32(self.config.color, radix: 16) {
+                return UIColor(red: CGFloat((value >> 16) & 0xff) / 255.0, green: CGFloat((value >> 8) & 0xff) / 255.0, blue: CGFloat(value & 0xff) / 255.0, alpha: 1.0)
+            }
+            return self.isDark ? .white : UIColor(white: 0.55, alpha: 1.0)
+        }
+    }
+
+    private static func rgb(_ value: UInt32) -> UIColor {
+        return UIColor(red: CGFloat((value >> 16) & 0xff) / 255.0, green: CGFloat((value >> 8) & 0xff) / 255.0, blue: CGFloat(value & 0xff) / 255.0, alpha: 1.0)
+    }
+
+    private func currentSprites() -> [Sprite] {
         if let sprites = self.sprites {
             return sprites
         }
-        let color: UIColor = self.isDark ? .white : UIColor(red: 0.56, green: 0.71, blue: 0.9, alpha: 1.0)
-        let sprites = Sprites(dot: BananaSnowView.makeDot(color: color), snowflake: BananaSnowView.makeSnowflake(color: color))
+        let sprites: [Sprite]
+        switch self.config.kind {
+        case "sakura":
+            let petal = self.color(natural: BananaSnowView.rgb(0xffc4d6), lightNatural: BananaSnowView.rgb(0xf4a6bf))
+            let blossom = self.color(natural: BananaSnowView.rgb(0xffb3c9), lightNatural: BananaSnowView.rgb(0xee94b2))
+            sprites = [
+                Sprite(image: BananaSnowView.makePetal(color: petal), minSide: 7.0, maxSide: 13.0, spins: true, blinks: false, weight: 3.0),
+                Sprite(image: BananaSnowView.makeBlossom(color: blossom), minSide: 10.0, maxSide: 18.0, spins: true, blinks: false, weight: 1.0)
+            ]
+        case "leaves":
+            let colors: [UIColor] = [
+                self.color(natural: BananaSnowView.rgb(0xe8772e)),
+                self.color(natural: BananaSnowView.rgb(0xc9442c)),
+                self.color(natural: BananaSnowView.rgb(0xe2b12f))
+            ]
+            sprites = colors.map { color in
+                return Sprite(image: BananaSnowView.makeLeaf(color: color), minSide: 12.0, maxSide: 24.0, spins: true, blinks: false, weight: 1.0)
+            }
+        case "summer":
+            let fluff = self.color(natural: .white, lightNatural: UIColor(white: 0.6, alpha: 1.0))
+            let firefly = self.color(natural: BananaSnowView.rgb(0xf3ee8a), lightNatural: BananaSnowView.rgb(0xd8b928))
+            sprites = [
+                Sprite(image: BananaSnowView.makeFluff(color: fluff), minSide: 10.0, maxSide: 18.0, spins: true, blinks: false, weight: 2.0),
+                Sprite(image: BananaSnowView.makeGlow(color: firefly), minSide: 6.0, maxSide: 12.0, spins: false, blinks: true, weight: 1.0)
+            ]
+        default:
+            let snow = self.color(natural: .white, lightNatural: UIColor(red: 0.56, green: 0.71, blue: 0.9, alpha: 1.0))
+            sprites = [
+                Sprite(image: BananaSnowView.makeDot(color: snow), minSide: 2.5, maxSide: 6.5, spins: false, blinks: false, weight: 0.6),
+                Sprite(image: BananaSnowView.makeSnowflake(color: snow), minSide: 8.0, maxSide: 14.0, spins: true, blinks: false, weight: 0.4)
+            ]
+        }
         self.sprites = sprites
         return sprites
     }
 
-    /// Slow snow doesn't need 120 Hz: the cap lets a ProMotion screen drop to 60 Hz while nothing else moves.
     private static func limitFrameRate(_ animation: CAAnimation) {
         if #available(iOS 15.0, *) {
             animation.preferredFrameRateRange = CAFrameRateRange(minimum: 30.0, maximum: 60.0, preferred: 60.0)
@@ -313,6 +500,97 @@ public final class BananaSnowView: UIView {
         return UIGraphicsImageRenderer(size: size).image { context in
             color.setFill()
             context.cgContext.fillEllipse(in: CGRect(origin: CGPoint(), size: size))
+        }.cgImage
+    }
+
+    /// A sakura petal: a rounded drop with a small notch at its tip.
+    private static func makePetal(color: UIColor) -> CGImage? {
+        let size = CGSize(width: 24.0, height: 24.0)
+        return UIGraphicsImageRenderer(size: size).image { context in
+            let cg = context.cgContext
+            let path = UIBezierPath()
+            path.move(to: CGPoint(x: 12.0, y: 23.0))
+            path.addCurve(to: CGPoint(x: 9.5, y: 2.0), controlPoint1: CGPoint(x: 2.0, y: 17.0), controlPoint2: CGPoint(x: 3.0, y: 4.0))
+            path.addLine(to: CGPoint(x: 12.0, y: 5.0))
+            path.addLine(to: CGPoint(x: 14.5, y: 2.0))
+            path.addCurve(to: CGPoint(x: 12.0, y: 23.0), controlPoint1: CGPoint(x: 21.0, y: 4.0), controlPoint2: CGPoint(x: 22.0, y: 17.0))
+            path.close()
+            color.setFill()
+            path.fill()
+            cg.setFillColor(UIColor(white: 1.0, alpha: 0.25).cgColor)
+            cg.fillEllipse(in: CGRect(x: 9.0, y: 12.0, width: 6.0, height: 8.0))
+        }.cgImage
+    }
+
+    /// A five-petal blossom with a darker heart.
+    private static func makeBlossom(color: UIColor) -> CGImage? {
+        let size = CGSize(width: 32.0, height: 32.0)
+        return UIGraphicsImageRenderer(size: size).image { context in
+            let cg = context.cgContext
+            cg.translateBy(x: 16.0, y: 16.0)
+            color.setFill()
+            for _ in 0 ..< 5 {
+                cg.rotate(by: CGFloat.pi * 2.0 / 5.0)
+                cg.fillEllipse(in: CGRect(x: -5.0, y: -15.0, width: 10.0, height: 13.0))
+            }
+            cg.setFillColor(color.withAlphaComponent(0.55).cgColor)
+            cg.fillEllipse(in: CGRect(x: -3.5, y: -3.5, width: 7.0, height: 7.0))
+            cg.setFillColor(UIColor(white: 1.0, alpha: 0.6).cgColor)
+            cg.fillEllipse(in: CGRect(x: -1.5, y: -1.5, width: 3.0, height: 3.0))
+        }.cgImage
+    }
+
+    /// An autumn leaf: a pointed oval with a stem and a vein.
+    private static func makeLeaf(color: UIColor) -> CGImage? {
+        let size = CGSize(width: 32.0, height: 32.0)
+        return UIGraphicsImageRenderer(size: size).image { context in
+            let cg = context.cgContext
+            let path = UIBezierPath()
+            path.move(to: CGPoint(x: 4.0, y: 28.0))
+            path.addCurve(to: CGPoint(x: 29.0, y: 3.0), controlPoint1: CGPoint(x: 2.0, y: 12.0), controlPoint2: CGPoint(x: 14.0, y: 3.0))
+            path.addCurve(to: CGPoint(x: 4.0, y: 28.0), controlPoint1: CGPoint(x: 29.0, y: 18.0), controlPoint2: CGPoint(x: 20.0, y: 30.0))
+            path.close()
+            color.setFill()
+            path.fill()
+            cg.setStrokeColor(UIColor(white: 0.0, alpha: 0.28).cgColor)
+            cg.setLineWidth(1.2)
+            cg.setLineCap(.round)
+            cg.move(to: CGPoint(x: 1.0, y: 31.0))
+            cg.addLine(to: CGPoint(x: 24.0, y: 8.0))
+            cg.strokePath()
+        }.cgImage
+    }
+
+    /// A dandelion seed: a small body with thin rays and dots at their ends.
+    private static func makeFluff(color: UIColor) -> CGImage? {
+        let size = CGSize(width: 30.0, height: 30.0)
+        return UIGraphicsImageRenderer(size: size).image { context in
+            let cg = context.cgContext
+            cg.translateBy(x: 15.0, y: 15.0)
+            cg.setStrokeColor(color.withAlphaComponent(0.8).cgColor)
+            cg.setFillColor(color.cgColor)
+            cg.setLineWidth(0.8)
+            for i in 0 ..< 10 {
+                let angle = CGFloat(i) * CGFloat.pi * 2.0 / 10.0
+                let end = CGPoint(x: cos(angle) * 12.0, y: sin(angle) * 12.0)
+                cg.move(to: CGPoint())
+                cg.addLine(to: end)
+                cg.strokePath()
+                cg.fillEllipse(in: CGRect(x: end.x - 1.0, y: end.y - 1.0, width: 2.0, height: 2.0))
+            }
+            cg.fillEllipse(in: CGRect(x: -2.0, y: -2.0, width: 4.0, height: 4.0))
+        }.cgImage
+    }
+
+    /// A firefly: a soft glowing dot.
+    private static func makeGlow(color: UIColor) -> CGImage? {
+        let size = CGSize(width: 24.0, height: 24.0)
+        return UIGraphicsImageRenderer(size: size).image { context in
+            let cg = context.cgContext
+            let colors = [color.cgColor, color.withAlphaComponent(0.35).cgColor, color.withAlphaComponent(0.0).cgColor] as CFArray
+            if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0.0, 0.3, 1.0]) {
+                cg.drawRadialGradient(gradient, startCenter: CGPoint(x: 12.0, y: 12.0), startRadius: 0.0, endCenter: CGPoint(x: 12.0, y: 12.0), endRadius: 12.0, options: [])
+            }
         }.cgImage
     }
 

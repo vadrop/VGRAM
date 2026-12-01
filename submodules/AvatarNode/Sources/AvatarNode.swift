@@ -756,6 +756,7 @@ public final class AvatarNode: ASDisplayNode {
             }
         }
         private var vgCachedGlowColor: UIColor?
+        fileprivate var vgGlowThemeAccent: UIColor?
         /// The avatar picture when it is loaded straight into the image node (the chat list's path).
         private var vgGlowImage: UIImage? {
             didSet {
@@ -768,8 +769,17 @@ public final class AvatarNode: ASDisplayNode {
         fileprivate var vgGlowContentUpdated: (() -> Void)?
 
         fileprivate var vgGlowColor: UIColor {
-            // The photo's own colour, unless the user picked the profile colour for the glow.
-            let fromPhoto = (UserDefaults.standard.object(forKey: "vadogram.avatarGlowFromPhoto") as? Bool) ?? true
+            // The photo's own colour (default), the profile colour, or a colour the user picked.
+            let mode = UserDefaults.standard.string(forKey: "vadogram.avatarGlowColor") ?? ""
+            if mode.count == 6, let value = UInt32(mode, radix: 16) {
+                return UIColor(red: CGFloat((value >> 16) & 0xff) / 255.0, green: CGFloat((value >> 8) & 0xff) / 255.0, blue: CGFloat(value & 0xff) / 255.0, alpha: 1.0)
+            }
+            if mode == "theme" {
+                // The accent colour of the theme in use.
+                return self.vgGlowThemeAccent ?? self.theme?.list.itemAccentColor ?? .gray
+            }
+            let legacyFromPhoto = (UserDefaults.standard.object(forKey: "vadogram.avatarGlowFromPhoto") as? Bool) ?? true
+            let fromPhoto = mode == "photo" || (mode.isEmpty && legacyFromPhoto)
             if fromPhoto, self.vgGlowHasImage, let image = self.currentImage ?? self.vgGlowImage {
                 if let cached = self.vgCachedGlowColor {
                     return cached
@@ -1126,6 +1136,7 @@ public final class AvatarNode: ASDisplayNode {
                 clipStyle: clipStyle
             )
             self.vgGlowHasImage = smallProfileImage != nil
+            self.vgGlowThemeAccent = theme.list.itemAccentColor
             if UserDefaults.standard.bool(forKey: "vadogram.avatarGlow") {
                 self.vgGlowPlaceholderColors = calculateAvatarColors(context: genericContext, explicitColorIndex: nil, peerId: peer?.id, nameColor: peer?.nameColor, icon: .none, theme: theme)
             }

@@ -105,6 +105,8 @@ final class PeerInfoHeaderNode: ASDisplayNode {
     private let isOpenedFromChat: Bool
     private let isSettings: Bool
     private let isMyProfile: Bool
+    private var vgSettingsLastSeenShown: Bool = false // MARK: VGram
+    private var vgOwnPresenceObserver: NSObjectProtocol?
     private let videoCallsEnabled: Bool
     private let forumTopicThreadId: Int64?
     private let chatLocation: ChatLocation
@@ -463,6 +465,9 @@ final class PeerInfoHeaderNode: ASDisplayNode {
     
     deinit {
         self.emojiStatusPackDisposable.dispose()
+        if let vgOwnPresenceObserver = self.vgOwnPresenceObserver {
+            NotificationCenter.default.removeObserver(vgOwnPresenceObserver)
+        }
     }
     
     /// VoiceOver: the avatar, name and status (with the buttons, in `PeerInfoHeaderRegularContentNode`), then the gifts
@@ -489,9 +494,19 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         
         let phoneGestureRecognizer = UILongPressGestureRecognizer(target: self, action: #selector(self.handlePhoneLongPress(_:)))
         self.subtitleNodeRawContainer.view.addGestureRecognizer(phoneGestureRecognizer)
+
+        // MARK: VGram — refresh the last seen line when the server reports a new status for you
+        if self.isSettings || self.isMyProfile {
+            self.vgOwnPresenceObserver = NotificationCenter.default.addObserver(forName: vgOwnServerPresenceChangedNotification, object: nil, queue: .main, using: { [weak self] _ in
+                self?.requestUpdateLayout?(false)
+            })
+        }
     }
     
     @objc private func handleUsernameLongPress(_ gestureRecognizer: UILongPressGestureRecognizer) {
+        if self.isSettings && self.vgSettingsLastSeenShown { // MARK: VGram — that line is the last seen, nothing to copy
+            return
+        }
         if gestureRecognizer.state == .began {
             self.displayCopyContextMenu?(self.usernameNodeRawContainer, !self.isAvatarExpanded, true)
         }
@@ -1335,33 +1350,23 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                 subtitleAttributes = MultiScaleTextState.Attributes(font: Font.regular(17.0), color: .white)
                 smallSubtitleAttributes = MultiScaleTextState.Attributes(font: Font.regular(16.0), color: .white, shadowColor: titleShadowColor)
                 
-                usernameString = ("", MultiScaleTextState.Attributes(font: Font.regular(16.0), color: .white))
+                // MARK: VGram — your real "last seen" (what the server shows other people) as a line under the phone number
+                if let lastSeen = vgOwnLastSeenText(strings: presentationData.strings) {
+                    usernameString = (lastSeen, MultiScaleTextState.Attributes(font: Font.regular(15.0), color: UIColor(white: 1.0, alpha: 0.75)))
+                    self.vgSettingsLastSeenShown = true
+                } else {
+                    usernameString = ("", MultiScaleTextState.Attributes(font: Font.regular(16.0), color: .white))
+                    self.vgSettingsLastSeenShown = false
+                }
                 //
             } else if self.isMyProfile {
                 let subtitleColor: UIColor
                 subtitleColor = .white
                 
                 var vgOwnSubtitle = presentationData.strings.Presence_online
-                // MARK: VGram — in ghost mode your own profile shows when Telegram last saw you online (only you see it)
-                if VadoGramSettings.showOwnLastSeen && SGSimpleSettings.shared.ghostOnlineStatus {
-                    let lastOnline = UserDefaults.standard.double(forKey: "vadogram.lastOnlineAt")
-                    if lastOnline > 0 {
-                        let lang = presentationData.strings.baseLanguageCode
-                        let date = Date(timeIntervalSince1970: lastOnline)
-                        let formatter = DateFormatter()
-                        formatter.dateFormat = "HH:mm"
-                        let time = formatter.string(from: date)
-                        let when: String
-                        if Calendar.current.isDateInToday(date) {
-                            when = i18n("VGram.OwnLastSeen.Today", lang) + " " + time
-                        } else if Calendar.current.isDateInYesterday(date) {
-                            when = i18n("VGram.OwnLastSeen.Yesterday", lang) + " " + time
-                        } else {
-                            formatter.dateFormat = "dd.MM.yyyy HH:mm"
-                            when = formatter.string(from: date)
-                        }
-                        vgOwnSubtitle = i18n("VGram.OwnLastSeen.Label", lang) + " " + when
-                    }
+                // MARK: VGram — your real "last seen" in your own profile too (only you see it)
+                if let lastSeen = vgOwnLastSeenText(strings: presentationData.strings) {
+                    vgOwnSubtitle = lastSeen
                 }
                 subtitleStringText = vgOwnSubtitle
                 subtitleAttributes = MultiScaleTextState.Attributes(font: Font.regular(17.0), color: subtitleColor)
@@ -1851,7 +1856,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             }
             
             let totalSubtitleWidth = effectiveSubtitleWidth + usernameSpacing + usernameSize.width
-            if usernameSize.width == 0.0 {
+            if usernameSize.width == 0.0 || (self.isSettings && self.vgSettingsLastSeenShown) { // MARK: VGram — last seen goes on its own line
                 subtitleFrame = CGRect(origin: CGPoint(x: (hasStrip ? bandCenteredOrigin(width: effectiveSubtitleWidth, margin: 16.0) : floorToScreenPixels((width - effectiveSubtitleWidth) / 2.0)) + subtitleLeadingInset - subtitleButtonHorizontalOffset * (1.0 - titleCollapseFraction), y: titleFrame.maxY + 1.0), size: subtitleSize)
                 usernameFrame = CGRect(origin: CGPoint(x: hasStrip ? bandCenteredOrigin(width: usernameSize.width, margin: 16.0) : floorToScreenPixels((width - usernameSize.width) / 2.0), y: subtitleFrame.maxY + 1.0), size: usernameSize)
             } else {
@@ -2137,6 +2142,9 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             var expandablePart: CGFloat = panelWithAvatarHeight - contentOffset
             if self.isSettings || self.isMyProfile {
                 expandablePart += 20.0
+                if self.isSettings && self.vgSettingsLastSeenShown {
+                    expandablePart += 20.0 // MARK: VGram — room for the last seen line
+                }
             } else {
                 if case let .replyThread(replyThreadMessage) = self.chatLocation, replyThreadMessage.peerId == self.context.account.peerId {
                     expandablePart = 0.0
@@ -3044,4 +3052,37 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         let maskAnchorPoint = CGPoint(x: 0.5, y: self.isAvatarExpanded ? 0.37 : 0.5)
         transition.updateAnchorPoint(layer: self.avatarListNode.maskNode.layer, anchorPoint: maskAnchorPoint)
     }
+}
+
+// MARK: VGram — your own "last seen" as other people see it: the latest of what the server reported for you and the
+// last time this app actually told the server you were online. In ghost mode it stays at your real last visit.
+private func vgOwnLastSeenText(strings: PresentationStrings) -> String? {
+    guard VadoGramSettings.showOwnLastSeen else {
+        return nil
+    }
+    let lang = strings.baseLanguageCode
+    let now = Date().timeIntervalSince1970
+    let serverUntil = UserDefaults.standard.double(forKey: "vadogram.serverOwnPresenceUntil")
+    let localOnline = UserDefaults.standard.double(forKey: "vadogram.lastOnlineAt")
+    if serverUntil > now {
+        return strings.Presence_online
+    }
+    let lastOnline = max(serverUntil, localOnline)
+    if lastOnline <= 0 {
+        return nil
+    }
+    let date = Date(timeIntervalSince1970: lastOnline)
+    let formatter = DateFormatter()
+    formatter.dateFormat = "HH:mm"
+    let time = formatter.string(from: date)
+    let when: String
+    if Calendar.current.isDateInToday(date) {
+        when = i18n("VGram.OwnLastSeen.Today", lang) + " " + time
+    } else if Calendar.current.isDateInYesterday(date) {
+        when = i18n("VGram.OwnLastSeen.Yesterday", lang) + " " + time
+    } else {
+        formatter.dateFormat = "dd.MM.yyyy HH:mm"
+        when = formatter.string(from: date)
+    }
+    return i18n("VGram.OwnLastSeen.Label", lang) + " " + when
 }

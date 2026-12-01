@@ -1021,6 +1021,41 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                     }
                 }), nil)
             })))
+            // MARK: VGram — swap the photo, video or round video on this device only
+            var vgReplaceKind: String?
+            for media in message.media {
+                if media is TelegramMediaImage {
+                    vgReplaceKind = "media"
+                } else if let file = media as? TelegramMediaFile {
+                    if file.isInstantVideo {
+                        vgReplaceKind = "round"
+                    } else if file.isVideo && !file.isAnimated {
+                        vgReplaceKind = "media"
+                    }
+                }
+            }
+            if let vgReplaceKind {
+                let lang = chatPresentationInterfaceState.strings.baseLanguageCode
+                let isRound = vgReplaceKind == "round"
+                actions.append(.action(ContextMenuActionItem(text: i18n(isRound ? "VGram.ReplaceRoundLocally" : "VGram.ReplaceMediaLocally", lang), icon: { theme in
+                    generateTintedImage(image: UIImage(systemName: "photo.on.rectangle.angled"), color: theme.actionSheet.primaryTextColor)
+                }, action: { _, f in
+                    f(.default)
+                    Queue.mainQueue().after(0.3) {
+                        vgPresentLocalMediaReplace(context: context, messageId: message.id, round: isRound, source: .library)
+                    }
+                })))
+                if isRound && vgCanRecordRound() {
+                    actions.append(.action(ContextMenuActionItem(text: i18n("VGram.RecordRoundLocally", lang), icon: { theme in
+                        generateTintedImage(image: UIImage(systemName: "video.circle"), color: theme.actionSheet.primaryTextColor)
+                    }, action: { _, f in
+                        f(.default)
+                        Queue.mainQueue().after(0.3) {
+                            vgPresentLocalMediaReplace(context: context, messageId: message.id, round: true, source: .camera)
+                        }
+                    })))
+                }
+            }
             if vgHasLocalEditOriginal(id: message.id) {
                 actions.append(.action(ContextMenuActionItem(text: i18n("VGram.EditLocally.Restore", chatPresentationInterfaceState.strings.baseLanguageCode), icon: { theme in
                     generateTintedImage(image: UIImage(systemName: "arrow.uturn.backward"), color: theme.actionSheet.primaryTextColor)

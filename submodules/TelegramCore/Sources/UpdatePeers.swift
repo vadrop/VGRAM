@@ -483,6 +483,10 @@ func updatePeerPresences(transaction: Transaction, accountPeerId: PeerId, peerPr
         }
     }
         
+    // MARK: VGram — remember your own presence as the server reports it, for "last seen" in Settings
+    if let ownUser = peerPresences[accountPeerId], let ownPresence = TelegramUserPresence(apiUser: ownUser) {
+        vgRecordOwnServerPresence(ownPresence)
+    }
     parsedPresences.removeValue(forKey: accountPeerId)
         
     transaction.updatePeerPresencesInternal(presences: parsedPresences, merge: { previous, updated in
@@ -508,6 +512,10 @@ func updatePeerPresencesClean(transaction: Transaction, accountPeerId: PeerId, p
         }
     }
     
+    // MARK: VGram — remember your own presence as the server reports it, for "last seen" in Settings
+    if let ownStatus = peerPresences[accountPeerId] {
+        vgRecordOwnServerPresence(TelegramUserPresence(apiStatus: ownStatus.status))
+    }
     if parsedPresences[accountPeerId] != nil {
         parsedPresences.removeValue(forKey: accountPeerId)
     }
@@ -577,5 +585,23 @@ func updateContacts(transaction: Transaction, apiUsers: [Api.User]) {
     }
     if updated {
         transaction.replaceContactPeerIds(contactIds)
+    }
+}
+
+// MARK: VGram — the server's own status for you: online until a time, or offline since a time. This is what other
+// people see (if your privacy lets them), so Settings can show your real "last seen". Local only.
+public let vgOwnServerPresenceChangedNotification = Notification.Name("vadogram.ownServerPresenceChanged")
+
+private func vgRecordOwnServerPresence(_ presence: TelegramUserPresence) {
+    guard case let .present(until) = presence.status, until > 0 else {
+        return
+    }
+    let defaults = UserDefaults.standard
+    if Int32(defaults.double(forKey: "vadogram.serverOwnPresenceUntil")) == until {
+        return
+    }
+    defaults.set(Double(until), forKey: "vadogram.serverOwnPresenceUntil")
+    DispatchQueue.main.async {
+        NotificationCenter.default.post(name: vgOwnServerPresenceChangedNotification, object: nil)
     }
 }

@@ -88,7 +88,9 @@ public struct PresentationChatBubbleCorners: Equatable, Hashable {
     
     /// The corners the app's presentation data takes from the stored settings.
     public init(settings: PresentationChatBubbleSettings) {
-        self.init(mainRadius: CGFloat(settings.mainRadius), auxiliaryRadius: CGFloat(settings.auxiliaryRadius), mergeBubbleCorners: settings.mergeBubbleCorners, bubbleMode: settings.bubbleMode, serifMessageText: settings.serifMessageFont)
+        // MARK: VGram — bubble tails can be turned off (Appearance → Bubble shape)
+        let hasTails = (UserDefaults.standard.object(forKey: "vadogram.bubbleTails") as? Bool) ?? true
+        self.init(mainRadius: CGFloat(settings.mainRadius), auxiliaryRadius: CGFloat(settings.auxiliaryRadius), mergeBubbleCorners: settings.mergeBubbleCorners, hasTails: hasTails, bubbleMode: settings.bubbleMode, serifMessageText: settings.serifMessageFont)
     }
 }
 

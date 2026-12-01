@@ -381,6 +381,10 @@ public extension TelegramEngine {
             return TelegramCore.vgEditMessageLocally(postbox: self.account.postbox, id: id, text: text)
         }
 
+        public func vgReplaceMediaLocally(id: MessageId, media: Media) -> Signal<Void, NoError> {
+            return TelegramCore.vgReplaceMediaLocally(postbox: self.account.postbox, id: id, media: media)
+        }
+
         public func vgRestoreLocallyEditedMessage(id: MessageId) -> Signal<Void, NoError> {
             return TelegramCore.vgRestoreLocallyEditedMessage(postbox: self.account.postbox, id: id)
         }

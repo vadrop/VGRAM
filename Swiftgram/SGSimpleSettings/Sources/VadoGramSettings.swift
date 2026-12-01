@@ -391,6 +391,76 @@ public enum VadoGramSettings {
         set { UserDefaults.standard.set(newValue, forKey: "vadogram.ghostSendDelaySeconds") }
     }
 
+    public static var islandLabel: Bool {
+        get { return bool("vadogram.islandLabel", true) }
+        set { set("vadogram.islandLabel", newValue) }
+    }
+
+    public static var bubbleGradient: Bool {
+        get { return bool("vadogram.bubbleGradient", false) }
+        set { set("vadogram.bubbleGradient", newValue) }
+    }
+
+    public static var bubbleGlow: Bool {
+        get { return bool("vadogram.bubbleGlow", false) }
+        set { set("vadogram.bubbleGlow", newValue) }
+    }
+
+    public static var hideForeignAgentLabel: Bool {
+        get { return bool("vadogram.hideForeignAgentLabel", false) }
+        set { set("vadogram.hideForeignAgentLabel", newValue) }
+    }
+
+    public static var alwaysSilentSend: Bool {
+        get { return bool("vadogram.alwaysSilentSend", false) }
+        set { set("vadogram.alwaysSilentSend", newValue) }
+    }
+
+    public static var updateCheck: Bool {
+        get { return bool("vadogram.updateCheck", true) }
+        set { set("vadogram.updateCheck", newValue) }
+    }
+
+    public static var particlesChatList: Bool {
+        get { return bool("vadogram.particlesChatList", true) }
+        set { set("vadogram.particlesChatList", newValue) }
+    }
+
+    public static var particlesChats: Bool {
+        get { return bool("vadogram.particlesChats", true) }
+        set { set("vadogram.particlesChats", newValue) }
+    }
+
+    public static var activityButton: Bool {
+        get { return bool("vadogram.activityButton", true) }
+        set { set("vadogram.activityButton", newValue) }
+    }
+
+    public static var itemGlow: Bool {
+        get { return bool("vadogram.itemGlow", false) }
+        set { set("vadogram.itemGlow", newValue) }
+    }
+
+    public static var bubbleOutline: Bool {
+        get { return bool("vadogram.bubbleOutline", false) }
+        set { set("vadogram.bubbleOutline", newValue) }
+    }
+
+    public static var haptics: Bool {
+        get { return bool("vadogram.haptics", false) }
+        set { set("vadogram.haptics", newValue) }
+    }
+
+    public static var liveBackground: Bool {
+        get { return bool("vadogram.liveBackground", false) }
+        set { set("vadogram.liveBackground", newValue) }
+    }
+
+    public static var particlesTilt: Bool {
+        get { return bool("vadogram.particlesTilt", false) }
+        set { set("vadogram.particlesTilt", newValue) }
+    }
+
     public static var viewOnceActions: Bool {
         get { return bool("vadogram.viewOnceActions", false) }
         set { set("vadogram.viewOnceActions", newValue) }

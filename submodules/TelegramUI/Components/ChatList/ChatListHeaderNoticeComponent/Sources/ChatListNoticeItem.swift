@@ -505,6 +505,8 @@ final class ChatListNoticeItemNode: ItemListRevealOptionsItemNode {
                     switch item.notice {
                     case .xmasPremiumGift, .setupBirthday, .birthdayPremiumGift, .premiumGrace, .starsSubscriptionLowBalance, .setupPhoto, .link:
                         hasCloseButton = true
+                    case let .sgUrl(id, _, _, _, _, _):
+                        hasCloseButton = id.hasPrefix("vgram-update-") // MARK: VGram — the update notice can be closed
                     default:
                         hasCloseButton = false
                     }

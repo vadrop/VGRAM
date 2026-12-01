@@ -4,6 +4,7 @@ import UIKit
 import Display
 import SwiftSignalKit
 import SGSimpleSettings
+import TelegramCore
 
 private func ayuGhostPath() -> UIBezierPath {
     let path = UIBezierPath()
@@ -88,8 +89,41 @@ func vgSettingsChangedSignal() -> Signal<Int, NoError> {
         let observer = NotificationCenter.default.addObserver(forName: AyuGramSettings.didChange, object: nil, queue: .main, using: { _ in
             subscriber.putNext(0)
         })
+        // MARK: VGram — redraw the deleted-and-edited dot when something new is logged or the list is opened
+        let activityObserver = NotificationCenter.default.addObserver(forName: vgActivityLogChangedNotification, object: nil, queue: .main, using: { _ in
+            subscriber.putNext(0)
+        })
         return ActionDisposable {
             NotificationCenter.default.removeObserver(observer)
+            NotificationCenter.default.removeObserver(activityObserver)
         }
     }
+}
+
+// MARK: VGram — the deleted-and-edited button: a clock with an arrow, and a dot while there is something new
+private var vgActivityIconCache: [Bool: UIImage] = [:]
+
+func vgActivityButtonIcon(hasNew: Bool) -> UIImage {
+    if let image = vgActivityIconCache[hasNew] {
+        return image
+    }
+    let size = CGSize(width: 30.0, height: 30.0)
+    let configuration = UIImage.SymbolConfiguration(pointSize: 17.0, weight: .regular)
+    let glyph = UIImage(systemName: "clock.arrow.circlepath", withConfiguration: configuration)
+    let image = UIGraphicsImageRenderer(size: size).image { context in
+        if let glyph {
+            let glyphSize = glyph.size
+            glyph.withTintColor(.black, renderingMode: .alwaysOriginal).draw(in: CGRect(x: floor((size.width - glyphSize.width) / 2.0), y: floor((size.height - glyphSize.height) / 2.0), width: glyphSize.width, height: glyphSize.height))
+        }
+        if hasNew {
+            let dot = CGRect(x: size.width - 10.0, y: 3.0, width: 8.0, height: 8.0)
+            context.cgContext.setBlendMode(.clear)
+            context.cgContext.fillEllipse(in: dot.insetBy(dx: -1.5, dy: -1.5))
+            context.cgContext.setBlendMode(.normal)
+            UIColor.black.setFill()
+            context.cgContext.fillEllipse(in: dot)
+        }
+    }.withRenderingMode(.alwaysTemplate)
+    vgActivityIconCache[hasNew] = image
+    return image
 }

@@ -715,7 +715,16 @@ public struct PresentationThemeSettings: Codable {
     }
     
     public static var defaultSettings: PresentationThemeSettings {
-        return PresentationThemeSettings(theme: .builtin(.dayClassic), themePreferredBaseTheme: [:], themeSpecificAccentColors: [:], themeSpecificChatWallpapers: [:], useSystemFont: true, fontSize: .regular, listsFontSize: .regular, chatBubbleSettings: .default, automaticThemeSwitchSetting: AutomaticThemeSwitchSetting(force: false, trigger: .system, theme: .builtin(.night)), largeEmoji: true, reduceMotion: false)
+        // MARK: VGram — the first-launch theme: Telegram's dark theme with a white accent, graphite bubbles and a
+        // gradient wallpaper that runs from near-black to soft white. Minimal, black and white.
+        let vgAccent = PresentationThemeAccentColor(
+            index: 9001,
+            baseColor: .preset,
+            accentColor: 0xffffffff,
+            bubbleColors: [0xff2c2c2e, 0xff3a3a3c],
+            wallpaper: .gradient(TelegramWallpaper.Gradient(id: nil, colors: [0xff0a0a0b, 0xff1c1c1e, 0xff3a3a3c, 0xffc7c7cc], settings: WallpaperSettings()))
+        )
+        return PresentationThemeSettings(theme: .builtin(.night), themePreferredBaseTheme: [:], themeSpecificAccentColors: [PresentationThemeReference.builtin(.night).index: vgAccent], themeSpecificChatWallpapers: [:], useSystemFont: true, fontSize: .regular, listsFontSize: .regular, chatBubbleSettings: .default, automaticThemeSwitchSetting: AutomaticThemeSwitchSetting(force: false, trigger: .system, theme: .builtin(.night)), largeEmoji: true, reduceMotion: false)
     }
     
     public init(theme: PresentationThemeReference, themePreferredBaseTheme: [Int64: TelegramBaseTheme], themeSpecificAccentColors: [Int64: PresentationThemeAccentColor], themeSpecificChatWallpapers: [Int64: TelegramWallpaper], useSystemFont: Bool, fontSize: PresentationFontSize, listsFontSize: PresentationFontSize, chatBubbleSettings: PresentationChatBubbleSettings, automaticThemeSwitchSetting: AutomaticThemeSwitchSetting, largeEmoji: Bool, reduceMotion: Bool) {

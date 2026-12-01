@@ -47,6 +47,10 @@ func mergedServerMessageUpdate(previous previousMessage: Message, updated messag
     if SGSimpleSettings.shared.saveEditHistory && previousMessage.text != message.text && message.attributes.contains(where: { $0 is EditedMessageAttribute }) {
         let previousVersionDate = (previousMessage.attributes.first(where: { $0 is EditedMessageAttribute }) as? EditedMessageAttribute)?.date ?? previousMessage.timestamp
         editHistory.append(SGEditHistoryAttribute.Entry(text: previousMessage.text, date: previousVersionDate))
+        // MARK: VGram — list edits of incoming messages under "Deleted and edited"
+        if previousMessage.flags.contains(.Incoming) {
+            vgAddEditLogEntry(messageId: previousMessage.id, authorId: previousMessage.author?.id, oldText: previousMessage.text, newText: message.text)
+        }
         if editHistory.count > SGEditHistoryAttribute.maxEntries {
             editHistory.removeFirst(editHistory.count - SGEditHistoryAttribute.maxEntries)
         }

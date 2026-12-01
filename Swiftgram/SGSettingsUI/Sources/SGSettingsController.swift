@@ -169,6 +169,20 @@ private enum SGBoolSetting: String {
     case vgConfirmUnpin
     case vgRoundFromGallery
     case vgViewOnceActions
+    case vgParticlesTilt
+    case vgLiveBackground
+    case vgHaptics
+    case vgBubbleOutline
+    case vgItemGlow
+    case vgActivityButton
+    case vgParticlesChats
+    case vgParticlesChatList
+    case vgUpdateCheck
+    case vgAlwaysSilentSend
+    case vgHideForeignAgentLabel
+    case vgBubbleGlow
+    case vgBubbleGradient
+    case vgIslandLabel
     case vgAvatarGlowFromPhoto
     case vgConfirmTelegramLinks
     case vgDimAdPosts
@@ -248,6 +262,22 @@ private enum SGOneFromManySetting: String {
     case vgAppFont
     case vgEditedMarkStyle
     case vgGhostSendDelaySeconds
+    case vgAvatarGlowColor
+    case vgIslandLabelColor
+    case vgBubbleAccentColor
+    case vgSendAnimation
+    case vgBubbleRadius
+    case vgBubbleTails
+    case vgBubbleOpacity
+    case vgChatTextSize
+    case vgMenuTextSize
+    case vgChatFont
+    case vgItemGlowColor
+    case vgParticlesKind
+    case vgParticlesDensity
+    case vgParticlesSize
+    case vgParticlesSpeed
+    case vgParticlesColor
 }
 
 private enum SGSliderSetting: String {
@@ -278,6 +308,7 @@ private enum SGDisclosureLink: String {
     case pageMessageActions
     case pageVoiceAndRound
     case vlessAdd // MARK: VGram — VLESS
+    case islandLabelText // MARK: VGram — text under the Dynamic Island
     case hiddenAccounts // MARK: VGram — hidden accounts
 }
 
@@ -466,12 +497,49 @@ private func SGControllerEntries(presentationData: PresentationData, callListSet
     entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.DimAdPosts.Notice", lang)))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgConfirmTelegramLinks, value: VadoGramSettings.confirmTelegramLinks, text: i18n("VGram.ConfirmTelegramLinks", lang), enabled: true))
     entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.ConfirmTelegramLinks.Notice", lang)))
-    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgAvatarGlowFromPhoto, value: VadoGramSettings.avatarGlowFromPhoto, text: i18n("VGram.AvatarGlowFromPhoto", lang), enabled: true))
-    entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.AvatarGlowFromPhoto.Notice", lang)))
+    entries.append(.oneFromManySelector(id: id.count, section: .vgSending, settingName: .vgAvatarGlowColor, text: i18n("VGram.AvatarGlowColor", lang), value: vgGlowColorTitle(UserDefaults.standard.string(forKey: "vadogram.avatarGlowColor") ?? "", lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgIslandLabel, value: VadoGramSettings.islandLabel, text: i18n("VGram.IslandLabel", lang), enabled: true))
+    entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.IslandLabel.Notice", lang)))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgBubbleGradient, value: VadoGramSettings.bubbleGradient, text: i18n("VGram.BubbleGradient", lang), enabled: true))
+    entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.BubbleGradient.Notice", lang)))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgBubbleGlow, value: VadoGramSettings.bubbleGlow, text: i18n("VGram.BubbleGlow", lang), enabled: true))
+    entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.BubbleGlow.Notice", lang)))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgHideForeignAgentLabel, value: VadoGramSettings.hideForeignAgentLabel, text: i18n("VGram.HideForeignAgentLabel", lang), enabled: true))
+    entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.HideForeignAgentLabel.Notice", lang)))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgAlwaysSilentSend, value: VadoGramSettings.alwaysSilentSend, text: i18n("VGram.AlwaysSilentSend", lang), enabled: true))
+    entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.AlwaysSilentSend.Notice", lang)))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgUpdateCheck, value: VadoGramSettings.updateCheck, text: i18n("VGram.UpdateCheck", lang), enabled: true))
+    entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.UpdateCheck.Notice", lang)))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgParticlesChatList, value: VadoGramSettings.particlesChatList, text: i18n("VGram.ParticlesChatList", lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgParticlesChats, value: VadoGramSettings.particlesChats, text: i18n("VGram.ParticlesChats", lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgActivityButton, value: VadoGramSettings.activityButton, text: i18n("VGram.ActivityButton", lang), enabled: true))
+    entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.ActivityButton.Notice", lang)))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgItemGlow, value: VadoGramSettings.itemGlow, text: i18n("VGram.ItemGlow", lang), enabled: true))
+    entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.ItemGlow.Notice", lang)))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgBubbleOutline, value: VadoGramSettings.bubbleOutline, text: i18n("VGram.BubbleOutline", lang), enabled: true))
+    entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.BubbleOutline.Notice", lang)))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgHaptics, value: VadoGramSettings.haptics, text: i18n("VGram.Haptics", lang), enabled: true))
+    entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.Haptics.Notice", lang)))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgLiveBackground, value: VadoGramSettings.liveBackground, text: i18n("VGram.LiveBackground", lang), enabled: true))
+    entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.LiveBackground.Notice", lang)))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgParticlesTilt, value: VadoGramSettings.particlesTilt, text: i18n("VGram.ParticlesTilt", lang), enabled: true))
+    entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.ParticlesTilt.Notice", lang)))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgCleanLinks, value: VadoGramSettings.cleanLinks, text: i18n("VGram.CleanLinks", lang), enabled: true))
     entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.CleanLinks.Notice", lang)))
     entries.append(.disclosure(id: id.count, section: .vgSending, link: .stopWords, text: i18n("VGram.StopWords", lang)))
     entries.append(.disclosure(id: id.count, section: .vgSending, link: .vlessAdd, text: i18n("VGram.Vless.Add", lang)))
+    entries.append(.disclosure(id: id.count, section: .vgSending, link: .islandLabelText, text: i18n("VGram.IslandLabel.Text", lang) + ": " + vgIslandLabelTextValue()))
+    for (setting, key, fallback, titleKey) in vgParticleSelectors {
+        let current = UserDefaults.standard.string(forKey: key).flatMap { $0.isEmpty ? nil : $0 } ?? (UserDefaults.standard.object(forKey: key) as? Double).map { vgParticleNumberString($0) } ?? fallback
+        entries.append(.oneFromManySelector(id: id.count, section: .vgSending, settingName: setting, text: i18n(titleKey, lang), value: vgParticleOptionTitle(setting, current, lang), enabled: true))
+    }
+    entries.append(.oneFromManySelector(id: id.count, section: .vgSending, settingName: .vgSendAnimation, text: i18n("VGram.SendAnimation", lang), value: vgSendAnimationTitle(UserDefaults.standard.string(forKey: "vadogram.sendAnimation") ?? "off", lang), enabled: true))
+    for setting in vgLookSelectors {
+        entries.append(.oneFromManySelector(id: id.count, section: .vgSending, settingName: setting, text: i18n("VGram.Look." + setting.rawValue, lang), value: vgLookTitle(setting, vgLookCurrent(setting, presentationData), lang), enabled: true))
+    }
+    entries.append(.oneFromManySelector(id: id.count, section: .vgSending, settingName: .vgItemGlowColor, text: i18n("VGram.ItemGlowColor", lang), value: vgItemGlowColorTitle(UserDefaults.standard.string(forKey: "vadogram.itemGlowColor") ?? "theme", lang), enabled: true))
+    entries.append(.oneFromManySelector(id: id.count, section: .vgSending, settingName: .vgBubbleAccentColor, text: i18n("VGram.BubbleAccentColor", lang), value: vgGlowColorTitle(UserDefaults.standard.string(forKey: "vadogram.bubbleAccentColor") ?? "theme", lang), enabled: true))
+    entries.append(.oneFromManySelector(id: id.count, section: .vgSending, settingName: .vgIslandLabelColor, text: i18n("VGram.IslandLabel.Color", lang), value: vgIslandColorTitle(UserDefaults.standard.string(forKey: "vadogram.islandLabelColor") ?? "ffffff", lang), enabled: true))
     entries.append(.disclosure(id: id.count, section: .vgSending, link: .hiddenAccounts, text: i18n("VGram.Hidden.Title", lang)))
     entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.Hidden.Notice", lang)))
     entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.Vless.Add.Notice", lang)))
@@ -1131,6 +1199,40 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
         case .vgAvatarGlowFromPhoto:
             VadoGramSettings.avatarGlowFromPhoto = value
             NotificationCenter.default.post(name: Notification.Name("vadogram.avatarGlowChanged"), object: nil)
+        case .vgIslandLabel:
+            VadoGramSettings.islandLabel = value
+            NotificationCenter.default.post(name: Notification.Name("vadogram.islandLabelChanged"), object: nil)
+        case .vgBubbleGradient:
+            VadoGramSettings.bubbleGradient = value
+        case .vgBubbleGlow:
+            VadoGramSettings.bubbleGlow = value
+        case .vgHideForeignAgentLabel:
+            VadoGramSettings.hideForeignAgentLabel = value
+        case .vgAlwaysSilentSend:
+            VadoGramSettings.alwaysSilentSend = value
+        case .vgUpdateCheck:
+            VadoGramSettings.updateCheck = value
+            vgRefreshUpdateSuggestion()
+        case .vgParticlesChatList:
+            VadoGramSettings.particlesChatList = value
+            NotificationCenter.default.post(name: BananaSnowSettings.didChangeNotification, object: nil)
+        case .vgParticlesChats:
+            VadoGramSettings.particlesChats = value
+            NotificationCenter.default.post(name: BananaSnowSettings.didChangeNotification, object: nil)
+        case .vgActivityButton:
+            VadoGramSettings.activityButton = value
+            vadoGramNotifySettingsChanged()
+        case .vgItemGlow:
+            VadoGramSettings.itemGlow = value
+        case .vgBubbleOutline:
+            VadoGramSettings.bubbleOutline = value
+        case .vgHaptics:
+            VadoGramSettings.haptics = value
+        case .vgLiveBackground:
+            VadoGramSettings.liveBackground = value
+        case .vgParticlesTilt:
+            VadoGramSettings.particlesTilt = value
+            NotificationCenter.default.post(name: BananaSnowSettings.didChangeNotification, object: nil)
         case .vgCleanLinks:
             VadoGramSettings.cleanLinks = value
         case .vgHideViaBot:
@@ -1374,6 +1476,87 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
                         askForRestart?()
                     }))
                 }
+            // MARK: VGram — where the avatar glow takes its colour from
+            case .vgAvatarGlowColor:
+                let lang = presentationData.strings.baseLanguageCode
+                let current = UserDefaults.standard.string(forKey: "vadogram.avatarGlowColor") ?? ""
+                for value in vgGlowColorValues {
+                    options.append(SGOneFromManyOption(title: vgGlowColorTitle(value, lang), isSelected: current == value || (current.isEmpty && value == "photo"), action: {
+                        UserDefaults.standard.set(value, forKey: "vadogram.avatarGlowColor")
+                        NotificationCenter.default.post(name: Notification.Name("vadogram.avatarGlowChanged"), object: nil)
+                        simplePromise.set(true)
+                    }))
+                }
+            // MARK: VGram — seasonal effects: kind, amount, size, speed, colour
+            case .vgParticlesKind, .vgParticlesDensity, .vgParticlesSize, .vgParticlesSpeed, .vgParticlesColor:
+                let lang = presentationData.strings.baseLanguageCode
+                if let entry = vgParticleSelectors.first(where: { $0.0 == setting }) {
+                    let key = entry.1
+                    let isNumber = setting != .vgParticlesKind && setting != .vgParticlesColor
+                    let current = isNumber ? vgParticleNumberString((UserDefaults.standard.object(forKey: key) as? Double) ?? 1.0) : (UserDefaults.standard.string(forKey: key) ?? entry.2)
+                    for value in vgParticleValues(setting) {
+                        options.append(SGOneFromManyOption(title: vgParticleOptionTitle(setting, value, lang), isSelected: current == value, action: {
+                            if isNumber {
+                                UserDefaults.standard.set(Double(value) ?? 1.0, forKey: key)
+                            } else {
+                                UserDefaults.standard.set(value, forKey: key)
+                            }
+                            NotificationCenter.default.post(name: BananaSnowSettings.didChangeNotification, object: nil)
+                            simplePromise.set(true)
+                        }))
+                    }
+                }
+            // MARK: VGram — send animation
+            case .vgSendAnimation:
+                let lang = presentationData.strings.baseLanguageCode
+                let current = UserDefaults.standard.string(forKey: "vadogram.sendAnimation") ?? "off"
+                for value in ["off", "fly", "dissolve"] {
+                    options.append(SGOneFromManyOption(title: vgSendAnimationTitle(value, lang), isSelected: current == value, action: {
+                        UserDefaults.standard.set(value, forKey: "vadogram.sendAnimation")
+                        simplePromise.set(true)
+                    }))
+                }
+            // MARK: VGram — bubble shape and text sizes
+            case .vgBubbleRadius, .vgBubbleTails, .vgBubbleOpacity, .vgChatTextSize, .vgMenuTextSize, .vgChatFont:
+                let lang = presentationData.strings.baseLanguageCode
+                let current = vgLookCurrent(setting, presentationData)
+                for value in vgLookValues(setting) {
+                    options.append(SGOneFromManyOption(title: vgLookTitle(setting, value, lang), isSelected: current == value, action: {
+                        vgApplyLook(setting, value, context: context)
+                        simplePromise.set(true)
+                    }))
+                }
+            // MARK: VGram — colour of the glow around interface blocks
+            case .vgItemGlowColor:
+                let lang = presentationData.strings.baseLanguageCode
+                let current = UserDefaults.standard.string(forKey: "vadogram.itemGlowColor") ?? "theme"
+                for value in ["theme", "white"] + vgGlowColorValues.filter({ $0 != "photo" && $0 != "profile" && $0 != "theme" && $0 != "ffffff" }) {
+                    options.append(SGOneFromManyOption(title: vgItemGlowColorTitle(value, lang), isSelected: current == value, action: {
+                        UserDefaults.standard.set(value, forKey: "vadogram.itemGlowColor")
+                        simplePromise.set(true)
+                    }))
+                }
+            // MARK: VGram — colour of the bubble gradient and glow
+            case .vgBubbleAccentColor:
+                let lang = presentationData.strings.baseLanguageCode
+                let current = UserDefaults.standard.string(forKey: "vadogram.bubbleAccentColor") ?? "theme"
+                for value in vgGlowColorValues where value != "photo" && value != "profile" {
+                    options.append(SGOneFromManyOption(title: vgGlowColorTitle(value, lang), isSelected: current == value, action: {
+                        UserDefaults.standard.set(value, forKey: "vadogram.bubbleAccentColor")
+                        simplePromise.set(true)
+                    }))
+                }
+            // MARK: VGram — colour of the app name under the Dynamic Island
+            case .vgIslandLabelColor:
+                let lang = presentationData.strings.baseLanguageCode
+                let current = UserDefaults.standard.string(forKey: "vadogram.islandLabelColor") ?? "ffffff"
+                for value in vgIslandColorValues {
+                    options.append(SGOneFromManyOption(title: vgIslandColorTitle(value, lang), isSelected: current == value, action: {
+                        UserDefaults.standard.set(value, forKey: "vadogram.islandLabelColor")
+                        NotificationCenter.default.post(name: Notification.Name("vadogram.islandLabelChanged"), object: nil)
+                        simplePromise.set(true)
+                    }))
+                }
             // MARK: VGram — how long a ghost-mode message waits on the server before it is published
             case .vgGhostSendDelaySeconds:
                 for value in [5, 8, 10, 12, 15] {
@@ -1450,6 +1633,21 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
                         })
                     }
                 })
+            case .islandLabelText: // MARK: VGram — your own text under the Dynamic Island
+                let lang = context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode
+                presentControllerImpl?(promptController(context: context, text: i18n("VGram.IslandLabel.Prompt", lang), value: vgIslandLabelTextValue(), placeholder: "VGram", characterLimit: 24, apply: { value in
+                    guard let value else {
+                        return
+                    }
+                    let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if trimmed.isEmpty {
+                        UserDefaults.standard.removeObject(forKey: "vadogram.islandLabelText")
+                    } else {
+                        UserDefaults.standard.set(trimmed, forKey: "vadogram.islandLabelText")
+                    }
+                    NotificationCenter.default.post(name: Notification.Name("vadogram.islandLabelChanged"), object: nil)
+                    simplePromise.set(true)
+                }), nil)
             case .vlessAdd: // MARK: VGram — add a vless:// profile, run through the built-in Xray
                 let lang = context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode
                 var initial = ""
@@ -1656,13 +1854,14 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
         return [
             VGBlock([.bool(.keepDeletedMessages)]),
             VGBlock([.link(.deletedMessagesLog)]),
+            VGBlock([.bool(.vgActivityButton)]),
             VGBlock([.bool(.saveEditHistory)]),
             VGBlock([.bool(.vgPrefetchAllMedia)]),
             VGBlock([.bool(.ignoreProtectedContent)]),
             VGBlock([.bool(.stealthViewOnce), .bool(.vgViewOnceActions)]),
             VGBlock(vgT("Метка удалённого", "Deleted mark"), [.bool(.showDeletedBadge), .many(.deletedBadgeText), .many(.deletedBadgeColor), .many(.vgDeletedMarkStyle), .bool(.vgDimDeleted)]),
             VGBlock(vgT("Метка изменённого", "Edited mark"), [.many(.vgEditedMarkStyle)]),
-            VGBlock([.bool(.hideSponsoredMessages), .bool(.vgDimAdPosts)]),
+            VGBlock([.bool(.hideSponsoredMessages), .bool(.vgDimAdPosts), .bool(.vgHideForeignAgentLabel)]),
             VGBlock([.bool(.hideBlockedUsers)]),
             VGBlock([.bool(.bypassIOSRestrictions)]),
             VGBlock([.link(.stopWords)])
@@ -1720,6 +1919,7 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
             VGBlock([.bool(.vgConfirmGifs)]),
             VGBlock(vgT("Качество исходящих фото", "Outgoing photo quality"), [.slider(.outgoingPhotoQuality), .bool(.sendLargePhotos)]),
             VGBlock([.bool(.vgNoLinkPreviews)]),
+            VGBlock([.bool(.vgAlwaysSilentSend)]),
             VGBlock([.link(.textRules)])
         ]
     case .messageActions:
@@ -1783,10 +1983,15 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
         ]
     case .appearance:
         return [
-            VGBlock(vgT("Новогоднее", "Holidays"), [.bool(.vgBananaSnow)]),
+            VGBlock(vgT("Сезонные эффекты", "Seasonal effects"), [.bool(.vgBananaSnow), .many(.vgParticlesKind), .many(.vgParticlesDensity), .many(.vgParticlesSize), .many(.vgParticlesSpeed), .many(.vgParticlesColor), .bool(.vgParticlesTilt), .bool(.vgParticlesChatList), .bool(.vgParticlesChats)]),
+            VGBlock(vgT("Живость", "Motion"), [.bool(.vgLiveBackground), .many(.vgSendAnimation), .bool(.vgHaptics)]),
             VGBlock(vgT("Шрифт", "Font"), [.many(.vgAppFont)]),
-            VGBlock(vgT("Пузыри", "Bubbles"), [.bool(.vgGlassBubbles)]),
-            VGBlock(vgT("Аватарки", "Avatars"), [.bool(.vgSquareAvatars), .bool(.vgAvatarGlow), .bool(.vgAvatarGlowFromPhoto)]),
+            VGBlock(vgT("Пузыри", "Bubbles"), [.bool(.vgGlassBubbles), .bool(.vgBubbleGradient), .bool(.vgBubbleGlow), .bool(.vgBubbleOutline), .many(.vgBubbleAccentColor)]),
+            VGBlock(vgT("Форма пузырей", "Bubble shape"), [.many(.vgBubbleRadius), .many(.vgBubbleTails), .many(.vgBubbleOpacity)]),
+            VGBlock(vgT("Текст", "Text"), [.many(.vgChatTextSize), .many(.vgMenuTextSize), .many(.vgChatFont)]),
+            VGBlock(vgT("Свечение интерфейса", "Interface glow"), [.bool(.vgItemGlow), .many(.vgItemGlowColor)]),
+            VGBlock(vgT("Аватарки", "Avatars"), [.bool(.vgSquareAvatars), .bool(.vgAvatarGlow), .many(.vgAvatarGlowColor)]),
+            VGBlock(vgT("Под Dynamic Island", "Under the Dynamic Island"), [.bool(.vgIslandLabel), .link(.islandLabelText), .many(.vgIslandLabelColor)]),
             VGBlock([.bool(.disableSnapDeletionEffect)]),
             VGBlock([.bool(.vgHideWallet)]),
             VGBlock([.link(.contentSettings)])
@@ -1798,7 +2003,8 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
         ]
     case .backup:
         return [
-            VGBlock([.link(.backup)])
+            VGBlock([.link(.backup)]),
+            VGBlock(vgT("Обновления", "Updates"), [.bool(.vgUpdateCheck)])
         ]
     }
 }
@@ -1866,6 +2072,9 @@ private let vgHubOnlyRows: Set<VGRow> = [.link(.contactDeveloper), .link(.vipnCo
 
 // MARK: VGram — short descriptions under settings that have none of their own (BananaGram layout)
 private let vgRowDescriptions: [VGRow: VGText] = [
+    .many(.vgBubbleAccentColor): vgT("Цвет для градиента и свечения пузырей: под акцент темы или свой из палитры. Применяется к сообщениям, когда чат перерисуется.", "Colour for the bubble gradient and glow: the theme accent or your own from the palette. Applies to messages as the chat redraws."),
+    .link(.islandLabelText): vgT("Своя надпись вместо «VGram», до 24 символов.", "Your own text instead of \"VGram\", up to 24 characters."),
+    .many(.vgIslandLabelColor): vgT("Цвет надписи под Dynamic Island.", "Colour of the label under the Dynamic Island."),
     .bool(.showDeletedBadge): vgT("Рядом со временем у сохранённого удалённого сообщения стоит пометка.", "Saved deleted messages get a mark next to their time."),
     .many(.vgEditedMarkStyle): vgT("Как помечать изменённые сообщения: текстом, значком карандаша или обоими.", "How edited messages are marked: text, a pencil icon or both."),
     .bool(.stealthViewOnce): vgT("Одноразовые фото и видео можно открыть, не запуская их таймер.", "Open view-once photos and videos without starting their timer."),
@@ -1887,6 +2096,7 @@ private let vgRowDescriptions: [VGRow: VGText] = [
     .bool(.vgForwardCounter): vgT("Рядом с просмотрами у постов в каналах показывается, сколько раз их переслали.", "Channel posts show how many times they were forwarded, next to the views."),
     .bool(.vgHideChatListSearch): vgT("Убирает строку поиска над списком чатов.", "Removes the search bar above the chat list."),
     .bool(.vgHideReplyEmoji): vgT("Убирает узор из премиум-эмодзи на фоне цитат.", "Removes the premium emoji pattern behind replies."),
+    .many(.vgAvatarGlowColor): vgT("Цвет свечения: из самой фотографии, из цвета профиля, под акцент выбранной темы или свой из палитры.", "Glow colour: from the photo itself, from the profile colour, from the current theme's accent, or your own from the palette."),
     .bool(.vgAvatarGlow): vgT("Мягкое свечение вокруг аватарок в цвет фото.", "A soft glow around avatars in the photo's colour."),
     .bool(.vgHideGiftButton): vgT("Убирает кнопку подарка из поля ввода.", "Removes the gift button from the input field."),
     .bool(.vgHideViaBot): vgT("Скрывает подпись «через @бота» у сообщений из инлайн-ботов.", "Hides \"via @bot\" on messages from inline bots."),
@@ -2152,4 +2362,274 @@ private func vgPresentHiddenAccountsSheet(context: AccountContext, present: @esc
         ])
         present(sheet)
     })
+}
+
+
+// MARK: VGram — avatar glow colours: the photo's own colour, the profile colour, or one picked from the palette
+private let vgGlowColorValues: [String] = ["photo", "profile", "theme", "ffffff", "c7c7cc", "ff3b30", "ff9500", "ffcc00", "34c759", "30d5c8", "007aff", "af52de", "ff2d92"]
+
+private func vgGlowColorTitle(_ value: String, _ lang: String) -> String {
+    let ru = lang.hasPrefix("ru")
+    switch value {
+    case "", "photo": return ru ? "Из фото аватарки" : "From the avatar photo"
+    case "profile": return ru ? "Цвет профиля" : "Profile colour"
+    case "theme": return ru ? "Под тему" : "Match the theme"
+    case "ffffff": return ru ? "Белый" : "White"
+    case "c7c7cc": return ru ? "Серебристый" : "Silver"
+    case "ff3b30": return ru ? "Красный" : "Red"
+    case "ff9500": return ru ? "Оранжевый" : "Orange"
+    case "ffcc00": return ru ? "Жёлтый" : "Yellow"
+    case "34c759": return ru ? "Зелёный" : "Green"
+    case "30d5c8": return ru ? "Бирюзовый" : "Turquoise"
+    case "007aff": return ru ? "Синий" : "Blue"
+    case "af52de": return ru ? "Фиолетовый" : "Purple"
+    case "ff2d92": return ru ? "Розовый" : "Pink"
+    default: return value
+    }
+}
+
+// MARK: VGram — the app name under the Dynamic Island: text and colour
+private func vgIslandLabelTextValue() -> String {
+    let text = (UserDefaults.standard.string(forKey: "vadogram.islandLabelText") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    return text.isEmpty ? "VGram" : text
+}
+
+private let vgIslandColorValues: [String] = ["ffffff", "c7c7cc", "8e8e93", "000000", "ff3b30", "ff9500", "ffcc00", "34c759", "30d5c8", "007aff", "af52de", "ff2d92"]
+
+private func vgIslandColorTitle(_ value: String, _ lang: String) -> String {
+    let ru = lang.hasPrefix("ru")
+    switch value {
+    case "8e8e93": return ru ? "Серый" : "Grey"
+    case "000000": return ru ? "Чёрный" : "Black"
+    default: return vgGlowColorTitle(value, lang)
+    }
+}
+
+// MARK: VGram — seasonal effects (BananaGram's snow grown into four seasons)
+private let vgParticleSelectors: [(SGOneFromManySetting, String, String, String)] = [
+    (.vgParticlesKind, "vadogram.particlesKind", "snow", "VGram.Particles.Kind"),
+    (.vgParticlesDensity, "vadogram.particlesDensity", "1", "VGram.Particles.Density"),
+    (.vgParticlesSize, "vadogram.particlesSize", "1", "VGram.Particles.Size"),
+    (.vgParticlesSpeed, "vadogram.particlesSpeed", "1", "VGram.Particles.Speed"),
+    (.vgParticlesColor, "vadogram.particlesColor", "mono", "VGram.Particles.Color")
+]
+
+private func vgParticleNumberString(_ value: Double) -> String {
+    if value == value.rounded() {
+        return String(Int(value))
+    }
+    return String(value)
+}
+
+private func vgParticleValues(_ setting: SGOneFromManySetting) -> [String] {
+    switch setting {
+    case .vgParticlesKind:
+        return ["auto", "snow", "sakura", "summer", "leaves"]
+    case .vgParticlesDensity:
+        return ["0.5", "1", "1.6", "2.5"]
+    case .vgParticlesSize:
+        return ["0.7", "1", "1.4", "1.8"]
+    case .vgParticlesSpeed:
+        return ["0.5", "1", "1.6"]
+    case .vgParticlesColor:
+        return ["mono", "natural"] + vgGlowColorValues.filter { $0 != "photo" && $0 != "profile" && $0 != "theme" }
+    default:
+        return []
+    }
+}
+
+private func vgParticleOptionTitle(_ setting: SGOneFromManySetting, _ value: String, _ lang: String) -> String {
+    let ru = lang.hasPrefix("ru")
+    switch setting {
+    case .vgParticlesKind:
+        switch value {
+        case "auto": return ru ? "По времени года" : "By season"
+        case "sakura": return ru ? "Весна: сакура" : "Spring: sakura"
+        case "summer": return ru ? "Лето: пух и светлячки" : "Summer: fluff and fireflies"
+        case "leaves": return ru ? "Осень: листья" : "Autumn: leaves"
+        default: return ru ? "Зима: снежинки" : "Winter: snow"
+        }
+    case .vgParticlesDensity:
+        switch value {
+        case "0.5": return ru ? "Мало" : "Few"
+        case "1.6": return ru ? "Много" : "Many"
+        case "2.5": return ru ? "Очень много" : "Lots"
+        default: return ru ? "Обычно" : "Normal"
+        }
+    case .vgParticlesSize:
+        switch value {
+        case "0.7": return ru ? "Мелкие" : "Small"
+        case "1.4": return ru ? "Крупные" : "Large"
+        case "1.8": return ru ? "Очень крупные" : "Extra large"
+        default: return ru ? "Обычные" : "Normal"
+        }
+    case .vgParticlesSpeed:
+        switch value {
+        case "0.5": return ru ? "Медленно" : "Slow"
+        case "1.6": return ru ? "Быстро" : "Fast"
+        default: return ru ? "Обычно" : "Normal"
+        }
+    case .vgParticlesColor:
+        switch value {
+        case "mono": return ru ? "Чёрно-белый" : "Black and white"
+        case "natural": return ru ? "Цвета сезона" : "Season colours"
+        default: return vgGlowColorTitle(value, lang)
+        }
+    default:
+        return value
+    }
+}
+
+private func vgItemGlowColorTitle(_ value: String, _ lang: String) -> String {
+    if value == "white" {
+        return lang.hasPrefix("ru") ? "Белый" : "White"
+    }
+    return vgGlowColorTitle(value, lang)
+}
+
+// MARK: VGram — bubble shape (corners, tails, opacity) and text sizes kept apart for chats and menus
+private let vgLookSelectors: [SGOneFromManySetting] = [.vgBubbleRadius, .vgBubbleTails, .vgBubbleOpacity, .vgChatTextSize, .vgMenuTextSize, .vgChatFont]
+
+private func vgLookValues(_ setting: SGOneFromManySetting) -> [String] {
+    switch setting {
+    case .vgBubbleRadius:
+        return ["4", "10", "16", "22"]
+    case .vgBubbleTails, .vgChatFont:
+        return ["0", "1"]
+    case .vgBubbleOpacity:
+        return ["100", "85", "70", "55"]
+    case .vgChatTextSize, .vgMenuTextSize:
+        return PresentationFontSize.allCases.sorted(by: { vgFontSizeOrder($0) < vgFontSizeOrder($1) }).map { String($0.rawValue) }
+    default:
+        return []
+    }
+}
+
+private func vgFontSizeOrder(_ size: PresentationFontSize) -> Int {
+    switch size {
+    case .extraSmall: return 0
+    case .small: return 1
+    case .medium: return 2
+    case .regular: return 3
+    case .large: return 4
+    case .extraLarge: return 5
+    case .extraLargeX2: return 6
+    }
+}
+
+private func vgLookCurrent(_ setting: SGOneFromManySetting, _ presentationData: PresentationData) -> String {
+    switch setting {
+    case .vgBubbleRadius:
+        return String(Int(presentationData.chatBubbleCorners.mainRadius))
+    case .vgBubbleTails:
+        return presentationData.chatBubbleCorners.hasTails ? "1" : "0"
+    case .vgBubbleOpacity:
+        let value = UserDefaults.standard.integer(forKey: "vadogram.bubbleOpacity")
+        return String(value == 0 ? 100 : value)
+    case .vgChatTextSize:
+        return String(presentationData.chatFontSize.rawValue)
+    case .vgMenuTextSize:
+        return String(presentationData.listsFontSize.rawValue)
+    case .vgChatFont:
+        return presentationData.chatBubbleCorners.serifMessageText ? "1" : "0"
+    default:
+        return ""
+    }
+}
+
+private func vgLookTitle(_ setting: SGOneFromManySetting, _ value: String, _ lang: String) -> String {
+    let ru = lang.hasPrefix("ru")
+    switch setting {
+    case .vgBubbleRadius:
+        switch value {
+        case "4": return ru ? "Почти острые" : "Nearly square"
+        case "10": return ru ? "Небольшое" : "Small"
+        case "22": return ru ? "Круглое" : "Round"
+        case "16": return ru ? "Стандартное" : "Standard"
+        default: return value
+        }
+    case .vgBubbleTails:
+        return value == "1" ? (ru ? "С хвостиком" : "With tail") : (ru ? "Без хвостика" : "No tail")
+    case .vgBubbleOpacity:
+        return value + "%"
+    case .vgChatTextSize, .vgMenuTextSize:
+        guard let raw = Int32(value), let size = PresentationFontSize(rawValue: raw) else {
+            return value
+        }
+        switch size {
+        case .extraSmall: return ru ? "Очень мелкий" : "Extra small"
+        case .small: return ru ? "Мелкий" : "Small"
+        case .medium: return ru ? "Чуть меньше" : "Medium"
+        case .regular: return ru ? "Обычный" : "Regular"
+        case .large: return ru ? "Крупный" : "Large"
+        case .extraLarge: return ru ? "Очень крупный" : "Extra large"
+        case .extraLargeX2: return ru ? "Огромный" : "Huge"
+        }
+    case .vgChatFont:
+        return value == "1" ? (ru ? "С засечками (New York)" : "Serif (New York)") : (ru ? "Как в меню" : "Same as menus")
+    default:
+        return value
+    }
+}
+
+private func vgApplyLook(_ setting: SGOneFromManySetting, _ value: String, context: AccountContext) {
+    let accountManager = context.sharedContext.accountManager
+    switch setting {
+    case .vgBubbleRadius:
+        let main = Int32(value) ?? 16
+        let _ = updatePresentationThemeSettingsInteractively(accountManager: accountManager, { settings in
+            var settings = settings
+            settings.chatBubbleSettings.mainRadius = main
+            settings.chatBubbleSettings.auxiliaryRadius = max(2, main / 2)
+            return settings
+        }).start()
+    case .vgBubbleTails:
+        UserDefaults.standard.set(value == "1", forKey: "vadogram.bubbleTails")
+        // The stored settings don't change, so nudge them twice to make the app rebuild its look.
+        let _ = (updatePresentationThemeSettingsInteractively(accountManager: accountManager, { settings in
+            var settings = settings
+            settings.chatBubbleSettings.mergeBubbleCorners = !settings.chatBubbleSettings.mergeBubbleCorners
+            return settings
+        })
+        |> then(updatePresentationThemeSettingsInteractively(accountManager: accountManager, { settings in
+            var settings = settings
+            settings.chatBubbleSettings.mergeBubbleCorners = !settings.chatBubbleSettings.mergeBubbleCorners
+            return settings
+        }))).start()
+    case .vgBubbleOpacity:
+        UserDefaults.standard.set(Int(value) ?? 100, forKey: "vadogram.bubbleOpacity")
+    case .vgChatTextSize, .vgMenuTextSize:
+        guard let raw = Int32(value), let size = PresentationFontSize(rawValue: raw) else {
+            return
+        }
+        let isChat = setting == .vgChatTextSize
+        let _ = updatePresentationThemeSettingsInteractively(accountManager: accountManager, { settings in
+            var settings = settings
+            settings.useSystemFont = false
+            if isChat {
+                settings.fontSize = size
+            } else {
+                settings.listsFontSize = size
+            }
+            return settings
+        }).start()
+    case .vgChatFont:
+        let serif = value == "1"
+        let _ = updatePresentationThemeSettingsInteractively(accountManager: accountManager, { settings in
+            var settings = settings
+            settings.chatBubbleSettings.serifMessageFont = serif
+            return settings
+        }).start()
+    default:
+        break
+    }
+}
+
+private func vgSendAnimationTitle(_ value: String, _ lang: String) -> String {
+    let ru = lang.hasPrefix("ru")
+    switch value {
+    case "fly": return ru ? "Улетает с хвостом" : "Flies off with a trail"
+    case "dissolve": return ru ? "Растворяется" : "Dissolves"
+    default: return ru ? "Как в Telegram" : "As in Telegram"
+    }
 }

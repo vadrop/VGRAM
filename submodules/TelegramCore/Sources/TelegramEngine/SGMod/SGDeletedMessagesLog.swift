@@ -119,6 +119,7 @@ func sgAddDeletedMessagesLogEntry(transaction: Transaction, message: Message, de
     )
     if let contents = CodableEntry(entry) {
         transaction.addOrMoveToFirstPositionOrderedItemListItem(collectionId: sgDeletedMessagesLogCollectionId, item: OrderedItemListEntry(id: sgDeletedMessagesLogItemId(message.id), contents: contents), removeTailIfCountExceeds: sgDeletedMessagesLogMaxCount)
+        vgNoteActivity()
     }
 }
 
@@ -151,4 +152,105 @@ public func sgClearDeletedMessagesLog(account: Account) -> Signal<Never, NoError
         transaction.replaceOrderedItemListItems(collectionId: sgDeletedMessagesLogCollectionId, items: [])
     }
     |> ignoreValues
+}
+
+// MARK: VGram — "Deleted and edited": edits of incoming messages are logged too (in UserDefaults, newest first),
+// and the chat list header shows a dot while there is something newer than the last time the list was opened.
+public let vgActivityLogChangedNotification = Notification.Name("vadogram.activityLogChanged")
+private let vgEditLogKey = "vadogram.editLog"
+private let vgEditLogMaxCount = 500
+
+public struct VGEditLogEntry: Equatable {
+    public let messageId: MessageId
+    public let authorId: PeerId?
+    public let oldText: String
+    public let newText: String
+    public let date: Int32
+}
+
+public struct VGEditLogItem: Equatable {
+    public let entry: VGEditLogEntry
+    public let chat: EnginePeer?
+    public let author: EnginePeer?
+}
+
+func vgNoteActivity() {
+    UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "vadogram.activityLastAt")
+    DispatchQueue.main.async {
+        NotificationCenter.default.post(name: vgActivityLogChangedNotification, object: nil)
+    }
+}
+
+func vgAddEditLogEntry(messageId: MessageId, authorId: PeerId?, oldText: String, newText: String) {
+    let date = Int32(Date().timeIntervalSince1970)
+    var list = UserDefaults.standard.array(forKey: vgEditLogKey) as? [[String: Any]] ?? []
+    list.insert([
+        "p": messageId.peerId.toInt64(),
+        "n": messageId.namespace,
+        "i": messageId.id,
+        "a": authorId?.toInt64() ?? 0,
+        "o": String(oldText.prefix(2000)),
+        "t": String(newText.prefix(2000)),
+        "d": date
+    ], at: 0)
+    if list.count > vgEditLogMaxCount {
+        list.removeLast(list.count - vgEditLogMaxCount)
+    }
+    UserDefaults.standard.set(list, forKey: vgEditLogKey)
+    vgNoteActivity()
+}
+
+public func vgEditLogEntries() -> [VGEditLogEntry] {
+    let list = UserDefaults.standard.array(forKey: vgEditLogKey) as? [[String: Any]] ?? []
+    return list.compactMap { item in
+        guard let peer = (item["p"] as? NSNumber)?.int64Value, let namespace = (item["n"] as? NSNumber)?.int32Value, let id = (item["i"] as? NSNumber)?.int32Value else {
+            return nil
+        }
+        let author = (item["a"] as? NSNumber)?.int64Value ?? 0
+        return VGEditLogEntry(messageId: MessageId(peerId: PeerId(peer), namespace: namespace, id: id), authorId: author == 0 ? nil : PeerId(author), oldText: item["o"] as? String ?? "", newText: item["t"] as? String ?? "", date: (item["d"] as? NSNumber)?.int32Value ?? 0)
+    }
+}
+
+public func vgClearEditLog() {
+    UserDefaults.standard.removeObject(forKey: vgEditLogKey)
+    DispatchQueue.main.async {
+        NotificationCenter.default.post(name: vgActivityLogChangedNotification, object: nil)
+    }
+}
+
+/// The edit log with chats and authors resolved; updates when something new is logged.
+public func vgEditLog(account: Account) -> Signal<[VGEditLogItem], NoError> {
+    let postbox = account.postbox
+    let changes = Signal<[VGEditLogEntry], NoError> { subscriber in
+        subscriber.putNext(vgEditLogEntries())
+        let observer = NotificationCenter.default.addObserver(forName: vgActivityLogChangedNotification, object: nil, queue: .main, using: { _ in
+            subscriber.putNext(vgEditLogEntries())
+        })
+        return ActionDisposable {
+            NotificationCenter.default.removeObserver(observer)
+        }
+    }
+    return changes
+    |> distinctUntilChanged
+    |> mapToSignal { entries -> Signal<[VGEditLogItem], NoError> in
+        return postbox.transaction { transaction -> [VGEditLogItem] in
+            return entries.map { entry in
+                let chat = transaction.getPeer(entry.messageId.peerId).flatMap { EnginePeer($0) }
+                let author = entry.authorId.flatMap { transaction.getPeer($0) }.flatMap { EnginePeer($0) }
+                return VGEditLogItem(entry: entry, chat: chat, author: author)
+            }
+        }
+    }
+}
+
+/// True while something was deleted or edited after the list was last opened.
+public func vgActivityHasUnseen() -> Bool {
+    let last = UserDefaults.standard.double(forKey: "vadogram.activityLastAt")
+    let seen = UserDefaults.standard.double(forKey: "vadogram.activitySeenAt")
+    return last > seen
+}
+
+public func vgMarkActivitySeen() {
+    UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "vadogram.activitySeenAt")
+    NotificationCenter.default.post(name: vgActivityLogChangedNotification, object: nil)
 }

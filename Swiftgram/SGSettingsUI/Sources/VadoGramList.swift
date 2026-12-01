@@ -16,6 +16,8 @@ public enum VadoGramListRow {
     case iconLink(id: String, icon: String, title: String, label: String)
     case toggle(id: String, title: String, value: Bool)
     case footer(String)
+    case logo // MARK: VGram — the wordmark at the top
+    case richLink(id: String, icon: String, title: String, subtitle: String) // MARK: VGram — bold title, grey line under it, plain icon
 }
 
 public struct VadoGramListSection {
@@ -67,6 +69,10 @@ private struct VadoGramListEntry: ItemListNodeEntry {
             return lId == rId && lTitle == rTitle && lValue == rValue
         case let (.footer(l), .footer(r)):
             return l == r
+        case (.logo, .logo):
+            return true
+        case let (.richLink(lId, lIcon, lTitle, lSubtitle), .richLink(rId, rIcon, rTitle, rSubtitle)):
+            return lId == rId && lIcon == rIcon && lTitle == rTitle && lSubtitle == rSubtitle
         default:
             return false
         }
@@ -91,13 +97,20 @@ private struct VadoGramListEntry: ItemListNodeEntry {
             })
         case let .footer(text):
             return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
+        case .logo:
+            return VadoGramLogoItem(color: presentationData.theme.list.itemPrimaryTextColor, sectionId: self.section)
+        case let .richLink(id, icon, title, subtitle):
+            let attributedTitle = NSAttributedString(string: title, font: Font.semibold(presentationData.fontSize.itemListBaseFontSize), textColor: presentationData.theme.list.itemPrimaryTextColor)
+            return ItemListDisclosureItem(presentationData: presentationData, icon: vadoGramPlainIcon(icon, color: presentationData.theme.list.itemPrimaryTextColor), title: title, attributedTitle: attributedTitle, label: subtitle, labelStyle: .multilineDetailText, sgLabelMaximumNumberOfLines: 2, sectionId: self.section, style: .blocks, action: {
+                args.tap(id)
+            })
         }
     }
 }
 
 /// A settings screen built from `sections`, rebuilt whenever a VadoGram setting changes.
 /// `tap` gets the id of a link row and the screen itself (to push or present from it).
-public func vadoGramListController(context: AccountContext, title: @escaping (String) -> String, sections: @escaping (String) -> [VadoGramListSection], tap: @escaping (String, ViewController?) -> Void, toggle: @escaping (String, Bool) -> Void) -> ViewController {
+public func vadoGramListController(context: AccountContext, title: @escaping (String) -> String, sections: @escaping (String) -> [VadoGramListSection], tap: @escaping (String, ViewController?) -> Void, toggle: @escaping (String, Bool) -> Void, search: ((ViewController?) -> Void)? = nil) -> ViewController {
     var controllerRef: (() -> ViewController?)?
     let arguments = VadoGramListArguments(tap: { id in
         tap(id, controllerRef?())
@@ -123,7 +136,14 @@ public func vadoGramListController(context: AccountContext, title: @escaping (St
                 entries.append(VadoGramListEntry(index: entries.count, sectionIndex: Int32(sectionIndex), row: row))
             }
         }
-        let state = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(title(locale)), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
+        // MARK: VGram — a round search button at the top right when the screen has a search
+        var rightNavigationButton: ItemListNavigationButton?
+        if let search {
+            rightNavigationButton = ItemListNavigationButton(content: .icon(.search), style: .regular, enabled: true, action: {
+                search(controllerRef?())
+            })
+        }
+        let state = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(title(locale)), leftNavigationButton: nil, rightNavigationButton: rightNavigationButton, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
         return (state, (ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks), arguments))
     }
     let controller = ItemListController(context: context, state: signal)

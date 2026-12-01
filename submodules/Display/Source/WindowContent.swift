@@ -491,11 +491,8 @@ public class Window1 {
     public init(hostView: WindowHostView, statusBarHost: StatusBarHost?) {
         self.hostView = hostView
         self.badgeView = UIImageView()
-        if SGSimpleSettings.shared.status > 1, let image = UIImage(bundleImageName: SGSimpleSettings.shared.customAppBadge) {
-            self.badgeView.image = image
-        } else {
-        self.badgeView.image = UIImage(bundleImageName: "Components/AppBadge")
-        }
+        // MARK: VGram — the app name under the Dynamic Island: text and colour from the settings
+        self.badgeView.image = vgIslandLabelImage()
         self.badgeView.isHidden = true
         
         self.systemUserInterfaceStyle = hostView.systemUserInterfaceStyle
@@ -954,7 +951,26 @@ public class Window1 {
         }
     }
     
+    private var vgIslandLabelObserver: NSObjectProtocol?
+
+    private func vgObserveIslandLabel() {
+        if self.vgIslandLabelObserver != nil {
+            return
+        }
+        self.vgIslandLabelObserver = NotificationCenter.default.addObserver(forName: vgIslandLabelChangedNotification, object: nil, queue: .main, using: { [weak self] _ in
+            guard let self else {
+                return
+            }
+            self.badgeView.image = vgIslandLabelImage()
+            if let image = self.badgeView.image {
+                self.badgeView.frame = CGRect(origin: CGPoint(x: floorToScreenPixels((self.windowLayout.size.width - image.size.width) / 2.0), y: self.deviceMetrics.sgAppBadgeOffset()), size: image.size)
+            }
+            self.updateBadgeVisibility()
+        })
+    }
+
     private func updateBadgeVisibility() {
+        self.vgObserveIslandLabel()
         let badgeIsHidden = !self.deviceMetrics.showAppBadge || self.forceBadgeHidden || self.windowLayout.size.width > self.windowLayout.size.height
         if badgeIsHidden != self.badgeView.isHidden && !badgeIsHidden {
             Queue.mainQueue().after(0.4) {
