@@ -761,8 +761,82 @@ private func opportunisticallyTransformOutgoingMedia(network: Network, postbox: 
 // MARK: VadoGram — word replacement and anti-caps (BananaGram) run first, on the text the user sent.
 public func enqueueMessages(account: Account, peerId: PeerId, messages: [EnqueueMessage]) -> Signal<[MessageId?], NoError> {
     return forkApplyOutgoingTextRules(account: account, peerId: peerId, messages: messages)
+    |> mapToSignal { messages -> Signal<[EnqueueMessage], NoError> in
+        return vgQuoteRepliesToDeletedMessages(account: account, messages: messages)
+    }
     |> mapToSignal { messages -> Signal<[MessageId?], NoError> in
         return vadoGramEnqueueMessages(account: account, peerId: peerId, messages: messages)
+    }
+}
+
+// MARK: VGram — a reply to a message the other side deleted (kept only on this phone) would arrive as a reply to
+// nothing. It is sent as a quote instead: the deleted message's author and text in a quote block, your text under it.
+private func vgQuoteRepliesToDeletedMessages(account: Account, messages: [EnqueueMessage]) -> Signal<[EnqueueMessage], NoError> {
+    let hasReply = messages.contains(where: { message in
+        if case let .message(_, _, _, _, _, replyToMessageId, _, _, _, _) = message, replyToMessageId != nil {
+            return true
+        }
+        return false
+    })
+    if !hasReply {
+        return .single(messages)
+    }
+    return account.postbox.transaction { transaction -> [EnqueueMessage] in
+        return messages.map { message -> EnqueueMessage in
+            guard case let .message(text, attributes, inlineStickers, mediaReference, threadId, replyToMessageId, replyToStoryId, localGroupingKey, correlationId, bubbleUpEmojiOrStickersets) = message, let replyToMessageId else {
+                return message
+            }
+            guard let replied = transaction.getMessage(replyToMessageId.messageId), replied.attributes.contains(where: { $0 is SGDeletedMessageAttribute }) else {
+                return message
+            }
+            var quotedText = replyToMessageId.quote?.text ?? replied.text
+            if quotedText.isEmpty {
+                for media in replied.media {
+                    if media is TelegramMediaImage {
+                        quotedText = "🖼"
+                    } else if let file = media as? TelegramMediaFile {
+                        if file.isSticker {
+                            quotedText = "🙂"
+                            for attribute in file.attributes {
+                                if case let .Sticker(displayText, _, _) = attribute, !displayText.isEmpty {
+                                    quotedText = displayText
+                                }
+                            }
+                        } else if file.isInstantVideo || file.isVideo {
+                            quotedText = "🎬"
+                        } else if file.isVoice || file.isMusic {
+                            quotedText = "🎤"
+                        } else {
+                            quotedText = "📎 " + (file.fileName ?? "")
+                        }
+                    }
+                }
+            }
+            if quotedText.count > 400 {
+                quotedText = String(quotedText.prefix(400)) + "…"
+            }
+            var quote = quotedText
+            if let author = replied.author {
+                quote = author.debugDisplayTitle + ":\n" + quotedText
+            }
+            if quote.isEmpty {
+                return message
+            }
+            let prefix = text.isEmpty ? quote : quote + "\n"
+            let prefixLength = (prefix as NSString).length
+            let quoteLength = (quote as NSString).length
+            var entities: [MessageTextEntity] = [MessageTextEntity(range: 0 ..< quoteLength, type: .BlockQuote(isCollapsed: false))]
+            for attribute in attributes {
+                if let attribute = attribute as? TextEntitiesMessageAttribute {
+                    for entity in attribute.entities {
+                        entities.append(MessageTextEntity(range: (entity.range.lowerBound + prefixLength) ..< (entity.range.upperBound + prefixLength), type: entity.type))
+                    }
+                }
+            }
+            var updatedAttributes = attributes.filter { !($0 is TextEntitiesMessageAttribute) }
+            updatedAttributes.append(TextEntitiesMessageAttribute(entities: entities))
+            return .message(text: prefix + text, attributes: updatedAttributes, inlineStickers: inlineStickers, mediaReference: mediaReference, threadId: threadId, replyToMessageId: nil, replyToStoryId: replyToStoryId, localGroupingKey: localGroupingKey, correlationId: correlationId, bubbleUpEmojiOrStickersets: bubbleUpEmojiOrStickersets)
+        }
     }
 }
 

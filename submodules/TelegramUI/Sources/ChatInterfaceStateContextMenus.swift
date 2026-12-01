@@ -1787,25 +1787,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
         }
         sgActions.append(sgMakeMessageDetailsContextMenuAction(context: context, chatPresentationInterfaceState: chatPresentationInterfaceState, controllerInteraction: controllerInteraction, message: message))
         //
-        // MARK: VadoGram — chat lock: lock or unlock this chat with Face ID or the passcode
-        if messages.count == 1 {
-            let lockPeerId = message.id.peerId
-            let isLocked = VadoGramChatLock.isLocked(context: context, peerId: lockPeerId)
-            sgActions.append(.action(ContextMenuActionItem(text: i18n(isLocked ? "VadoGram.ChatLock.Unlock" : "VadoGram.ChatLock.Lock", chatPresentationInterfaceState.strings.baseLanguageCode), icon: { theme in
-                generateTintedImage(image: UIImage(systemName: isLocked ? "lock.open" : "lock"), color: theme.actionSheet.primaryTextColor)
-            }, action: { _, complete in
-                complete(.default)
-                if isLocked {
-                    VadoGramChatLock.authenticate(reason: i18n("VadoGram.ChatLock.Reason", chatPresentationInterfaceState.strings.baseLanguageCode), completion: { success in
-                        if success {
-                            VadoGramChatLock.setLocked(context: context, peerId: lockPeerId, locked: false)
-                        }
-                    })
-                } else {
-                    VadoGramChatLock.setLocked(context: context, peerId: lockPeerId, locked: true)
-                }
-            })))
-        }
+        // MARK: VGram — chat lock moved to the chat list menu (long press on the chat)
         // MARK: VadoGram — JS plugins (from AyuGram iOS by mapix): install a plugin file, plugin menu items
         if messages.count == 1, let file = message.media.first(where: { $0 is TelegramMediaFile }) as? TelegramMediaFile, ayuGramIsPluginFileName(file.fileName ?? "") {
             actions.append(.action(ContextMenuActionItem(text: i18n("Ayu.Plugins.InstallFromMessage", chatPresentationInterfaceState.strings.baseLanguageCode), icon: { theme in

@@ -286,6 +286,26 @@ public func vgAccentPlaceholderColors() -> [UIColor]? {
     return [accent.mixedWith(.white, alpha: 0.28), accent]
 }
 
+/// MARK: VGram — the letter on a photo-less avatar: white on a dark background, near-black on a light one
+/// (a white or pale accent would otherwise hide it).
+public func vgPlaceholderLetterColor(_ colors: [UIColor]) -> UIColor {
+    guard !colors.isEmpty else {
+        return .white
+    }
+    var total: CGFloat = 0.0
+    for color in colors {
+        var r: CGFloat = 0.0, g: CGFloat = 0.0, b: CGFloat = 0.0, a: CGFloat = 0.0
+        if !color.getRed(&r, green: &g, blue: &b, alpha: &a) {
+            var w: CGFloat = 0.0
+            color.getWhite(&w, alpha: &a)
+            r = w; g = w; b = w
+        }
+        total += 0.2126 * r + 0.7152 * g + 0.0722 * b
+    }
+    let luminance = total / CGFloat(colors.count)
+    return luminance > 0.62 ? UIColor(white: 0.08, alpha: 1.0) : .white
+}
+
 public enum AvatarNodeExplicitIcon {
     case phone
 }
@@ -558,7 +578,7 @@ public func drawAvatarNodeContent(bounds: CGRect, parameters: Any?, isRasterizin
             }
             
             let string = letters.count == 0 ? "" : (letters[0] + (letters.count == 1 ? "" : letters[1]))
-            let attributedString = NSAttributedString(string: string, attributes: [NSAttributedString.Key.font: parameters.font, NSAttributedString.Key.foregroundColor: UIColor.white])
+            let attributedString = NSAttributedString(string: string, attributes: [NSAttributedString.Key.font: parameters.font, NSAttributedString.Key.foregroundColor: vgPlaceholderLetterColor(parameters.colors)]) // MARK: VGram
             
             let line = CTLineCreateWithAttributedString(attributedString)
             let lineBounds = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)

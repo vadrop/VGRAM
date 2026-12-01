@@ -169,6 +169,7 @@ private enum SGBoolSetting: String {
     case vgConfirmUnpin
     case vgRoundFromGallery
     case vgViewOnceActions
+    case vgKeepExpiredMedia
     case vgGhostHideListened
     case vgAvatarAccentPlaceholder
     case vgAssistantButton
@@ -550,6 +551,8 @@ private func SGControllerEntries(presentationData: PresentationData, callListSet
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgAssistantButton, value: VadoGramSettings.assistantButton, text: i18n("VGram.AssistantButton", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgAvatarAccentPlaceholder, value: VadoGramSettings.avatarAccentPlaceholder, text: i18n("VGram.AvatarAccentPlaceholder", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgGhostHideListened, value: VadoGramSettings.ghostHideListened, text: i18n("VGram.GhostHideListened", lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgKeepExpiredMedia, value: VadoGramSettings.keepExpiredMedia, text: i18n("VGram.KeepExpiredMedia", lang), enabled: true))
+    entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.KeepExpiredMedia.Notice", lang)))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgCleanLinks, value: VadoGramSettings.cleanLinks, text: i18n("VGram.CleanLinks", lang), enabled: true))
     entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.CleanLinks.Notice", lang)))
     entries.append(.disclosure(id: id.count, section: .vgSending, link: .stopWords, text: i18n("VGram.StopWords", lang)))
@@ -1284,6 +1287,8 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
             VadoGramSettings.avatarAccentPlaceholder = value
         case .vgGhostHideListened:
             VadoGramSettings.ghostHideListened = value
+        case .vgKeepExpiredMedia:
+            VadoGramSettings.keepExpiredMedia = value
         case .vgCleanLinks:
             VadoGramSettings.cleanLinks = value
         case .vgHideViaBot:
@@ -1934,7 +1939,7 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
         return []
     case .ninja:
         return [
-            VGBlock([.bool(.keepDeletedMessages), .bool(.vgNotifyDeletedEdited)]),
+            VGBlock([.bool(.keepDeletedMessages), .bool(.vgNotifyDeletedEdited), .bool(.vgKeepExpiredMedia)]),
             VGBlock([.link(.deletedMessagesLog), .many(.vgDeletedLogLimit), .link(.clearDeletedLog)]),
             VGBlock([.bool(.vgActivityButton)]),
             VGBlock([.bool(.saveEditHistory)]),
@@ -2233,6 +2238,7 @@ private let vgRowDescriptions: [VGRow: VGText] = [
     .bool(.vgNoCallRating): vgT("После звонка не просит оценить качество.", "No call quality rating after a call."),
     .bool(.stickerTimestamp): vgT("Время рядом со стикерами.", "The time next to stickers."),
     .bool(.vgRoundVideo60FPS): vgT("Кружки снимаются с 60 кадрами в секунду, с тем же углом обзора, что и в 30.", "Round videos record at 60 frames per second, as wide as at 30."),
+    .bool(.vgKeepExpiredMedia): vgT("Фото и видео с таймером или на один просмотр не пропадают, когда истекают, и попадают в корзину «Удалённые и изменённые».", "Timed and view-once photos and videos stay when they expire and go to the Deleted and edited bin."),
     .bool(.vgNotifyDeletedEdited): vgT("Уведомление, когда кто-то удалил или изменил сообщение: кто, в каком чате, что было и что стало. Если удалили сразу много (очистили чат), придёт одно уведомление.", "A notification when someone deletes or edits a message: who, in which chat, what it was and what it is now. Many deletions at once (a cleared chat) come as one notification."),
     .bool(.vgGiftOrbits): vgT("Закреплённые подарки в профиле сидят внутри стеклянных шариков и плавно летают вокруг аватарки по орбитам, как планеты. Анимация идёт силами системы и почти не греет телефон.", "Pinned gifts on profiles sit inside glass spheres and orbit the avatar like planets. The system runs the animation, so it barely warms the phone."),
     .bool(.vgRecordCalls): vgT("Голосовые звонки записываются целиком, обе стороны, в файл только на этом телефоне. Во время записи на экране звонка горит «● REC». Ничего никуда не отправляется. Помни, что собеседнику может быть неприятно, если его записывают без спроса.", "Voice calls are recorded in full, both sides, to a file on this phone only. While recording, the call screen shows \"● REC\". Nothing is sent anywhere. Keep in mind the other person may not like being recorded without asking."),
@@ -2352,24 +2358,47 @@ private func vgArrangeEntries(_ entries: [SGControllerEntry], page: VadoGramSett
             result.append(vgRelabel(searchEntry, id: nextId, section: .search))
             nextId += 1
         }
-        let trimmed = (query ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        // MARK: VGram — case, "ё" and accents do not matter
+        func normalized(_ text: String) -> String {
+            return text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: lang)).lowercased().replacingOccurrences(of: "ё", with: "е")
+        }
+        let trimmed = normalized((query ?? "").trimmingCharacters(in: .whitespacesAndNewlines))
         if trimmed.isEmpty {
             result.append(.notice(id: nextId, section: .search, text: vgT("Начни вводить название настройки, и список ниже сузится: например «призрак», «кружок» или «скрыть».", "Start typing a setting's name and the list below narrows: for example \"ghost\", \"round\" or \"hide\".").string(lang)))
             nextId += 1
         }
         var found = false
+        var shownKeys = Set<VGRow>()
         for resultPage in VadoGramSettingsPage.allCases where resultPage != .search {
-            let keys = vgLayout(resultPage).flatMap { $0.rows }.filter { key in
-                guard let list = rows[key] else {
+            // A query that names the section itself (its title or the grey line under it in the menu) shows the
+            // whole section; otherwise a setting matches by its name, its value or its description.
+            let pageTitle = normalized(i18n(resultPage.titleKey, lang))
+            let hubSubtitleKey = "VGram.Hub.Sub.\(resultPage)"
+            let hubSubtitle = i18n(hubSubtitleKey, lang)
+            let pageMatches = !trimmed.isEmpty && (pageTitle.contains(trimmed) || (hubSubtitle != hubSubtitleKey && normalized(hubSubtitle).contains(trimmed)))
+            let keys = vgLayout(resultPage).flatMap { block -> [VGRow] in
+                if !trimmed.isEmpty, let header = block.header, normalized(header.string(lang)).contains(trimmed) {
+                    return block.rows
+                }
+                return block.rows.filter { key in
+                    guard let list = rows[key] else {
+                        return false
+                    }
+                    if trimmed.isEmpty || pageMatches {
+                        return true
+                    }
+                    if list.contains(where: { normalized(vgRowTitle($0)).contains(trimmed) }) {
+                        return true
+                    }
+                    return (notes[key] ?? []).contains(where: { normalized($0).contains(trimmed) })
+                }
+            }.filter { key in
+                // A setting that sits on two pages is listed once.
+                if rows[key] == nil || shownKeys.contains(key) {
                     return false
                 }
-                if trimmed.isEmpty {
-                    return true
-                }
-                if list.contains(where: { vgRowTitle($0).lowercased().contains(trimmed) }) {
-                    return true
-                }
-                return (notes[key] ?? []).contains(where: { $0.lowercased().contains(trimmed) })
+                shownKeys.insert(key)
+                return true
             }
             if !keys.isEmpty {
                 found = true

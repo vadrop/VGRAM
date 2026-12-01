@@ -130,6 +130,27 @@ func sgAddDeletedMessagesLogEntry(transaction: Transaction, message: Message, de
     }
 }
 
+// MARK: VGram — a timed or view-once photo or video that expired is kept and goes into the bin as "expired".
+public func vgKeepExpiredMediaEnabled() -> Bool {
+    return (UserDefaults.standard.object(forKey: "vadogram.keepExpiredMedia") as? Bool) ?? true
+}
+
+func vgAddExpiredMediaLogEntry(transaction: Transaction, message: Message, expiredDate: Int32) {
+    let kind = sgDeletedMessageMediaKind(message)
+    let entry = SGDeletedMessageLogEntry(
+        messageId: message.id,
+        authorId: message.author?.id,
+        text: String(message.text.prefix(sgDeletedMessagesLogMaxTextLength)),
+        mediaKind: "expired_" + (kind.isEmpty ? "file" : kind),
+        date: message.timestamp,
+        deletedDate: expiredDate
+    )
+    if let contents = CodableEntry(entry) {
+        transaction.addOrMoveToFirstPositionOrderedItemListItem(collectionId: sgDeletedMessagesLogCollectionId, item: OrderedItemListEntry(id: sgDeletedMessagesLogItemId(message.id), contents: contents), removeTailIfCountExceeds: sgDeletedMessagesLogMaxCount())
+        vgNoteActivity()
+    }
+}
+
 /// The log, newest first, with each entry's chat and author resolved. Updates live.
 public func sgDeletedMessagesLog(account: Account) -> Signal<[SGDeletedMessageLogItem], NoError> {
     let postbox = account.postbox

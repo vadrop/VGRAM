@@ -124,7 +124,10 @@ private func sgDeletedMessagesLogEntries(presentationData: PresentationData, ite
 
         var text = item.entry.text
         if !item.entry.mediaKind.isEmpty {
-            let mediaLabel = "[" + i18n("DeletedLog.Media.\(item.entry.mediaKind)", lang) + "]"
+            // MARK: VGram — expired timed media: "[Истекло: Фото]"
+            let isExpired = item.entry.mediaKind.hasPrefix("expired_")
+            let kind = isExpired ? String(item.entry.mediaKind.dropFirst("expired_".count)) : item.entry.mediaKind
+            let mediaLabel = "[" + (isExpired ? (lang == "ru" ? "Истекло: " : "Expired: ") : "") + i18n("DeletedLog.Media.\(kind)", lang) + "]"
             text = text.isEmpty ? mediaLabel : mediaLabel + " " + text
         }
         if text.isEmpty {

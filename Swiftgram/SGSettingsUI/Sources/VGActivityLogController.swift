@@ -192,7 +192,7 @@ private func vgActivityLogEntries(presentationData: PresentationData, deleted: [
 
     // Many messages of one chat deleted within a few seconds: the chat was cleared or deleted.
     var groups: [(chat: EnginePeer?, peerId: Int64, latest: SGDeletedMessageLogItem, count: Int, date: Int32)] = []
-    for item in deleted {
+    for item in deleted where !item.entry.mediaKind.hasPrefix("expired_") {
         let peerId = item.entry.messageId.peerId.toInt64()
         if let index = groups.firstIndex(where: { $0.peerId == peerId && abs($0.date - item.entry.deletedDate) <= 5 }) {
             groups[index].count += 1
@@ -217,11 +217,12 @@ private func vgActivityLogEntries(presentationData: PresentationData, deleted: [
         var ids: [EngineMessage.Id] = []
         var deleted = 0
         var edited = 0
+        var expired = 0
         var lastDate: Int32 = 0
         var lastText = ""
     }
     var chatGroups: [Int64: ChatGroup] = [:]
-    func note(_ peer: EnginePeer?, peerId: Int64, id: EngineMessage.Id, date: Int32, text: String, isEdit: Bool) {
+    func note(_ peer: EnginePeer?, peerId: Int64, id: EngineMessage.Id, date: Int32, text: String, isEdit: Bool, isExpired: Bool = false) {
         var group = chatGroups[peerId] ?? ChatGroup()
         if group.peer == nil {
             group.peer = peer
@@ -231,6 +232,8 @@ private func vgActivityLogEntries(presentationData: PresentationData, deleted: [
         }
         if isEdit {
             group.edited += 1
+        } else if isExpired {
+            group.expired += 1
         } else {
             group.deleted += 1
         }
@@ -242,11 +245,15 @@ private func vgActivityLogEntries(presentationData: PresentationData, deleted: [
     }
     for item in deleted {
         var text = item.entry.text
-        if !item.entry.mediaKind.isEmpty {
-            let mediaLabel = i18n("DeletedLog.Media.\(item.entry.mediaKind)", lang)
+        // MARK: VGram — an expired timed or view-once photo or video: "Истекло: Фото"
+        let isExpired = item.entry.mediaKind.hasPrefix("expired_")
+        let mediaKind = isExpired ? String(item.entry.mediaKind.dropFirst("expired_".count)) : item.entry.mediaKind
+        if !mediaKind.isEmpty {
+            let mediaLabel = i18n("DeletedLog.Media.\(mediaKind)", lang)
             text = text.isEmpty ? mediaLabel : mediaLabel + ": " + text
         }
-        note(item.chat, peerId: item.entry.messageId.peerId.toInt64(), id: item.entry.messageId, date: item.entry.deletedDate, text: (ru ? "Удалено: " : "Deleted: ") + text, isEdit: false)
+        let prefix = isExpired ? (ru ? "Истекло: " : "Expired: ") : (ru ? "Удалено: " : "Deleted: ")
+        note(item.chat, peerId: item.entry.messageId.peerId.toInt64(), id: item.entry.messageId, date: item.entry.deletedDate, text: prefix + text, isEdit: false, isExpired: isExpired)
     }
     for item in edited {
         note(item.chat, peerId: item.entry.messageId.peerId.toInt64(), id: item.entry.messageId, date: item.entry.date, text: (ru ? "Изменено: " : "Edited: ") + item.entry.newText, isEdit: true)
@@ -268,6 +275,9 @@ private func vgActivityLogEntries(presentationData: PresentationData, deleted: [
             }
             if group.edited > 0 {
                 counts.append((ru ? "изменено " : "edited ") + "\(group.edited)")
+            }
+            if group.expired > 0 {
+                counts.append((ru ? "истекло " : "expired ") + "\(group.expired)")
             }
             let preview = short(group.lastText.replacingOccurrences(of: "\n", with: " "))
             let text = counts.joined(separator: ", ") + " · " + preview

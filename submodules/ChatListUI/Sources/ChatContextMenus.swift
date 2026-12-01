@@ -2,6 +2,7 @@ import Foundation
 import SGSimpleSettings
 import SGStrings
 import UIKit
+import LocalAuthentication
 import SwiftSignalKit
 import ContextUI
 import AccountContext
@@ -368,6 +369,44 @@ func chatContextMenuItems(context: AccountContext, peerId: EnginePeer.Id, promoI
                             }
                         }
                         
+                        // MARK: VGram — chat lock from the chat list: Face ID or the passcode before the chat opens
+                        // (the same list of locked chats as VadoGramChatLock in TelegramUI)
+                        if peerId != context.account.peerId {
+                            let lockKey = "vadogram.chatLock.\(context.account.peerId.toInt64())"
+                            let lockedValues = UserDefaults.standard.array(forKey: lockKey) as? [NSNumber] ?? []
+                            let isChatLocked = lockedValues.contains(where: { $0.int64Value == peerId.toInt64() })
+                            let setChatLocked: (Bool) -> Void = { locked in
+                                var values = Set((UserDefaults.standard.array(forKey: lockKey) as? [NSNumber] ?? []).map { $0.int64Value })
+                                if locked {
+                                    values.insert(peerId.toInt64())
+                                } else {
+                                    values.remove(peerId.toInt64())
+                                }
+                                UserDefaults.standard.set(values.map { NSNumber(value: $0) }, forKey: lockKey)
+                                NotificationCenter.default.post(name: AyuGramSettings.didChange, object: nil)
+                            }
+                            items.append(.action(ContextMenuActionItem(text: i18n(isChatLocked ? "VadoGram.ChatLock.Unlock" : "VadoGram.ChatLock.Lock", strings.baseLanguageCode), icon: { theme in generateTintedImage(image: UIImage(systemName: isChatLocked ? "lock.open" : "lock"), color: theme.contextMenu.primaryColor) }, action: { _, f in
+                                f(.default)
+                                if isChatLocked {
+                                    let authContext = LAContext()
+                                    var authError: NSError?
+                                    if authContext.canEvaluatePolicy(.deviceOwnerAuthentication, error: &authError) {
+                                        authContext.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: i18n("VadoGram.ChatLock.Reason", strings.baseLanguageCode), reply: { success, _ in
+                                            DispatchQueue.main.async {
+                                                if success {
+                                                    setChatLocked(false)
+                                                }
+                                            }
+                                        })
+                                    } else {
+                                        setChatLocked(false)
+                                    }
+                                } else {
+                                    setChatLocked(true)
+                                }
+                            })))
+                        }
+
                         // MARK: VGram — in ghost mode, send the read receipt for this one chat on purpose (from AyuGram)
                         if !isCommunity, SGSimpleSettings.shared.ghostReadReceipts, peerId.namespace != Namespaces.Peer.SecretChat {
                             items.append(.action(ContextMenuActionItem(text: i18n("VGram.SendReadReceipt", strings.baseLanguageCode), icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/MarkAsRead"), color: theme.contextMenu.primaryColor) }, action: { _, f in
