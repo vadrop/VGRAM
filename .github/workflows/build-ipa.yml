@@ -9,6 +9,7 @@ on:
     branches:
       - vadogram
       - main
+      - dev
     paths-ignore:
       - '**.md'
   workflow_dispatch:
@@ -187,6 +188,8 @@ jobs:
           target_commitish: ${{ github.sha }}
           name: VGram ${{ env.APP_VERSION }} (${{ env.BUILD_NUMBER }})
           prerelease: true
+          # dev builds stay drafts (not public) until the IPA has been checked
+          draft: ${{ github.ref_name == 'dev' }}
           body: |
             VGram ${{ env.APP_VERSION }} (${{ env.BUILD_NUMBER }}).
             Собрано из коммита ${{ github.sha }} (ветка ${{ github.ref_name }}).

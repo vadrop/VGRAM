@@ -357,6 +357,11 @@ public enum VadoGramSettings {
         set { set("vadogram.avatarGlow", newValue) }
     }
 
+    public static var glassBubbles: Bool {
+        get { return bool("vadogram.glassBubbles", false) }
+        set { set("vadogram.glassBubbles", newValue) }
+    }
+
     public static var viewOnceActions: Bool {
         get { return bool("vadogram.viewOnceActions", false) }
         set { set("vadogram.viewOnceActions", newValue) }

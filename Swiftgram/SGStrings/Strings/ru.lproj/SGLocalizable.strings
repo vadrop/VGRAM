@@ -761,3 +761,5 @@
 "VGram.HideChatListSearch" = "Скрыть поиск в списке чатов";
 "VGram.HideReplyEmoji" = "Скрыть премиум-эмодзи в ответах";
 "VGram.AvatarGlow" = "Свечение аватарок";
+"VGram.GlassBubbles" = "Стеклянные пузыри";
+"VGram.GlassBubbles.Notice" = "Нужен iOS 26. Применится, когда снова откроешь чат.";

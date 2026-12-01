@@ -767,3 +767,5 @@
 "VGram.HideChatListSearch" = "Hide search in chat list";
 "VGram.HideReplyEmoji" = "Hide premium emoji in replies";
 "VGram.AvatarGlow" = "Avatar glow";
+"VGram.GlassBubbles" = "Glass bubbles";
+"VGram.GlassBubbles.Notice" = "Needs iOS 26. Applies when you reopen a chat.";
