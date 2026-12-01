@@ -352,6 +352,11 @@ public enum VadoGramSettings {
         set { set("vadogram.hideReplyEmoji", newValue) }
     }
 
+    public static var avatarGlow: Bool {
+        get { return bool("vadogram.avatarGlow", false) }
+        set { set("vadogram.avatarGlow", newValue) }
+    }
+
     public static var viewOnceActions: Bool {
         get { return bool("vadogram.viewOnceActions", false) }
         set { set("vadogram.viewOnceActions", newValue) }

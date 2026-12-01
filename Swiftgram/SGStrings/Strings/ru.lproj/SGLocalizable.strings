@@ -760,3 +760,4 @@
 "VGram.ForwardCounter" = "Счётчик пересылок у постов";
 "VGram.HideChatListSearch" = "Скрыть поиск в списке чатов";
 "VGram.HideReplyEmoji" = "Скрыть премиум-эмодзи в ответах";
+"VGram.AvatarGlow" = "Свечение аватарок";

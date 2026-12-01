@@ -168,6 +168,7 @@ private enum SGBoolSetting: String {
     case vgConfirmUnpin
     case vgRoundFromGallery
     case vgViewOnceActions
+    case vgAvatarGlow
     case vgHideReplyEmoji
     case vgHideChatListSearch
     case vgForwardCounter
@@ -446,6 +447,7 @@ private func SGControllerEntries(presentationData: PresentationData, callListSet
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgForwardCounter, value: VadoGramSettings.forwardCounter, text: i18n("VGram.ForwardCounter", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgHideChatListSearch, value: VadoGramSettings.hideChatListSearch, text: i18n("VGram.HideChatListSearch", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgHideReplyEmoji, value: VadoGramSettings.hideReplyEmoji, text: i18n("VGram.HideReplyEmoji", lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgAvatarGlow, value: VadoGramSettings.avatarGlow, text: i18n("VGram.AvatarGlow", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgCleanLinks, value: VadoGramSettings.cleanLinks, text: i18n("VGram.CleanLinks", lang), enabled: true))
     entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.CleanLinks.Notice", lang)))
     entries.append(.disclosure(id: id.count, section: .vgSending, link: .stopWords, text: i18n("VGram.StopWords", lang)))
@@ -1091,6 +1093,9 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
             VadoGramSettings.hideChatListSearch = value
         case .vgHideReplyEmoji:
             VadoGramSettings.hideReplyEmoji = value
+        case .vgAvatarGlow:
+            VadoGramSettings.avatarGlow = value
+            NotificationCenter.default.post(name: Notification.Name("vadogram.avatarGlowChanged"), object: nil)
         case .vgCleanLinks:
             VadoGramSettings.cleanLinks = value
         case .vgHideViaBot:
@@ -1689,7 +1694,7 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
         return [
             VGBlock(vgT("Новогоднее", "Holidays"), [.bool(.vgBananaSnow)]),
             VGBlock(vgT("Шрифт", "Font"), [.many(.vgAppFont)]),
-            VGBlock(vgT("Аватарки", "Avatars"), [.bool(.vgSquareAvatars)]),
+            VGBlock(vgT("Аватарки", "Avatars"), [.bool(.vgSquareAvatars), .bool(.vgAvatarGlow)]),
             VGBlock([.bool(.disableSnapDeletionEffect)]),
             VGBlock([.bool(.vgHideWallet)]),
             VGBlock([.link(.contentSettings)])

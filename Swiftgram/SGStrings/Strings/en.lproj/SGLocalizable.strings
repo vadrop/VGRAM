@@ -766,3 +766,4 @@
 "VGram.ForwardCounter" = "Forward counter on posts";
 "VGram.HideChatListSearch" = "Hide search in chat list";
 "VGram.HideReplyEmoji" = "Hide premium emoji in replies";
+"VGram.AvatarGlow" = "Avatar glow";
