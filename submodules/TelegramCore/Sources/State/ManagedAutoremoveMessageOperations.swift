@@ -203,6 +203,23 @@ func managedAutoexpireStoryOperations(network: Network, postbox: Postbox) -> Sig
                 }
                 
                 for (peerId, ids) in idsByPeerId {
+                    // MARK: VGram — someone else's story that expired is kept in their chat (only on this phone)
+                    // and goes into the "Deleted and edited" bin as "Expired: Story".
+                    if vgKeepExpiredStoriesEnabled(), peerId.namespace == Namespaces.Peer.CloudUser || peerId.namespace == Namespaces.Peer.CloudChannel, transaction.getPeer(peerId) != nil {
+                        for entry in transaction.getStoryItems(peerId: peerId) where ids.contains(entry.id) {
+                            guard case let .item(item)? = entry.value.get(Stories.StoredItem.self), !item.isMy, !item.isLiveStream, let media = item.media, media is TelegramMediaImage || media is TelegramMediaFile else {
+                                continue
+                            }
+                            let globallyUniqueId = Int64.random(in: Int64.min ... Int64.max)
+                            let header = Locale.preferredLanguages.first?.hasPrefix("ru") == true ? "Истёкшая история" : "Expired story"
+                            let text = item.text.isEmpty ? header : header + "\n" + item.text
+                            let storeMessage = StoreMessage(id: .Partial(peerId, Namespaces.Message.Local), customStableId: nil, globallyUniqueId: globallyUniqueId, groupingKey: nil, threadId: nil, timestamp: item.timestamp, flags: [.Incoming], tags: [], globalTags: [], localTags: [], forwardInfo: nil, authorId: item.authorId ?? peerId, text: text, attributes: [], media: [media])
+                            let added = transaction.addMessages([storeMessage], location: .Random)
+                            if let messageId = added[globallyUniqueId], let message = transaction.getMessage(messageId) {
+                                vgAddExpiredMediaLogEntry(transaction: transaction, message: message, expiredDate: timestamp, kind: "story")
+                            }
+                        }
+                    }
                     var items = transaction.getStoryItems(peerId: peerId)
                     items.removeAll(where: { ids.contains($0.id) })
                     transaction.setStoryItems(peerId: peerId, items: items)

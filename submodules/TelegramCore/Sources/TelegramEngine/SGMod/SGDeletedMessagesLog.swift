@@ -135,8 +135,12 @@ public func vgKeepExpiredMediaEnabled() -> Bool {
     return (UserDefaults.standard.object(forKey: "vadogram.keepExpiredMedia") as? Bool) ?? true
 }
 
-func vgAddExpiredMediaLogEntry(transaction: Transaction, message: Message, expiredDate: Int32) {
-    let kind = sgDeletedMessageMediaKind(message)
+public func vgKeepExpiredStoriesEnabled() -> Bool {
+    return (UserDefaults.standard.object(forKey: "vadogram.keepExpiredStories") as? Bool) ?? true
+}
+
+func vgAddExpiredMediaLogEntry(transaction: Transaction, message: Message, expiredDate: Int32, kind kindOverride: String? = nil) {
+    let kind = kindOverride ?? sgDeletedMessageMediaKind(message)
     let entry = SGDeletedMessageLogEntry(
         messageId: message.id,
         authorId: message.author?.id,

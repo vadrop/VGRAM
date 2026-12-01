@@ -521,6 +521,11 @@ public enum VadoGramSettings {
         set { set("vadogram.keepOwnDeleted", newValue) }
     }
 
+    public static var keepExpiredStories: Bool {
+        get { return bool("vadogram.keepExpiredStories", true) }
+        set { set("vadogram.keepExpiredStories", newValue) }
+    }
+
     public static var viewOnceActions: Bool {
         get { return bool("vadogram.viewOnceActions", false) }
         set { set("vadogram.viewOnceActions", newValue) }

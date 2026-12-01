@@ -899,3 +899,5 @@
 "VGram.KeepExpiredMedia" = "Keep expired photos and videos";
 "VGram.KeepExpiredMedia.Notice" = "Timed and view-once photos and videos stay when they expire and go to the Deleted and edited bin.";
 "VGram.KeepOwnDeleted" = "Keep what I delete";
+"VGram.KeepExpiredStories" = "Keep expired stories";
+"DeletedLog.Media.story" = "Story";

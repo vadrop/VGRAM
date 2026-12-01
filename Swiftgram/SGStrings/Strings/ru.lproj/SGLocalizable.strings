@@ -893,3 +893,5 @@
 "VGram.KeepExpiredMedia" = "Сохранять истёкшие фото и видео";
 "VGram.KeepExpiredMedia.Notice" = "Фото и видео с таймером или на один просмотр не пропадают, когда истекают, и попадают в корзину «Удалённые и изменённые».";
 "VGram.KeepOwnDeleted" = "Сохранять то, что удалил я";
+"VGram.KeepExpiredStories" = "Сохранять истёкшие истории";
+"DeletedLog.Media.story" = "История";
