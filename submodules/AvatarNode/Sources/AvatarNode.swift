@@ -756,12 +756,21 @@ public final class AvatarNode: ASDisplayNode {
             }
         }
         private var vgCachedGlowColor: UIColor?
+        /// The avatar picture when it is loaded straight into the image node (the chat list's path).
+        private var vgGlowImage: UIImage? {
+            didSet {
+                self.vgCachedGlowColor = nil
+                self.vgGlowContentUpdated?()
+            }
+        }
         private var vgGlowHasImage = false
         private var vgGlowPlaceholderColors: [UIColor] = []
         fileprivate var vgGlowContentUpdated: (() -> Void)?
 
         fileprivate var vgGlowColor: UIColor {
-            if self.vgGlowHasImage, let image = self.currentImage {
+            // The photo's own colour, unless the user picked the profile colour for the glow.
+            let fromPhoto = (UserDefaults.standard.object(forKey: "vadogram.avatarGlowFromPhoto") as? Bool) ?? true
+            if fromPhoto, self.vgGlowHasImage, let image = self.currentImage ?? self.vgGlowImage {
                 if let cached = self.vgCachedGlowColor {
                     return cached
                 }
@@ -1166,6 +1175,7 @@ public final class AvatarNode: ASDisplayNode {
                 if let result = imageCache.getAvatarImage(peer: peerReference, resource: MediaResourceReference.avatar(peer: peerReference, resource: smallProfileImage.resource), immediateThumbnail: peer.profileImageRepresentations.first?.immediateThumbnailData, size: Int(displayDimensions.width * UIScreenScale), synchronous: synchronousLoad) {
                     if let image = result.image {
                         self.imageNode.contents = image.cgImage
+                        self.vgGlowImage = image
                     }
                     if let loadSignal = result.loadSignal {
                         self.loadDisposable.set((loadSignal |> deliverOnMainQueue).start(next: { [weak self] image in
@@ -1173,6 +1183,7 @@ public final class AvatarNode: ASDisplayNode {
                                 return
                             }
                             self.imageNode.contents = image?.cgImage
+                            self.vgGlowImage = image
                         }).strict())
                     }
                 }

@@ -736,6 +736,15 @@ open class ChatMessageItemView: ListViewItemNode, ChatMessageItemNodeProtocol {
                 }
             }
         }
+        // MARK: VGram — ad posts (marked erid / «реклама» / #ad) are dimmed like filtered ones (from mad)
+        if !self.wasFilteredKeywordTested, self.matchedFilterKeyword == nil, VadoGramSettings.dimAdPosts {
+            let text = item.message.text.lowercased()
+            let markers = ["erid:", "erid=", "erid ", "#реклама", "на правах рекламы", "рекламодатель:", "#ad ", "#ad\n", "#sponsored", "#промо"]
+            if let marker = markers.first(where: { text.contains($0) }) {
+                self.matchedFilterKeyword = marker
+                self.alpha = item.presentationData.theme.theme.overallDarkAppearance ? 0.2 : 0.3
+            }
+        }
         // MARK: VGram — kept deleted messages at half opacity (from AyuGram by mapix)
         if self.matchedFilterKeyword == nil {
             let dimmed = VadoGramSettings.dimDeletedMessages && item.message.attributes.contains(where: { $0 is SGDeletedMessageAttribute })

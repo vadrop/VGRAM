@@ -367,6 +367,21 @@ public enum VadoGramSettings {
         set { set("vadogram.ghostSendDelay", newValue) }
     }
 
+    public static var dimAdPosts: Bool {
+        get { return bool("vadogram.dimAdPosts", false) }
+        set { set("vadogram.dimAdPosts", newValue) }
+    }
+
+    public static var confirmTelegramLinks: Bool {
+        get { return bool("vadogram.confirmTelegramLinks", false) }
+        set { set("vadogram.confirmTelegramLinks", newValue) }
+    }
+
+    public static var avatarGlowFromPhoto: Bool {
+        get { return bool("vadogram.avatarGlowFromPhoto", true) }
+        set { set("vadogram.avatarGlowFromPhoto", newValue) }
+    }
+
     public static var viewOnceActions: Bool {
         get { return bool("vadogram.viewOnceActions", false) }
         set { set("vadogram.viewOnceActions", newValue) }

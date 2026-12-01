@@ -785,3 +785,9 @@
 "VGram.Hidden.Open" = "Open this account";
 "VGram.GhostSendDelay" = "Send delay in ghost mode";
 "VGram.GhostSendDelay.Notice" = "The message goes out as a scheduled one about 12 seconds later, so you never show online. Works while online is hidden.";
+"VGram.DimAdPosts" = "Dim ad posts";
+"VGram.DimAdPosts.Notice" = "Posts marked as ads (erid, «на правах рекламы», #реклама) turn translucent, like filtered ones.";
+"VGram.ConfirmTelegramLinks" = "Confirm Telegram links";
+"VGram.ConfirmTelegramLinks.Notice" = "t.me and tg:// links from messages show their address and ask before opening.";
+"VGram.AvatarGlowFromPhoto" = "Glow colour from the photo";
+"VGram.AvatarGlowFromPhoto.Notice" = "The glow takes the avatar picture's main colour. Turn off to use the profile colour the person chose in Telegram.";

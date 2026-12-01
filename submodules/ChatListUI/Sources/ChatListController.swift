@@ -6504,6 +6504,16 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController 
             })
             
             var items: [ContextMenuItem] = []
+            // MARK: VGram — hold the Chats tab to switch ghost mode (from AyuGram by mapix)
+            let vgGhostOn = vgGhostModeEnabled()
+            let vgIsRussian = strongSelf.presentationData.strings.baseLanguageCode == "ru"
+            items.append(.action(ContextMenuActionItem(text: vgGhostOn ? (vgIsRussian ? "Выключить режим призрака" : "Turn off ghost mode") : (vgIsRussian ? "Включить режим призрака" : "Turn on ghost mode"), icon: { theme in
+                return generateTintedImage(image: UIImage(systemName: vgGhostOn ? "eye" : "eye.slash"), color: theme.contextMenu.primaryColor)
+            }, action: { _, f in
+                f(.dismissWithoutContent)
+                vgSetGhostMode(!vgGhostOn)
+            })))
+            items.append(.separator)
             items.append(.action(ContextMenuActionItem(text: hasFolders ? strongSelf.presentationData.strings.ChatList_EditFolders : strongSelf.presentationData.strings.ChatList_AddFolder, icon: { theme in
                 return generateTintedImage(image: UIImage(bundleImageName: hasFolders ? "Chat/Context Menu/EditFolder" : "Chat/Context Menu/Add"), color: theme.contextMenu.primaryColor)
             }, action: { c, f in

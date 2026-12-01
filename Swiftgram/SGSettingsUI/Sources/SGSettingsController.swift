@@ -169,6 +169,9 @@ private enum SGBoolSetting: String {
     case vgConfirmUnpin
     case vgRoundFromGallery
     case vgViewOnceActions
+    case vgAvatarGlowFromPhoto
+    case vgConfirmTelegramLinks
+    case vgDimAdPosts
     case vgGhostSendDelay
     case vgGlassBubbles
     case vgAvatarGlow
@@ -457,6 +460,12 @@ private func SGControllerEntries(presentationData: PresentationData, callListSet
     entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.GlassBubbles.Notice", lang)))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgGhostSendDelay, value: VadoGramSettings.ghostSendDelay, text: i18n("VGram.GhostSendDelay", lang), enabled: true))
     entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.GhostSendDelay.Notice", lang)))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgDimAdPosts, value: VadoGramSettings.dimAdPosts, text: i18n("VGram.DimAdPosts", lang), enabled: true))
+    entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.DimAdPosts.Notice", lang)))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgConfirmTelegramLinks, value: VadoGramSettings.confirmTelegramLinks, text: i18n("VGram.ConfirmTelegramLinks", lang), enabled: true))
+    entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.ConfirmTelegramLinks.Notice", lang)))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgAvatarGlowFromPhoto, value: VadoGramSettings.avatarGlowFromPhoto, text: i18n("VGram.AvatarGlowFromPhoto", lang), enabled: true))
+    entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.AvatarGlowFromPhoto.Notice", lang)))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgCleanLinks, value: VadoGramSettings.cleanLinks, text: i18n("VGram.CleanLinks", lang), enabled: true))
     entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.CleanLinks.Notice", lang)))
     entries.append(.disclosure(id: id.count, section: .vgSending, link: .stopWords, text: i18n("VGram.StopWords", lang)))
@@ -1113,6 +1122,13 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
             VadoGramSettings.glassBubbles = value
         case .vgGhostSendDelay:
             VadoGramSettings.ghostSendDelay = value
+        case .vgDimAdPosts:
+            VadoGramSettings.dimAdPosts = value
+        case .vgConfirmTelegramLinks:
+            VadoGramSettings.confirmTelegramLinks = value
+        case .vgAvatarGlowFromPhoto:
+            VadoGramSettings.avatarGlowFromPhoto = value
+            NotificationCenter.default.post(name: Notification.Name("vadogram.avatarGlowChanged"), object: nil)
         case .vgCleanLinks:
             VadoGramSettings.cleanLinks = value
         case .vgHideViaBot:
@@ -1636,7 +1652,7 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
             VGBlock([.bool(.stealthViewOnce), .bool(.vgViewOnceActions)]),
             VGBlock(vgT("Метка удалённого", "Deleted mark"), [.bool(.showDeletedBadge), .many(.deletedBadgeText), .many(.deletedBadgeColor), .many(.vgDeletedMarkStyle), .bool(.vgDimDeleted)]),
             VGBlock(vgT("Метка изменённого", "Edited mark"), [.many(.vgEditedMarkStyle)]),
-            VGBlock([.bool(.hideSponsoredMessages)]),
+            VGBlock([.bool(.hideSponsoredMessages), .bool(.vgDimAdPosts)]),
             VGBlock([.bool(.hideBlockedUsers)]),
             VGBlock([.bool(.bypassIOSRestrictions)]),
             VGBlock([.link(.stopWords)])
@@ -1760,7 +1776,7 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
             VGBlock(vgT("Новогоднее", "Holidays"), [.bool(.vgBananaSnow)]),
             VGBlock(vgT("Шрифт", "Font"), [.many(.vgAppFont)]),
             VGBlock(vgT("Пузыри", "Bubbles"), [.bool(.vgGlassBubbles)]),
-            VGBlock(vgT("Аватарки", "Avatars"), [.bool(.vgSquareAvatars), .bool(.vgAvatarGlow)]),
+            VGBlock(vgT("Аватарки", "Avatars"), [.bool(.vgSquareAvatars), .bool(.vgAvatarGlow), .bool(.vgAvatarGlowFromPhoto)]),
             VGBlock([.bool(.disableSnapDeletionEffect)]),
             VGBlock([.bool(.vgHideWallet)]),
             VGBlock([.link(.contentSettings)])
@@ -1837,6 +1853,99 @@ private let vgHubOnlyRows: Set<VGRow> = [.link(.contactDeveloper), .link(.vipnCo
     // Holiday snow comes only from BananaGram (Appearance > Holidays), so Swiftgram's New Year style is not offered.
     .many(.nyStyle), .bool(.nyStyleSnow), .bool(.nyStyleLightning)]
 
+
+// MARK: VGram — short descriptions under settings that have none of their own (BananaGram layout)
+private let vgRowDescriptions: [VGRow: VGText] = [
+    .bool(.showDeletedBadge): vgT("Рядом со временем у сохранённого удалённого сообщения стоит пометка.", "Saved deleted messages get a mark next to their time."),
+    .many(.vgEditedMarkStyle): vgT("Как помечать изменённые сообщения: текстом, значком карандаша или обоими.", "How edited messages are marked: text, a pencil icon or both."),
+    .bool(.stealthViewOnce): vgT("Одноразовые фото и видео можно открыть, не запуская их таймер.", "Open view-once photos and videos without starting their timer."),
+    .bool(.vgConfirmUnpin): vgT("Перед откреплением сообщения спрашивает подтверждение.", "Asks before unpinning a message."),
+    .bool(.vgExactCounters): vgT("Просмотры и подписчики точным числом, а не «1,2K».", "Views and subscribers as exact numbers instead of \"1.2K\"."),
+    .bool(.vgRevealSpoilers): vgT("Текст и медиа под спойлером видны сразу, без нажатия.", "Spoiler text and media show at once, without a tap."),
+    .bool(.vgExactLastSeen): vgT("Показывает точное время «был(а) в сети», если человек его не скрыл.", "Shows the exact last-seen time when the person hasn't hidden it."),
+    .bool(.vgForwardDate): vgT("У пересланного сообщения видна дата оригинала.", "Forwarded messages show the original's date."),
+    .bool(.vgConfirmJoin): vgT("Перед вступлением в группу или канал из предпросмотра спрашивает подтверждение.", "Asks before joining a group or channel from its preview."),
+    .bool(.vgMessageIdMenu): vgT("В меню сообщения появляется пункт с его ID для копирования.", "Adds the message ID to the message menu for copying."),
+    .bool(.vgNoLinkPreviews): vgT("Ссылки уходят без превью.", "Links are sent without previews."),
+    .bool(.vgHideVerification): vgT("Убирает галочки верификации в чатах и списке.", "Hides verification checkmarks in chats and the list."),
+    .bool(.vgPlainReplies): vgT("Цитаты в ответах без цвета и узоров имени.", "Replies show without the name's colour and pattern."),
+    .bool(.vgGhostHideTyping): vgT("Собеседник не видит, что ты печатаешь.", "The other person doesn't see that you are typing."),
+    .bool(.vgGhostHideRecording): vgT("Собеседник не видит, что ты записываешь голосовое или кружок.", "The other person doesn't see you recording a voice or round message."),
+    .bool(.vgGhostHideUploading): vgT("Собеседник не видит, что ты отправляешь файл, фото или видео.", "The other person doesn't see you sending a file, photo or video."),
+    .bool(.vgCommaAfterMention): vgT("После выбора упоминания в начале сообщения ставится запятая.", "A mention picked at the start of a message gets a comma after it."),
+    .bool(.vgDisableStoryCreation): vgT("Убирает кнопки и жесты создания историй.", "Removes the buttons and gestures that create stories."),
+    .bool(.vgForwardCounter): vgT("Рядом с просмотрами у постов в каналах показывается, сколько раз их переслали.", "Channel posts show how many times they were forwarded, next to the views."),
+    .bool(.vgHideChatListSearch): vgT("Убирает строку поиска над списком чатов.", "Removes the search bar above the chat list."),
+    .bool(.vgHideReplyEmoji): vgT("Убирает узор из премиум-эмодзи на фоне цитат.", "Removes the premium emoji pattern behind replies."),
+    .bool(.vgAvatarGlow): vgT("Мягкое свечение вокруг аватарок в цвет фото.", "A soft glow around avatars in the photo's colour."),
+    .bool(.vgHideGiftButton): vgT("Убирает кнопку подарка из поля ввода.", "Removes the gift button from the input field."),
+    .bool(.vgHideViaBot): vgT("Скрывает подпись «через @бота» у сообщений из инлайн-ботов.", "Hides \"via @bot\" on messages from inline bots."),
+    .bool(.vgHideBirthdays): vgT("Убирает подсказки о днях рождения контактов.", "Removes contact birthday suggestions."),
+    .bool(.vgHideSimilarChannels): vgT("Убирает блок похожих каналов.", "Removes the similar channels block."),
+    .bool(.vgHideProxySponsor): vgT("Убирает канал спонсора прокси из списка чатов.", "Removes the proxy sponsor's channel from the chat list."),
+    .bool(.vgHideFolderBadges): vgT("Убирает счётчики непрочитанных на вкладках папок.", "Removes unread counters on folder tabs."),
+    .bool(.vgHideServiceMessages): vgT("Не показывает в группах сообщения о входе и выходе участников.", "Hides join and leave messages in groups."),
+    .bool(.vgHideConnecting): vgT("Не показывает «Соединение…» вместо заголовка.", "Doesn't show \"Connecting…\" in place of the title."),
+    .bool(.vgHideTelegramAI): vgT("Убирает кнопку ИИ Telegram из поля ввода.", "Removes Telegram's AI button from the input field."),
+    .bool(.vgHideShareButton): vgT("Убирает кнопку «Поделиться» рядом с постами каналов.", "Removes the share button next to channel posts."),
+    .bool(.vgHidePinBar): vgT("Убирает плашку закреплённого сообщения вверху чата.", "Removes the pinned message bar at the top of a chat."),
+    .bool(.vgHidePaidReactions): vgT("Убирает платные реакции со звёздами.", "Removes paid star reactions."),
+    .bool(.vgIgnoreChatWallpapers): vgT("Чаты не меняют твои обои и тему на свои.", "Chats don't replace your wallpaper and theme with theirs."),
+    .bool(.vgHideWallet): vgT("Убирает TON-кошелёк из настроек и профиля.", "Removes the TON wallet from settings and the profile."),
+    .bool(.vgHideListTyping): vgT("В списке чатов не показывается, кто печатает.", "The chat list doesn't show who is typing."),
+    .bool(.vgHideAllPhones): vgT("Номера телефонов не видны в чужих профилях.", "Phone numbers are hidden in other people's profiles."),
+    .bool(.vgHideBusinessBotPanel): vgT("Убирает панель бизнес-бота вверху чата.", "Removes the business bot panel at the top of a chat."),
+    .bool(.vgStaticAvatars): vgT("Видеоаватарки не проигрываются, показывается кадр.", "Video avatars don't play; a still frame shows."),
+    .bool(.vgHideStickerTime): vgT("У стикеров без реакций не видно времени и галочек.", "Stickers without reactions show no time or checkmarks."),
+    .bool(.vgRoundTapFocus): vgT("Нажми на превью кружка, чтобы сфокусироваться.", "Tap the round video preview to focus."),
+    .bool(.vgSaveStickerMenu): vgT("В меню стикера появляется «Сохранить в Фото».", "Adds \"Save to Photos\" to the sticker menu."),
+    .bool(.vgPauseMedia): vgT("Музыка и видео встают на паузу, когда сворачиваешь приложение.", "Music and video pause when you leave the app."),
+    .bool(.vgMediaInfoMenu): vgT("В меню медиа появляются сведения: тип, размер, разрешение, длительность.", "Adds media details to the menu: type, size, resolution, length."),
+    .bool(.vgStopAfterVoice): vgT("После голосового или кружка не включается следующее.", "The next voice or round message doesn't start on its own."),
+    .bool(.vgRememberRoundCamera): vgT("Кружок открывается на той камере, которой ты снимал в прошлый раз.", "Round videos open on the camera you used last time."),
+    .bool(.vgWarnImpersonators): vgT("Предупреждает, если тебе пишет незнакомый аккаунт, похожий на поддержку Telegram.", "Warns when an unknown account that looks like Telegram support writes to you."),
+    .bool(.hideTabBar): vgT("Нижняя панель вкладок скрыта.", "The bottom tab bar is hidden."),
+    .bool(.showContactsTab): vgT("Вкладка «Контакты» на нижней панели.", "The Contacts tab on the bottom bar."),
+    .bool(.showTabNames): vgT("Подписи под значками вкладок.", "Labels under the tab icons."),
+    .bool(.tabBarSearchEnabled): vgT("Кнопка поиска на нижней панели.", "A search button on the bottom bar."),
+    .bool(.foldersAtBottom): vgT("Вкладки папок внизу экрана, над панелью вкладок.", "Folder tabs at the bottom of the screen."),
+    .bool(.compactFolderNames): vgT("Меньше отступов между названиями папок.", "Less space between folder names."),
+    .many(.allChatsTitleLengthOverride): vgT("Как называется папка «Все чаты»: коротко или полностью.", "How the All Chats folder is named: short or full."),
+    .bool(.compactChatList): vgT("Строки списка чатов ниже, помещается больше чатов.", "Shorter chat rows, so more chats fit."),
+    .bool(.compactMessagePreview): vgT("Превью последнего сообщения в одну строку.", "The last message preview takes one line."),
+    .bool(.disableChatSwipeOptions): vgT("Отключает действия по свайпу чата в списке.", "Turns off swipe actions on chats in the list."),
+    .bool(.disableDeleteChatSwipeOption): vgT("Убирает удаление чата из свайпа.", "Removes delete from the chat swipe."),
+    .bool(.vgNoProfileMusic): vgT("Музыка в чужом профиле не играет сама.", "Music in someone's profile doesn't play on its own."),
+    .bool(.showProfileId): vgT("ID пользователя, группы или канала в профиле.", "The user, group or channel ID in the profile."),
+    .bool(.showDC): vgT("Дата-центр аккаунта в профиле.", "The account's data centre in the profile."),
+    .bool(.hideStories): vgT("Убирает ленту историй над списком чатов.", "Removes the stories row above the chat list."),
+    .bool(.disableSwipeToRecordStory): vgT("Свайп вниз в списке чатов не открывает камеру историй.", "Swiping down in the chat list doesn't open the story camera."),
+    .bool(.warnOnStoriesOpen): vgT("Перед открытием истории спрашивает, чтобы не засветиться в просмотрах.", "Asks before opening a story, so you don't show up in its viewers."),
+    .bool(.quickTranslateButton): vgT("Кнопка перевода прямо у сообщения.", "A translate button right on the message."),
+    .bool(.vgNoCallRating): vgT("После звонка не просит оценить качество.", "No call quality rating after a call."),
+    .bool(.stickerTimestamp): vgT("Время рядом со стикерами.", "The time next to stickers."),
+    .bool(.vgRoundVideo60FPS): vgT("Кружки снимаются с 60 кадрами в секунду на обеих камерах.", "Round videos record at 60 frames per second on both cameras."),
+    .bool(.startTelescopeWithRearCam): vgT("Кружок открывается на задней камере.", "Round videos open on the rear camera."),
+    .bool(.contextShowSaveToCloud): vgT("Пункт «Сохранить в Избранное» в меню сообщения.", "\"Save to Saved Messages\" in the message menu."),
+    .bool(.contextShowSelectFromUser): vgT("Пункт «Выбрать от автора» в меню сообщения.", "\"Select from author\" in the message menu."),
+    .many(.vgAppFont): vgT("Шрифт всего приложения.", "The font of the whole app."),
+    .bool(.videoControlsInFooter): vgT("Кнопки управления видео внизу экрана.", "Video controls at the bottom of the screen."),
+    .bool(.hideChannelBottomButton): vgT("Нижняя кнопка в каналах, например «Выключить звук».", "The bottom button in channels, such as Mute."),
+    .bool(.wideChannelPosts): vgT("Посты в каналах на всю ширину экрана.", "Channel posts take the full screen width."),
+    .bool(.secondsInMessages): vgT("Время сообщений с секундами.", "Message times with seconds."),
+    .bool(.messageDoubleTapActionOutgoingEdit): vgT("Двойное касание своего сообщения открывает редактирование.", "Double-tapping your own message opens editing."),
+    .bool(.hideRecordingButton): vgT("Кнопка записи голосовых и кружков в поле ввода.", "The voice and round record button in the input field."),
+    .bool(.disableSnapDeletionEffect): vgT("Удалённые сообщения исчезают без эффекта рассыпания.", "Deleted messages vanish without the dust effect."),
+    .bool(.disableGalleryCamera): vgT("Камера в галерее при выборе фото.", "The camera tile in the photo picker."),
+    .bool(.disableGalleryCameraPreview): vgT("Живое превью камеры в галерее.", "The live camera preview in the photo picker."),
+    .bool(.disableScrollToNextChannel): vgT("Свайп вверх в конце канала открывает следующий непрочитанный.", "Swiping up at the end of a channel opens the next unread one."),
+    .bool(.disableScrollToNextTopic): vgT("Свайп вверх в конце темы открывает следующую.", "Swiping up at the end of a topic opens the next one."),
+    .bool(.hideReactions): vgT("Убирает реакции под сообщениями.", "Removes reactions under messages."),
+    .bool(.sendWithReturnKey): vgT("Кнопка «Ввод» на клавиатуре отправляет сообщение.", "The keyboard's return key sends the message."),
+    .bool(.forceEmojiTab): vgT("Панель стикеров открывается на вкладке эмодзи.", "The sticker panel opens on the emoji tab."),
+    .bool(.hideAccountInNotifications): vgT("В уведомлениях не видно, на какой аккаунт пришло сообщение.", "Notifications don't show which account the message is for."),
+]
+
 private func vgArrangeEntries(_ entries: [SGControllerEntry], page: VadoGramSettingsPage, query: String?, lang: String) -> [SGControllerEntry] {
     var rows: [VGRow: [SGControllerEntry]] = [:]
     var notes: [VGRow: [String]] = [:]
@@ -1862,6 +1971,10 @@ private func vgArrangeEntries(_ entries: [SGControllerEntry], page: VadoGramSett
         } else {
             lastRow = nil
         }
+    }
+
+    for (key, description) in vgRowDescriptions where rows[key] != nil && (notes[key] ?? []).isEmpty {
+        notes[key] = [description.string(lang)]
     }
 
     var result: [SGControllerEntry] = []
