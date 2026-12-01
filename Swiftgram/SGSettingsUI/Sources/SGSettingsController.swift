@@ -169,6 +169,8 @@ private enum SGBoolSetting: String {
     case vgConfirmUnpin
     case vgRoundFromGallery
     case vgViewOnceActions
+    case vgParticlesEverywhere
+    case vgRecordVideoCalls
     case vgPinBeyondLimit
     case vgShakeToOpenMenu
     case vgKeepExpiredStories
@@ -330,6 +332,7 @@ private enum SGDisclosureLink: String {
     case vgApplyThemes // MARK: VGram — the VGram light and dark themes
     case clearDeletedLog // MARK: VGram — clear the deleted and edited journal
     case hiddenAccounts // MARK: VGram — hidden accounts
+    case ghostExceptions // MARK: VGRAM — chats ghost mode leaves alone
 }
 
 private struct PeerNameColorScreenState: Equatable {
@@ -561,6 +564,8 @@ private func SGControllerEntries(presentationData: PresentationData, callListSet
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgKeepExpiredStories, value: VadoGramSettings.keepExpiredStories, text: i18n("VGram.KeepExpiredStories", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgShakeToOpenMenu, value: VadoGramSettings.shakeToOpenMenu, text: i18n("VGram.ShakeToOpenMenu", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgPinBeyondLimit, value: VadoGramSettings.pinBeyondLimit, text: i18n("VGram.PinBeyondLimit", lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgRecordVideoCalls, value: VadoGramSettings.recordVideoCalls, text: i18n("VGram.RecordVideoCalls", lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgParticlesEverywhere, value: VadoGramSettings.particlesEverywhere, text: i18n("VGram.ParticlesEverywhere", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgCleanLinks, value: VadoGramSettings.cleanLinks, text: i18n("VGram.CleanLinks", lang), enabled: true))
     entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.CleanLinks.Notice", lang)))
     entries.append(.disclosure(id: id.count, section: .vgSending, link: .stopWords, text: i18n("VGram.StopWords", lang)))
@@ -581,8 +586,9 @@ private func SGControllerEntries(presentationData: PresentationData, callListSet
     }
     entries.append(.oneFromManySelector(id: id.count, section: .vgSending, settingName: .vgItemGlowColor, text: i18n("VGram.ItemGlowColor", lang), value: vgItemGlowColorTitle(UserDefaults.standard.string(forKey: "vadogram.itemGlowColor") ?? "theme", lang), enabled: true))
     entries.append(.oneFromManySelector(id: id.count, section: .vgSending, settingName: .vgBubbleAccentColor, text: i18n("VGram.BubbleAccentColor", lang), value: vgGlowColorTitle(UserDefaults.standard.string(forKey: "vadogram.bubbleAccentColor") ?? "theme", lang), enabled: true))
-    entries.append(.oneFromManySelector(id: id.count, section: .vgSending, settingName: .vgIslandLabelColor, text: i18n("VGram.IslandLabel.Color", lang), value: vgIslandColorTitle(UserDefaults.standard.string(forKey: "vadogram.islandLabelColor") ?? "ffffff", lang), enabled: true))
+    entries.append(.oneFromManySelector(id: id.count, section: .vgSending, settingName: .vgIslandLabelColor, text: i18n("VGram.IslandLabel.Color", lang), value: vgIslandColorTitle(UserDefaults.standard.string(forKey: "vadogram.islandLabelColor") ?? "auto", lang), enabled: true))
     entries.append(.disclosure(id: id.count, section: .vgSending, link: .hiddenAccounts, text: i18n("VGram.Hidden.Title", lang)))
+    entries.append(.disclosure(id: id.count, section: .vgSending, link: .ghostExceptions, text: i18n("VGram.GhostExceptions", lang)))
     entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.Hidden.Notice", lang)))
     entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.Vless.Add.Notice", lang)))
     entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.StopWords.Notice", lang)))
@@ -1305,6 +1311,11 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
             VadoGramSettings.shakeToOpenMenu = value
         case .vgPinBeyondLimit:
             VadoGramSettings.pinBeyondLimit = value
+        case .vgRecordVideoCalls:
+            VadoGramSettings.recordVideoCalls = value
+        case .vgParticlesEverywhere:
+            VadoGramSettings.particlesEverywhere = value
+            NotificationCenter.default.post(name: BananaSnowSettings.didChangeNotification, object: nil)
         case .vgCleanLinks:
             VadoGramSettings.cleanLinks = value
         case .vgHideViaBot:
@@ -1631,7 +1642,7 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
             // MARK: VGram — colour of the app name under the Dynamic Island
             case .vgIslandLabelColor:
                 let lang = presentationData.strings.baseLanguageCode
-                let current = UserDefaults.standard.string(forKey: "vadogram.islandLabelColor") ?? "ffffff"
+                let current = UserDefaults.standard.string(forKey: "vadogram.islandLabelColor") ?? "auto"
                 for value in vgIslandColorValues {
                     options.append(SGOneFromManyOption(title: vgIslandColorTitle(value, lang), isSelected: current == value, action: {
                         UserDefaults.standard.set(value, forKey: "vadogram.islandLabelColor")
@@ -1719,6 +1730,8 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
                 pushControllerImpl?(vgBookmarksController(context: context))
             case .callRecordingsList:
                 pushControllerImpl?(vgCallRecordingsController(context: context))
+            case .ghostExceptions:
+                pushControllerImpl?(vgGhostExceptionsController(context: context))
             case .vgApplyThemes:
                 let presentationData = context.sharedContext.currentPresentationData.with { $0 }
                 let lang = presentationData.strings.baseLanguageCode
@@ -1972,6 +1985,7 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
     case .ghost:
         return [
             VGBlock([.bool(.ghostModeAll), .bool(.ghostReadReceipts), .bool(.ghostOnlineStatus), .bool(.ghostTyping), .bool(.vgOfflineAfterSending)], footer: vgT("Режим призрака включает все пункты «Не…». Каждый можно изменить отдельно.", "Ghost mode turns on every \"Don't…\" item. Each can be changed on its own.")),
+            VGBlock([.link(.ghostExceptions)], footer: vgT("Чаты, где режим призрака не работает: там прочтение, «печатает» и отправка как обычно.", "Chats ghost mode leaves alone: reading, typing and sending work as usual there.")),
             VGBlock([.bool(.vgReadOnSend)]),
             VGBlock([.bool(.vgGhostHideTyping), .bool(.vgGhostHideRecording), .bool(.vgGhostHideUploading)]),
             VGBlock([.bool(.vgGhostHideListened)], footer: vgT("Голосовые и кружки играют у тебя, а у собеседника остаются непрослушанными.", "Voice and round messages play for you and stay unlistened for the sender.")),
@@ -2042,7 +2056,7 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
         return [
             VGBlock([.link(.pageVoiceAndRound)]),
             VGBlock(vgT("Звонки", "Calls"), [.bool(.confirmCalls)]),
-            VGBlock(vgT("Запись звонков", "Call recording"), [.bool(.vgRecordCalls), .bool(.vgRecordCallsOwnVoice), .link(.callRecordingsList)]),
+            VGBlock(vgT("Запись звонков", "Call recording"), [.bool(.vgRecordCalls), .bool(.vgRecordCallsOwnVoice), .bool(.vgRecordVideoCalls), .link(.callRecordingsList)]),
             VGBlock([.bool(.forceBuiltInMic)]),
             VGBlock([.bool(.vgNoCallRating), .bool(.enableVoipTcp)]),
             VGBlock([.bool(.vgPauseMedia), .bool(.swipeForVideoPIP), .bool(.videoControlsInFooter), .bool(.combinedMediaViewer)]),
@@ -2093,7 +2107,7 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
         return [
             VGBlock(vgT("Меню VGRAM", "VGRAM menu"), [.bool(.vgShakeToOpenMenu)]),
             VGBlock(vgT("Тема", "Theme"), [.link(.vgApplyThemes)], footer: vgT("Светлая чёрно-белая днём и тёмная градиентная, когда на телефоне тёмный режим. Переключается сама вместе с системой.", "Light black-and-white by day and the dark gradient one when the phone is in dark mode. It switches by itself with the system.")),
-            VGBlock(vgT("Сезонные эффекты", "Seasonal effects"), [.bool(.vgBananaSnow), .many(.vgParticlesKind), .many(.vgParticlesDensity), .many(.vgParticlesSize), .many(.vgParticlesSpeed), .many(.vgParticlesColor), .bool(.vgParticlesTilt), .bool(.vgParticlesChatList), .bool(.vgParticlesChats)]),
+            VGBlock(vgT("Сезонные эффекты", "Seasonal effects"), [.bool(.vgBananaSnow), .many(.vgParticlesKind), .many(.vgParticlesDensity), .many(.vgParticlesSize), .many(.vgParticlesSpeed), .many(.vgParticlesColor), .bool(.vgParticlesTilt), .bool(.vgParticlesEverywhere), .bool(.vgParticlesChatList), .bool(.vgParticlesChats)]),
             VGBlock(vgT("Живость", "Motion"), [.bool(.vgLiveBackground), .many(.vgSendAnimation), .bool(.vgHaptics)]),
             VGBlock(vgT("Шрифт", "Font"), [.many(.vgAppFont)]),
             VGBlock(vgT("Пузыри", "Bubbles"), [.bool(.vgBubbleGradient), .bool(.vgBubbleGlow), .bool(.vgBubbleOutline), .many(.vgBubbleAccentColor)]),
@@ -2263,7 +2277,9 @@ private let vgRowDescriptions: [VGRow: VGText] = [
     .bool(.vgKeepExpiredMedia): vgT("Фото и видео с таймером или на один просмотр не пропадают, когда истекают, и попадают в корзину «Удалённые и изменённые».", "Timed and view-once photos and videos stay when they expire and go to the Deleted and edited bin."),
     .bool(.vgNotifyDeletedEdited): vgT("Уведомление, когда кто-то удалил или изменил сообщение: кто, в каком чате, что было и что стало. Если удалили сразу много (очистили чат), придёт одно уведомление.", "A notification when someone deletes or edits a message: who, in which chat, what it was and what it is now. Many deletions at once (a cleared chat) come as one notification."),
     .bool(.vgGiftOrbits): vgT("Закреплённые подарки в профиле сидят внутри стеклянных шариков и плавно летают вокруг аватарки по орбитам, как планеты. Анимация идёт силами системы и почти не греет телефон.", "Pinned gifts on profiles sit inside glass spheres and orbit the avatar like planets. The system runs the animation, so it barely warms the phone."),
-    .bool(.vgRecordCalls): vgT("Голосовые звонки записываются целиком, обе стороны, в файл только на этом телефоне. Во время записи на экране звонка горит «● REC». Ничего никуда не отправляется. Помни, что собеседнику может быть неприятно, если его записывают без спроса.", "Voice calls are recorded in full, both sides, to a file on this phone only. While recording, the call screen shows \"● REC\". Nothing is sent anywhere. Keep in mind the other person may not like being recorded without asking."),
+    .bool(.vgRecordCalls): vgT("Звонки записываются целиком, обе стороны, в файл только на этом телефоне. Во время записи на экране звонка горит «● REC». Ничего никуда не отправляется. Помни, что собеседнику может быть неприятно, если его записывают без спроса.", "Calls are recorded in full, both sides, to a file on this phone only. While recording, the call screen shows \"● REC\". Nothing is sent anywhere. Keep in mind the other person may not like being recorded without asking."),
+    .bool(.vgParticlesEverywhere): vgT("Снег и другие эффекты идут на всех экранах VGRAM: в настройках, профилях, меню и везде, а не только в чатах и списке чатов.", "Snow and the other effects fall on every VGRAM screen: settings, profiles, menus and everywhere else, not only in chats and the chat list."),
+    .bool(.vgRecordVideoCalls): vgT("В видеозвонке запись идёт в видеофайл со звуком: собеседник на весь кадр, ты в маленьком окне в углу. Пока VGRAM свёрнут или экран заблокирован, iOS не даёт видео, и в эти минуты в записи чёрный кадр, а звук пишется дальше.", "In a video call the recording is a video file with sound: the other person fills the frame, you are in a small window in the corner. While VGRAM is in the background or the screen is locked, iOS gives no video, so those minutes are a black frame while the sound keeps recording."),
     .bool(.vgRecordCallsOwnVoice): vgT("Выключи, чтобы в записи был только собеседник.", "Turn off to record only the other person."),
     .bool(.vgRoundInstantSwitch): vgT("Обе камеры работают сразу, смена без паузы. Если телефон не тянет две камеры в 60 FPS, кружок пишется в 30 FPS.", "Both cameras run at once, switching with no pause. If the phone can't run two cameras at 60 FPS, the round records at 30 FPS."),
     .bool(.startTelescopeWithRearCam): vgT("Кружок открывается на задней камере.", "Round videos open on the rear camera."),
@@ -2538,11 +2554,12 @@ private func vgIslandLabelTextValue() -> String {
     return (text.isEmpty || text == "VGram") ? "VGRAM" : text
 }
 
-private let vgIslandColorValues: [String] = ["ffffff", "c7c7cc", "8e8e93", "000000", "ff3b30", "ff9500", "ffcc00", "34c759", "30d5c8", "007aff", "af52de", "ff2d92"]
+private let vgIslandColorValues: [String] = ["auto", "ffffff", "c7c7cc", "8e8e93", "000000", "ff3b30", "ff9500", "ffcc00", "34c759", "30d5c8", "007aff", "af52de", "ff2d92"]
 
 private func vgIslandColorTitle(_ value: String, _ lang: String) -> String {
     let ru = lang.hasPrefix("ru")
     switch value {
+    case "auto": return ru ? "Под тему" : "Follows the theme"
     case "8e8e93": return ru ? "Серый" : "Grey"
     case "000000": return ru ? "Чёрный" : "Black"
     default: return vgGlowColorTitle(value, lang)

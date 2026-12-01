@@ -450,6 +450,8 @@ public final class PresentationCallImpl: PresentationCall {
     
     // MARK: VGram — call recording (see VGramCallRecording.swift)
     private var vgRecordingSession: VGCallRecordingSession?
+    private var vgRecordingRemoteVideoAttached = false
+    private var vgRecordingLocalCapturer: ObjectIdentifier?
 
     private func vgUpdateRecording(_ state: PresentationCallState) {
         switch state.state {
@@ -458,6 +460,17 @@ public final class PresentationCallImpl: PresentationCall {
                 let session = VGCallRecordingSession(callId: self.internalId, effects: effects, peerTitle: self.peer?.debugDisplayTitle ?? "")
                 self.vgRecordingSession = session
                 session.start()
+            }
+            // Video call: both cameras go into an .mp4 next to the sound (the first frame starts it).
+            if let session = self.vgRecordingSession {
+                if !self.vgRecordingRemoteVideoAttached, let signal = self.video(isIncoming: true) {
+                    self.vgRecordingRemoteVideoAttached = true
+                    session.attachVideo(key: "remote", isLocal: false, signal: signal)
+                }
+                if let videoCapturer = self.videoCapturer, self.vgRecordingLocalCapturer != ObjectIdentifier(videoCapturer), let signal = self.video(isIncoming: false) {
+                    self.vgRecordingLocalCapturer = ObjectIdentifier(videoCapturer)
+                    session.attachVideo(key: "local", isLocal: true, signal: signal)
+                }
             }
         case .terminating, .terminated:
             if let session = self.vgRecordingSession {

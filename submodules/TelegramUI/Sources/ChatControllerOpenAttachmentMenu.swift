@@ -1426,7 +1426,10 @@ extension ChatControllerImpl {
             let (accountPeer, limits, premiumLimits) = result
             let isPremium = accountPeer?.isPremium ?? false
 
-            strongSelf.present(legacyICloudFilePicker(theme: strongSelf.presentationData.theme, hasMultiselection: !editingMessage, documentTypes: documentTypes, completion: { [weak self] urls in
+            // MARK: VGRAM — the picker hands over copies of the files (import), not the originals in place: Open
+            // then always works, whatever the file's location, also in a sideloaded build without iCloud access.
+            strongSelf.present(legacyICloudFilePicker(theme: strongSelf.presentationData.theme, mode: .import, hasMultiselection: !editingMessage, documentTypes: documentTypes, completion: { [weak self] pickedUrls in
+                let urls = vgKeepPickedFiles(pickedUrls)
                 if let strongSelf = self, !urls.isEmpty {
                     var signals: [Signal<ICloudFileDescription?, NoError>] = []
                     for url in urls {
@@ -2637,4 +2640,27 @@ extension ChatControllerImpl {
         controller.navigationPresentation = .modal
         self.push(controller)
     }
+}
+
+
+// MARK: VGRAM — files from the system picker are copied into the app's own folder: the picker's copies sit in a
+// temporary folder iOS may clear before the upload has read them.
+private func vgKeepPickedFiles(_ urls: [URL]) -> [URL] {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent("vg-picked-files", isDirectory: true).appendingPathComponent(UUID().uuidString, isDirectory: true)
+    try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    var result: [URL] = []
+    for url in urls {
+        let accessing = url.startAccessingSecurityScopedResource()
+        let destination = directory.appendingPathComponent(url.lastPathComponent)
+        do {
+            try FileManager.default.copyItem(at: url, to: destination)
+            result.append(destination)
+        } catch {
+            result.append(url)
+        }
+        if accessing {
+            url.stopAccessingSecurityScopedResource()
+        }
+    }
+    return result
 }

@@ -189,6 +189,14 @@ public final class BananaSnowView: UIView {
     }
 
     private var isPlaceEnabled: Bool {
+        // MARK: VGRAM — "Effects everywhere": one layer over the whole app takes over from the per-screen ones
+        let everywhere = UserDefaults.standard.bool(forKey: "vadogram.particlesEverywhere")
+        if self.vgPlace == "everywhere" {
+            return everywhere
+        }
+        if everywhere {
+            return false
+        }
         return (UserDefaults.standard.object(forKey: self.vgPlace == "chat" ? "vadogram.particlesChats" : "vadogram.particlesChatList") as? Bool) ?? true
     }
 

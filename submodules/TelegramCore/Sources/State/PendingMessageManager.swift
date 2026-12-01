@@ -2275,7 +2275,7 @@ public final class PendingMessageManager {
                         UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "vadogram.lastOnlineAt")
                     }
                     // MARK: VGram — with ghost online on, tell Telegram you are offline right after each sent message (from AyuGram by mapix)
-                    if SGSimpleSettings.shared.ghostOnlineStatus && VadoGramSettings.offlineAfterSending {
+                    if SGSimpleSettings.shared.ghostOnlineStatus && VadoGramSettings.offlineAfterSending && !VGGhostExceptions.contains(message.id.peerId.toInt64()) {
                         let _ = (strongSelf.network.request(Api.functions.account.updateStatus(offline: .boolTrue))
                         |> `catch` { _ -> Signal<Api.Bool, NoError> in
                             return .single(.boolFalse)

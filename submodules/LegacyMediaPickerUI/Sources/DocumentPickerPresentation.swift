@@ -38,6 +38,11 @@ final class DocumentPickerPresentation {
         self.didDisappear = true
     }
 
+    /// The picker went away and its delegate has not reported yet (VGRAM: the host waits for it, see the picker).
+    var isWaitingForResult: Bool {
+        return self.didDisappear && !self.isFinished
+    }
+
     /// Records that the picker's outcome was delivered. Returns false when it already was, so the outcome is
     /// delivered once even if the delegate calls back after the host gave the picker up.
     func finish() -> Bool {

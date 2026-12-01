@@ -7293,6 +7293,9 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
     deinit {
         // MARK: Swiftgram
         if let observer = sgShowHiddenPinnedMessagesObserver { NotificationCenter.default.removeObserver(observer) }
+        if let peerId = self.vgGhostOpenPeerId {
+            VGGhostExceptions.setChatOpen(peerId, open: false)
+        }
         let _ = ChatControllerCount.modify { value in
             return value - 1
         }
@@ -8102,9 +8105,16 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         }
     }
 
+    private var vgGhostOpenPeerId: Int64?
+
     override public func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         self.forwardSideListAppearance(.didAppear, animated: animated)
+        // MARK: VGRAM — the open chat, for ghost-mode exceptions (online shows while one of them is open)
+        if self.vgGhostOpenPeerId == nil, case let .peer(peerId) = self.chatLocation {
+            self.vgGhostOpenPeerId = peerId.toInt64()
+            VGGhostExceptions.setChatOpen(peerId.toInt64(), open: true)
+        }
         
         self.didAppear = true
         
@@ -8557,6 +8567,10 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
     override public func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
         self.forwardSideListAppearance(.didDisappear, animated: animated)
+        if let peerId = self.vgGhostOpenPeerId {
+            self.vgGhostOpenPeerId = nil
+            VGGhostExceptions.setChatOpen(peerId, open: false)
+        }
     }
     
     override public func viewWillDisappear(_ animated: Bool) {
@@ -9349,11 +9363,12 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         
     func transformEnqueueMessages(_ messages: [EnqueueMessage], silentPosting silentPostingIn: Bool, scheduleTime scheduleTimeIn: Int32? = nil, repeatPeriod: Int32? = nil, postpone: Bool = false) -> [EnqueueMessage] {
         // MARK: VGram — in ghost mode messages go out without a sound for the recipient (from BananaGram)
-        let silentPosting = silentPostingIn || (UserDefaults.standard.bool(forKey: "vadogram.ghostSilentSend") && SGSimpleSettings.shared.ghostOnlineStatus) || UserDefaults.standard.bool(forKey: "vadogram.alwaysSilentSend") // MARK: VGram — always silent (option)
+        let vgGhostExcepted = self.chatLocation.peerId.flatMap { VGGhostExceptions.contains($0.toInt64()) } ?? false // MARK: VGRAM — ghost mode leaves this chat alone
+        let silentPosting = silentPostingIn || (UserDefaults.standard.bool(forKey: "vadogram.ghostSilentSend") && SGSimpleSettings.shared.ghostOnlineStatus && !vgGhostExcepted) || UserDefaults.standard.bool(forKey: "vadogram.alwaysSilentSend") // MARK: VGram — always silent (option)
         // MARK: VGram — in ghost mode a message goes out as a scheduled one about 12 seconds later, so sending it
         // never shows you online (from AyuGram by mapix and BananaGram). Not in secret chats or the scheduled list.
         var scheduleTime = scheduleTimeIn
-        if scheduleTime == nil, !postpone, UserDefaults.standard.bool(forKey: "vadogram.ghostSendDelay"), SGSimpleSettings.shared.ghostOnlineStatus, case .peer = self.chatLocation, self.chatLocation.peerId?.namespace != Namespaces.Peer.SecretChat, self.presentationInterfaceState.subject != .scheduledMessages, self.presentationInterfaceState.sendPaidMessageStars == nil {
+        if scheduleTime == nil, !postpone, !vgGhostExcepted, UserDefaults.standard.bool(forKey: "vadogram.ghostSendDelay"), SGSimpleSettings.shared.ghostOnlineStatus, case .peer = self.chatLocation, self.chatLocation.peerId?.namespace != Namespaces.Peer.SecretChat, self.presentationInterfaceState.subject != .scheduledMessages, self.presentationInterfaceState.sendPaidMessageStars == nil {
             scheduleTime = self.context.account.network.getApproximateRemoteTimestamp() + Int32(VadoGramSettings.ghostSendDelaySeconds)
         }
         var defaultThreadId: Int64?

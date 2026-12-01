@@ -123,9 +123,9 @@ private func audioArtworkData(from asset: AVURLAsset) -> Data? {
 
 private func descriptionWithUrl(_ url: URL) -> ICloudFileDescription? {
     if #available(iOSApplicationExtension 9.0, iOS 9.0, *) {
-        guard url.startAccessingSecurityScopedResource() else {
-            return nil
-        }
+        // MARK: VGRAM — a file the app can already read (on this iPhone, or a copy) is not security-scoped, so
+        // access is not granted and not needed; the reads below tell whether it can be sent.
+        _ = url.startAccessingSecurityScopedResource()
         
         guard let urlData = try? url.bookmarkData(options: URL.BookmarkCreationOptions.suitableForBookmarkFile, includingResourceValuesForKeys: nil, relativeTo: nil) else {
             return nil
@@ -195,59 +195,34 @@ private func descriptionWithUrl(_ url: URL) -> ICloudFileDescription? {
 
 public func iCloudFileDescription(_ url: URL) -> Signal<ICloudFileDescription?, NoError> {
     return Signal { subscriber in
-        var isRemote = false
-        var isCurrent = true
-        
-        if let values = try? url.resourceValues(forKeys: Set([URLResourceKey.ubiquitousItemDownloadingStatusKey])), let status = values.ubiquitousItemDownloadingStatus {
-            isRemote = true
-            if status != URLUbiquitousItemDownloadingStatus.current {
-                isCurrent = false
-            }
+        var needsDownload = false
+        if let values = try? url.resourceValues(forKeys: Set([URLResourceKey.ubiquitousItemDownloadingStatusKey])), let status = values.ubiquitousItemDownloadingStatus, status == URLUbiquitousItemDownloadingStatus.notDownloaded {
+            needsDownload = true
         }
         
-        if !isRemote || isCurrent {
+        if !needsDownload {
             subscriber.putNext(descriptionWithUrl(url))
             subscriber.putCompletion()
             return EmptyDisposable
-        } else {
-            final class WrappedQuery {
-                let query = NSMetadataQuery()
+        }
+        
+        // MARK: VGRAM — a file still in iCloud is brought down by reading it through a file coordinator. The old
+        // metadata query needs the app's own iCloud container, which a sideloaded build doesn't have, so it never
+        // answered and Open did nothing.
+        DispatchQueue.global(qos: .userInitiated).async {
+            let accessing = url.startAccessingSecurityScopedResource()
+            var error: NSError?
+            NSFileCoordinator(filePresenter: nil).coordinate(readingItemAt: url, options: [], error: &error, byAccessor: { _ in
+            })
+            if accessing {
+                url.stopAccessingSecurityScopedResource()
             }
-            
-            let query = WrappedQuery()
-            query.query.searchScopes = [NSMetadataQueryUbiquitousDocumentsScope, NSMetadataQueryAccessibleUbiquitousExternalDocumentsScope]
-            query.query.predicate = NSPredicate(format: "%K.lastPathComponent == %@", NSMetadataItemFSNameKey, url.lastPathComponent)
-            query.query.valueListAttributes = [NSMetadataItemFSSizeKey]
-            
-            let observer = NotificationCenter.default.addObserver(forName: NSNotification.Name.NSMetadataQueryDidFinishGathering, object: query, queue: OperationQueue.main, using: { notification in
-                query.query.disableUpdates()
-                
-                guard let metadataItem = query.query.results.first as? NSMetadataItem else {
-                    query.query.enableUpdates()
-                    return
-                }
-                
-                query.query.stop()
-                
-                guard let fileSize = metadataItem.value(forAttribute: NSMetadataItemFSSizeKey) as? NSNumber, fileSize != 0 else {
-                    subscriber.putNext(nil)
-                    subscriber.putCompletion()
-                    return
-                }
-                
+            Queue.mainQueue().async {
                 subscriber.putNext(descriptionWithUrl(url))
                 subscriber.putCompletion()
-            })
-            
-            query.query.start()
-            
-            return ActionDisposable {
-                Queue.mainQueue().async {
-                    query.query.stop()
-                    NotificationCenter.default.removeObserver(observer)
-                }
             }
         }
+        return EmptyDisposable
     }
 }
 
@@ -298,10 +273,8 @@ public func fetchICloudFileResource(resource: ICloudFileResource) -> Signal<Engi
             }
         }
         
-        guard url.startAccessingSecurityScopedResource() else {
-            subscriber.putCompletion()
-            return EmptyDisposable
-        }
+        // MARK: VGRAM — a file in the app's own folder (a copy from the picker) needs no granted access.
+        _ = url.startAccessingSecurityScopedResource()
         
         let complete = {
             if resource.thumbnail {

@@ -431,7 +431,7 @@ func synchronizePeerReadState(network: Network, postbox: Postbox, stateManager: 
     // Both push and validate are skipped: pushing is the leak itself, and validation would
     // find the server behind local state and retry forever. Confirming the operation keeps
     // the synchronizer from rescheduling it.
-    if SGSimpleSettings.shared.ghostReadReceipts {
+    if SGSimpleSettings.shared.ghostReadReceipts && !VGGhostExceptions.contains(peerId.toInt64()) { // MARK: VGRAM — excepted chats read as usual
         return confirmSynchronized(postbox: postbox, peerId: peerId)
         |> ignoreValues
     }

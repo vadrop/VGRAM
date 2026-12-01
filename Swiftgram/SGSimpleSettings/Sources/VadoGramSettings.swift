@@ -536,6 +536,16 @@ public enum VadoGramSettings {
         set { set("vadogram.pinBeyondLimit", newValue) }
     }
 
+    public static var recordVideoCalls: Bool {
+        get { return bool("vadogram.recordVideoCalls", true) }
+        set { set("vadogram.recordVideoCalls", newValue) }
+    }
+
+    public static var particlesEverywhere: Bool {
+        get { return bool("vadogram.particlesEverywhere", false) }
+        set { set("vadogram.particlesEverywhere", newValue) }
+    }
+
     public static var viewOnceActions: Bool {
         get { return bool("vadogram.viewOnceActions", false) }
         set { set("vadogram.viewOnceActions", newValue) }
@@ -818,5 +828,52 @@ public enum VGHiddenAccounts {
         }
         UserDefaults.standard.set(ids.sorted().map { NSNumber(value: $0) }, forKey: VGHiddenAccounts.key)
         NotificationCenter.default.post(name: VGHiddenAccounts.changedNotification, object: nil)
+    }
+}
+
+// MARK: VGRAM — chats ghost mode leaves alone: read receipts, typing, "listened" and sending work as usual there,
+// and while such a chat is open you show online as you normally would (Telegram has one online status for
+// everyone, so it can't be shown to these people only). Stored as peer ids for all accounts.
+public enum VGGhostExceptions {
+    public static let changedNotification = Notification.Name("vadogram.ghostExceptionsChanged")
+    public static let openChatChangedNotification = Notification.Name("vadogram.ghostExceptionOpenChatChanged")
+    private static let key = "vadogram.ghostExceptions"
+    private static let lock = NSLock()
+    private static var openExceptedChats: [Int64: Int] = [:]
+
+    public static var peerIds: [Int64] {
+        return (UserDefaults.standard.array(forKey: key) as? [NSNumber] ?? []).map { $0.int64Value }
+    }
+
+    public static func contains(_ peerId: Int64) -> Bool {
+        return peerIds.contains(peerId)
+    }
+
+    public static func set(_ peerId: Int64, excepted: Bool) {
+        var values = peerIds.filter { $0 != peerId }
+        if excepted {
+            values.append(peerId)
+        }
+        UserDefaults.standard.set(values.map { NSNumber(value: $0) }, forKey: key)
+        NotificationCenter.default.post(name: changedNotification, object: nil)
+        NotificationCenter.default.post(name: openChatChangedNotification, object: nil)
+    }
+
+    /// A chat with this peer is on screen now (`open` true) or has left it (false).
+    public static func setChatOpen(_ peerId: Int64, open: Bool) {
+        lock.lock()
+        let count = (openExceptedChats[peerId] ?? 0) + (open ? 1 : -1)
+        openExceptedChats[peerId] = count > 0 ? count : nil
+        lock.unlock()
+        NotificationCenter.default.post(name: openChatChangedNotification, object: nil)
+    }
+
+    /// An excepted chat is on screen now, so online may be shown.
+    public static var isExceptedChatOpen: Bool {
+        lock.lock()
+        let open = Array(openExceptedChats.keys)
+        lock.unlock()
+        let excepted = Set(peerIds)
+        return open.contains(where: { excepted.contains($0) })
     }
 }

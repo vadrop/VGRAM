@@ -879,8 +879,8 @@
 "VGram.CallRec.Share" = "Listen or share";
 "VGram.CallRec.ToSaved" = "Send to Saved Messages";
 "VGram.CallRec.Sent" = "Sent to Saved Messages";
-"VGram.CallRec.Empty" = "No recordings yet. Turn on \"Record calls\" and your next voice call is saved here.";
-"VGram.CallRec.Hint" = "Tap a recording to listen, share, send to Saved Messages or delete it. Total:";
+"VGram.CallRec.Empty" = "No recordings yet. Turn on \"Record calls\" and your next call is saved here (a video call as video with sound).";
+"VGram.CallRec.Hint" = "Tap a recording to listen or watch, share, send to Saved Messages or delete it. Total:";
 "VGram.GiftOrbits" = "Gifts in glass spheres orbiting";
 "VGram.NotifyDeletedEdited" = "Notify about deletions and edits";
 "VGram.Notify.Message" = "a message";
@@ -903,3 +903,6 @@
 "DeletedLog.Media.story" = "Story";
 "VGram.ShakeToOpenMenu" = "Open the VGRAM menu by shaking";
 "VGram.PinBeyondLimit" = "Pin beyond the limit";
+"VGram.RecordVideoCalls" = "Record video in video calls";
+"VGram.GhostExceptions" = "Exceptions";
+"VGram.ParticlesEverywhere" = "Effects everywhere";

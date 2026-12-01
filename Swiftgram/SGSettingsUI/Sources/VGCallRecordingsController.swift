@@ -31,7 +31,7 @@ private func vgCallRecordingFiles() -> [VGCallRecordingFile] {
     let directory = vgCallRecordingsDirectory()
     let urls = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.contentModificationDateKey, .fileSizeKey], options: [.skipsHiddenFiles])) ?? []
     var result: [VGCallRecordingFile] = []
-    for url in urls where url.pathExtension.lowercased() == "m4a" {
+    for url in urls where ["m4a", "mp4"].contains(url.pathExtension.lowercased()) {
         let values = try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
         let duration = CMTimeGetSeconds(AVURLAsset(url: url).duration)
         result.append(VGCallRecordingFile(url: url, date: values?.contentModificationDate ?? Date(), size: Int64(values?.fileSize ?? 0), duration: duration.isFinite ? duration : 0.0))
@@ -130,7 +130,15 @@ public func vgCallRecordingsController(context: AccountContext) -> ViewControlle
                     let size = Int64((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
                     let duration = CMTimeGetSeconds(AVURLAsset(url: url).duration)
                     let resource = LocalFileReferenceMediaResource(localFilePath: url.path, randomId: Int64.random(in: Int64.min ... Int64.max))
-                    let file = TelegramMediaFile(fileId: EngineMedia.Id(namespace: Namespaces.Media.LocalFile, id: Int64.random(in: Int64.min ... Int64.max)), partialReference: nil, resource: resource, previewRepresentations: [], videoThumbnails: [], immediateThumbnailData: nil, mimeType: "audio/mp4", size: size, attributes: [.Audio(isVoice: false, duration: Int(duration.isFinite ? duration : 0.0), title: url.deletingPathExtension().lastPathComponent, performer: "VGRAM", waveform: nil), .FileName(fileName: url.lastPathComponent)], alternativeRepresentations: [])
+                    let isVideo = url.pathExtension.lowercased() == "mp4"
+                    let fileAttributes: [TelegramMediaFileAttribute]
+                    if isVideo {
+                        // Video calls are written at 720×1280 (VGramCallRecording.swift).
+                        fileAttributes = [.Video(duration: duration.isFinite ? duration : 0.0, size: PixelDimensions(width: 720, height: 1280), flags: [.supportsStreaming], preloadSize: nil, coverTime: nil, videoCodec: nil), .FileName(fileName: url.lastPathComponent)]
+                    } else {
+                        fileAttributes = [.Audio(isVoice: false, duration: Int(duration.isFinite ? duration : 0.0), title: url.deletingPathExtension().lastPathComponent, performer: "VGRAM", waveform: nil), .FileName(fileName: url.lastPathComponent)]
+                    }
+                    let file = TelegramMediaFile(fileId: EngineMedia.Id(namespace: Namespaces.Media.LocalFile, id: Int64.random(in: Int64.min ... Int64.max)), partialReference: nil, resource: resource, previewRepresentations: [], videoThumbnails: [], immediateThumbnailData: nil, mimeType: isVideo ? "video/mp4" : "audio/mp4", size: size, attributes: fileAttributes, alternativeRepresentations: [])
                     let _ = context.engine.messages.enqueueOutgoingMessage(to: context.account.peerId, replyTo: nil, content: .file(.standalone(media: file))).start()
                     let text = i18n("VGram.CallRec.Sent", lang)
                     presentControllerImpl?(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: text, timeout: 2.0, customUndoText: nil), elevatedLayout: false, action: { _ in return false }))
@@ -181,7 +189,8 @@ public func vgCallRecordingsController(context: AccountContext) -> ViewControlle
         for (index, file) in files.enumerated() {
             let name = file.url.deletingPathExtension().lastPathComponent
             let title = name.count > 20 ? String(name.dropFirst(20)) : name
-            let label = dateFormatter.string(from: file.date) + " · " + vgDurationString(file.duration) + " · " + ByteCountFormatter.string(fromByteCount: file.size, countStyle: .file)
+            let kind = file.url.pathExtension.lowercased() == "mp4" ? (lang == "ru" ? "Видео · " : "Video · ") : ""
+            let label = kind + dateFormatter.string(from: file.date) + " · " + vgDurationString(file.duration) + " · " + ByteCountFormatter.string(fromByteCount: file.size, countStyle: .file)
             entries.append(.row(index: index, url: file.url, label: label, text: title.isEmpty ? name : title))
         }
         let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(i18n("VGram.CallRec.List", lang)), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))

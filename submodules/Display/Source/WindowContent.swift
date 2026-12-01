@@ -952,6 +952,24 @@ public class Window1 {
     }
     
     private var vgIslandLabelObserver: NSObjectProtocol?
+    private var vgIslandLabelDarkText = false
+
+    // MARK: VGRAM — a view over every screen of the app (seasonal effects "everywhere"). It sits above the island
+    // label, and screens are always inserted below that label, so it stays on top. It takes no touches.
+    private weak var vgEffectsOverlayView: UIView?
+
+    public var hasEffectsOverlay: Bool {
+        return self.vgEffectsOverlayView != nil
+    }
+
+    public func setEffectsOverlay(_ view: UIView) {
+        self.vgEffectsOverlayView?.removeFromSuperview()
+        view.isUserInteractionEnabled = false
+        view.frame = self.hostView.containerView.bounds
+        view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        self.hostView.containerView.addSubview(view)
+        self.vgEffectsOverlayView = view
+    }
 
     private func vgObserveIslandLabel() {
         if self.vgIslandLabelObserver != nil {
@@ -961,7 +979,7 @@ public class Window1 {
             guard let self else {
                 return
             }
-            self.badgeView.image = vgIslandLabelImage()
+            self.badgeView.image = vgIslandLabelImage(darkText: self.vgIslandLabelDarkText)
             if let image = self.badgeView.image {
                 self.badgeView.frame = CGRect(origin: CGPoint(x: floorToScreenPixels((self.windowLayout.size.width - image.size.width) / 2.0), y: self.deviceMetrics.sgAppBadgeOffset()), size: image.size)
             }
@@ -1310,6 +1328,15 @@ public class Window1 {
         }
         
         self.hostView.updateStatusBar(style, isHidden, transition)
+        // MARK: VGRAM — the island label follows the status bar: dark text over a light screen, white over a dark one
+        let darkText = style != .lightContent
+        if darkText != self.vgIslandLabelDarkText {
+            self.vgIslandLabelDarkText = darkText
+            self.badgeView.image = vgIslandLabelImage(darkText: darkText)
+            if let image = self.badgeView.image {
+                self.badgeView.frame = CGRect(origin: CGPoint(x: floorToScreenPixels((self.windowLayout.size.width - image.size.width) / 2.0), y: self.deviceMetrics.sgAppBadgeOffset()), size: image.size)
+            }
+        }
     }
     
     private func layoutSubviews(force: Bool) {

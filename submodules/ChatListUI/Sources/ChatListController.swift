@@ -115,6 +115,25 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController 
         }
         snowView.frame = CGRect(origin: CGPoint(), size: size)
         snowView.update(isDark: self.presentationData.theme.overallDarkAppearance)
+        self.vgEverywhereSnowView?.update(isDark: self.presentationData.theme.overallDarkAppearance)
+    }
+
+    // MARK: VGRAM — "Effects everywhere": one layer of particles over the whole app window, set up once by the
+    // main chat list (it runs only while that setting is on).
+    private weak var vgEverywhereSnowView: BananaSnowView?
+
+    private func vgInstallEverywhereSnow() {
+        if self.previewing || self.vgEverywhereSnowView != nil {
+            return
+        }
+        guard let window = self.context.sharedContext.mainWindow, !window.hasEffectsOverlay else {
+            return
+        }
+        let snowView = BananaSnowView()
+        snowView.vgPlace = "everywhere"
+        window.setEffectsOverlay(snowView)
+        snowView.update(isDark: self.presentationData.theme.overallDarkAppearance)
+        self.vgEverywhereSnowView = snowView
     }
 
     /// iPhone Duo: this screen lays out its own side column, back button included.
@@ -2522,6 +2541,7 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController 
     
     override public func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        self.vgInstallEverywhereSnow()
                 
         if self.powerSavingMonitoringDisposable == nil {
             self.powerSavingMonitoringDisposable = (self.context.sharedContext.automaticMediaDownloadSettings
