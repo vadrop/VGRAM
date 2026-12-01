@@ -296,7 +296,17 @@ NSObject * _Nullable makeColorMatrixFilter() {
 
 static const void *layerDisableScreenshotsKey = &layerDisableScreenshotsKey;
 
+// MARK: VGram — global switch for "Allow screenshots"
+static bool vgScreenshotProtectionGloballyDisabled = false;
+
+void setLayerScreenshotProtectionGloballyDisabled(bool disabled) {
+    vgScreenshotProtectionGloballyDisabled = disabled;
+}
+
 void setLayerDisableScreenshots(CALayer * _Nonnull layer, bool disableScreenshots) {
+    if (vgScreenshotProtectionGloballyDisabled) {
+        disableScreenshots = false;
+    }
     static UITextField *textField = nil;
     static UIView *secureView = nil;
     static dispatch_once_t onceToken;

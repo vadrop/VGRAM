@@ -10,20 +10,35 @@ import SGStrings
 
 func vadoGramHubController(context: AccountContext) -> ViewController {
     return vadoGramListController(context: context, title: { _ in
-        return "VadoGram"
+        return "VGram"
     }, sections: { locale in
         return [
+            // MARK: VGram — laid out like BananaGram's Extras: search, Sections, Interface; black and white icons
             VadoGramListSection([
-                .header(i18n("VadoGram.Hub.Settings", locale)),
-                .iconLink(id: "ghost", icon: "eye.slash", title: i18n("VadoGram.Group.Ghost", locale), label: ""),
-                .iconLink(id: "deleted", icon: "trash", title: i18n("VadoGram.Group.Deleted", locale), label: ""),
-                .iconLink(id: "restrictions", icon: "lock.open", title: i18n("VadoGram.Group.Restrictions", locale), label: ""),
-                .iconLink(id: "sending", icon: "waveform", title: i18n("VadoGram.Group.Sending", locale), label: ""),
-                .iconLink(id: "ai", icon: "sparkles", title: i18n("VadoGram.Group.AI", locale), label: ""),
-                .iconLink(id: "security", icon: "shield", title: i18n("VadoGram.Security.Header", locale), label: ""),
-                .iconLink(id: "notifications", icon: "bell", title: i18n("VadoGram.Group.Notifications", locale), label: ""),
-                .iconLink(id: "interface", icon: "paintbrush", title: i18n("VadoGram.Group.Interface", locale), label: ""),
-                .iconLink(id: "backup", icon: "arrow.up.arrow.down", title: i18n("VadoGram.Group.Backup", locale), label: "")
+                .iconLink(id: "search", icon: "magnifyingglass", title: i18n("VGram.P.SearchRow", locale), label: "")
+            ]),
+            VadoGramListSection([
+                .header(i18n("VGram.Hub.Sections", locale)),
+                .iconLink(id: "ninja", icon: "bookmark.fill", title: i18n("VGram.P.Ninja", locale), label: ""),
+                .iconLink(id: "ghost", icon: "moon.circle.fill", title: i18n("VGram.P.Ghost", locale), label: ""),
+                .iconLink(id: "privacy", icon: "hand.raised.fill", title: i18n("VGram.P.Privacy", locale), label: ""),
+                .iconLink(id: "security", icon: "checkmark.shield.fill", title: i18n("VGram.P.Security", locale), label: ""),
+                .iconLink(id: "messages", icon: "bubble.left.and.bubble.right.fill", title: i18n("VGram.P.Messages", locale), label: ""),
+                .iconLink(id: "calls", icon: "mic.fill", title: i18n("VGram.P.Calls", locale), label: ""),
+                .iconLink(id: "profile", icon: "person.crop.circle.fill", title: i18n("VGram.P.Profile", locale), label: ""),
+                .iconLink(id: "network", icon: "globe", title: i18n("VGram.P.Network", locale), label: "")
+            ]),
+            VadoGramListSection([
+                .header(i18n("VGram.Hub.Look", locale)),
+                .iconLink(id: "chatList", icon: "folder.fill", title: i18n("VGram.P.ChatList", locale), label: ""),
+                .iconLink(id: "tabBar", icon: "list.bullet.rectangle.fill", title: i18n("VGram.P.TabBar", locale), label: ""),
+                .iconLink(id: "appearance", icon: "paintbrush.pointed.fill", title: i18n("VGram.P.Appearance", locale), label: ""),
+                .footer(i18n("VGram.Hub.Footer", locale))
+            ]),
+            VadoGramListSection([
+                .header("VGram"),
+                .iconLink(id: "ai", icon: "sparkles", title: i18n("VGram.P.AI", locale), label: ""),
+                .iconLink(id: "backup", icon: "arrow.up.arrow.down", title: i18n("VGram.P.Backup", locale), label: "")
             ]),
             VadoGramListSection([
                 .header("ViPN"),
@@ -34,7 +49,7 @@ func vadoGramHubController(context: AccountContext) -> ViewController {
             ]),
             VadoGramListSection([
                 .header(i18n("VadoGram.Hub.Links", locale)),
-                .iconLink(id: "channel", icon: "megaphone", title: i18n("VadoGram.Hub.Channel", locale), label: "@VadoGram"),
+                .iconLink(id: "channel", icon: "megaphone", title: i18n("VadoGram.Hub.Channel", locale), label: "@VGRAM_iOS"),
                 .iconLink(id: "chat", icon: "bubble.left.and.bubble.right", title: i18n("VadoGram.Hub.Chat", locale), label: ""),
                 .iconLink(id: "contact", icon: "paperplane", title: i18n("VadoGram.ContactDeveloper", locale), label: "@vadr0p"),
                 .footer(i18n("VadoGram.About.Notice", locale))
@@ -47,14 +62,19 @@ func vadoGramHubController(context: AccountContext) -> ViewController {
         }
         let page: VadoGramSettingsPage?
         switch id {
+        case "search": page = .search
+        case "ninja": page = .ninja
         case "ghost": page = .ghost
-        case "deleted": page = .deleted
-        case "restrictions": page = .restrictions
-        case "sending": page = .sending
-        case "ai": page = .ai
+        case "privacy": page = .privacy
         case "security": page = .security
-        case "notifications": page = .notifications
-        case "interface": page = .interface
+        case "messages": page = .messages
+        case "calls": page = .calls
+        case "profile": page = .profile
+        case "network": page = .network
+        case "chatList": page = .chatList
+        case "tabBar": page = .tabBar
+        case "appearance": page = .appearance
+        case "ai": page = .ai
         case "backup": page = .backup
         default: page = nil
         }
@@ -70,9 +90,9 @@ func vadoGramHubController(context: AccountContext) -> ViewController {
                 openTelegram(url)
             }
         case "channel":
-            openTelegram("https://t.me/VadoGram")
+            openTelegram("https://t.me/VGRAM_iOS")
         case "chat":
-            openTelegram("https://t.me/VadoGram?direct")
+            openTelegram("https://t.me/VGRAM_iOS?direct")
         case "contact":
             openTelegram("https://t.me/vadr0p")
         default:

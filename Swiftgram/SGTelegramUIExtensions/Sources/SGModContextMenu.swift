@@ -5,6 +5,7 @@ import AccountContext
 import ChatControllerInteraction
 import ChatPresentationInterfaceState
 import ContextUI
+import PresentationDataUtils
 import Display
 import Foundation
 import SwiftSignalKit
@@ -106,7 +107,7 @@ func sgMakeSendReadReceiptContextMenuAction(context: AccountContext, chatPresent
 
 // MARK: Swiftgram Mod — "Details" item in the Swiftgram submenu: message / chat / author IDs (in
 // Bot API form) and exact timestamps with seconds. Tapping the details copies them.
-func sgMakeMessageDetailsContextMenuAction(chatPresentationInterfaceState: ChatPresentationInterfaceState, controllerInteraction: ChatControllerInteraction, message: EngineRawMessage) -> ContextMenuItem {
+func sgMakeMessageDetailsContextMenuAction(context: AccountContext, chatPresentationInterfaceState: ChatPresentationInterfaceState, controllerInteraction: ChatControllerInteraction, message: EngineRawMessage) -> ContextMenuItem {
     let strings = chatPresentationInterfaceState.strings
     let lang = strings.baseLanguageCode
     
@@ -153,30 +154,20 @@ func sgMakeMessageDetailsContextMenuAction(chatPresentationInterfaceState: ChatP
     }
     let detailsText = lines.joined(separator: "\n")
     
-    var popItems: (() -> Void)?
-    var items: [ContextMenuItem] = []
-    items.append(.action(ContextMenuActionItem(text: strings.Common_Back, icon: { theme in
-        return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Back"), color: theme.actionSheet.primaryTextColor)
-    }, iconPosition: .left, action: { _, _ in
-        popItems?()
-    })))
-    items.append(.separator)
-    let copyAction: ((ContextMenuActionItem.Action) -> Void)? = { action in
-        UIPasteboard.general.string = detailsText
-        controllerInteraction.displayUndo(.copy(text: strings.Conversation_TextCopied))
-        action.dismissWithResult(.default)
-    }
-    items.append(.action(ContextMenuActionItem(text: detailsText, textLayout: .multiline, textFont: .small, icon: { _ in
-        return nil
-    }, action: copyAction)))
-    let detailsItems = items
-    
     return .action(ContextMenuActionItem(text: i18n("ContextMenu.MessageDetails", lang), icon: { theme in
         return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Info"), color: theme.actionSheet.primaryTextColor)
-    }, action: { c, _ in
-        popItems = { [weak c] in
-            c?.popItems()
-        }
-        c?.pushItems(items: .single(ContextController.Items(content: .list(detailsItems))))
+    }, action: { _, f in
+        // MARK: VGram — the details open in an alert: a nested submenu got stuck over the menu on iOS 26
+        f(.default)
+        Queue.mainQueue().after(0.25, {
+            let alert = textAlertController(context: context, title: i18n("ContextMenu.MessageDetails", lang), text: detailsText, actions: [
+                TextAlertAction(type: .genericAction, title: strings.Conversation_ContextMenuCopy, action: {
+                    UIPasteboard.general.string = detailsText
+                    controllerInteraction.displayUndo(.copy(text: strings.Conversation_TextCopied))
+                }),
+                TextAlertAction(type: .defaultAction, title: strings.Common_OK, action: {})
+            ], actionLayout: .vertical)
+            controllerInteraction.presentController(alert, nil)
+        })
     }))
 }

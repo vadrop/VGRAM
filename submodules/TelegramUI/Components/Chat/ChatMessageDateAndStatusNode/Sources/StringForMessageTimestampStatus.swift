@@ -263,7 +263,15 @@ public func stringForMessageTimestampStatus(
     // characters; ChatMessageDateAndStatusNode renders it as a colored prefix.
     if SGSimpleSettings.shared.showDeletedBadge, message.attributes.contains(where: { $0 is SGDeletedMessageAttribute }) {
         let label = SGSimpleSettings.shared.deletedBadgeText
-        dateText = "\u{E000}\(label)\u{E001} \(dateText)"
+        // MARK: VGram — text, a trash icon (\u{E003}) or both, as chosen in the settings
+        switch VadoGramSettings.deletedMarkStyle {
+        case 0:
+            dateText = "\u{E000}\(label)\u{E001} \(dateText)"
+        case 1:
+            dateText = "\u{E000}\u{E003}\u{E001} \(dateText)"
+        default:
+            dateText = "\u{E000}\u{E003} \(label)\u{E001} \(dateText)"
+        }
     }
     
     return dateText

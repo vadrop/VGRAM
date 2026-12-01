@@ -417,6 +417,9 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
     
     @discardableResult
     public func openStoryCamera(mode: StoryCameraMode, customTarget: Stories.PendingTarget?, resumeLiveStream: Bool, transitionIn: StoryCameraTransitionIn?, transitionedIn: @escaping () -> Void, transitionOut: @escaping (Stories.PendingTarget?, Bool) -> StoryCameraTransitionOut?) -> StoryCameraTransitionInCoordinator? {
+        if UserDefaults.standard.bool(forKey: "vadogram.disableStoryCreation") { // MARK: VGram — no story creation (from BananaGram)
+            return nil
+        }
         guard let controller = self.viewControllers.last as? ViewController else {
             return nil
         }

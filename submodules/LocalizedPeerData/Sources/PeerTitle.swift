@@ -4,8 +4,64 @@ import TelegramPresentationData
 import TelegramUIPreferences
 //import PhoneNumberFormat
 
+// MARK: VGram — local names for people, groups and channels, seen only on this device (idea from BananaGram and mad).
+public enum VGramLocalNames {
+    private static let key = "vadogram.localNames"
+    private static let lock = NSLock()
+    private static var cache: [Int64: String]?
+
+    private static func load() -> [Int64: String] {
+        if let cache = self.cache {
+            return cache
+        }
+        var result: [Int64: String] = [:]
+        if let stored = UserDefaults.standard.dictionary(forKey: self.key) as? [String: String] {
+            for (id, name) in stored {
+                if let value = Int64(id), !name.isEmpty {
+                    result[value] = name
+                }
+            }
+        }
+        self.cache = result
+        return result
+    }
+
+    public static func name(for id: EnginePeer.Id) -> String? {
+        self.lock.lock()
+        defer {
+            self.lock.unlock()
+        }
+        let names = self.load()
+        if names.isEmpty {
+            return nil
+        }
+        return names[id.toInt64()]
+    }
+
+    public static func set(_ name: String?, for id: EnginePeer.Id) {
+        self.lock.lock()
+        var names = self.load()
+        let trimmed = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if trimmed.isEmpty {
+            names.removeValue(forKey: id.toInt64())
+        } else {
+            names[id.toInt64()] = trimmed
+        }
+        self.cache = names
+        var stored: [String: String] = [:]
+        for (key, value) in names {
+            stored["\(key)"] = value
+        }
+        UserDefaults.standard.set(stored, forKey: self.key)
+        self.lock.unlock()
+    }
+}
+
 public extension EnginePeer {
     var compactDisplayTitle: String {
+        if let localName = VGramLocalNames.name(for: self.id) { // MARK: VGram
+            return localName
+        }
         switch self {
         case let .user(user):
             if let firstName = user.firstName, !firstName.isEmpty {
@@ -29,6 +85,9 @@ public extension EnginePeer {
     }
 
     func displayTitle(strings: PresentationStrings, displayOrder: PresentationPersonNameOrder) -> String {
+        if let localName = VGramLocalNames.name(for: self.id) { // MARK: VGram
+            return localName
+        }
         switch self {
         case let .user(user):
             if user.id.isReplies {

@@ -1,3 +1,5 @@
+import SGStrings // MARK: VGram
+import SGSettingsUI // MARK: VGram
 import Foundation
 import UIKit
 import Display
@@ -1302,6 +1304,87 @@ extension PeerInfoScreenNode {
                                 self?.openLeavePeer(delete: true)
                             })))
                         }
+                    }
+                }
+                
+                // MARK: VGram — open the chat or the profile in a floating window (from AyuGram by mapix)
+                var vgCanFloat = true
+                var vgFloatIsGroup = false
+                switch chatPeer {
+                case let .channel(channel):
+                    if case .broadcast = channel.info {
+                        vgFloatIsGroup = false
+                    } else {
+                        vgFloatIsGroup = true
+                    }
+                case .legacyGroup:
+                    vgFloatIsGroup = true
+                case .secretChat:
+                    vgCanFloat = false
+                default:
+                    break
+                }
+                if vgCanFloat {
+                    let floatPeer = chatPeer
+                    let floatTitle = peer.debugDisplayTitle
+                    let floatIsGroup = vgFloatIsGroup
+                    let floatItem: ContextMenuItem = .action(ContextMenuActionItem(text: i18n("VGram.FloatChat", presentationData.strings.baseLanguageCode), icon: { theme in
+                        generateTintedImage(image: UIImage(systemName: "rectangle.on.rectangle"), color: theme.contextMenu.primaryColor)
+                    }, action: { [weak self] _, f in
+                        f(.dismissWithoutContent)
+                        guard let self else {
+                            return
+                        }
+                        let context = self.context
+                        let navigationController = self.controller?.navigationController as? NavigationController
+                        ayuGramOpenFloatingChat(context: context, peerId: floatPeer.id, title: floatTitle, isGroup: floatIsGroup, openChat: { [weak navigationController] in
+                            guard let navigationController else {
+                                return
+                            }
+                            context.sharedContext.navigateToChatController(NavigateToChatControllerParams(navigationController: navigationController, context: context, chatLocation: .peer(floatPeer), keepStack: .default))
+                        })
+                    }))
+                    let floatProfilePeer = peer
+                    let floatProfileItem: ContextMenuItem = .action(ContextMenuActionItem(text: i18n("VGram.FloatProfile", presentationData.strings.baseLanguageCode), icon: { theme in
+                        generateTintedImage(image: UIImage(systemName: "person.crop.square.on.square.angled"), color: theme.contextMenu.primaryColor)
+                    }, action: { [weak self] _, f in
+                        f(.dismissWithoutContent)
+                        guard let self else {
+                            return
+                        }
+                        let context = self.context
+                        let navigationController = self.controller?.navigationController as? NavigationController
+                        ayuGramOpenFloatingProfile(context: context, peer: floatProfilePeer, openFull: { [weak navigationController] in
+                            guard let navigationController, let controller = context.sharedContext.makePeerInfoController(context: context, updatedPresentationData: nil, peer: floatProfilePeer, mode: .generic, avatarInitiallyExpanded: false, fromChat: false, requestsContext: nil) else {
+                                return
+                            }
+                            navigationController.pushViewController(controller)
+                        })
+                    }))
+                    let localNamePeer = chatPeer
+                    let localNameItem: ContextMenuItem = .action(ContextMenuActionItem(text: i18n("VGram.LocalName", presentationData.strings.baseLanguageCode), icon: { theme in
+                        generateTintedImage(image: UIImage(systemName: "character.cursor.ibeam"), color: theme.contextMenu.primaryColor)
+                    }, action: { [weak self] _, f in
+                        f(.dismissWithoutContent)
+                        guard let self else {
+                            return
+                        }
+                        self.controller?.present(vgLocalNameController(context: self.context, peer: localNamePeer), in: .window(.root))
+                    }))
+                    if let separatorIndex = items.firstIndex(where: { item in
+                        if case .separator = item {
+                            return true
+                        } else {
+                            return false
+                        }
+                    }) {
+                        items.insert(floatItem, at: separatorIndex)
+                        items.insert(floatProfileItem, at: separatorIndex + 1)
+                        items.insert(localNameItem, at: separatorIndex + 2)
+                    } else {
+                        items.append(floatItem)
+                        items.append(floatProfileItem)
+                        items.append(localNameItem)
                     }
                 }
                 

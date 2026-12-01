@@ -18,11 +18,20 @@ private final class AyuGramGhostTicker: NSObject {
     private var ghosts: [Weak] = []
     private var link: CADisplayLink?
     private var leanObserver: NSObjectProtocol?
+    private var resignObserver: NSObjectProtocol?
+    private var activeObserver: NSObjectProtocol?
 
     override init() {
         super.init()
         self.leanObserver = AyuGramBackgroundLean.observe({ [weak self] isActive in
             self?.link?.isPaused = isActive
+        })
+        // MARK: VGram — stop the animation while the app is not on screen
+        self.resignObserver = NotificationCenter.default.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main, using: { [weak self] _ in
+            self?.link?.isPaused = true
+        })
+        self.activeObserver = NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main, using: { [weak self] _ in
+            self?.link?.isPaused = AyuGramBackgroundLean.isActive
         })
     }
 
@@ -32,7 +41,7 @@ private final class AyuGramGhostTicker: NSObject {
         if self.link == nil {
             let link = CADisplayLink(target: self, selector: #selector(self.tick))
             if #available(iOS 15.0, *) {
-                link.preferredFrameRateRange = CAFrameRateRange(minimum: 30.0, maximum: 60.0, preferred: 60.0)
+                link.preferredFrameRateRange = CAFrameRateRange(minimum: 15.0, maximum: 30.0, preferred: 30.0)
             }
             link.isPaused = AyuGramBackgroundLean.isActive
             link.add(to: .main, forMode: .common)
@@ -51,7 +60,10 @@ private final class AyuGramGhostTicker: NSObject {
     @objc private func tick() {
         let now = CACurrentMediaTime()
         for item in self.ghosts {
-            item.ghost?.step(now: now)
+            // MARK: VGram — don't animate ghosts nobody can see (saves battery and heat)
+            if let ghost = item.ghost, ghost.window != nil, !ghost.isHidden, ghost.alpha > 0.01 {
+                ghost.step(now: now)
+            }
         }
         self.ghosts.removeAll(where: { $0.ghost == nil })
         if self.ghosts.isEmpty {

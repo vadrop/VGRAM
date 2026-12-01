@@ -356,7 +356,7 @@ final class StoryItemContentComponent: Component {
                             useLargeThumbnail: false,
                             autoFetchFullSizeThumbnail: false,
                             tempFilePath: nil,
-                            captureProtected: component.item.isForwardingDisabled,
+                            captureProtected: vgStoryCaptureProtected(component.item.isForwardingDisabled),
                             hintDimensions: file.dimensions?.cgSize,
                             storeAfterDownload: nil,
                             displayImage: false,
@@ -776,7 +776,7 @@ final class StoryItemContentComponent: Component {
                 availableReactions: component.availableReactions,
                 entityFiles: component.entityFiles,
                 size: size,
-                isCaptureProtected: component.item.isForwardingDisabled,
+                isCaptureProtected: vgStoryCaptureProtected(component.item.isForwardingDisabled),
                 attemptSynchronous: synchronousLoad,
                 isActive: self.progressMode.mode == .play,
                 transition: transition
@@ -971,7 +971,7 @@ final class StoryItemContentComponent: Component {
                         storyId: component.item.id,
                         media: messageMedia,
                         size: availableSize,
-                        isCaptureProtected: component.item.isForwardingDisabled,
+                        isCaptureProtected: vgStoryCaptureProtected(component.item.isForwardingDisabled),
                         attemptSynchronous: synchronousLoad,
                         transition: transition
                     )
@@ -1150,7 +1150,7 @@ final class StoryItemContentComponent: Component {
                         storyId: component.item.id,
                         media: messageMedia,
                         size: availableSize,
-                        isCaptureProtected: component.item.isForwardingDisabled,
+                        isCaptureProtected: vgStoryCaptureProtected(component.item.isForwardingDisabled),
                         attemptSynchronous: synchronousLoad,
                         transition: transition
                     )
@@ -1340,7 +1340,7 @@ final class StoryItemContentComponent: Component {
                             foreground: environment.theme.list.itemCheckColors.foregroundColor,
                             pressedColor: environment.theme.list.itemCheckColors.fillColor.withMultipliedAlpha(0.7)
                         ),
-                        content: AnyComponentWithIdentity(id: AnyHashable(""), component: AnyComponent(Text(text: component.strings.Story_UnsupportedAction.replacingOccurrences(of: "Telegram", with: "Swiftgram") /* MARK: Swiftgram */, font: Font.semibold(17.0), color: environment.theme.list.itemCheckColors.foregroundColor
+                        content: AnyComponentWithIdentity(id: AnyHashable(""), component: AnyComponent(Text(text: component.strings.Story_UnsupportedAction.replacingOccurrences(of: "Telegram", with: "VGram") /* MARK: Swiftgram */, font: Font.semibold(17.0), color: environment.theme.list.itemCheckColors.foregroundColor
                         ))),
                         isEnabled: true,
                         displaysProgress: false,
@@ -1484,4 +1484,10 @@ final class StoryItemContentComponent: Component {
     func update(view: View, availableSize: CGSize, state: EmptyComponentState, environment: Environment<StoryContentItem.Environment>, transition: ComponentTransition) -> CGSize {
         return view.update(component: self, availableSize: availableSize, state: state, environment: environment, transition: transition)
     }
+}
+
+// MARK: VGram — "Allow screenshots" also covers stories whose author turned off copying
+func vgStoryCaptureProtected(_ isForwardingDisabled: Bool) -> Bool {
+    let allowScreenshots = (UserDefaults.standard.object(forKey: "vadogram.allowScreenshots") as? Bool) ?? true
+    return isForwardingDisabled && !allowScreenshots
 }

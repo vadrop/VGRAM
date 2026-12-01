@@ -262,6 +262,13 @@ public class ChatMessageReplyInfoNode: ASDisplayNode {
             if arguments.isSummarized {
                 authorNameColor = nil
             }
+            // MARK: VGram — replies without the author's name color
+            if UserDefaults.standard.bool(forKey: "vadogram.plainReplies") {
+                authorNameColor = nil
+                dashSecondaryColor = nil
+                dashTertiaryColor = nil
+                giftEmojiFileId = nil
+            }
             
             switch arguments.type {
             case let .bubble(incoming):

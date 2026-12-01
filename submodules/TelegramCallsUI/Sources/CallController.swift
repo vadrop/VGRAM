@@ -1,3 +1,4 @@
+import SGSimpleSettings // MARK: VGram
 import Foundation
 import UIKit
 import Display
@@ -306,6 +307,10 @@ public final class CallController: ViewController {
         self.controllerNode.presentCallRating = { [weak self] callId, isVideo in
             if let strongSelf = self, !strongSelf.presentedCallRating {
                 strongSelf.presentedCallRating = true
+                // MARK: VGram — no call rating prompt (from BananaGram)
+                if VadoGramSettings.disableCallRating {
+                    return
+                }
                 
                 Queue.mainQueue().after(0.5, {
                     let window = strongSelf.window

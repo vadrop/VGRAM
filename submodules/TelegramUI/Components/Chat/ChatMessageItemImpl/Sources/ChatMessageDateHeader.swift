@@ -1250,7 +1250,7 @@ public final class ChatMessageAvatarHeaderNodeImpl: ListViewItemHeaderNode, Chat
                 
                 if isKnown {
                     let photo = personalPhoto ?? profilePhoto
-                    if let photo = photo, !photo.videoRepresentations.isEmpty || photo.emojiMarkup != nil {
+                    if let photo = photo, !UserDefaults.standard.bool(forKey: "vadogram.staticAvatars") /* MARK: VGram */, !photo.videoRepresentations.isEmpty || photo.emojiMarkup != nil {
                         let videoNode: AvatarVideoNode
                         if let current = strongSelf.avatarVideoNode {
                             videoNode = current

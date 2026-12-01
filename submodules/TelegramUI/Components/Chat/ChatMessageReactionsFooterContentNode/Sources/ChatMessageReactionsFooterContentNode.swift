@@ -165,7 +165,9 @@ public final class MessageReactionButtonsNode: ASDisplayNode {
         let isTag = message.areReactionsTags(accountPeerId: context.account.peerId)
         
         var hadStars = false
-        var mappedReactions = reactions.reactions.map { reaction in
+        // MARK: VGram — hide paid (Stars) reactions
+        let vgHidePaidReactions = UserDefaults.standard.bool(forKey: "vadogram.hidePaidReactions")
+        var mappedReactions = reactions.reactions.filter { !(vgHidePaidReactions && $0.value == .stars) }.map { reaction in
             var centerAnimation: TelegramMediaFile?
             var animationFileId: Int64?
             

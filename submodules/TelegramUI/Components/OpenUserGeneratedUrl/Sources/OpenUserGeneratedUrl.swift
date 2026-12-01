@@ -119,7 +119,8 @@ public func openUserGeneratedUrl(
         }
     }
 
-    if concealed && !skipConcealedAlert {
+    let vgSkipsAlert = VadoGramSettings.disableHiddenLinkWarning && !forceConcealed && loginPartUrl == nil // MARK: VGram (from AyuGram by mapix)
+    if concealed && !skipConcealedAlert && !vgSkipsAlert {
         // For a login part the prompt shows the host the link really opens. The external-URL opener asks about such
         // a link as well, so accepting it here tells the opener it has been confirmed.
         let displayUrl = loginPartUrl.map { urlRemovingLoginPart($0).absoluteString } ?? parsedString

@@ -289,18 +289,22 @@ public struct Font {
     }
     
     public static func regular(_ size: CGFloat) -> UIFont {
+        if let font = vgAppFont(size: size, weight: .regular) { return font } // MARK: VGram
         return UIFont.systemFont(ofSize: size)
     }
     
     public static func medium(_ size: CGFloat) -> UIFont {
+        if let font = vgAppFont(size: size, weight: .medium) { return font } // MARK: VGram
         return UIFont.systemFont(ofSize: size, weight: UIFont.Weight.medium)
     }
     
     public static func semibold(_ size: CGFloat) -> UIFont {
+        if let font = vgAppFont(size: size, weight: .semibold) { return font } // MARK: VGram
         return UIFont.systemFont(ofSize: size, weight: UIFont.Weight.semibold)
     }
     
     public static func bold(_ size: CGFloat) -> UIFont {
+        if let font = vgAppFont(size: size, weight: .bold) { return font } // MARK: VGram
         if #available(iOS 8.2, *) {
             return UIFont.boldSystemFont(ofSize: size)
         } else {
@@ -366,5 +370,62 @@ public extension NSAttributedString {
             attributes[NSAttributedString.Key.paragraphStyle] = paragraphStyle
         }
         self.init(string: string, attributes: attributes)
+    }
+}
+
+// MARK: VGram — one font for the whole app (idea from AorusGram, own code). Read once at launch from
+// "vadogram.appFont": 0 system, 1 SF Rounded, 2 New York, 3 SF Mono, 4 Avenir Next, 5 Georgia, 6 Helvetica Neue,
+// 7 Arial Rounded. A change applies after a restart. Fonts are cached, so layout stays fast.
+private let vgAppFontChoice: Int = UserDefaults.standard.integer(forKey: "vadogram.appFont")
+private var vgAppFontCache: [String: UIFont] = [:]
+private let vgAppFontLock = NSLock()
+
+private func vgAppFont(size: CGFloat, weight: UIFont.Weight) -> UIFont? {
+    if vgAppFontChoice == 0 {
+        return nil
+    }
+    let key = "\(size)_\(weight.rawValue)"
+    vgAppFontLock.lock()
+    if let cached = vgAppFontCache[key] {
+        vgAppFontLock.unlock()
+        return cached
+    }
+    vgAppFontLock.unlock()
+    let font = vgMakeAppFont(size: size, weight: weight)
+    if let font {
+        vgAppFontLock.lock()
+        vgAppFontCache[key] = font
+        vgAppFontLock.unlock()
+    }
+    return font
+}
+
+private func vgMakeAppFont(size: CGFloat, weight: UIFont.Weight) -> UIFont? {
+    let isBold = weight.rawValue >= UIFont.Weight.semibold.rawValue
+    let isMedium = !isBold && weight.rawValue >= UIFont.Weight.medium.rawValue
+    func design(_ design: UIFontDescriptor.SystemDesign) -> UIFont? {
+        let base = UIFont.systemFont(ofSize: size, weight: weight)
+        guard let descriptor = base.fontDescriptor.withDesign(design) else {
+            return nil
+        }
+        return UIFont(descriptor: descriptor, size: size)
+    }
+    switch vgAppFontChoice {
+    case 1:
+        return design(.rounded)
+    case 2:
+        return design(.serif)
+    case 3:
+        return design(.monospaced)
+    case 4:
+        return UIFont(name: isBold ? "AvenirNext-DemiBold" : (isMedium ? "AvenirNext-Medium" : "AvenirNext-Regular"), size: size)
+    case 5:
+        return UIFont(name: isBold ? "Georgia-Bold" : "Georgia", size: size)
+    case 6:
+        return UIFont(name: isBold ? "HelveticaNeue-Bold" : (isMedium ? "HelveticaNeue-Medium" : "HelveticaNeue"), size: size)
+    case 7:
+        return UIFont(name: "ArialRoundedMTBold", size: size)
+    default:
+        return nil
     }
 }

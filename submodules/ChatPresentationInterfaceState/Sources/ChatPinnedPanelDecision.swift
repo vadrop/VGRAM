@@ -34,6 +34,10 @@ public func chatPinnedPanelSource(list: ChatPinnedListResolution, cachedPinnedMe
 /// Whether the pinned title panel is shown: for a real message, or for a skeleton when there is none, unless the user
 /// closed that pin or an unpin-all is pending.
 public func chatPinnedPanelIsVisible(pinnedMessageTopId: EngineMessage.Id?, skeletonId: EngineMessage.Id?, closedPinnedMessageId: EngineMessage.Id?, pendingUnpinnedAllMessages: Bool) -> Bool {
+    // MARK: VGram — hide the pinned message bar
+    if UserDefaults.standard.bool(forKey: "vadogram.hidePinBar") {
+        return false
+    }
     if pendingUnpinnedAllMessages {
         return false
     }

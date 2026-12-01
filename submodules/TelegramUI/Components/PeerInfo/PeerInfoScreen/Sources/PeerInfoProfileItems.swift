@@ -180,7 +180,7 @@ func infoItems(
             ))
         }
         
-        if let phone = user.phone, !(SGSimpleSettings.shared.hidePhoneInSettings && isMyProfile) {
+        if let phone = user.phone, !(SGSimpleSettings.shared.hidePhoneInSettings && isMyProfile), !(UserDefaults.standard.bool(forKey: "vadogram.hideAllPhones") && !isMyProfile) { // MARK: VGram hideAllPhones
             let formattedPhone = formatPhoneNumber(context: context, number: phone)
             let label: String
             if formattedPhone.hasPrefix("+888 ") {

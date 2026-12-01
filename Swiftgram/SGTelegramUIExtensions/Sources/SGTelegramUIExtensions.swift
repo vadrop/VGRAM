@@ -211,7 +211,7 @@ func sgInsertContextMenu(actions: inout [ContextMenuItem], sgActions: inout [Con
     })), at: 0)
     sgActions.insert(.separator, at: 1)
     let sgItems = sgActions
-    let swiftgramSubMenu: ContextMenuItem = .action(ContextMenuActionItem(text: "VadoGram", icon: { theme in
+    let swiftgramSubMenu: ContextMenuItem = .action(ContextMenuActionItem(text: "VGram", icon: { theme in
         return generateTintedImage(image: UIImage(bundleImageName: "SwiftgramContextMenu"), color: theme.actionSheet.primaryTextColor)
     }, action: { c, _ in
         popSGItems = { [weak c] in

@@ -1,6 +1,6 @@
 // MARK: VadoGram — a passcode or Face ID on chosen chats (idea from Ghostgram and AorusGram, own code).
 // The chat's screen is covered until the device owner is confirmed; leaving the chat locks it again.
-// Chat list previews and notifications are not hidden.
+// The peek preview of a locked chat (long press in the chat list) is covered too. Notifications are not hidden.
 import Foundation
 import UIKit
 import LocalAuthentication
@@ -114,5 +114,30 @@ extension ChatControllerImpl {
                 (self.navigationController as? NavigationController)?.filterController(self, animated: true)
             }
         })
+    }
+}
+
+extension ChatControllerImpl {
+    /// A peek preview (long press on a chat) can't ask for Face ID, so a locked chat's preview stays covered.
+    func vadoGramCoverLockedPreview() {
+        guard case .standard(.previewing) = self.mode, let peerId = self.chatLocation.peerId, VadoGramChatLock.isLocked(context: self.context, peerId: peerId) else {
+            return
+        }
+        if let subject = self.subject {
+            switch subject {
+            case .messageOptions, .pinnedMessages:
+                // Reply, forward and pinned previews open from inside the chat, which is already unlocked.
+                return
+            default:
+                break
+            }
+        }
+        guard self.vgChatLockCover == nil else {
+            return
+        }
+        let cover = VadoGramChatLockCover(frame: self.view.bounds)
+        cover.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        self.view.addSubview(cover)
+        self.vgChatLockCover = cover
     }
 }

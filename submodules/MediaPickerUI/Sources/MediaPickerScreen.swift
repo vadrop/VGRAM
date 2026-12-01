@@ -401,6 +401,7 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
     public var isMinimized: Bool = false
     
     public var getCurrentSendMessageContextMediaPreview: (() -> ChatSendMessageContextScreenMediaPreview?)? = nil
+    public var vgSendAsRoundVideo: (title: String, action: (PHAsset) -> Void)? // MARK: VGram
     
     fileprivate let usesMediaGridV2: Bool
     fileprivate let gridModeKind: MediaPickerGridModeKind
@@ -4141,6 +4142,19 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
 
 final class MediaPickerContext: AttachmentMediaPickerContext {
     private weak var controller: MediaPickerScreenImpl?
+    
+    // MARK: VGram — one selected video can be sent as a round video (from AyuGram by mapix)
+    var vgSendAsRoundVideo: (title: String, action: () -> Void)? {
+        guard let controller = self.controller, let handler = controller.vgSendAsRoundVideo else {
+            return nil
+        }
+        guard let items = controller.interaction?.selectionState?.selectedItems(), items.count == 1, let item = items.first as? TGMediaAsset, item.isVideo, let asset = item.backingAsset else {
+            return nil
+        }
+        return (handler.title, {
+            handler.action(asset)
+        })
+    }
     
     var selectionCount: Signal<Int, NoError> {
         if let controller = self.controller, case .assets(_, .story) = controller.subject {

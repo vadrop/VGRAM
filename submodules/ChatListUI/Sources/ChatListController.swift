@@ -1,4 +1,5 @@
 import SGSimpleSettings // MARK: Swiftgram
+import SGStrings // MARK: VGram
 
 import Foundation
 import UIKit
@@ -97,6 +98,25 @@ private final class ContextControllerContentSourceImpl: ContextControllerContent
 }
 
 public class ChatListControllerImpl: TelegramBaseController, ChatListController {
+    // MARK: VGram — BananaGram's snow over the chat list
+    private var bananaSnowView: BananaSnowView?
+
+    private func updateBananaSnow(size: CGSize) {
+        if self.previewing {
+            return
+        }
+        let snowView: BananaSnowView
+        if let current = self.bananaSnowView {
+            snowView = current
+        } else {
+            snowView = BananaSnowView()
+            self.view.addSubview(snowView)
+            self.bananaSnowView = snowView
+        }
+        snowView.frame = CGRect(origin: CGPoint(), size: size)
+        snowView.update(isDark: self.presentationData.theme.overallDarkAppearance)
+    }
+
     /// iPhone Duo: this screen lays out its own side column, back button included.
     override public var placesNavigationButtonInSideColumn: Bool {
         return false
@@ -376,6 +396,9 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController 
             containerNode: self.chatListDisplayNode.mainContainerNode,
             isReorderingTabs: self.isReorderingTabsValue.get(),
             storyPostingAvailable: self.storyPostingAvailabilityValue.get() |> map { availability -> Bool in
+                if UserDefaults.standard.bool(forKey: "vadogram.disableStoryCreation") { // MARK: VGram — no story creation (from BananaGram)
+                    return false
+                }
                 switch availability {
                 case .enabled, .premium:
                     return true
@@ -2616,7 +2639,7 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController 
                             if hasPasscode {
                                 let _ = ApplicationSpecificNotice.setPasscodeLockTips(accountManager: strongSelf.context.sharedContext.accountManager).startStandalone()
                                 
-                                let tooltipController = TooltipController(content: .text(strongSelf.presentationData.strings.DialogList_PasscodeLockHelp.replacingOccurrences(of: "Telegram", with: "Swiftgram") /* MARK: Swiftgram */), baseFontSize: strongSelf.presentationData.listsFontSize.baseDisplaySize, dismissByTapOutside: true)
+                                let tooltipController = TooltipController(content: .text(strongSelf.presentationData.strings.DialogList_PasscodeLockHelp.replacingOccurrences(of: "Telegram", with: "VGram") /* MARK: Swiftgram */), baseFontSize: strongSelf.presentationData.listsFontSize.baseDisplaySize, dismissByTapOutside: true)
                                 strongSelf.present(tooltipController, in: .window(.root), with: TooltipControllerPresentationArguments(sourceViewAndRect: { [weak self] in
                                     if let self, let componentView = self.chatListHeaderView(), let storyPeerListView = componentView.storyPeerListView(), let lockViewFrame = storyPeerListView.lockViewFrame() {
                                         return (storyPeerListView, lockViewFrame.offsetBy(dx: 4.0, dy: 14.0))
@@ -3094,6 +3117,9 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController 
     
     private weak var storyCameraTooltip: TooltipScreen?
     fileprivate func openStoryCamera(fromList: Bool, gesturePullOffset: CGFloat? = nil, sourceView: UIView? = nil) {
+        if UserDefaults.standard.bool(forKey: "vadogram.disableStoryCreation") { // MARK: VGram
+            return
+        }
         guard !self.context.isFrozen else {
             let controller = self.context.sharedContext.makeAccountFreezeInfoScreen(context: self.context)
             self.push(controller)
@@ -3296,6 +3322,7 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController 
         self.validLayout = layout
         
         self.updateLayout(layout: layout, transition: transition)
+        self.updateBananaSnow(size: layout.size) // MARK: VGram
         
         if layout.inVoiceOver != wasInVoiceOver {
             self.chatListDisplayNode.scrollToTop()
@@ -3360,17 +3387,19 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController 
                     var items: [ContextMenuItem] = []
                                     
                     if peer.id == self.context.account.peerId {
-                        items.append(.action(ContextMenuActionItem(text: self.presentationData.strings.StoryFeed_ContextAddStory, icon: { theme in
-                            return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Add"), color: theme.contextMenu.primaryColor)
-                        }, action: { [weak self] c, _ in
-                            c?.dismiss(completion: {
-                                guard let self else {
-                                    return
-                                }
-                                
-                                self.openStoryCamera(fromList: true)
-                            })
-                        })))
+                        if !UserDefaults.standard.bool(forKey: "vadogram.disableStoryCreation") { // MARK: VGram
+                            items.append(.action(ContextMenuActionItem(text: self.presentationData.strings.StoryFeed_ContextAddStory, icon: { theme in
+                                return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Add"), color: theme.contextMenu.primaryColor)
+                            }, action: { [weak self] c, _ in
+                                c?.dismiss(completion: {
+                                    guard let self else {
+                                        return
+                                    }
+                                    
+                                    self.openStoryCamera(fromList: true)
+                                })
+                            })))
+                        }
                         
                         items.append(.action(ContextMenuActionItem(text: self.presentationData.strings.StoryFeed_ContextSavedStories, icon: { theme in
                             return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Stories"), color: theme.contextMenu.primaryColor)
@@ -3396,7 +3425,7 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController 
                             })
                         })))
                     } else if case let .channel(channel) = peer {
-                        if channel.hasPermission(.postStories) {
+                        if channel.hasPermission(.postStories), !UserDefaults.standard.bool(forKey: "vadogram.disableStoryCreation") {
                             items.append(.action(ContextMenuActionItem(text: self.presentationData.strings.StoryFeed_ContextAddStory, icon: { theme in
                                 return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Add"), color: theme.contextMenu.primaryColor)
                             }, action: { [weak self] c, _ in
@@ -4205,7 +4234,7 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController 
                             filterItems.append(.all(unreadCount: 0))
                         }
                     case let .filter(id, title, _, _):
-                        filterItems.append(.filter(id: id, text: title, unread: ChatListFilterTabEntryUnreadCount(value: unreadCount, hasUnmuted: hasUnmutedUnread)))
+                        filterItems.append(.filter(id: id, text: title, unread: ChatListFilterTabEntryUnreadCount(value: VadoGramSettings.hideFolderBadges ? 0 : unreadCount, hasUnmuted: hasUnmutedUnread))) // MARK: VGram — hide folder unread counters
                 }
             }
             
@@ -6984,6 +7013,7 @@ private final class ChatListLocationContext {
     var settingsButton: NavigationBarComponent.Button? // MARK: Swiftgram
     var proxyButton: NavigationBarComponent.Button?
     var storyButton: NavigationBarComponent.Button?
+    var ghostButton: NavigationBarComponent.Button? // MARK: VGram
     
     var rightButtons: [NavigationBarComponent.Button] {
         var result: [NavigationBarComponent.Button] = []
@@ -6997,6 +7027,9 @@ private final class ChatListLocationContext {
         }
         if let storyButton = self.storyButton {
             result.append(storyButton)
+        }
+        if let ghostButton = self.ghostButton { // MARK: VGram
+            result.append(ghostButton)
         }
         if let proxyButton = self.proxyButton {
             result.append(proxyButton)
@@ -7118,7 +7151,7 @@ private final class ChatListLocationContext {
         case .chatList:
             if !hideNetworkActivityStatus {
                 self.titleDisposable = combineLatest(queue: .mainQueue(),
-                    hideStoriesSignal, // MARK: Swiftgram
+                    combineLatest(hideStoriesSignal, vgSettingsChangedSignal()) |> map { hideStories, _ in hideStories }, // MARK: Swiftgram, VGram — redraw on setting changes
                     networkState,
                     hasProxy,
                     passcode,
@@ -7436,6 +7469,7 @@ private final class ChatListLocationContext {
             if case .chatList(.root) = self.location {
                 self.rightButton = nil
                 self.storyButton = nil
+                self.ghostButton = nil // MARK: VGram
                 self.proxyButton = nil
             }
             let title = !stateAndFilterId.state.selectedPeerIds.isEmpty ? presentationData.strings.ChatList_SelectedChats(Int32(stateAndFilterId.state.selectedPeerIds.count)) : defaultTitle
@@ -7452,6 +7486,7 @@ private final class ChatListLocationContext {
             if case .chatList(.root) = self.location {
                 self.rightButton = nil
                 self.storyButton = nil
+                self.ghostButton = nil // MARK: VGram
                 self.proxyButton = nil
             }
             self.leftButton = NavigationBarComponent.Button(id: "done",
@@ -7463,7 +7498,7 @@ private final class ChatListLocationContext {
             
             let (_, connectsViaProxy) = proxy
             
-            switch networkState {
+            switch vgEffectiveNetworkState(networkState) { // MARK: VGram
             case .waitingForNetwork:
                 titleContent = NetworkStatusTitle(text: presentationData.strings.State_WaitingForNetwork, activity: true, hasProxy: false, connectsViaProxy: connectsViaProxy, isPasscodeSet: false, isManuallyLocked: false, peerStatus: peerStatus)
             case let .connecting(proxy):
@@ -7547,6 +7582,26 @@ private final class ChatListLocationContext {
                     self.storyButton = nil
                 }
                 
+                // MARK: VGram — one tap turns ghost mode on or off (like AyuGram by mapix)
+                if case .chatList(.root) = self.location, VadoGramSettings.ghostButton {
+                    let ghostEnabled = vgGhostModeEnabled()
+                    self.ghostButton = NavigationBarComponent.Button(id: "vgGhost",
+                        content: .image(ayuGramGhostButtonIcon(enabled: ghostEnabled)),
+                        action: { [weak self] _ in
+                            guard let self, let parentController = self.parentController else {
+                                return
+                            }
+                            let enabled = !vgGhostModeEnabled()
+                            vgSetGhostMode(enabled)
+                            let presentationData = parentController.context.sharedContext.currentPresentationData.with { $0 }
+                            let text = i18n(enabled ? "VGram.Ghost.On" : "VGram.Ghost.Off", presentationData.strings.baseLanguageCode)
+                            parentController.present(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: text, timeout: 2.0, customUndoText: nil), elevatedLayout: false, action: { _ in return false }), in: .current)
+                        }
+                    )
+                } else {
+                    self.ghostButton = nil
+                }
+                
                 // MARK: Swiftgram
                 if SGSimpleSettings.shared.hideTabBar {
                     self.settingsButton = NavigationBarComponent.Button(id: "settings",
@@ -7591,7 +7646,7 @@ private final class ChatListLocationContext {
             let (hasProxy, connectsViaProxy) = proxy
             let (isPasscodeSet, isManuallyLocked) = passcode
             var checkProxy = false
-            switch networkState {
+            switch vgEffectiveNetworkState(networkState) { // MARK: VGram
             case .waitingForNetwork:
                 titleContent = NetworkStatusTitle(text: presentationData.strings.State_WaitingForNetwork, activity: true, hasProxy: false, connectsViaProxy: connectsViaProxy, isPasscodeSet: isRoot && isPasscodeSet, isManuallyLocked: isRoot && isManuallyLocked, peerStatus: peerStatus)
             case let .connecting(proxy):
@@ -7986,3 +8041,16 @@ extension ChatListControllerImpl {
     }
 }
 //
+
+// MARK: VGram — hide "Connecting…" and "Updating…" in the chat list title (idea from BananaGram)
+private func vgEffectiveNetworkState(_ state: AccountNetworkState) -> AccountNetworkState {
+    guard VadoGramSettings.hideConnectingTitle else {
+        return state
+    }
+    switch state {
+    case let .connecting(proxy), let .updating(proxy):
+        return .online(proxy: proxy)
+    default:
+        return state
+    }
+}

@@ -22,6 +22,368 @@ public enum VadoGramSettings {
         set { set("vadogram.hideSecretScreenshots", newValue) }
     }
 
+    /// MARK: VGram — features from AyuGram (mapix). Each off by default unless noted.
+    public static var dimDeletedMessages: Bool {
+        get { return bool("vadogram.dimDeleted", false) }
+        set { set("vadogram.dimDeleted", newValue) }
+    }
+    public static var hideGreetingSticker: Bool {
+        get { return bool("vadogram.hideGreetingSticker", false) }
+        set { set("vadogram.hideGreetingSticker", newValue) }
+    }
+    public static var disableHiddenLinkWarning: Bool {
+        get { return bool("vadogram.disableHiddenLinkWarning", false) }
+        set { set("vadogram.disableHiddenLinkWarning", newValue) }
+    }
+    public static var confirmStickers: Bool {
+        get { return bool("vadogram.confirmStickers", false) }
+        set { set("vadogram.confirmStickers", newValue) }
+    }
+    public static var confirmGifs: Bool {
+        get { return bool("vadogram.confirmGifs", false) }
+        set { set("vadogram.confirmGifs", newValue) }
+    }
+    public static var readOnSend: Bool {
+        get { return bool("vadogram.readOnSend", true) }
+        set { set("vadogram.readOnSend", newValue) }
+    }
+    public static var offlineAfterSending: Bool {
+        get { return bool("vadogram.offlineAfterSending", true) }
+        set { set("vadogram.offlineAfterSending", newValue) }
+    }
+    /// MARK: VGram — features from BananaGram (decoder-dev). Off by default.
+    public static var disableCallRating: Bool {
+        get { return bool("vadogram.disableCallRating", false) }
+        set { set("vadogram.disableCallRating", newValue) }
+    }
+    public static var disableProfileMusicAutoplay: Bool {
+        get { return bool("vadogram.disableProfileMusicAutoplay", false) }
+        set { set("vadogram.disableProfileMusicAutoplay", newValue) }
+    }
+    public static var hideGiftButton: Bool {
+        get { return bool("vadogram.hideGiftButton", false) }
+        set { set("vadogram.hideGiftButton", newValue) }
+    }
+    public static var confirmUnpin: Bool {
+        get { return bool("vadogram.confirmUnpin", false) }
+        set { set("vadogram.confirmUnpin", newValue) }
+    }
+    /// MARK: VGram — stop words (AorusGram idea, own code): incoming messages holding one of them are dimmed.
+    public static var stopWords: String {
+        get { return UserDefaults.standard.string(forKey: "vadogram.stopWords") ?? "" }
+        set { UserDefaults.standard.set(newValue, forKey: "vadogram.stopWords"); NotificationCenter.default.post(name: AyuGramSettings.didChange, object: nil) }
+    }
+    public static var stopWordList: [String] {
+        return stopWords.components(separatedBy: CharacterSet(charactersIn: ",\n")).map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty }
+    }
+    /// MARK: VGram — send a gallery video as a round video (from AyuGram by mapix). On by default.
+    public static var roundFromGallery: Bool {
+        get { return bool("vadogram.roundFromGallery", true) }
+        set { set("vadogram.roundFromGallery", newValue) }
+    }
+
+    public static var hideViaBot: Bool {
+        get { return bool("vadogram.hideViaBot", false) }
+        set { set("vadogram.hideViaBot", newValue) }
+    }
+
+    public static var exactCounters: Bool {
+        get { return bool("vadogram.exactCounters", false) }
+        set { set("vadogram.exactCounters", newValue) }
+    }
+
+    public static var revealSpoilers: Bool {
+        get { return bool("vadogram.revealSpoilers", false) }
+        set { set("vadogram.revealSpoilers", newValue) }
+    }
+
+    public static var hideBirthdays: Bool {
+        get { return bool("vadogram.hideBirthdays", false) }
+        set { set("vadogram.hideBirthdays", newValue) }
+    }
+
+    public static var hideSimilarChannels: Bool {
+        get { return bool("vadogram.hideSimilarChannels", false) }
+        set { set("vadogram.hideSimilarChannels", newValue) }
+    }
+
+    public static var pauseMediaInBackground: Bool {
+        get { return bool("vadogram.pauseMediaInBackground", false) }
+        set { set("vadogram.pauseMediaInBackground", newValue) }
+    }
+
+    public static var cleanLinks: Bool {
+        get { return bool("vadogram.cleanLinks", false) }
+        set { set("vadogram.cleanLinks", newValue) }
+    }
+
+    public static var hideProxySponsor: Bool {
+        get { return bool("vadogram.hideProxySponsor", false) }
+        set { set("vadogram.hideProxySponsor", newValue) }
+    }
+
+    public static var hideArchive: Bool {
+        get { return bool("vadogram.hideArchive", false) }
+        set { set("vadogram.hideArchive", newValue) }
+    }
+
+    public static var hideFolderBadges: Bool {
+        get { return bool("vadogram.hideFolderBadges", false) }
+        set { set("vadogram.hideFolderBadges", newValue) }
+    }
+
+    public static var hideServiceMessages: Bool {
+        get { return bool("vadogram.hideServiceMessages", false) }
+        set { set("vadogram.hideServiceMessages", newValue) }
+    }
+
+    public static var doubleTapCopy: Bool {
+        get { return bool("vadogram.doubleTapCopy", false) }
+        set { set("vadogram.doubleTapCopy", newValue) }
+    }
+
+    public static var hideConnectingTitle: Bool {
+        get { return bool("vadogram.hideConnectingTitle", false) }
+        set { set("vadogram.hideConnectingTitle", newValue) }
+    }
+
+    public static var hideEmojiStatuses: Bool {
+        get { return bool("vadogram.hideEmojiStatuses", false) }
+        set { set("vadogram.hideEmojiStatuses", newValue) }
+    }
+
+    public static var hideTelegramAI: Bool {
+        get { return bool("vadogram.hideTelegramAI", false) }
+        set { set("vadogram.hideTelegramAI", newValue) }
+    }
+
+    public static var hideShareButton: Bool {
+        get { return bool("vadogram.hideShareButton", false) }
+        set { set("vadogram.hideShareButton", newValue) }
+    }
+
+    public static var prefetchAllMedia: Bool {
+        get { return bool("vadogram.prefetchAllMedia", false) }
+        set { set("vadogram.prefetchAllMedia", newValue) }
+    }
+
+    public static var hashtagSearchInChat: Bool {
+        get { return bool("vadogram.hashtagSearchInChat", false) }
+        set { set("vadogram.hashtagSearchInChat", newValue) }
+    }
+
+    public static var localEditMenu: Bool {
+        get { return bool("vadogram.localEditMenu", false) }
+        set { set("vadogram.localEditMenu", newValue) }
+    }
+
+    public static var squareAvatars: Bool {
+        get { return bool("vadogram.squareAvatars", false) }
+        set { set("vadogram.squareAvatars", newValue) }
+    }
+
+    public static var mediaInfoMenu: Bool {
+        get { return bool("vadogram.mediaInfoMenu", true) }
+        set { set("vadogram.mediaInfoMenu", newValue) }
+    }
+
+    public static var hidePinBar: Bool {
+        get { return bool("vadogram.hidePinBar", false) }
+        set { set("vadogram.hidePinBar", newValue) }
+    }
+
+    public static var hidePaidReactions: Bool {
+        get { return bool("vadogram.hidePaidReactions", false) }
+        set { set("vadogram.hidePaidReactions", newValue) }
+    }
+
+    public static var ignoreChatWallpapers: Bool {
+        get { return bool("vadogram.ignoreChatWallpapers", false) }
+        set { set("vadogram.ignoreChatWallpapers", newValue) }
+    }
+
+    public static var hideWallet: Bool {
+        get { return bool("vadogram.hideWallet", false) }
+        set { set("vadogram.hideWallet", newValue) }
+    }
+
+    public static var hideListTyping: Bool {
+        get { return bool("vadogram.hideListTyping", false) }
+        set { set("vadogram.hideListTyping", newValue) }
+    }
+
+    public static var hideAllPhones: Bool {
+        get { return bool("vadogram.hideAllPhones", false) }
+        set { set("vadogram.hideAllPhones", newValue) }
+    }
+
+    public static var exactLastSeen: Bool {
+        get { return bool("vadogram.exactLastSeen", false) }
+        set { set("vadogram.exactLastSeen", newValue) }
+    }
+
+    public static var forwardDate: Bool {
+        get { return bool("vadogram.forwardDate", false) }
+        set { set("vadogram.forwardDate", newValue) }
+    }
+
+    public static var confirmJoin: Bool {
+        get { return bool("vadogram.confirmJoin", false) }
+        set { set("vadogram.confirmJoin", newValue) }
+    }
+
+    public static var stopAfterVoice: Bool {
+        get { return bool("vadogram.stopAfterVoice", false) }
+        set { set("vadogram.stopAfterVoice", newValue) }
+    }
+
+    public static var hideBusinessBotPanel: Bool {
+        get { return bool("vadogram.hideBusinessBotPanel", false) }
+        set { set("vadogram.hideBusinessBotPanel", newValue) }
+    }
+
+    public static var staticAvatars: Bool {
+        get { return bool("vadogram.staticAvatars", false) }
+        set { set("vadogram.staticAvatars", newValue) }
+    }
+
+    public static var rememberRoundCamera: Bool {
+        get { return bool("vadogram.rememberRoundCamera", false) }
+        set { set("vadogram.rememberRoundCamera", newValue) }
+    }
+
+    public static var hideStickerTime: Bool {
+        get { return bool("vadogram.hideStickerTime", false) }
+        set { set("vadogram.hideStickerTime", newValue) }
+    }
+
+    public static var messageIdMenu: Bool {
+        get { return bool("vadogram.messageIdMenu", false) }
+        set { set("vadogram.messageIdMenu", newValue) }
+    }
+
+    public static var warnSupportImpersonators: Bool {
+        get { return bool("vadogram.warnSupportImpersonators", true) }
+        set { set("vadogram.warnSupportImpersonators", newValue) }
+    }
+
+    public static var saveStickerMenu: Bool {
+        get { return bool("vadogram.saveStickerMenu", true) }
+        set { set("vadogram.saveStickerMenu", newValue) }
+    }
+
+    public static var roundTapFocus: Bool {
+        get { return bool("vadogram.roundTapFocus", true) }
+        set { set("vadogram.roundTapFocus", newValue) }
+    }
+
+    public static var showOwnLastSeen: Bool {
+        get { return bool("vadogram.showOwnLastSeen", true) }
+        set { set("vadogram.showOwnLastSeen", newValue) }
+    }
+
+    public static var noLinkPreviews: Bool {
+        get { return bool("vadogram.noLinkPreviews", false) }
+        set { set("vadogram.noLinkPreviews", newValue) }
+    }
+
+    public static var hideVerification: Bool {
+        get { return bool("vadogram.hideVerification", false) }
+        set { set("vadogram.hideVerification", newValue) }
+    }
+
+    public static var plainReplies: Bool {
+        get { return bool("vadogram.plainReplies", false) }
+        set { set("vadogram.plainReplies", newValue) }
+    }
+
+    public static var ghostHideTyping: Bool {
+        get { return bool("vadogram.ghostHideTyping", false) }
+        set { set("vadogram.ghostHideTyping", newValue) }
+    }
+
+    public static var ghostHideRecording: Bool {
+        get { return bool("vadogram.ghostHideRecording", false) }
+        set { set("vadogram.ghostHideRecording", newValue) }
+    }
+
+    public static var ghostHideUploading: Bool {
+        get { return bool("vadogram.ghostHideUploading", false) }
+        set { set("vadogram.ghostHideUploading", newValue) }
+    }
+
+    public static var hideMentionBadges: Bool {
+        get { return bool("vadogram.hideMentionBadges", false) }
+        set { set("vadogram.hideMentionBadges", newValue) }
+    }
+
+    public static var commaAfterMention: Bool {
+        get { return bool("vadogram.commaAfterMention", false) }
+        set { set("vadogram.commaAfterMention", newValue) }
+    }
+
+    public static var ghostSilentSend: Bool {
+        get { return bool("vadogram.ghostSilentSend", false) }
+        set { set("vadogram.ghostSilentSend", newValue) }
+    }
+
+    public static var bananaSnow: Bool {
+        get { return bool("vadogram.bananaSnow", false) }
+        set { set("vadogram.bananaSnow", newValue) }
+    }
+
+    public static var disableStoryCreation: Bool {
+        get { return bool("vadogram.disableStoryCreation", false) }
+        set { set("vadogram.disableStoryCreation", newValue) }
+    }
+
+    public static var viewOnceActions: Bool {
+        get { return bool("vadogram.viewOnceActions", false) }
+        set { set("vadogram.viewOnceActions", newValue) }
+    }
+
+    public static var roundVideo60FPS: Bool {
+        get { return bool("vadogram.roundVideo60FPS", true) }
+        set { set("vadogram.roundVideo60FPS", newValue) }
+    }
+
+    public static var roundVideoHighQuality: Bool {
+        get { return bool("vadogram.roundVideoHighQuality", false) }
+        set { set("vadogram.roundVideoHighQuality", newValue) }
+    }
+    public static var repeatMessageMenu: Bool {
+        get { return bool("vadogram.repeatMessageMenu", true) }
+        set { set("vadogram.repeatMessageMenu", newValue) }
+    }
+
+    /// MARK: VGram — ghost-mode button at the top of the chat list. On by default (the user asked for it).
+    public static var ghostButton: Bool {
+        get { return bool("vadogram.ghostButton", true) }
+        set { set("vadogram.ghostButton", newValue) }
+    }
+
+    /// MARK: VGram — how kept deleted messages are marked: 0 text, 1 trash icon, 2 icon and text.
+    public static var deletedMarkStyle: Int {
+        get { return UserDefaults.standard.object(forKey: "vadogram.deletedMarkStyle") as? Int ?? 2 }
+        set { UserDefaults.standard.set(newValue, forKey: "vadogram.deletedMarkStyle"); NotificationCenter.default.post(name: AyuGramSettings.didChange, object: nil) }
+    }
+    /// MARK: VGram — how edited messages are marked: 0 text, 1 pencil icon, 2 icon and text.
+    public static var appFont: Int {
+        get { return UserDefaults.standard.integer(forKey: "vadogram.appFont") }
+        set { UserDefaults.standard.set(newValue, forKey: "vadogram.appFont"); NotificationCenter.default.post(name: AyuGramSettings.didChange, object: nil) }
+    }
+
+    public static var editedMarkStyle: Int {
+        get { return UserDefaults.standard.object(forKey: "vadogram.editedMarkStyle") as? Int ?? 2 }
+        set { UserDefaults.standard.set(newValue, forKey: "vadogram.editedMarkStyle"); NotificationCenter.default.post(name: AyuGramSettings.didChange, object: nil) }
+    }
+
+    /// MARK: VGram — screenshots and screen recordings of protected chats and secret chats are not blacked out. On by default (the user asked for it).
+    public static var allowScreenshots: Bool {
+        get { return bool("vadogram.allowScreenshots", true) }
+        set { set("vadogram.allowScreenshots", newValue) }
+    }
+
     /// Keep a group or channel in the chat list after you were removed or banned from it (from ViboGram). Off by default.
     public static var keepRemovedChats: Bool {
         get { return bool("vadogram.keepRemovedChats", false) }
@@ -160,7 +522,8 @@ public enum AyuGramBackgroundLean {
 }
 
 // From AyuGram iOS by mapix (GPL-2.0): how the app stays alive in the background to show notifications.
-// VadoGram default: off (it uses battery); turn it on in VadoGram settings.
+// VGram default: audio, as in AyuGram (user 2026-11-30: messages, photos and videos must be kept while the app is closed).
+// A sideloaded build gets no Telegram pushes, so staying alive in the background is the only way to receive them.
 public enum AyuGramBackgroundMode: String, CaseIterable {
     case audio
     case location
@@ -175,7 +538,7 @@ public enum AyuGramBackgroundMode: String, CaseIterable {
             if let raw = UserDefaults.standard.string(forKey: AyuGramBackgroundMode.key), let value = AyuGramBackgroundMode(rawValue: raw) {
                 return value
             }
-            return .off
+            return .audio
         }
         set {
             UserDefaults.standard.set(newValue.rawValue, forKey: AyuGramBackgroundMode.key)

@@ -371,6 +371,20 @@ public extension TelegramEngine {
             return _internal_markMessageContentAsConsumedInteractively(postbox: self.account.postbox, messageId: messageId)
         }
 
+        // MARK: VGram — "Mark as viewed" on a view-once message, even with Stealth View-Once on
+        public func vgMarkMessageContentAsViewed(messageId: MessageId) -> Signal<Void, NoError> {
+            return _internal_markMessageContentAsConsumedInteractively(postbox: self.account.postbox, messageId: messageId, force: true)
+        }
+
+        // MARK: VGram — change a message's text on this device only
+        public func vgEditMessageLocally(id: MessageId, text: String) -> Signal<Void, NoError> {
+            return TelegramCore.vgEditMessageLocally(postbox: self.account.postbox, id: id, text: text)
+        }
+
+        public func vgRestoreLocallyEditedMessage(id: MessageId) -> Signal<Void, NoError> {
+            return TelegramCore.vgRestoreLocallyEditedMessage(postbox: self.account.postbox, id: id)
+        }
+
         public func installInteractiveReadMessagesAction(peerId: PeerId, threadId: Int64?) -> Disposable {
             return _internal_installInteractiveReadMessagesAction(postbox: self.account.postbox, stateManager: self.account.stateManager, peerId: peerId, threadId: threadId)
         }

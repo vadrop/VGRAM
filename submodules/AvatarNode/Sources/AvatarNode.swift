@@ -867,12 +867,13 @@ public final class AvatarNode: ASDisplayNode {
             authorOfMessage: MessageReference? = nil,
             overrideImage: AvatarNodeImageOverride? = nil,
             emptyColor: UIColor? = nil,
-            clipStyle: AvatarNodeClipStyle = .round,
+            clipStyle vgClipStyleIn: AvatarNodeClipStyle = .round,
             synchronousLoad: Bool = false,
             displayDimensions: CGSize = CGSize(width: 60.0, height: 60.0),
             storeUnrounded: Bool = false,
             cutoutRect: CGRect? = nil
         ) {
+            let clipStyle = vgAvatarClipStyle(vgClipStyleIn) // MARK: VGram — square avatars
             var synchronousLoad = synchronousLoad
             var representation: TelegramMediaImageRepresentation?
             var icon = AvatarNodeIcon.none
@@ -996,11 +997,12 @@ public final class AvatarNode: ASDisplayNode {
             authorOfMessage: MessageReference? = nil,
             overrideImage: AvatarNodeImageOverride? = nil,
             emptyColor: UIColor? = nil,
-            clipStyle: AvatarNodeClipStyle = .round,
+            clipStyle vgClipStyleIn: AvatarNodeClipStyle = .round,
             synchronousLoad: Bool = false,
             displayDimensions: CGSize = CGSize(width: 60.0, height: 60.0),
             storeUnrounded: Bool = false
         ) {
+            let clipStyle = vgAvatarClipStyle(vgClipStyleIn) // MARK: VGram — square avatars
             let smallProfileImage = peer?.smallProfileImage
             let params = Params(
                 peerId: peer?.id,
@@ -1074,12 +1076,13 @@ public final class AvatarNode: ASDisplayNode {
             authorOfMessage: MessageReference? = nil,
             overrideImage: AvatarNodeImageOverride? = nil,
             emptyColor: UIColor? = nil,
-            clipStyle: AvatarNodeClipStyle = .round,
+            clipStyle vgClipStyleIn: AvatarNodeClipStyle = .round,
             synchronousLoad: Bool = false,
             displayDimensions: CGSize = CGSize(width: 60.0, height: 60.0),
             storeUnrounded: Bool = false,
             cutoutRect: CGRect? = nil
         ) {
+            let clipStyle = vgAvatarClipStyle(vgClipStyleIn) // MARK: VGram — square avatars
             let resolved = avatarNodeResolvedImage(context: genericContext, peer: peer, overrideImage: overrideImage, synchronousLoad: synchronousLoad)
             let synchronousLoad = resolved.synchronousLoad
             let representation = resolved.representation
@@ -1593,3 +1596,12 @@ public final class AvatarNode: ASDisplayNode {
     }
 }
 
+// MARK: VGram — rounded-square avatars everywhere (idea from AorusGram). Read once at launch.
+private let vgSquareAvatars: Bool = UserDefaults.standard.bool(forKey: "vadogram.squareAvatars")
+
+func vgAvatarClipStyle(_ clipStyle: AvatarNodeClipStyle) -> AvatarNodeClipStyle {
+    if vgSquareAvatars, case .round = clipStyle {
+        return .roundedRect
+    }
+    return clipStyle
+}

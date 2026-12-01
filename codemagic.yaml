@@ -1,8 +1,8 @@
 # VadoGram IPA on Codemagic (spare builder when GitHub has no free Mac).
 # Free personal plan: 500 macOS M2 minutes a month, builds up to 120 minutes.
-# Setup: add the app in Codemagic from GitHub (vadrop/VadoGram-iOS), create the variable group
+# Setup: add the app in Codemagic from GitHub (vadrop/VadoGram), create the variable group
 # "telegram_credentials" with secure TELEGRAM_API_ID and TELEGRAM_API_HASH, then start
-# "VadoGram IPA" on the branch main. The IPA appears in the build's Artifacts.
+# "VadoGram IPA" on the branch vadogram. The IPA appears in the build's Artifacts.
 workflows:
   vadogram-ipa:
     name: VadoGram IPA
@@ -35,7 +35,7 @@ workflows:
               "iaps": [],
           }, separators=(",", ":"))
           cfg = {
-              "bundle_id": "app.vadrop.vadogram",
+              "bundle_id": "app.vadrop.vgram",
               "api_id": os.environ["TELEGRAM_API_ID"],
               "api_hash": os.environ["TELEGRAM_API_HASH"],
               "team_id": "C67CF9S4VU",
@@ -51,7 +51,7 @@ workflows:
           }
           with open("build-system/ci-configuration.json", "w") as f:
               json.dump(cfg, f, indent=2)
-          print("Configuration written: bundle app.vadrop.vadogram, own api_id, Swiftgram backend off")
+          print("Configuration written: bundle app.vadrop.vgram, own api_id, Swiftgram backend off")
           PY
       - name: Build
         script: |

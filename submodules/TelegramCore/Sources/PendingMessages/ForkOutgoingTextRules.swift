@@ -23,20 +23,22 @@ public enum ForkOutgoingTextSettings {
     public struct State: Equatable {
         public var rules: [Rule]
         public var antiCaps: Bool
+        public var cleanLinks: Bool = false // MARK: VGram — strip tracking parameters from links
 
-        public init(rules: [Rule], antiCaps: Bool) {
+        public init(rules: [Rule], antiCaps: Bool, cleanLinks: Bool = false) {
             self.rules = rules
             self.antiCaps = antiCaps
+            self.cleanLinks = cleanLinks
         }
 
         public var isEmpty: Bool {
-            return self.rules.isEmpty && !self.antiCaps
+            return self.rules.isEmpty && !self.antiCaps && !self.cleanLinks
         }
     }
 
     // VadoGram: read from VadoGram's settings (Swiftgram settings > VadoGram > Text Rules).
     public static var current: State {
-        return State(rules: parseRules(VadoGramSettings.textReplacementRules.components(separatedBy: "\n")), antiCaps: VadoGramSettings.antiCaps)
+        return State(rules: parseRules(VadoGramSettings.textReplacementRules.components(separatedBy: "\n")), antiCaps: VadoGramSettings.antiCaps, cleanLinks: VadoGramSettings.cleanLinks)
     }
 
     /// Rules as the settings store them, one per line: `source = replacement`. Lines without `=` or with an empty
@@ -83,6 +85,14 @@ enum ForkOutgoingTextPipeline {
         }
         if state.antiCaps && !currentText.hasPrefix("/") {
             let edits = ForkAntiCapsStage.edits(currentText, protected: ForkProtectedRanges.compute(currentText, entities: currentEntities))
+            if case let (updatedText, updatedEntities)? = ForkOutgoingTextPipeline.applying(edits, to: currentText, entities: currentEntities) {
+                currentText = updatedText
+                currentEntities = updatedEntities
+                changed = true
+            }
+        }
+        if state.cleanLinks {
+            let edits = VGramLinkCleaner.edits(currentText)
             if case let (updatedText, updatedEntities)? = ForkOutgoingTextPipeline.applying(edits, to: currentText, entities: currentEntities) {
                 currentText = updatedText
                 currentEntities = updatedEntities
@@ -388,5 +398,52 @@ func forkApplyOutgoingTextRules(account: Account, peerId: PeerId, messages: [Enq
             }
             return .message(text: updatedText, attributes: updatedAttributes, inlineStickers: inlineStickers, mediaReference: mediaReference, threadId: threadId, replyToMessageId: replyToMessageId, replyToStoryId: replyToStoryId, localGroupingKey: localGroupingKey, correlationId: correlationId, bubbleUpEmojiOrStickersets: bubbleUpEmojiOrStickersets)
         }
+    }
+}
+
+// MARK: VGram — removes tracking parameters (utm_*, fbclid, gclid, si and the like) from links in the text you send,
+// as BananaGram and mad do. Telegram links and links inside formatting (text links) are left alone.
+enum VGramLinkCleaner {
+    private static let trackingNames: Set<String> = ["fbclid", "gclid", "dclid", "gbraid", "wbraid", "yclid", "ysclid", "msclkid", "igshid", "igsh", "mc_cid", "mc_eid", "_hsenc", "_hsmi", "mkt_tok", "ref_src", "ref_url", "si", "feature", "s_cid", "spm", "share_source", "share_medium", "utm_id"]
+
+    static func cleaned(_ urlString: String) -> String? {
+        guard var components = URLComponents(string: urlString), let host = components.host?.lowercased(), let items = components.queryItems, !items.isEmpty else {
+            return nil
+        }
+        if host == "t.me" || host.hasSuffix(".t.me") || host == "telegram.me" || host == "telegram.dog" {
+            return nil
+        }
+        let kept = items.filter { item in
+            let name = item.name.lowercased()
+            if name.hasPrefix("utm_") {
+                return false
+            }
+            if name == "si" || name == "feature" {
+                // "si" and "feature" are share trackers on YouTube and Spotify; elsewhere they can be real parameters.
+                return !(host.contains("youtu") || host.contains("spotify"))
+            }
+            return !trackingNames.contains(name)
+        }
+        if kept.count == items.count {
+            return nil
+        }
+        components.queryItems = kept.isEmpty ? nil : kept
+        return components.string
+    }
+
+    static func edits(_ text: String) -> [ForkTextEdit] {
+        guard let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else {
+            return []
+        }
+        let nsText = text as NSString
+        var result: [ForkTextEdit] = []
+        for match in detector.matches(in: text, options: [], range: NSRange(location: 0, length: nsText.length)) where match.range.location != NSNotFound {
+            let original = nsText.substring(with: match.range)
+            guard original.contains("?"), let cleaned = VGramLinkCleaner.cleaned(original), cleaned != original else {
+                continue
+            }
+            result.append(ForkTextEdit(range: match.range.location ..< (match.range.location + match.range.length), replacement: cleaned))
+        }
+        return result
     }
 }

@@ -707,6 +707,10 @@ open class ChatMessageItemView: ListViewItemNode, ChatMessageItemNodeProtocol {
         self.frame = CGRect()
         self.wasFilteredKeywordTested = false
         self.matchedFilterKeyword = nil
+        if self.vgDimmed {
+            self.alpha = 1.0
+            self.vgDimmed = false
+        }
     }
     
     open func setupItem(_ item: ChatMessageItem, synchronousLoad: Bool) {
@@ -721,8 +725,30 @@ open class ChatMessageItemView: ListViewItemNode, ChatMessageItemNodeProtocol {
                 }
             }
         }
+        // MARK: VGram — stop words: incoming messages holding one are dimmed like Swiftgram's filtered ones
+        if !self.wasFilteredKeywordTested, self.matchedFilterKeyword == nil, item.message.effectivelyIncoming(item.context.account.peerId) {
+            let stopWords = VadoGramSettings.stopWordList
+            if !stopWords.isEmpty {
+                let text = item.message.text.lowercased()
+                if let word = stopWords.first(where: { text.contains($0) }) {
+                    self.matchedFilterKeyword = word
+                    self.alpha = item.presentationData.theme.theme.overallDarkAppearance ? 0.2 : 0.3
+                }
+            }
+        }
+        // MARK: VGram — kept deleted messages at half opacity (from AyuGram by mapix)
+        if self.matchedFilterKeyword == nil {
+            let dimmed = VadoGramSettings.dimDeletedMessages && item.message.attributes.contains(where: { $0 is SGDeletedMessageAttribute })
+            if dimmed {
+                self.alpha = 0.5
+            } else if self.vgDimmed {
+                self.alpha = 1.0
+            }
+            self.vgDimmed = dimmed
+        }
         self.wasFilteredKeywordTested = true
     }
+    private var vgDimmed = false
     
     open func updateAccessibilityData(_ accessibilityData: ChatMessageAccessibilityData) {
         self.accessibilityData = accessibilityData

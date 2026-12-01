@@ -219,6 +219,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
     
     let wrappingNode: SpaceWarpNode
     let contentContainerNode: ChatNodeContainer
+    private var bananaSnowView: BananaSnowView? // MARK: VGram
     let contentDimNode: ASDisplayNode
     let backgroundNode: WallpaperBackgroundNode
     var historyNode: ChatHistoryListNodeImpl
@@ -1290,6 +1291,23 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
         self.wrappingNode.update(size: layout.size, cornerRadius: layout.deviceMetrics.screenCornerRadius, transition: .immediate)
     }
     
+    // MARK: VGram — BananaGram's snow over the wallpaper, behind the messages
+    private func updateBananaSnow(size: CGSize) {
+        guard case .standard(.default) = self.chatPresentationInterfaceState.mode else {
+            return
+        }
+        let snowView: BananaSnowView
+        if let current = self.bananaSnowView {
+            snowView = current
+        } else {
+            snowView = BananaSnowView()
+            self.contentContainerNode.contentNode.view.insertSubview(snowView, aboveSubview: self.backgroundNode.view)
+            self.bananaSnowView = snowView
+        }
+        snowView.frame = CGRect(origin: CGPoint(), size: size)
+        snowView.update(isDark: self.backgroundNode.contentStats?.isDark ?? self.chatPresentationInterfaceState.theme.overallDarkAppearance)
+    }
+
     func containerLayoutUpdated(_ layout: ContainerViewLayout, navigationBarHeight: CGFloat, transition protoTransition: ContainedViewLayoutTransition, listViewTransaction: (ListViewUpdateSizeAndInsets, CGFloat, Bool, @escaping () -> Void) -> Void, updateExtraNavigationBarBackgroundHeight: (CGFloat, CGFloat, ContainedViewLayoutTransition) -> Void) {
         let transition: ContainedViewLayoutTransition
         if let _ = self.scheduledAnimateInAsOverlayFromNode {
@@ -1300,6 +1318,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
         
         transition.updateFrame(node: self.wrappingNode, frame: CGRect(origin: CGPoint(x: -self.sideListOffset, y: 0.0), size: layout.size))
         self.wrappingNode.update(size: layout.size, cornerRadius: layout.deviceMetrics.screenCornerRadius, transition: ComponentTransition(transition))
+        self.updateBananaSnow(size: layout.size) // MARK: VGram
         
         if let statusBar = self.statusBar {
             switch self.chatPresentationInterfaceState.mode {
@@ -5450,7 +5469,9 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                 
                 var mediaReference: AnyMediaReference?
                 var webpage: TelegramMediaWebpage?
-                if let urlPreview = self.chatPresentationInterfaceState.urlPreview {
+                // MARK: VGram — send without link previews
+                let vgNoLinkPreviews = UserDefaults.standard.bool(forKey: "vadogram.noLinkPreviews")
+                if !vgNoLinkPreviews, let urlPreview = self.chatPresentationInterfaceState.urlPreview {
                     if self.chatPresentationInterfaceState.interfaceState.composeDisableUrlPreviews.contains(urlPreview.url) {
                     } else {
                         webpage = urlPreview.webPage
@@ -5476,7 +5497,9 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                     var attributes: [MessageAttribute] = [RichTextMessageAttribute(instantPage: instantPage(from: composeContent), fullInstantPage: nil)]
 
                     // url-preview attribute parity (duplicated, not shared, to keep the text loop byte-identical)
-                    if let urlPreview = self.chatPresentationInterfaceState.urlPreview {
+                    if vgNoLinkPreviews {
+                        attributes.append(OutgoingContentInfoMessageAttribute(flags: [.disableLinkPreviews]))
+                    } else if let urlPreview = self.chatPresentationInterfaceState.urlPreview {
                         if self.chatPresentationInterfaceState.interfaceState.composeDisableUrlPreviews.contains(urlPreview.url) {
                             attributes.append(OutgoingContentInfoMessageAttribute(flags: [.disableLinkPreviews]))
                         } else {
@@ -5513,7 +5536,9 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                                 attributes.append(TextEntitiesMessageAttribute(entities: entities))
                             }
                             
-                            if let urlPreview = self.chatPresentationInterfaceState.urlPreview {
+                            if vgNoLinkPreviews {
+                                attributes.append(OutgoingContentInfoMessageAttribute(flags: [.disableLinkPreviews]))
+                            } else if let urlPreview = self.chatPresentationInterfaceState.urlPreview {
                                 if self.chatPresentationInterfaceState.interfaceState.composeDisableUrlPreviews.contains(urlPreview.url) {
                                     attributes.append(OutgoingContentInfoMessageAttribute(flags: [.disableLinkPreviews]))
                                 } else {

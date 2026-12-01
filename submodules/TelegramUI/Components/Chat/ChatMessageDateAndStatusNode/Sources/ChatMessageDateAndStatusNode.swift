@@ -611,11 +611,19 @@ public class ChatMessageDateAndStatusNode: ASDisplayNode {
             if arguments.edited {
                 if let useEditedTimestamp = arguments.context.getAppConfigValue("message_primary_edited_date") as? Bool, useEditedTimestamp {
                 } else {
-                    updatedDateText = "\(arguments.presentationData.strings.Conversation_MessageEditedLabel) \(updatedDateText)"
+                    // MARK: VGram — text, a pencil icon (\u{E002}) or both, as chosen in the settings
+                    switch VadoGramSettings.editedMarkStyle {
+                    case 0:
+                        updatedDateText = "\(arguments.presentationData.strings.Conversation_MessageEditedLabel) \(updatedDateText)"
+                    case 1:
+                        updatedDateText = "\u{E002} \(updatedDateText)"
+                    default:
+                        updatedDateText = "\u{E002} \(arguments.presentationData.strings.Conversation_MessageEditedLabel) \(updatedDateText)"
+                    }
                 }
             }
             if let impressionCount = arguments.impressionCount {
-                updatedDateText = compactNumericCountString(impressionCount, decimalSeparator: arguments.presentationData.dateTimeFormat.decimalSeparator) + " " + updatedDateText
+                updatedDateText = (UserDefaults.standard.bool(forKey: "vadogram.exactCounters") ? "\(impressionCount)" : compactNumericCountString(impressionCount, decimalSeparator: arguments.presentationData.dateTimeFormat.decimalSeparator)) + " " + updatedDateText // MARK: VGram — exact counters
             }
             
             let dateFont = Font.regular(floor(arguments.presentationData.fontSize.baseDisplaySize * 11.0 / 17.0))
@@ -642,11 +650,11 @@ public class ChatMessageDateAndStatusNode: ASDisplayNode {
                     markerColor = dateColor
                 }
                 let combined = NSMutableAttributedString()
-                combined.append(NSAttributedString(string: label + " ", font: dateFont, textColor: markerColor))
-                combined.append(NSAttributedString(string: rest, font: dateFont, textColor: dateColor))
+                combined.append(vgMarkedString(label + " ", font: dateFont, color: markerColor))
+                combined.append(vgMarkedString(rest, font: dateFont, color: dateColor))
                 dateAttributedString = combined
             } else {
-                dateAttributedString = NSAttributedString(string: updatedDateText, font: dateFont, textColor: dateColor)
+                dateAttributedString = vgMarkedString(updatedDateText, font: dateFont, color: dateColor)
             }
             let (date, dateApply) = dateLayout(TextNodeLayoutArguments(attributedString: dateAttributedString, backgroundColor: nil, maximumNumberOfLines: 1, truncationType: .middle, constrainedSize: arguments.constrainedSize, alignment: .natural, cutout: nil, insets: UIEdgeInsets()))
             
@@ -1614,4 +1622,40 @@ public func shouldDisplayInlineDateReactions(message: EngineMessage, isPremium: 
     // MARK: Swiftgram
     // With 10.13 it now hides reactions in favor of message effect badge
     return SGSimpleSettings.shared.hideReactions
+}
+
+// MARK: VGram — the trash (\u{E003}) and pencil (\u{E002}) marks next to the time, drawn as tinted icons.
+private var vgMarkIconCache: [String: UIImage] = [:]
+
+private func vgMarkIcon(_ symbol: String, pointSize: CGFloat) -> UIImage? {
+    let key = "\(symbol)-\(Int(pointSize * 10.0))"
+    if let cached = vgMarkIconCache[key] {
+        return cached
+    }
+    guard let symbolImage = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: pointSize, weight: .semibold)) else {
+        return nil
+    }
+    let size = symbolImage.size
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = UIScreen.main.scale
+    let image = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+        symbolImage.withTintColor(.black, renderingMode: .alwaysOriginal).draw(in: CGRect(origin: CGPoint(), size: size))
+    }.withRenderingMode(.alwaysTemplate)
+    vgMarkIconCache[key] = image
+    return image
+}
+
+private func vgMarkedString(_ text: String, font: UIFont, color: UIColor) -> NSAttributedString {
+    let result = NSMutableAttributedString(string: text, font: font, textColor: color)
+    for (marker, symbol) in [("\u{E003}", "trash.fill"), ("\u{E002}", "pencil")] {
+        while let range = result.string.range(of: marker) {
+            let nsRange = NSRange(range, in: result.string)
+            // An em space keeps room for the icon; TextNode draws the attachment tinted with the text color.
+            result.replaceCharacters(in: nsRange, with: "\u{2003}")
+            if let icon = vgMarkIcon(symbol, pointSize: font.pointSize * 0.85) {
+                result.addAttribute(.attachment, value: icon, range: NSRange(location: nsRange.location, length: 1))
+            }
+        }
+    }
+    return result
 }

@@ -467,7 +467,7 @@ public final class GlobalControlPanelsContext {
                                 return nil
                             }
                         }
-                    } else if !todayBirthdayPeerIds.isEmpty {
+                    } else if !todayBirthdayPeerIds.isEmpty && !UserDefaults.standard.bool(forKey: "vadogram.hideBirthdays") { // MARK: VGram — hide birthday suggestions
                         return context.engine.data.get(
                             EngineDataMap(todayBirthdayPeerIds.map(TelegramEngine.EngineData.Item.Peer.Peer.init(id:)))
                         )
@@ -480,7 +480,7 @@ public final class GlobalControlPanelsContext {
                             }
                             return .birthdayPremiumGift(peers: todayBirthdayPeers, birthdays: birthdays)
                         }
-                    } else if suggestions.contains(.setupBirthday) && birthday == nil {
+                    } else if suggestions.contains(.setupBirthday) && birthday == nil && !UserDefaults.standard.bool(forKey: "vadogram.hideBirthdays") {
                         return .single(.setupBirthday)
                     } else if case let .link(id, url, title, subtitle) = suggestions.first(where: { if case .link = $0 { return true } else { return false} }) {
                         return .single(.link(id: id, url: url, title: title, subtitle: subtitle))

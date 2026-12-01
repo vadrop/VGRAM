@@ -28,11 +28,24 @@ GLuint setup_texture(NSString *fileName, UIColor *color)
     CGContextRef spriteContext = CGBitmapContextCreate(spriteData, width, height, 8, width*4, CGImageGetColorSpace(spriteImage), (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
     
     // 3
+    bool vgDrawn = false;
     if ([fileName isEqualToString:@"telegram_sphere.png"]) {
         CGContextSetFillColorWithColor(spriteContext, color.CGColor);
         CGContextFillRect(spriteContext, CGRectMake(0, 0, width, height));
+        // MARK: VGram — the welcome logo is a bare paper plane: white on a dark background, black on a light one
+        CGFloat vgWhite = 0.0;
+        if ([color getWhite:&vgWhite alpha:NULL] && vgWhite > 0.5) {
+            CGContextSaveGState(spriteContext);
+            CGContextClipToMask(spriteContext, CGRectMake(0, 0, width, height), spriteImage);
+            CGContextSetFillColorWithColor(spriteContext, [UIColor blackColor].CGColor);
+            CGContextFillRect(spriteContext, CGRectMake(0, 0, width, height));
+            CGContextRestoreGState(spriteContext);
+            vgDrawn = true;
+        }
     }
-    CGContextDrawImage(spriteContext, CGRectMake(0, 0, width, height), spriteImage);
+    if (!vgDrawn) {
+        CGContextDrawImage(spriteContext, CGRectMake(0, 0, width, height), spriteImage);
+    }
     
     CGContextRelease(spriteContext);
     

@@ -4,7 +4,7 @@ internal import TelegramApi
 import SwiftSignalKit
 import SGSimpleSettings
 
-func _internal_markMessageContentAsConsumedInteractively(postbox: Postbox, messageId: MessageId) -> Signal<Void, NoError> {
+func _internal_markMessageContentAsConsumedInteractively(postbox: Postbox, messageId: MessageId, force: Bool = false) -> Signal<Void, NoError> {
     return postbox.transaction { transaction -> Void in
         if let message = transaction.getMessage(messageId), message.flags.contains(.Incoming) {
             // MARK: Swiftgram Mod — Stealth View-Once: leave view-once / self-destruct media
@@ -12,7 +12,7 @@ func _internal_markMessageContentAsConsumedInteractively(postbox: Postbox, messa
             // readMessageContents / secret-chat readMessagesContent operation is queued, so
             // the sender keeps seeing it as unopened. Turn the setting off to mark a message
             // as viewed normally.
-            if SGSimpleSettings.shared.stealthViewOnce && message.attributes.contains(where: { $0 is ConsumableContentMessageAttribute }) {
+            if !force && SGSimpleSettings.shared.stealthViewOnce && message.attributes.contains(where: { $0 is ConsumableContentMessageAttribute }) {
                 return
             }
             var updateMessage = false

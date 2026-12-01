@@ -15,7 +15,7 @@
 /* Example: Hide "All Chats" */
 "Settings.Folders.AllChatsHidden" = "Ukryj \"%@\"";
 "Settings.Folders.RememberLast" = "Otwórz ostatni folder";
-"Settings.Folders.RememberLast.Notice" = "Swiftgram otworzy ostatnio używany folder po ponownym uruchomieniu lub zmianie konta";
+"Settings.Folders.RememberLast.Notice" = "VGram otworzy ostatnio używany folder po ponownym uruchomieniu lub zmianie konta";
 
 "Settings.Folders.CompactNames" = "Mniejszy odstęp";
 "Settings.Folders.AllChatsTitle" = "Tytuł \"Wszystkie czaty\"";
@@ -83,7 +83,7 @@
 "Common.RestartRequired" = "Wymagany restart";
 "Common.RestartNow" = "Uruchom teraz ponownie";
 "Common.OpenTelegram" = "Otwórz Telegram";
-"Common.UseTelegramForPremium" = "Aby otrzymać Telegram Premium, musisz skorzystać z oficjalnej aplikacji Telegram. Po uzyskaniu Telegram Premium wszystkie jego funkcje staną się dostępne w Swiftgram.";
+"Common.UseTelegramForPremium" = "Aby otrzymać Telegram Premium, musisz skorzystać z oficjalnej aplikacji Telegram. Po uzyskaniu Telegram Premium wszystkie jego funkcje staną się dostępne w VGram.";
 "Common.UpdateOS" = "Wymagana aktualizacja iOS";
 
 "Message.HoldToShowOrReport" = "Przytrzymaj, aby Pokazać lub Zgłosić.";
@@ -98,7 +98,7 @@
 "ContextMenu.SelectFromUser" = "Zaznacz od autora";
 
 "Settings.ContextMenu" = "MENU KONTEKSTOWE";
-"Settings.ContextMenu.Notice" = "Wyłączone wpisy będą dostępne w podmenu „Swiftgram”.";
+"Settings.ContextMenu.Notice" = "Wyłączone wpisy będą dostępne w podmenu „VGram”.";
 
 
 "Settings.ChatSwipeOptions" = "Opcje przesuwania listy czatów";
@@ -148,7 +148,7 @@
 "Settings.secondsInMessages" = "Sekundy w wiadomościach";
 
 "Settings.CallConfirmation" = "Potwierdzenie połączenia";
-"Settings.CallConfirmation.Notice" = "Swiftgram poprosi o twoje potwierdzenie przed wykonaniem połączenia.";
+"Settings.CallConfirmation.Notice" = "VGram poprosi o twoje potwierdzenie przed wykonaniem połączenia.";
 
 /* Confirmation before making a Call */
 "CallConfirmation.Audio.Title" = "Wykonać połączenie?";
@@ -173,11 +173,11 @@
 "SessionBackup.LoggedIn" = "Zalogowano";
 "SessionBackup.LoggedOut" = "Wylogowano";
 "SessionBackup.DeleteAll.Title" = "Usunąć wszystkie sesje?";
-"SessionBackup.DeleteAll.Text" = "Wszystkie sesje zostaną usunięte z pęku kluczy.\n\nKonta nie zostaną wylogowane ze Swiftgram.";
+"SessionBackup.DeleteAll.Text" = "Wszystkie sesje zostaną usunięte z pęku kluczy.\n\nKonta nie zostaną wylogowane ze VGram.";
 "SessionBackup.DeleteSingle.Title" = "Usunąć 1 (jedną) sesję?";
-"SessionBackup.DeleteSingle.Text" = "%@ sesja zostanie usunięta z pęku kluczy.\n\nKonto nie zostanie wylogowane ze Swiftgram.";
+"SessionBackup.DeleteSingle.Text" = "%@ sesja zostanie usunięta z pęku kluczy.\n\nKonto nie zostanie wylogowane ze VGram.";
 "SessionBackup.RemoveFromApp.Title" = "Usunąć konto z aplikacji?";
-"SessionBackup.RemoveFromApp.Text" = "%@ sesja ZOSTANIE USUNIĘTA ze Swiftgram! Sesja pozostanie aktywna, więc możesz ją później przywrócić.";
+"SessionBackup.RemoveFromApp.Text" = "%@ sesja ZOSTANIE USUNIĘTA ze VGram! Sesja pozostanie aktywna, więc możesz ją później przywrócić.";
 "SessionBackup.Notice" = "Sesje są szyfrowane i przechowywane w pęku kluczy urządzenia. Sesje nigdy nie opuszczają urządzenia.\n\nWAŻNE: Aby przywrócić sesje na nowym urządzeniu lub po zresetowaniu systemu operacyjnego, MUSISZ włączyć szyfrowane kopie zapasowe, w przeciwnym razie pęk kluczy nie zostanie przeniesiony.\n\nUWAGA: Sesje mogą zostać unieważnione przez Telegram lub z innego urządzenia.";
 
 "MessageFilter.Title" = "Filtr wiadomości";
@@ -231,8 +231,8 @@
 "PayWall.RestorePurchases" = "Przywróć zakup";
 "PayWall.Terms" = "Warunki korzystania z usługi";
 "PayWall.Privacy" = "Polityka prywatności";
-"PayWall.TermsURL" = "https://github.com/vadrop/VadoGram";
-"PayWall.PrivacyURL" = "https://github.com/vadrop/VadoGram";
+"PayWall.TermsURL" = "https://github.com/vadrop/VGram";
+"PayWall.PrivacyURL" = "https://github.com/vadrop/VGram";
 "PayWall.Notice.Markdown" = "Subskrybując Swiftgram Pro akceptujesz [Warunki korzystania z usługi](%1$@) i [Politykę prywatności](%2$@) Swiftgram.";
 "PayWall.Notice.Raw" = "Subskrybując Swiftgram Pro akceptujesz Warunki korzystania z usługi i Politykę prywatności Swiftgram.";
 

@@ -385,7 +385,7 @@ public class ChatMessageInteractiveInstantVideoNode: ASDisplayNode {
                 var replyStory: EngineStoryId?
                 var replyIsLoading = false
                 for attribute in item.message.attributes {
-                    if let attribute = attribute as? InlineBotMessageAttribute {
+                    if let attribute = attribute as? InlineBotMessageAttribute, !UserDefaults.standard.bool(forKey: "vadogram.hideViaBot") { // MARK: VGram
                         if let peerId = attribute.peerId, let bot = item.message.peers[peerId] as? TelegramUser {
                             inlineBotNameString = bot.addressName
                         } else {

@@ -1,4 +1,5 @@
 import UIKit
+import SGAppGroupIdentifier
 import PasscodeCore
 import TelegramUI
 import BuildConfig
@@ -35,11 +36,19 @@ class ShareRootController: UIViewController {
             
             let languagesCategory = "ios"
             
-            let appGroupName = "group.\(baseAppBundleId)"
+            let appGroupName = vgResolvedAppGroupIdentifier(baseAppBundleId: baseAppBundleId) // MARK: VGram — the group the signature really grants
             try! PasscodeEnvironment.shared.configure(PasscodeConfiguration(appGroupIdentifier: appGroupName, processRole: .appExtension))
             let maybeAppGroupUrl = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupName)
             
             guard let appGroupUrl = maybeAppGroupUrl else {
+                // MARK: VGram — say why instead of an empty sheet: the signature gave this extension no shared folder
+                let alert = UIAlertController(title: "VGram", message: "Отправка из других приложений недоступна: при установке подпись не дала VGram общую папку (App Group). Переустановите VGram с включённым App Group в настройках подписи.", preferredStyle: .alert)
+                alert.addAction(UIAlertAction(title: "OK", style: .default, handler: { [weak self] _ in
+                    self?.extensionContext?.completeRequest(returningItems: nil, completionHandler: nil)
+                }))
+                DispatchQueue.main.async { [weak self] in
+                    self?.present(alert, animated: true)
+                }
                 return
             }
             

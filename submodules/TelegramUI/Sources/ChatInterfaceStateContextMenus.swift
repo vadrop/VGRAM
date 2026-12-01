@@ -1,3 +1,5 @@
+import WebPBinding // MARK: VGram
+import PromptUI // MARK: VGram
 import SGSimpleSettings // MARK: Swiftgram
 import SGSettingsUI // MARK: VadoGram
 import SGStrings // MARK: VadoGram
@@ -997,6 +999,82 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                 })
             })))
         }
+        // MARK: VGram — "Repeat": send the same message again, without the author (from AyuGram by mapix)
+        if messages.count == 1, VadoGramSettings.repeatMessageMenu, canSendMessagesToChat(chatPresentationInterfaceState), message.id.namespace == Namespaces.Message.Cloud, message.id.peerId.namespace != Namespaces.Peer.SecretChat, !message.media.contains(where: { $0 is TelegramMediaAction || $0 is TelegramMediaExpiredContent }) {
+            actions.append(.action(ContextMenuActionItem(text: i18n("VGram.Repeat", chatPresentationInterfaceState.strings.baseLanguageCode), icon: { theme in
+                generateTintedImage(image: UIImage(systemName: "arrow.2.squarepath"), color: theme.actionSheet.primaryTextColor)
+            }, action: { _, complete in
+                complete(.default)
+                let _ = enqueueMessages(account: context.account, peerId: message.id.peerId, messages: [.forward(source: message.id, threadId: chatPresentationInterfaceState.chatLocation.threadId, grouping: .auto, attributes: [ForwardOptionsMessageAttribute(hideNames: true, hideCaptions: false)], correlationId: nil)]).startStandalone()
+            })))
+        }
+        // MARK: VGram — change a message's text on this device only (idea from AorusGram)
+        if messages.count == 1, VadoGramSettings.localEditMenu, message.id.namespace == Namespaces.Message.Cloud, !message.media.contains(where: { $0 is TelegramMediaAction }) {
+            actions.append(.action(ContextMenuActionItem(text: i18n("VGram.EditLocally", chatPresentationInterfaceState.strings.baseLanguageCode), icon: { theme in
+                generateTintedImage(image: UIImage(systemName: "pencil.and.outline"), color: theme.actionSheet.primaryTextColor)
+            }, action: { _, f in
+                f(.default)
+                let lang = chatPresentationInterfaceState.strings.baseLanguageCode
+                controllerInteraction.presentController(promptController(context: context, text: i18n("VGram.EditLocally.Prompt", lang), value: message.text, characterLimit: 4096, apply: { value in
+                    if let value, !value.isEmpty {
+                        let _ = context.engine.messages.vgEditMessageLocally(id: message.id, text: value).startStandalone()
+                    }
+                }), nil)
+            })))
+            if vgHasLocalEditOriginal(id: message.id) {
+                actions.append(.action(ContextMenuActionItem(text: i18n("VGram.EditLocally.Restore", chatPresentationInterfaceState.strings.baseLanguageCode), icon: { theme in
+                    generateTintedImage(image: UIImage(systemName: "arrow.uturn.backward"), color: theme.actionSheet.primaryTextColor)
+                }, action: { _, f in
+                    f(.default)
+                    let _ = context.engine.messages.vgRestoreLocallyEditedMessage(id: message.id).startStandalone()
+                })))
+            }
+        }
+        // MARK: VGram — media info: type, size, resolution, duration, codec type (from BananaGram / AorusGram)
+        if messages.count == 1, VadoGramSettings.mediaInfoMenu, let vgInfo = vgMediaInfoText(message: EngineMessage(message), lang: chatPresentationInterfaceState.strings.baseLanguageCode) {
+            actions.append(.action(ContextMenuActionItem(text: i18n("VGram.MediaInfo", chatPresentationInterfaceState.strings.baseLanguageCode), icon: { theme in
+                generateTintedImage(image: UIImage(systemName: "info.circle"), color: theme.actionSheet.primaryTextColor)
+            }, action: { c, _ in
+                c?.dismiss(completion: {
+                    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+                    controllerInteraction.presentController(textAlertController(context: context, title: i18n("VGram.MediaInfo", presentationData.strings.baseLanguageCode), text: vgInfo, actions: [
+                        TextAlertAction(type: .genericAction, title: i18n("VGram.MediaInfo.Copy", presentationData.strings.baseLanguageCode), action: {
+                            UIPasteboard.general.string = vgInfo
+                        }),
+                        TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})
+                    ], actionLayout: .vertical), nil)
+                })
+            })))
+        }
+        // MARK: VGram — copy the message ID
+        if messages.count == 1, VadoGramSettings.messageIdMenu, message.id.namespace == Namespaces.Message.Cloud {
+            actions.append(.action(ContextMenuActionItem(text: i18n("VGram.CopyMessageId", chatPresentationInterfaceState.strings.baseLanguageCode) + " \(message.id.id)", icon: { theme in
+                generateTintedImage(image: UIImage(systemName: "number"), color: theme.actionSheet.primaryTextColor)
+            }, action: { _, f in
+                UIPasteboard.general.string = "\(message.id.id)"
+                f(.default)
+            })))
+        }
+        // MARK: VGram — save a static sticker to Photos (from mapix AyuGram)
+        if messages.count == 1, VadoGramSettings.saveStickerMenu, let vgStickerFile = message.media.first(where: { ($0 as? TelegramMediaFile)?.isSticker == true }) as? TelegramMediaFile, !vgStickerFile.isAnimatedSticker, !vgStickerFile.isVideoSticker {
+            actions.append(.action(ContextMenuActionItem(text: i18n("VGram.SaveSticker", chatPresentationInterfaceState.strings.baseLanguageCode), icon: { theme in
+                generateTintedImage(image: UIImage(systemName: "square.and.arrow.down"), color: theme.actionSheet.primaryTextColor)
+            }, action: { _, f in
+                f(.default)
+                let lang = chatPresentationInterfaceState.strings.baseLanguageCode
+                let _ = (context.engine.resources.data(id: EngineMediaResource.Id(vgStickerFile.resource.id))
+                |> filter { $0.isComplete }
+                |> take(1)
+                |> deliverOnMainQueue).startStandalone(next: { data in
+                    guard let bytes = try? Data(contentsOf: URL(fileURLWithPath: data.path)), let image = WebP.convert(fromWebP: bytes) ?? UIImage(data: bytes), let png = image.pngData(), let pngImage = UIImage(data: png) else {
+                        return
+                    }
+                    UIImageWriteToSavedPhotosAlbum(pngImage, nil, nil, nil)
+                    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+                    controllerInteraction.presentControllerInCurrent(UndoOverlayController(presentationData: presentationData, content: .mediaSaved(text: i18n("VGram.SaveSticker.Done", lang)), elevatedLayout: false, animateInAsReplacement: false, action: { _ in return true }), nil)
+                })
+            })))
+        }
         var sgActions: [ContextMenuItem] = []
 
         var isPinnedMessages = false
@@ -1549,6 +1627,46 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
             }
         }
         
+        // MARK: VGram — view-once and self-destructing photos and videos: save them, or mark them viewed so their timer starts
+        if VadoGramSettings.viewOnceActions, messages.count == 1, message.flags.contains(.Incoming), message.containsSecretMedia || message.minAutoremoveOrClearTimeout == viewOnceTimeout {
+            let lang = chatPresentationInterfaceState.strings.baseLanguageCode
+            var vgMediaReference: AnyMediaReference?
+            var vgIsVideo = false
+            for media in message.media {
+                if let image = media as? TelegramMediaImage, let _ = largestImageRepresentation(image.representations) {
+                    vgMediaReference = .message(message: MessageReference(message), media: image)
+                    break
+                } else if let file = media as? TelegramMediaFile, file.isVideo {
+                    vgMediaReference = .message(message: MessageReference(message), media: file)
+                    vgIsVideo = true
+                    break
+                }
+            }
+            if let vgMediaReference, !(resourceAvailable && !message.isSaveRestricted()) {
+                let isVideo = vgIsVideo
+                actions.append(.action(ContextMenuActionItem(text: i18n("VGram.ViewOnce.Save", lang), icon: { theme in
+                    return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Save"), color: theme.actionSheet.primaryTextColor)
+                }, action: { _, f in
+                    f(.default)
+                    let _ = (saveToCameraRoll(context: context, userLocation: .peer(message.id.peerId), mediaReference: vgMediaReference)
+                             |> deliverOnMainQueue).startStandalone(completed: {
+                        Queue.mainQueue().after(0.2) {
+                            let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+                            controllerInteraction.presentControllerInCurrent(UndoOverlayController(presentationData: presentationData, content: .mediaSaved(text: isVideo ? presentationData.strings.Gallery_VideoSaved : presentationData.strings.Gallery_ImageSaved), elevatedLayout: false, animateInAsReplacement: false, action: { _ in return true }), nil)
+                        }
+                    })
+                })))
+            }
+            if let consumable = message.attributes.first(where: { $0 is ConsumableContentMessageAttribute }) as? ConsumableContentMessageAttribute, !consumable.consumed {
+                actions.append(.action(ContextMenuActionItem(text: i18n("VGram.ViewOnce.MarkViewed", lang), icon: { theme in
+                    return generateTintedImage(image: UIImage(systemName: "eye"), color: theme.actionSheet.primaryTextColor)
+                }, action: { _, f in
+                    f(.default)
+                    let _ = context.engine.messages.vgMarkMessageContentAsViewed(messageId: message.id).startStandalone()
+                })))
+            }
+        }
+        
         var downloadableMediaResourceInfos: [String] = []
         for media in message.effectiveMedia {
             if let file = media as? TelegramMediaFile {
@@ -1605,7 +1723,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
         if let sendReadReceiptAction = sgMakeSendReadReceiptContextMenuAction(context: context, chatPresentationInterfaceState: chatPresentationInterfaceState, controllerInteraction: controllerInteraction, message: message) {
             actions.append(sendReadReceiptAction)
         }
-        sgActions.append(sgMakeMessageDetailsContextMenuAction(chatPresentationInterfaceState: chatPresentationInterfaceState, controllerInteraction: controllerInteraction, message: message))
+        sgActions.append(sgMakeMessageDetailsContextMenuAction(context: context, chatPresentationInterfaceState: chatPresentationInterfaceState, controllerInteraction: controllerInteraction, message: message))
         //
         // MARK: VadoGram — chat lock: lock or unlock this chat with Face ID or the passcode
         if messages.count == 1 {
@@ -4312,4 +4430,73 @@ private final class ChatRateTranscriptionContextItemNode: ASDisplayNode, Context
     func actionNode(at point: CGPoint) -> ContextActionNodeProtocol {
         return self
     }
+}
+
+
+// MARK: VGram — builds the text for the media info alert
+private func vgMediaInfoText(message: EngineMessage, lang: String) -> String? {
+    var lines: [String] = []
+    func sizeString(_ size: Int64) -> String {
+        let formatter = ByteCountFormatter()
+        formatter.countStyle = .file
+        return formatter.string(fromByteCount: size)
+    }
+    func durationString(_ seconds: Double) -> String {
+        let total = Int(seconds.rounded())
+        let h = total / 3600, m = (total % 3600) / 60, s = total % 60
+        return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%d:%02d", m, s)
+    }
+    for media in message.media {
+        if let image = media as? TelegramMediaImage {
+            lines.append(i18n("VGram.MediaInfo.Type", lang) + ": " + i18n("VGram.MediaInfo.Photo", lang))
+            if let largest = image.representations.max(by: { $0.dimensions.width * $0.dimensions.height < $1.dimensions.width * $1.dimensions.height }) {
+                lines.append(i18n("VGram.MediaInfo.Resolution", lang) + ": \(largest.dimensions.width)×\(largest.dimensions.height)")
+                if let size = largest.resource.size {
+                    lines.append(i18n("VGram.MediaInfo.Size", lang) + ": " + sizeString(size))
+                }
+            }
+        } else if let file = media as? TelegramMediaFile {
+            let kind: String
+            if file.isInstantVideo {
+                kind = i18n("VGram.MediaInfo.Round", lang)
+            } else if file.isVoice {
+                kind = i18n("VGram.MediaInfo.Voice", lang)
+            } else if file.isSticker || file.isAnimatedSticker || file.isVideoSticker {
+                kind = i18n("VGram.MediaInfo.Sticker", lang)
+            } else if file.isAnimated {
+                kind = "GIF"
+            } else if file.isVideo {
+                kind = i18n("VGram.MediaInfo.Video", lang)
+            } else if file.isMusic {
+                kind = i18n("VGram.MediaInfo.Audio", lang)
+            } else {
+                kind = i18n("VGram.MediaInfo.File", lang)
+            }
+            lines.append(i18n("VGram.MediaInfo.Type", lang) + ": " + kind)
+            if let name = file.fileName, !name.isEmpty {
+                lines.append(i18n("VGram.MediaInfo.Name", lang) + ": " + name)
+            }
+            lines.append("MIME: " + file.mimeType)
+            if let dimensions = file.dimensions {
+                lines.append(i18n("VGram.MediaInfo.Resolution", lang) + ": \(dimensions.width)×\(dimensions.height)")
+            }
+            if let duration = file.duration, duration > 0 {
+                lines.append(i18n("VGram.MediaInfo.Duration", lang) + ": " + durationString(duration))
+            }
+            if let size = file.size {
+                lines.append(i18n("VGram.MediaInfo.Size", lang) + ": " + sizeString(size))
+                if let duration = file.duration, duration > 0, file.isVideo || file.isMusic || file.isVoice {
+                    let kbps = Int(Double(size) * 8.0 / duration / 1000.0)
+                    lines.append(i18n("VGram.MediaInfo.Bitrate", lang) + ": \(kbps) kbps")
+                }
+            }
+        }
+    }
+    if lines.isEmpty {
+        return nil
+    }
+    let formatter = DateFormatter()
+    formatter.dateFormat = "dd.MM.yyyy HH:mm:ss"
+    lines.append(i18n("VGram.MediaInfo.Date", lang) + ": " + formatter.string(from: Date(timeIntervalSince1970: Double(message.timestamp))))
+    return lines.joined(separator: "\n")
 }

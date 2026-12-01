@@ -134,6 +134,29 @@ func sgPeerInfoProfileItems(nearestChatParticipant: (String?, Int32?), data: Pee
             itemId += 1
         }
     }
+    // MARK: VGram — your own "last seen" in your profile, from when you last left the app; only you see it
+    if isMyProfile, VadoGramSettings.showOwnLastSeen {
+        let lastOnline = UserDefaults.standard.double(forKey: "vadogram.lastOnlineAt")
+        let lang = presentationData.strings.baseLanguageCode
+        if lastOnline > 0 {
+            let date = Date(timeIntervalSince1970: lastOnline)
+            let formatter = DateFormatter()
+            formatter.dateFormat = "HH:mm"
+            let time = formatter.string(from: date)
+            let text: String
+            if Calendar.current.isDateInToday(date) {
+                text = i18n("VGram.OwnLastSeen.Today", lang) + " " + time
+            } else if Calendar.current.isDateInYesterday(date) {
+                text = i18n("VGram.OwnLastSeen.Yesterday", lang) + " " + time
+            } else {
+                formatter.dateFormat = "dd.MM.yyyy HH:mm"
+                text = formatter.string(from: date)
+            }
+            items.append(PeerInfoScreenLabeledValueItem(id: "vgOwnLastSeen", label: i18n("VGram.OwnLastSeen.Label", lang), text: text, action: nil, longTapAction: { _ in }, requestLayout: { _ in
+                interaction.requestLayout(false)
+            }))
+        }
+    }
     if isMutualContact && !isMyProfile {
         items.append(PeerInfoScreenLabeledValueItem(id: itemId, label: i18n("MutualContact.Label", presentationData.strings.baseLanguageCode), text: "", action: nil, longTapAction: { _ in }, requestLayout: { _ in
             interaction.requestLayout(false)
@@ -182,7 +205,7 @@ func sgPeerInfoSettingsItems(context: AccountContext, paymentsEnabled: Bool, pre
             interaction.openSettings(.swiftgramPro)
         }))
     }
-    items.append(PeerInfoScreenDisclosureItem(id: 1, label: swiftgramLabel, text: "VadoGram", icon: PresentationResourcesSettings.swiftgram, action: {
+    items.append(PeerInfoScreenDisclosureItem(id: 1, label: swiftgramLabel, text: "VGram", icon: PresentationResourcesSettings.swiftgram, action: {
         interaction.openSettings(.swiftgram)
     }))
     return items

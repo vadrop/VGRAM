@@ -474,6 +474,7 @@ final class AyuGramBackgroundNotifier {
                 let enabled = AyuGramBackgroundNotifier.isEnabled || id != self.primaryId
                 for (rawMessages, _, notify, _) in list {
                     let messages = rawMessages.map { EngineMessage($0) }
+                    AyuGramBackgroundNotifier.vgPrefetchMedia(account: account, messages: messages) // MARK: VGram
                     guard notify, let first = messages.first else {
                         continue
                     }
@@ -501,6 +502,37 @@ final class AyuGramBackgroundNotifier {
             }), forKey: id)
         }
         self.accountIds = ids
+    }
+
+    // MARK: VGram — while the app runs in the background, download incoming photos, videos, round videos and voice
+    // messages (up to 50 MB) right away, so a message deleted later still has its media when "keep deleted" is on.
+    private static let vgPrefetchLimit: Int64 = 50 * 1024 * 1024
+
+    static func vgPrefetchMedia(account: Account, messages: [EngineMessage]) {
+        guard SGSimpleSettings.shared.keepDeletedMessages, UIApplication.shared.applicationState != .active || VadoGramSettings.prefetchAllMedia else {
+            return
+        }
+        let engine = TelegramEngine(account: account)
+        for message in messages where message.flags.contains(.Incoming) && message.id.peerId.namespace != Namespaces.Peer.SecretChat {
+            for media in message.media {
+                var reference: MediaResourceReference?
+                var contentType: MediaResourceUserContentType = .other
+                if let image = media as? TelegramMediaImage, let representation = largestImageRepresentation(image.representations) {
+                    reference = AnyMediaReference.message(message: MessageReference(message._asMessage()), media: image).resourceReference(representation.resource)
+                    contentType = .image
+                } else if let file = media as? TelegramMediaFile, file.isVideo || file.isInstantVideo || file.isVoice, (file.size ?? 0) <= AyuGramBackgroundNotifier.vgPrefetchLimit {
+                    reference = AnyMediaReference.message(message: MessageReference(message._asMessage()), media: file).resourceReference(file.resource)
+                    contentType = file.isVoice || file.isInstantVideo ? .audioVideoMessage : .video
+                }
+                guard let reference else {
+                    continue
+                }
+                let disposable = engine.resources.fetch(reference: reference, userLocation: .peer(message.id.peerId), userContentType: contentType).start()
+                Queue.mainQueue().after(180.0, {
+                    disposable.dispose()
+                })
+            }
+        }
     }
 
     private static func picture(in message: EngineMessage) -> TelegramMediaImage? {

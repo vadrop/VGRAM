@@ -324,26 +324,56 @@ filegroup(
 # MARK: Swiftgram alternative icons
 alternate_icon_folders = [
     "SGDefault",
-    "SGBlack",
-    "SGLegacy",
-    "SGInverted",
-    "SGWhite",
-    "SGNight",
-    "SGSky",
-    "SGTitanium",
-    "SGNeon",
-    "SGNeonBlue",
-    "SGGlass",
-    "SGSparkling",
-    "SGBeta",
-    "SGPro",
-    "SGGold",
-    "SGDucky",
-    "SGDay",
-    # MARK: VadoGram alternate icons
+    # MARK: VGram alternate icons (v3)
     "VGBlue",
     "VGWhite",
     "VGNight",
+    "VGRed",
+    "VGCoral",
+    "VGOrange",
+    "VGAmber",
+    "VGGold",
+    "VGLemon",
+    "VGLime",
+    "VGGreen",
+    "VGEmerald",
+    "VGMint",
+    "VGTeal",
+    "VGCyan",
+    "VGSky",
+    "VGAzure",
+    "VGIndigo",
+    "VGViolet",
+    "VGPurple",
+    "VGOrchid",
+    "VGMagenta",
+    "VGPink",
+    "VGRose",
+    "VGBrown",
+    "VGSunset",
+    "VGOcean",
+    "VGAurora",
+    "VGPeach",
+    "VGCandy",
+    "VGLava",
+    "VGForest",
+    "VGTwilight",
+    "VGBlackGold",
+    "VGBlackRed",
+    "VGBlackBlue",
+    "VGBlackGreen",
+    "VGBlackPurple",
+    "VGBlackPink",
+    "VGBlackOrange",
+    "VGBlackSilver",
+    "VGWhiteBlue",
+    "VGWhiteRed",
+    "VGWhitePurple",
+    "VGWhiteGreen",
+    "VGGraphite",
+    "VGSilver",
+    "VGMidnight",
+    "VGWine",
 ]
 #
 
@@ -667,7 +697,7 @@ plist_fragment(
     template =
     """
     <key>CFBundleDisplayName</key>
-    <string>VadoGram</string>
+    <string>VGram</string>
     """
 )
 #
@@ -1121,7 +1151,8 @@ swift_library(
     deps = [
         "//submodules/TelegramUI",
         "//submodules/PasscodeCore",
-        "//submodules/TelegramUI/Components/ShareExtensionContext"
+        "//submodules/TelegramUI/Components/ShareExtensionContext",
+        "//Swiftgram/SGAppGroupIdentifier", # MARK: VGram
     ],
 )
 
@@ -1877,11 +1908,11 @@ plist_fragment(
     <key>CFBundleDevelopmentRegion</key>
     <string>en</string>
     <key>CFBundleDisplayName</key>
-    <string>VadoGram</string>
+    <string>VGram</string>
     <key>CFBundleIdentifier</key>
     <string>{telegram_bundle_id}</string>
     <key>CFBundleName</key>
-    <string>VadoGram</string>
+    <string>VGram</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleSignature</key>

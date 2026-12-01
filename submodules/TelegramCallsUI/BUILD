@@ -153,6 +153,7 @@ swift_library(
         "Tests/**/*.swift",
     ]),
     deps = [
+        "//Swiftgram/SGSimpleSettings:SGSimpleSettings", # MARK: VGram
         ":TelegramCallsUI",
         "//submodules/AccountContext:AccountContext",
         "//submodules/AsyncDisplayKit:AsyncDisplayKit",

@@ -335,6 +335,8 @@ private final class VideoMessageCameraScreenComponent: CombinedComponent {
             
             let isFrontCamera = controller.cameraState.position == .back
             camera.togglePosition()
+            // MARK: VGram — remember the last camera for round videos
+            UserDefaults.standard.set(!isFrontCamera, forKey: "vadogram.lastRoundRear")
                                     
             self.hapticFeedback.impact(.veryLight)
             
@@ -1013,7 +1015,7 @@ public class VideoMessageCameraScreen: ViewController {
             self.previewContainerView.addSubview(self.previewContainerContentView)
                         
             let isDualCameraEnabled = cameraImpl.isDualCameraSupported(forRoundVideo: true)
-            let isFrontPosition = !SGSimpleSettings.shared.startTelescopeWithRearCam // MARK: Swiftgram
+            let isFrontPosition = UserDefaults.standard.bool(forKey: "vadogram.rememberRoundCamera") ? !UserDefaults.standard.bool(forKey: "vadogram.lastRoundRear") : !SGSimpleSettings.shared.startTelescopeWithRearCam // MARK: Swiftgram, VGram remember camera
             
             self.mainPreviewView = cameraImpl.makeCameraSimplePreviewView(frame: .zero, main: true, roundVideo: true)
             self.additionalPreviewView = cameraImpl.makeCameraSimplePreviewView(frame: .zero, main: false, roundVideo: true)
@@ -1125,6 +1127,20 @@ public class VideoMessageCameraScreen: ViewController {
             
             let pinchGestureRecognizer = UIPinchGestureRecognizer(target: self, action: #selector(self.handlePinch(_:)))
             self.view.addGestureRecognizer(pinchGestureRecognizer)
+            
+            // MARK: VGram — tap the round preview to focus there
+            if UserDefaults.standard.bool(forKey: "vadogram.roundTapFocus") {
+                self.mainPreviewView.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(self.vgHandleFocusTap(_:))))
+            }
+        }
+        
+        @objc private func vgHandleFocusTap(_ gestureRecognizer: UITapGestureRecognizer) {
+            guard let camera = self.camera else {
+                return
+            }
+            let location = gestureRecognizer.location(in: self.mainPreviewView)
+            camera.focus(at: self.mainPreviewView.cameraPoint(for: location), autoFocus: false)
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
         }
                 
         fileprivate func setupCamera() {
@@ -1140,7 +1156,8 @@ public class VideoMessageCameraScreen: ViewController {
                     audio: true,
                     photo: false,
                     metadata: false,
-                    isRoundVideo: true
+                    isRoundVideo: true,
+                    roundVideoProfile: RoundVideoRecordingProfile(recordAt60FPS: VadoGramSettings.roundVideo60FPS, maximumQuality: VadoGramSettings.roundVideoHighQuality)
                 ),
                 previewView: self.mainPreviewView,
                 secondaryPreviewView: self.additionalPreviewView
@@ -2134,7 +2151,7 @@ public class VideoMessageCameraScreen: ViewController {
                     outputDimensions = video.dimensions
                 } else {
                     resource = LocalFileVideoMediaResource(randomId: Int64.random(in: Int64.min ... Int64.max), paths: videoPaths, adjustments: resourceAdjustments)
-                    let exportConfiguration = recommendedVideoExportConfiguration(values: values, duration: duration, frameRate: 30.0)
+                    let exportConfiguration = recommendedVideoExportConfiguration(values: values, duration: duration, frameRate: VadoGramSettings.roundVideo60FPS ? 60.0 : 30.0)
                     outputDimensions = PixelDimensions(
                         width: Int32(exportConfiguration.videoSettings[AVVideoWidthKey] as? Int ?? Int(video.dimensions.width)),
                         height: Int32(exportConfiguration.videoSettings[AVVideoHeightKey] as? Int ?? Int(video.dimensions.height))

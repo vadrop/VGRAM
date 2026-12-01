@@ -2391,6 +2391,11 @@ extension ChatControllerImpl {
                             chatWallpaper = cachedData.wallpaper
                         }
                         
+                        // MARK: VGram — ignore themes and wallpapers set by the other side / the channel
+                        if UserDefaults.standard.bool(forKey: "vadogram.ignoreChatWallpapers") {
+                            chatTheme = nil
+                            chatWallpaper = nil
+                        }
                         strongSelf.chatThemePromise.set(.single(chatTheme))
                         strongSelf.chatWallpaperPromise.set(.single(chatWallpaper))
                     }

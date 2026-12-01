@@ -692,7 +692,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         
         let currentSavedMusic = self.profileMusic(peer: peer, screenData: screenData)
         let currentWalletBalance: Int64?
-        if !self.isSettings, let balance = (screenData?.cachedData as? CachedUserData)?.walletCard?.balance, balance >= 100_000_000 {
+        if !self.isSettings, !UserDefaults.standard.bool(forKey: "vadogram.hideWallet"), let balance = (screenData?.cachedData as? CachedUserData)?.walletCard?.balance, balance >= 100_000_000 { // MARK: VGram hideWallet
             currentWalletBalance = balance
         } else {
             currentWalletBalance = nil

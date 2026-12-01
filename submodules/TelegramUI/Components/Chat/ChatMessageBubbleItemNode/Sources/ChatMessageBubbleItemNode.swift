@@ -2205,7 +2205,7 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
                 }
             }
             
-            if item.associatedData.hidesShareButton {
+            if item.associatedData.hidesShareButton || VadoGramSettings.hideShareButton { // MARK: VGram — hide the share button
                 // A feed row: the host offers its own ways to share.
                 needsShareButton = false
                 needsSummarizeButton = false
@@ -2465,7 +2465,7 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
                 if let peer = firstMessage.peers[attribute.peerId] {
                     guestChatViaFromNameString = EnginePeer(peer).compactDisplayTitle
                 }
-            } else if let attribute = attribute as? InlineBotMessageAttribute {
+            } else if let attribute = attribute as? InlineBotMessageAttribute, !UserDefaults.standard.bool(forKey: "vadogram.hideViaBot") { // MARK: VGram — hide "via @bot"
                 if let peerId = attribute.peerId, let bot = firstMessage.peers[peerId] as? TelegramUser {
                     inlineBotNameString = bot.addressName
                 } else {
@@ -3283,7 +3283,7 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
                     
                     var views: (icon: UIImage, iconOrigin: CGPoint, size: CGSize, origin: CGPoint, apply: () -> TextNode)?
                     if let viewCount = firstMessage.attributes.first(where: { $0 is ViewCountMessageAttribute }) as? ViewCountMessageAttribute {
-                        let viewsText = compactNumericCountString(viewCount.count, decimalSeparator: item.presentationData.dateTimeFormat.decimalSeparator)
+                        let viewsText = UserDefaults.standard.bool(forKey: "vadogram.exactCounters") ? "\(viewCount.count)" : compactNumericCountString(viewCount.count, decimalSeparator: item.presentationData.dateTimeFormat.decimalSeparator) // MARK: VGram
                         let viewsLayout = bubblelessHeaderViewsLayout ?? TextNode.asyncLayout(nil)
                         let viewsSizeAndApply = viewsLayout(TextNodeLayoutArguments(attributedString: NSAttributedString(string: viewsText, font: dateFont, textColor: messageTheme.secondaryTextColor), backgroundColor: nil, maximumNumberOfLines: 1, truncationType: .end, constrainedSize: CGSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude), alignment: .natural, cutout: nil, insets: UIEdgeInsets()))
                         let viewsIcon = PresentationResourcesChat.principalGraphics(theme: item.presentationData.theme.theme, wallpaper: item.presentationData.theme.wallpaper, bubbleCorners: item.presentationData.chatBubbleCorners).incomingDateAndStatusImpressionIcon
@@ -3371,7 +3371,19 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
                 })
                 forwardSource = resolvedForwardInfo.source
                 forwardAuthorSignature = resolvedForwardInfo.authorSignature
-                let sizeAndApply = forwardInfoLayout(item.context, item.presentationData, item.presentationData.strings, .bubble(incoming: incoming), forwardSource, forwardAuthorSignature, forwardInlineBotNameString, forwardPsaType, nil, CGSize(width: maximumNodeWidth - layoutConstants.text.bubbleInsets.left - layoutConstants.text.bubbleInsets.right, height: CGFloat.greatestFiniteMagnitude))
+                // MARK: VGram — show the original date of a forwarded message
+                var vgForwardSignature = forwardAuthorSignature
+                if UserDefaults.standard.bool(forKey: "vadogram.forwardDate"), forwardInfo.date > 0 {
+                    let vgFormatter = DateFormatter()
+                    vgFormatter.dateFormat = "dd.MM.yy HH:mm"
+                    let vgDate = vgFormatter.string(from: Date(timeIntervalSince1970: Double(forwardInfo.date)))
+                    if let signature = vgForwardSignature, !signature.isEmpty {
+                        vgForwardSignature = signature + " · " + vgDate
+                    } else {
+                        vgForwardSignature = vgDate
+                    }
+                }
+                let sizeAndApply = forwardInfoLayout(item.context, item.presentationData, item.presentationData.strings, .bubble(incoming: incoming), forwardSource, vgForwardSignature, forwardInlineBotNameString, forwardPsaType, nil, CGSize(width: maximumNodeWidth - layoutConstants.text.bubbleInsets.left - layoutConstants.text.bubbleInsets.right, height: CGFloat.greatestFiniteMagnitude))
                 forwardInfoSizeApply = (sizeAndApply.0, { width in sizeAndApply.1(width) })
                 
                 headerSize.height += 2.0

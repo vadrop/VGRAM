@@ -105,7 +105,7 @@ public final class ChatMessageBubblelessHeaderNode: ASDisplayNode {
             var views: (icon: UIImage, layout: TextNodeLayout, apply: () -> TextNode)?
             var viewsWidth: CGFloat = 0.0
             if let viewCount {
-                let viewsText = compactNumericCountString(viewCount, decimalSeparator: item.presentationData.dateTimeFormat.decimalSeparator)
+                let viewsText = UserDefaults.standard.bool(forKey: "vadogram.exactCounters") ? "\(viewCount)" : compactNumericCountString(viewCount, decimalSeparator: item.presentationData.dateTimeFormat.decimalSeparator) // MARK: VGram
                 let (viewsTextLayout, viewsApply) = viewsLayout(TextNodeLayoutArguments(attributedString: NSAttributedString(string: viewsText, font: dateFont, textColor: secondaryColor), backgroundColor: nil, maximumNumberOfLines: 1, truncationType: .end, constrainedSize: CGSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude), alignment: .natural, cutout: nil, insets: UIEdgeInsets()))
                 let icon = PresentationResourcesChat.principalGraphics(theme: theme, wallpaper: item.presentationData.theme.wallpaper, bubbleCorners: item.presentationData.chatBubbleCorners).incomingDateAndStatusImpressionIcon
                 views = (icon, viewsTextLayout, viewsApply)

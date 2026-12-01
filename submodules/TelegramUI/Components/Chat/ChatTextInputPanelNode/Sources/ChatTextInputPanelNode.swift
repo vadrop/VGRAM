@@ -378,7 +378,12 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
     private var sgToolbarFormatting = false
     //
     
-    public var isAIEnabled: Bool = false
+    // MARK: VGram — "Hide Telegram AI" hides the AI button in the input field
+    public var isAIEnabled: Bool {
+        get { return self.vgIsAIEnabled && !VadoGramSettings.hideTelegramAI }
+        set { self.vgIsAIEnabled = newValue }
+    }
+    private var vgIsAIEnabled: Bool = false
     
     public var inputTextState: ChatTextInputState {
         if let richTextInputNode = self.richTextInputNode {

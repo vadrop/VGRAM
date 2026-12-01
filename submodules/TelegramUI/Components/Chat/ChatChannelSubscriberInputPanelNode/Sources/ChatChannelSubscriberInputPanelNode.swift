@@ -353,6 +353,20 @@ public final class ChatChannelSubscriberInputPanelNode: ChatInputPanelNode {
         
         switch action {
         case .join, .joinGroup, .applyToJoin:
+            // MARK: VGram — ask before joining a channel or group
+            if UserDefaults.standard.bool(forKey: "vadogram.confirmJoin") {
+                let strings = presentationInterfaceState.strings
+                let isRu = strings.baseLanguageCode.hasPrefix("ru")
+                let enginePeer = EnginePeer(peer)
+                let title = enginePeer.debugDisplayTitle
+                self.interfaceInteraction?.presentController(textAlertController(context: context, title: nil, text: isRu ? "Вступить в «\(title)»?" : "Join \"\(title)\"?", actions: [
+                    TextAlertAction(type: .genericAction, title: strings.Common_Cancel, action: {}),
+                    TextAlertAction(type: .defaultAction, title: isRu ? "Вступить" : "Join", action: { [weak self] in
+                        self?.startJoin(context: context, peer: enginePeer)
+                    })
+                ]), nil)
+                return
+            }
             self.startJoin(context: context, peer: EnginePeer(peer))
         case .addToNews:
             guard self.pending.acceptsTap else {

@@ -1,4 +1,5 @@
 import SGSimpleSettings
+import SGStrings // MARK: VGram
 import Foundation
 import UIKit
 import Postbox
@@ -2508,6 +2509,14 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                 return false
             }
             
+            // MARK: VGram — ask before sending a sticker (from AyuGram by mapix)
+            if VadoGramSettings.confirmStickers && !strongSelf.vgSendConfirmed {
+                strongSelf.vgConfirmSend(text: "VGram.ConfirmSticker", send: { [weak self] in
+                    let _ = self?.controllerInteraction?.sendSticker(fileReference, silentPosting, schedule, query, clearInput, sourceView, sourceRect, sourceLayer, bubbleUpEmojiOrStickersets)
+                })
+                return false
+            }
+            
             if let _ = strongSelf.presentationInterfaceState.slowmodeState, strongSelf.presentationInterfaceState.subject != .scheduledMessages {
                 if let sourceView, let sourceRect {
                     strongSelf.interfaceInteraction?.displaySlowmodeTooltip(sourceView, sourceRect)
@@ -2783,6 +2792,13 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
             }
         }, sendGif: { [weak self] fileReference, sourceView, sourceRect, silentPosting, schedule in
             if let strongSelf = self {
+                // MARK: VGram — ask before sending a GIF (from AyuGram by mapix)
+                if VadoGramSettings.confirmGifs && !strongSelf.vgSendConfirmed {
+                    strongSelf.vgConfirmSend(text: "VGram.ConfirmGif", send: { [weak self] in
+                        let _ = self?.controllerInteraction?.sendGif(fileReference, sourceView, sourceRect, silentPosting, schedule)
+                    })
+                    return false
+                }
                 if let _ = strongSelf.presentationInterfaceState.slowmodeState, strongSelf.presentationInterfaceState.subject != .scheduledMessages {
                     strongSelf.interfaceInteraction?.displaySlowmodeTooltip(sourceView, sourceRect)
                     return false
@@ -7872,6 +7888,24 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         |> distinctUntilChanged
     }
 
+    // MARK: VGram — one-time confirmation before a send (from AyuGram by mapix)
+    var vgSendConfirmed = false
+
+    func vgConfirmSend(text: String, send: @escaping () -> Void) {
+        let locale = self.presentationData.strings.baseLanguageCode
+        self.present(textAlertController(context: self.context, title: nil, text: i18n(text, locale), actions: [
+            TextAlertAction(type: .genericAction, title: self.presentationData.strings.Common_Cancel, action: {}),
+            TextAlertAction(type: .defaultAction, title: i18n("VGram.Send", locale), action: { [weak self] in
+                guard let self else {
+                    return
+                }
+                self.vgSendConfirmed = true
+                send()
+                self.vgSendConfirmed = false
+            })
+        ]), in: .window(.root))
+    }
+
     var storedAnimateFromSnapshotState: ChatControllerNode.SnapshotState?
 
     func animateFromPreviousController(snapshotState: ChatControllerNode.SnapshotState) {
@@ -7880,6 +7914,8 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
     
     override public func loadDisplayNode() {
         self.loadDisplayNodeImpl()
+        self.vadoGramCoverLockedPreview() // MARK: VGram — a locked chat's peek preview shows nothing
+        self.vgCheckSupportImpersonator() // MARK: VGram — fake support warning
         self.galleryPresentationContext.view = self.view
         self.galleryPresentationContext.controllersUpdated = { [weak self] _ in
             guard let self else {
@@ -8674,6 +8710,10 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         self.sideListFullLayout = layout
         // A docked side list takes the right of the screen: the chat lays out in what is left.
         self.chatContainerLayoutUpdated(self.sideListDockedChatLayout(layout), transition: transition)
+        if let cover = self.vgChatLockCover { // MARK: VGram — keep the chat lock cover on top
+            cover.frame = self.view.bounds
+            self.view.bringSubviewToFront(cover)
+        }
     }
 
     private func chatContainerLayoutUpdated(_ layout: ContainerViewLayout, transition: ContainedViewLayoutTransition) {
@@ -9306,7 +9346,9 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         }
     }
         
-    func transformEnqueueMessages(_ messages: [EnqueueMessage], silentPosting: Bool, scheduleTime: Int32? = nil, repeatPeriod: Int32? = nil, postpone: Bool = false) -> [EnqueueMessage] {
+    func transformEnqueueMessages(_ messages: [EnqueueMessage], silentPosting silentPostingIn: Bool, scheduleTime: Int32? = nil, repeatPeriod: Int32? = nil, postpone: Bool = false) -> [EnqueueMessage] {
+        // MARK: VGram — in ghost mode messages go out without a sound for the recipient (from BananaGram)
+        let silentPosting = silentPostingIn || (UserDefaults.standard.bool(forKey: "vadogram.ghostSilentSend") && SGSimpleSettings.shared.ghostOnlineStatus)
         var defaultThreadId: Int64?
         var defaultReplyMessageSubject: EngineMessageReplySubject?
         switch self.chatLocation {
@@ -9440,6 +9482,11 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         
         guard let peerId = self.chatLocation.peerId else {
             return
+        }
+
+        // MARK: VGram — in ghost mode, writing in a chat marks it read, as a reply would (from AyuGram by mapix)
+        if SGSimpleSettings.shared.ghostReadReceipts && VadoGramSettings.readOnSend && peerId.namespace != Namespaces.Peer.SecretChat {
+            let _ = sgPushPeerReadState(account: self.context.account, peerId: peerId).startStandalone()
         }
 
         // MARK: VadoGram — a login code Telegram just sent is never sent on (BananaGram Security)
@@ -10030,6 +10077,11 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
     }
     
     func openHashtag(_ hashtag: String, peerName: String?) {
+        // MARK: VGram — a hashtag searches this chat instead of public posts (idea from BananaGram)
+        if peerName == nil, VadoGramSettings.hashtagSearchInChat, self.chatLocation.peerId != nil {
+            self.activateSearch(domain: .everything, query: hashtag)
+            return
+        }
         let _ = self.presentVoiceMessageDiscardAlert(action: { [weak self] in
             guard let self else {
                 return

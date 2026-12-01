@@ -99,6 +99,7 @@ final class ChatSendMessageContextScreenComponent: Component {
     let availableMessageEffects: AvailableMessageEffects?
     let isPremium: Bool
     let richTextPreview: ChatSendMessageContextScreenRichTextPreview?
+    let vgSendAsRoundVideo: (title: String, action: () -> Void)? // MARK: VGram
     // MARK: Swiftgram
     init(
         sgTranslationContext: (outgoingMessageTranslateToLang: String?, translate: (() -> Void)?, changeTranslationLanguage: (() -> ())?) = (outgoingMessageTranslateToLang: nil, translate: nil, changeTranslationLanguage: nil),
@@ -121,7 +122,8 @@ final class ChatSendMessageContextScreenComponent: Component {
         reactionItems: [ReactionItem]?,
         availableMessageEffects: AvailableMessageEffects?,
         isPremium: Bool,
-        richTextPreview: ChatSendMessageContextScreenRichTextPreview? = nil
+        richTextPreview: ChatSendMessageContextScreenRichTextPreview? = nil,
+        vgSendAsRoundVideo: (title: String, action: () -> Void)? = nil
     ) {
         self.sgTranslationContext = sgTranslationContext
         self.initialData = initialData
@@ -144,6 +146,7 @@ final class ChatSendMessageContextScreenComponent: Component {
         self.availableMessageEffects = availableMessageEffects
         self.isPremium = isPremium
         self.richTextPreview = richTextPreview
+        self.vgSendAsRoundVideo = vgSendAsRoundVideo
     }
 
     static func ==(lhs: ChatSendMessageContextScreenComponent, rhs: ChatSendMessageContextScreenComponent) -> Bool {
@@ -599,6 +602,23 @@ final class ChatSendMessageContextScreenComponent: Component {
                             }
                         )))
                     }
+                }
+                // MARK: VGram — send the chosen video as a round video (from AyuGram by mapix)
+                if let vgSendAsRoundVideo = component.vgSendAsRoundVideo {
+                    items.append(.action(ContextMenuActionItem(
+                        id: AnyHashable("vgRoundVideo"),
+                        text: vgSendAsRoundVideo.title,
+                        icon: { theme in
+                            return generateTintedImage(image: UIImage(bundleImageName: "Chat/Input/Text/IconVideo"), color: theme.contextMenu.primaryColor)
+                        }, action: { [weak self] _, _ in
+                            guard let self else {
+                                return
+                            }
+                            self.animateOutToEmpty = true
+                            self.environment?.controller()?.dismiss()
+                            vgSendAsRoundVideo.action()
+                        }
+                    )))
                 }
                 if canSchedule {
                     items.append(.action(ContextMenuActionItem(
@@ -1593,7 +1613,8 @@ public class ChatSendMessageContextScreen: ViewControllerComponentContainer, Cha
         reactionItems: [ReactionItem]?,
         availableMessageEffects: AvailableMessageEffects?,
         isPremium: Bool,
-        richTextPreview: ChatSendMessageContextScreenRichTextPreview? = nil
+        richTextPreview: ChatSendMessageContextScreenRichTextPreview? = nil,
+        vgSendAsRoundVideo: (title: String, action: () -> Void)? = nil
     ) {
         self.context = context
 
@@ -1620,7 +1641,8 @@ public class ChatSendMessageContextScreen: ViewControllerComponentContainer, Cha
                 reactionItems: reactionItems,
                 availableMessageEffects: availableMessageEffects,
                 isPremium: isPremium,
-                richTextPreview: richTextPreview
+                richTextPreview: richTextPreview,
+                vgSendAsRoundVideo: vgSendAsRoundVideo
             ),
             navigationBarAppearance: .none,
             statusBarStyle: .none,

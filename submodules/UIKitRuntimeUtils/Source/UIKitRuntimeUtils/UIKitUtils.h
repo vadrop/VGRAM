@@ -37,6 +37,8 @@ NSObject * _Nullable makeDisplacementMapFilter();
 NSObject * _Nullable makeColorMatrixFilter();
 
 void setLayerDisableScreenshots(CALayer * _Nonnull layer, bool disableScreenshots);
+// MARK: VGram — when true, Telegram's screenshot protection is never applied.
+void setLayerScreenshotProtectionGloballyDisabled(bool disabled);
 bool getLayerDisableScreenshots(CALayer * _Nonnull layer);
 
 void setLayerContentsMaskMode(CALayer * _Nonnull layer, bool maskMode);

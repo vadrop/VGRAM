@@ -574,3 +574,83 @@ func sgMarkMessagesAsDeleted(transaction: Transaction, ids: [MessageId]) {
         })
     }
 }
+
+// MARK: VGram — deletions that arrive as a push while the app is closed. The notification extension used to
+// remove the message from the shared database for good, so it was never kept as deleted. With "keep deleted
+// messages" on, cloud messages are flagged as deleted instead, like deletions that arrive while the app runs.
+public func vgNotificationServiceDeleteMessages(transaction: Transaction, mediaBox: MediaBox, ids: [MessageId]) {
+    if SGSimpleSettings.shared.keepDeletedMessages {
+        let kept = ids.filter { $0.namespace == Namespaces.Message.Cloud }
+        sgMarkMessagesAsDeleted(transaction: transaction, ids: kept)
+        let rest = ids.filter { $0.namespace != Namespaces.Message.Cloud }
+        if !rest.isEmpty {
+            _internal_deleteMessages(transaction: transaction, mediaBox: mediaBox, ids: rest, deleteMedia: true)
+        }
+    } else {
+        _internal_deleteMessages(transaction: transaction, mediaBox: mediaBox, ids: ids, deleteMedia: true)
+    }
+}
+
+// MARK: VGram — change a message's text on this device only (idea from AorusGram). Nothing is sent; a later edit
+// by its author replaces it again. The first local edit keeps the original text and formatting so it can be restored.
+private let vgLocalEditOriginalsKey = "vadogram.localEditOriginals"
+
+private func vgLocalEditKey(_ id: MessageId) -> String {
+    return "\(id.peerId.toInt64()):\(id.namespace):\(id.id)"
+}
+
+public func vgHasLocalEditOriginal(id: MessageId) -> Bool {
+    let originals = UserDefaults.standard.dictionary(forKey: vgLocalEditOriginalsKey) ?? [:]
+    return originals[vgLocalEditKey(id)] != nil
+}
+
+private func vgStoreUpdate(_ current: Message, text: String, entities: TextEntitiesMessageAttribute?) -> StoreMessage {
+    var storeForwardInfo: StoreMessageForwardInfo?
+    if let forwardInfo = current.forwardInfo {
+        storeForwardInfo = StoreMessageForwardInfo(authorId: forwardInfo.author?.id, sourceId: forwardInfo.source?.id, sourceMessageId: forwardInfo.sourceMessageId, date: forwardInfo.date, authorSignature: forwardInfo.authorSignature, psaType: forwardInfo.psaType, flags: forwardInfo.flags)
+    }
+    var attributes = current.attributes.filter { !($0 is TextEntitiesMessageAttribute) }
+    if let entities {
+        attributes.append(entities)
+    }
+    return StoreMessage(id: current.id, customStableId: nil, globallyUniqueId: current.globallyUniqueId, groupingKey: current.groupingKey, threadId: current.threadId, timestamp: current.timestamp, flags: StoreMessageFlags(current.flags), tags: current.tags, globalTags: current.globalTags, localTags: current.localTags, forwardInfo: storeForwardInfo, authorId: current.author?.id, text: text, attributes: attributes, media: current.media)
+}
+
+public func vgEditMessageLocally(postbox: Postbox, id: MessageId, text: String) -> Signal<Void, NoError> {
+    return postbox.transaction { transaction -> Void in
+        transaction.updateMessage(id, update: { current in
+            let key = vgLocalEditKey(id)
+            var originals = UserDefaults.standard.dictionary(forKey: vgLocalEditOriginalsKey) ?? [:]
+            if originals[key] == nil {
+                var entry: [String: Any] = ["text": current.text]
+                if let entities = current.textEntitiesAttribute {
+                    let encoder = PostboxEncoder()
+                    encoder.encodeRootObject(entities)
+                    entry["entities"] = encoder.makeData()
+                }
+                originals[key] = entry
+                UserDefaults.standard.set(originals, forKey: vgLocalEditOriginalsKey)
+            }
+            return .update(vgStoreUpdate(current, text: text, entities: nil))
+        })
+    }
+}
+
+public func vgRestoreLocallyEditedMessage(postbox: Postbox, id: MessageId) -> Signal<Void, NoError> {
+    return postbox.transaction { transaction -> Void in
+        let key = vgLocalEditKey(id)
+        var originals = UserDefaults.standard.dictionary(forKey: vgLocalEditOriginalsKey) ?? [:]
+        guard let entry = originals[key] as? [String: Any], let text = entry["text"] as? String else {
+            return
+        }
+        var entities: TextEntitiesMessageAttribute?
+        if let data = entry["entities"] as? Data {
+            entities = PostboxDecoder(buffer: MemoryBuffer(data: data)).decodeRootObject() as? TextEntitiesMessageAttribute
+        }
+        transaction.updateMessage(id, update: { current in
+            return .update(vgStoreUpdate(current, text: text, entities: entities))
+        })
+        originals.removeValue(forKey: key)
+        UserDefaults.standard.set(originals, forKey: vgLocalEditOriginalsKey)
+    }
+}

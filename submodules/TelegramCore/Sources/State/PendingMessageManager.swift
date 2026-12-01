@@ -1,3 +1,4 @@
+import SGSimpleSettings // MARK: VGram
 import Foundation
 import Postbox
 import SwiftSignalKit
@@ -2269,6 +2270,13 @@ public final class PendingMessageManager {
         return applyUpdateMessage(postbox: postbox, stateManager: stateManager, message: message, cacheReferenceKey: content.cacheReferenceKey, result: result, accountPeerId: self.accountPeerId, pendingMessageEvent: { [weak self] pendingMessageDelivered in
             queue.async {
                 if let strongSelf = self {
+                    // MARK: VGram — with ghost online on, tell Telegram you are offline right after each sent message (from AyuGram by mapix)
+                    if SGSimpleSettings.shared.ghostOnlineStatus && VadoGramSettings.offlineAfterSending {
+                        let _ = (strongSelf.network.request(Api.functions.account.updateStatus(offline: .boolTrue))
+                        |> `catch` { _ -> Signal<Api.Bool, NoError> in
+                            return .single(.boolFalse)
+                        }).startStandalone()
+                    }
                     if let context = strongSelf.peerSummaryContexts[message.id.peerId] {
                         for subscriber in context.messageDeliveredSubscribers.copyItems() {
                             subscriber([pendingMessageDelivered])

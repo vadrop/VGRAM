@@ -251,6 +251,10 @@ func managingBotTitlePanelForChatPresentationInterfaceState(_ chatPresentationIn
     guard let contactStatus = chatPresentationInterfaceState.contactStatus, contactStatus.managingBot != nil else {
         return nil
     }
+    // MARK: VGram — hide the business bot panel
+    if UserDefaults.standard.bool(forKey: "vadogram.hideBusinessBotPanel") {
+        return nil
+    }
     if chatPresentationInterfaceState.peerIsBlocked {
         return nil
     }

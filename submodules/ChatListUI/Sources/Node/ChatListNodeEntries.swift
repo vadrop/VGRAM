@@ -624,6 +624,9 @@ func chatListNodeEntriesForView(view: EngineChatList, state: ChatListNodeState, 
             unreadCount: 0
         ))
     }
+    if UserDefaults.standard.bool(forKey: "vadogram.hideArchive") { // MARK: VGram — hide the archive row (from BananaGram)
+        groupItems.removeAll()
+    }
     
     var result: [ChatListNodeEntry] = []
     
@@ -660,8 +663,9 @@ func chatListNodeEntriesForView(view: EngineChatList, state: ChatListNodeState, 
         pinnedIndexOffset += UInt16(groupEntryCount)
     }
     
+    let vgHidePromo = UserDefaults.standard.bool(forKey: "vadogram.hideProxySponsor") // MARK: VGram — hide the proxy sponsor / PSA chat
     let filteredAdditionalItemEntries = view.additionalItems.filter { item -> Bool in
-        return item.item.renderedPeer.peerId != state.hiddenPsaPeerId
+        return !vgHidePromo && item.item.renderedPeer.peerId != state.hiddenPsaPeerId
     }
     
     var foundPeerIds = Set<EnginePeer.Id>()

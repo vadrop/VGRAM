@@ -147,6 +147,26 @@ private func requestActivity(postbox: Postbox, network: Network, accountPeerId: 
     if SGSimpleSettings.shared.ghostTyping {
         return .complete()
     }
+    // MARK: VGram — hide only some kinds of activity (from BananaGram)
+    if let activity {
+        let defaults = UserDefaults.standard
+        switch activity {
+        case .typingText, .choosingSticker:
+            if defaults.bool(forKey: "vadogram.ghostHideTyping") {
+                return .complete()
+            }
+        case .recordingVoice, .recordingInstantVideo:
+            if defaults.bool(forKey: "vadogram.ghostHideRecording") {
+                return .complete()
+            }
+        case .uploadingFile, .uploadingPhoto, .uploadingVideo, .uploadingInstantVideo:
+            if defaults.bool(forKey: "vadogram.ghostHideUploading") {
+                return .complete()
+            }
+        default:
+            break
+        }
+    }
     return postbox.transaction { transaction -> Signal<Void, NoError> in
         if let peer = transaction.getPeer(peerId) {
             if peerId == accountPeerId {

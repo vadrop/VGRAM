@@ -11,6 +11,7 @@ import SGAPIWebSettings
 import SGLogging
 import SGStrings
 import SGSimpleSettings
+import SGAppGroupIdentifier
 import SGSettingsUI // MARK: VadoGram
 //
 import UIKit
@@ -361,6 +362,11 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     private var recaptchaClientsBySiteKey: [String: Promise<RecaptchaClient>] = [:]
         
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        // MARK: VGram — "Allow screenshots": drop Telegram's screenshot protection before anything is drawn
+        setLayerScreenshotProtectionGloballyDisabled(VadoGramSettings.allowScreenshots)
+        let _ = NotificationCenter.default.addObserver(forName: AyuGramSettings.didChange, object: nil, queue: .main, using: { _ in
+            setLayerScreenshotProtectionGloballyDisabled(VadoGramSettings.allowScreenshots)
+        })
         precondition(!testIsLaunched)
         testIsLaunched = true
         NSLog("[SG.Launch] didFinishLaunching") // MARK: Swiftgram
@@ -594,7 +600,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         let appVersion = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "unknown"
         
         let baseAppBundleId = Bundle.main.bundleIdentifier!
-        let appGroupName = "group.\(baseAppBundleId)"
+        let appGroupName = vgResolvedAppGroupIdentifier(baseAppBundleId: baseAppBundleId) // MARK: VGram — the group the signature really grants
         NSLog("[SG.Launch] Configuring passcode environment") // MARK: Swiftgram
         try! PasscodeEnvironment.shared.configure(PasscodeConfiguration(appGroupIdentifier: appGroupName, processRole: .mainApp, biometricKeychainService: walletBiometricKeychainService), privateAccessGroup: {
             BuildConfig.keychainAccessGroup(baseAppBundleId: baseAppBundleId)
@@ -1071,12 +1077,58 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                 icons.append(PresentationAppIcon(name: "PremiumBlack", imageName: "PremiumBlack", isPremium: true))
                 
                 
-                // MARK: VadoGram — the VadoGram icons only (black is the main one)
+                // MARK: VGram — the VGram icons only (black is the main one), v3 set
                 icons = [
                     PresentationAppIcon(name: "SGDefault", imageName: "SGDefault", isDefault: true),
                     PresentationAppIcon(name: "VGBlue", imageName: "VGBlue"),
                     PresentationAppIcon(name: "VGWhite", imageName: "VGWhite"),
                     PresentationAppIcon(name: "VGNight", imageName: "VGNight"),
+                    PresentationAppIcon(name: "VGRed", imageName: "VGRed"),
+                    PresentationAppIcon(name: "VGCoral", imageName: "VGCoral"),
+                    PresentationAppIcon(name: "VGOrange", imageName: "VGOrange"),
+                    PresentationAppIcon(name: "VGAmber", imageName: "VGAmber"),
+                    PresentationAppIcon(name: "VGGold", imageName: "VGGold"),
+                    PresentationAppIcon(name: "VGLemon", imageName: "VGLemon"),
+                    PresentationAppIcon(name: "VGLime", imageName: "VGLime"),
+                    PresentationAppIcon(name: "VGGreen", imageName: "VGGreen"),
+                    PresentationAppIcon(name: "VGEmerald", imageName: "VGEmerald"),
+                    PresentationAppIcon(name: "VGMint", imageName: "VGMint"),
+                    PresentationAppIcon(name: "VGTeal", imageName: "VGTeal"),
+                    PresentationAppIcon(name: "VGCyan", imageName: "VGCyan"),
+                    PresentationAppIcon(name: "VGSky", imageName: "VGSky"),
+                    PresentationAppIcon(name: "VGAzure", imageName: "VGAzure"),
+                    PresentationAppIcon(name: "VGIndigo", imageName: "VGIndigo"),
+                    PresentationAppIcon(name: "VGViolet", imageName: "VGViolet"),
+                    PresentationAppIcon(name: "VGPurple", imageName: "VGPurple"),
+                    PresentationAppIcon(name: "VGOrchid", imageName: "VGOrchid"),
+                    PresentationAppIcon(name: "VGMagenta", imageName: "VGMagenta"),
+                    PresentationAppIcon(name: "VGPink", imageName: "VGPink"),
+                    PresentationAppIcon(name: "VGRose", imageName: "VGRose"),
+                    PresentationAppIcon(name: "VGBrown", imageName: "VGBrown"),
+                    PresentationAppIcon(name: "VGSunset", imageName: "VGSunset"),
+                    PresentationAppIcon(name: "VGOcean", imageName: "VGOcean"),
+                    PresentationAppIcon(name: "VGAurora", imageName: "VGAurora"),
+                    PresentationAppIcon(name: "VGPeach", imageName: "VGPeach"),
+                    PresentationAppIcon(name: "VGCandy", imageName: "VGCandy"),
+                    PresentationAppIcon(name: "VGLava", imageName: "VGLava"),
+                    PresentationAppIcon(name: "VGForest", imageName: "VGForest"),
+                    PresentationAppIcon(name: "VGTwilight", imageName: "VGTwilight"),
+                    PresentationAppIcon(name: "VGBlackGold", imageName: "VGBlackGold"),
+                    PresentationAppIcon(name: "VGBlackRed", imageName: "VGBlackRed"),
+                    PresentationAppIcon(name: "VGBlackBlue", imageName: "VGBlackBlue"),
+                    PresentationAppIcon(name: "VGBlackGreen", imageName: "VGBlackGreen"),
+                    PresentationAppIcon(name: "VGBlackPurple", imageName: "VGBlackPurple"),
+                    PresentationAppIcon(name: "VGBlackPink", imageName: "VGBlackPink"),
+                    PresentationAppIcon(name: "VGBlackOrange", imageName: "VGBlackOrange"),
+                    PresentationAppIcon(name: "VGBlackSilver", imageName: "VGBlackSilver"),
+                    PresentationAppIcon(name: "VGWhiteBlue", imageName: "VGWhiteBlue"),
+                    PresentationAppIcon(name: "VGWhiteRed", imageName: "VGWhiteRed"),
+                    PresentationAppIcon(name: "VGWhitePurple", imageName: "VGWhitePurple"),
+                    PresentationAppIcon(name: "VGWhiteGreen", imageName: "VGWhiteGreen"),
+                    PresentationAppIcon(name: "VGGraphite", imageName: "VGGraphite"),
+                    PresentationAppIcon(name: "VGSilver", imageName: "VGSilver"),
+                    PresentationAppIcon(name: "VGMidnight", imageName: "VGMidnight"),
+                    PresentationAppIcon(name: "VGWine", imageName: "VGWine"),
                 ]
                 
                 return icons
@@ -1493,6 +1545,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
 
                     self.mainWindow.debugAction = nil
                     self.mainWindow.viewController = context.rootController
+                    ayuGramFloatingMove(to: context.rootController) // MARK: VGram — floating windows follow an account switch (from AyuGram by mapix)
                     
                     #if DEBUG
                     if firstTime {

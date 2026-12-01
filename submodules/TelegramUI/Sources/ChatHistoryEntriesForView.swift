@@ -170,6 +170,7 @@ func chatHistoryEntriesForView(
     }
     
     var count = 0
+    let vgHideServiceMessages = UserDefaults.standard.bool(forKey: "vadogram.hideServiceMessages") // MARK: VGram
     loop: for entry in view.entries {
         var message = entry.message.withAppliedEphemeralReplacementMessage()
         var isRead = entry.isRead
@@ -181,6 +182,16 @@ func chatHistoryEntriesForView(
         
         if pendingRemovedMessages.contains(message.id) {
             continue
+        }
+        
+        // MARK: VGram — hide join/leave service messages in groups (idea from BananaGram)
+        if vgHideServiceMessages, message.id.peerId.namespace != Namespaces.Peer.CloudUser, let action = message.media.first(where: { $0 is TelegramMediaAction }) as? TelegramMediaAction {
+            switch action.action {
+            case .addedMembers, .removedMembers, .joinedByLink, .joinedByRequest, .joinedChannel:
+                continue
+            default:
+                break
+            }
         }
         
         // MARK: Swiftgram Mod — Hide Blocked Users

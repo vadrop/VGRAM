@@ -1289,7 +1289,7 @@ public class ChatMessageAnimatedStickerItemNode: ChatMessageItemView {
             var replyIsLoading = false
             var inlineBotNameString: String?
             for attribute in item.message.attributes {
-                if let attribute = attribute as? InlineBotMessageAttribute {
+                if let attribute = attribute as? InlineBotMessageAttribute, !UserDefaults.standard.bool(forKey: "vadogram.hideViaBot") { // MARK: VGram
                     if let peerId = attribute.peerId, let bot = item.message.peers[peerId] as? TelegramUser {
                         inlineBotNameString = bot.addressName
                     } else {
@@ -1559,7 +1559,7 @@ public class ChatMessageAnimatedStickerItemNode: ChatMessageItemView {
                 additionalTopHeight += chatMessageBubblelessStickerHeaderSpacing.above + bubblelessHeader.size.height + chatMessageBubblelessStickerHeaderSpacing.below
             }
             // Without bubbles the time is in the header (or the menu); it stays by the reactions when there are some.
-            let hidesStatusForBubbleless = isBubbleless && dateReactionsAndPeers.reactions.isEmpty
+            let hidesStatusForBubbleless = (isBubbleless || UserDefaults.standard.bool(forKey: "vadogram.hideStickerTime")) && dateReactionsAndPeers.reactions.isEmpty // MARK: VGram hideStickerTime
             layoutSize.height += additionalTopHeight
             imageFrame.origin.y += additionalTopHeight
             

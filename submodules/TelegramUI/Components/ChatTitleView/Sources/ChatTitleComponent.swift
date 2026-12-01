@@ -759,16 +759,16 @@ public final class ChatTitleComponent: Component {
                                 titleCredibilityIcon = .fake
                             } else if peer.isScam {
                                 titleCredibilityIcon = .scam
-                            } else if !hidePeerStatus, let emojiStatus = peer.emojiStatus {
+                            } else if !hidePeerStatus, !UserDefaults.standard.bool(forKey: "vadogram.hideEmojiStatuses"), let emojiStatus = peer.emojiStatus { // MARK: VGram
                                 titleStatusIcon = .emojiStatus(emojiStatus)
                             } else if peer.isPremium && !premiumConfiguration.isPremiumDisabled {
                                 titleCredibilityIcon = .premium
                             }
                             
-                            if peer.isVerified {
+                            if peer.isVerified, !UserDefaults.standard.bool(forKey: "vadogram.hideVerification") { // MARK: VGram
                                 titleCredibilityIcon = .verified
                             }
-                            if let verificationIconFileId = peer.verificationIconFileId {
+                            if let verificationIconFileId = peer.verificationIconFileId, !UserDefaults.standard.bool(forKey: "vadogram.hideVerification") {
                                 titleVerifiedIcon = .emojiStatus(PeerEmojiStatus(content: .emoji(fileId: verificationIconFileId), expirationDate: nil))
                             }
                         }

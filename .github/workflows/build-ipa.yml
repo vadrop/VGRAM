@@ -1,12 +1,13 @@
-name: Build VadoGram IPA
+name: Build VGram IPA
 
 # VadoGram: Swiftgram (Telegram iOS 13.2.x) + privacy mods.
-# Every push to the `main` branch builds an IPA and publishes it as a GitHub release
+# Every push to the `vadogram` branch builds an IPA and publishes it as a GitHub release
 # (prerelease), so the IPA can be downloaded without signing in.
 
 on:
   push:
     branches:
+      - vadogram
       - main
     paths-ignore:
       - '**.md'
@@ -105,7 +106,7 @@ jobs:
               "iaps": [],
           }, separators=(",", ":"))  # no spaces: the value becomes a single -D compiler flag
           cfg = {
-              "bundle_id": "app.vadrop.vadogram",
+              "bundle_id": "app.vadrop.vgram",
               "api_id": os.environ["TELEGRAM_API_ID"],
               "api_hash": os.environ["TELEGRAM_API_HASH"],
               "team_id": "C67CF9S4VU",
@@ -121,7 +122,7 @@ jobs:
           }
           with open("build-system/ci-configuration.json", "w") as f:
               json.dump(cfg, f, indent=2)
-          print("Configuration written: bundle app.vadrop.vadogram, own api_id, Swiftgram backend disabled")
+          print("Configuration written: bundle app.vadrop.vgram, own api_id, Swiftgram backend disabled")
           PY
 
       - name: Build
@@ -176,21 +177,22 @@ jobs:
           ls -la build/artifacts/
           SRC=$(ls build/artifacts/*.ipa | head -1)
           test -n "$SRC" || { echo "IPA missing"; exit 1; }
-          cp "$SRC" "build/artifacts/VadoGram-${APP_VERSION}-${BUILD_NUMBER}.ipa"
-          shasum -a 256 "build/artifacts/VadoGram-${APP_VERSION}-${BUILD_NUMBER}.ipa" | tee build/artifacts/SHA256SUMS.txt
+          cp "$SRC" "build/artifacts/VGram-${APP_VERSION}-${BUILD_NUMBER}.ipa"
+          shasum -a 256 "build/artifacts/VGram-${APP_VERSION}-${BUILD_NUMBER}.ipa" | tee build/artifacts/SHA256SUMS.txt
 
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: vadogram-${{ env.APP_VERSION }}-${{ env.BUILD_NUMBER }}
+          tag_name: vgram-${{ env.APP_VERSION }}-${{ env.BUILD_NUMBER }}
           target_commitish: ${{ github.sha }}
-          name: VadoGram ${{ env.APP_VERSION }} (${{ env.BUILD_NUMBER }})
+          name: VGram ${{ env.APP_VERSION }} (${{ env.BUILD_NUMBER }})
           prerelease: true
           body: |
-            VadoGram ${{ env.APP_VERSION }} (${{ env.BUILD_NUMBER }}) — Swiftgram/Telegram iOS + ghost mode, anti-delete, edit history, view-once.
-            Unsigned (fake-signed) IPA: sign it with your own certificate (ESign, Sideloadly, …).
+            VGram ${{ env.APP_VERSION }} (${{ env.BUILD_NUMBER }}).
+            Собрано из коммита ${{ github.sha }} (ветка ${{ github.ref_name }}).
+            IPA без подписи: подпиши своим сертификатом (ESign, Sideloadly и т. п.).
           files: |
-            /Users/Shared/telegram-ios/build/artifacts/VadoGram-${{ env.APP_VERSION }}-${{ env.BUILD_NUMBER }}.ipa
+            /Users/Shared/telegram-ios/build/artifacts/VGram-${{ env.APP_VERSION }}-${{ env.BUILD_NUMBER }}.ipa
             /Users/Shared/telegram-ios/build/artifacts/SHA256SUMS.txt
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

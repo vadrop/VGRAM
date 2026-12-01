@@ -42,9 +42,12 @@ private func passcodeOptionsAutolockString(strings: PresentationStrings, timeout
     guard let timeout else {
         return strings.PasscodeSettings_AutoLock_Disabled
     }
+    let vgRussian = strings.baseLanguageCode.hasPrefix("ru")
     switch timeout {
+    case 1:
+        return vgRussian ? "Сразу" : "Immediately"
     case 10:
-        return "If away for 10 seconds"
+        return vgRussian ? "Через 10 секунд" : "If away for 10 seconds"
     case 60:
         return strings.PasscodeSettings_AutoLock_IfAwayFor_1minute
     case 5 * 60:
@@ -602,11 +605,8 @@ private final class PasscodeOptionsScreenComponent: Component {
             }
             let presentationData = component.model.presentationData
             let currentTimeout = component.model.state.data?.presentationSettings.autolockTimeout
-            var values: [Int32] = [0, 60, 5 * 60, 60 * 60, 5 * 60 * 60]
-            #if DEBUG
-            values.append(10)
-            values.sort()
-            #endif
+            // MARK: VGram — "immediately" and "10 seconds" (idea from BananaGram's instant lock)
+            let values: [Int32] = [0, 1, 10, 60, 5 * 60, 60 * 60, 5 * 60 * 60]
 
             var items: [ContextMenuItem] = []
             for value in values {
