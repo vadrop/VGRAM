@@ -99,7 +99,7 @@
 "ContextMenu.SelectFromUser" = "全て選択";
 
 "Settings.ContextMenu" = "コンテキスト メニュー";
-"Settings.ContextMenu.Notice" = "無効化されたエントリは、「VGram」サブメニューから利用できます。";
+"Settings.ContextMenu.Notice" = "無効化されたエントリは、「VGRAM」サブメニューから利用できます。";
 
 
 "Settings.ChatSwipeOptions" = "チャットリストのスワイプ設定";
@@ -149,7 +149,7 @@
 "Settings.secondsInMessages" = "メッセージ内の秒数";
 
 "Settings.CallConfirmation" = "コール確認";
-"Settings.CallConfirmation.Notice" = "VGram は、通話を行う前にあなたの確認を求めます。";
+"Settings.CallConfirmation.Notice" = "VGRAM は、通話を行う前にあなたの確認を求めます。";
 
 /* Confirmation before making a Call */
 "CallConfirmation.Audio.Title" = "通話をかけますか？";
@@ -219,8 +219,8 @@
 "PayWall.AppIcons.Title" = "ユニークなアプリアイコン";
 "PayWall.AppIcons.Notice" = "ホーム画面でVGramの外観をカスタマイズします。";
 
-"PayWall.About.Title" = "VGram Proについて";
-"PayWall.About.Notice" = "VGramの無料版は、Telegramアプリ上で数十の機能と改善を提供します。 毎月のTelegramのアップデートとVGramの同期を革新し、維持することは多くの時間と高価なハードウェアを必要とする膨大な努力です。\n\nVGramはプライバシーを尊重し、広告を気にしないオープンソースのアプリです。 VGram Proに登録すると、排他的な機能にアクセスでき、独立した開発者をサポートできます。";
+"PayWall.About.Title" = "VGRAM Proについて";
+"PayWall.About.Notice" = "VGramの無料版は、Telegramアプリ上で数十の機能と改善を提供します。 毎月のTelegramのアップデートとVGramの同期を革新し、維持することは多くの時間と高価なハードウェアを必要とする膨大な努力です。\n\nVGramはプライバシーを尊重し、広告を気にしないオープンソースのアプリです。 VGRAM Proに登録すると、排他的な機能にアクセスでき、独立した開発者をサポートできます。";
 /* DO NOT TRANSLATE */
 "PayWall.About.Signature" = "@vadr0p";
 /* DO NOT TRANSLATE */
@@ -232,10 +232,10 @@
 "PayWall.RestorePurchases" = "購入を復元する";
 "PayWall.Terms" = "利用規約";
 "PayWall.Privacy" = "プライバシーポリシー";
-"PayWall.TermsURL" = "https://github.com/vadrop/VGram";
-"PayWall.PrivacyURL" = "https://github.com/vadrop/VGram";
-"PayWall.Notice.Markdown" = "VGram Proに購読することで、[VGram利用規約](%1$@)と[プライバシーポリシー](%2$@)に同意したことになります。";
-"PayWall.Notice.Raw" = "VGram Proに購読することで、VGramの利用規約とプライバシーポリシーに同意したことになります。";
+"PayWall.TermsURL" = "https://github.com/vadrop/VGRAM";
+"PayWall.PrivacyURL" = "https://github.com/vadrop/VGRAM";
+"PayWall.Notice.Markdown" = "VGRAM Proに購読することで、[VGram利用規約](%1$@)と[プライバシーポリシー](%2$@)に同意したことになります。";
+"PayWall.Notice.Raw" = "VGRAM Proに購読することで、VGramの利用規約とプライバシーポリシーに同意したことになります。";
 
 "PayWall.Button.OpenPro" = "プロ機能を使用する";
 "PayWall.Button.Purchasing" = "購入中…";

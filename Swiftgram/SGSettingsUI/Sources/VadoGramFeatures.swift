@@ -4,6 +4,7 @@ import Foundation
 import AccountContext
 import TelegramPresentationData
 import UIKit
+import Display
 import SGSimpleSettings
 
 /// Called once the main interface is ready (AppDelegate).
@@ -15,6 +16,28 @@ public func vadoGramStartFeatures(context: AccountContext) {
     // Notifications through Bark: keeps the Telegram web push subscription registered (off by default)
     VadoGramPushRelay.renew(context: context)
     vgStartLastOnlineTracking()
+    // MARK: VGram — shake the phone to open the VGram menu (a switch in the menu, off by default)
+    if let window = context.sharedContext.mainWindow {
+        window.motionShake = { [weak context] in
+            guard VadoGramSettings.shakeToOpenMenu, let context, UIApplication.shared.applicationState == .active else {
+                return
+            }
+            let now = CFAbsoluteTimeGetCurrent()
+            if now - vgLastShakeOpen < 1.5 {
+                return
+            }
+            vgLastShakeOpen = now
+            guard let navigationController = context.sharedContext.mainWindow?.viewController as? NavigationController else {
+                return
+            }
+            if let top = navigationController.viewControllers.last, top.view.tag == vgHubViewTag {
+                return
+            }
+            let controller = vadoGramHubController(context: context)
+            controller.view.tag = vgHubViewTag
+            navigationController.pushViewController(controller)
+        }
+    }
     // MARK: VGram — pause music and voice messages when the app goes to the background (idea from BananaGram)
     if vgPauseObserver == nil {
         vgPauseObserver = NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main, using: { [weak sharedContext = context.sharedContext] _ in
@@ -27,6 +50,8 @@ public func vadoGramStartFeatures(context: AccountContext) {
 }
 
 private var vgPauseObserver: NSObjectProtocol?
+private var vgLastShakeOpen: CFAbsoluteTime = 0.0
+private let vgHubViewTag = 0x56474D
 private var vgLastOnlineObserver: NSObjectProtocol?
 
 // MARK: VGram — remembers when the app was last left, for "last seen" in your own profile (visible only to you)

@@ -169,6 +169,8 @@ private enum SGBoolSetting: String {
     case vgConfirmUnpin
     case vgRoundFromGallery
     case vgViewOnceActions
+    case vgPinBeyondLimit
+    case vgShakeToOpenMenu
     case vgKeepExpiredStories
     case vgKeepOwnDeleted
     case vgKeepExpiredMedia
@@ -557,6 +559,8 @@ private func SGControllerEntries(presentationData: PresentationData, callListSet
     entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.KeepExpiredMedia.Notice", lang)))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgKeepOwnDeleted, value: VadoGramSettings.keepOwnDeleted, text: i18n("VGram.KeepOwnDeleted", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgKeepExpiredStories, value: VadoGramSettings.keepExpiredStories, text: i18n("VGram.KeepExpiredStories", lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgShakeToOpenMenu, value: VadoGramSettings.shakeToOpenMenu, text: i18n("VGram.ShakeToOpenMenu", lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgPinBeyondLimit, value: VadoGramSettings.pinBeyondLimit, text: i18n("VGram.PinBeyondLimit", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgCleanLinks, value: VadoGramSettings.cleanLinks, text: i18n("VGram.CleanLinks", lang), enabled: true))
     entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.CleanLinks.Notice", lang)))
     entries.append(.disclosure(id: id.count, section: .vgSending, link: .stopWords, text: i18n("VGram.StopWords", lang)))
@@ -1297,6 +1301,10 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
             VadoGramSettings.keepOwnDeleted = value
         case .vgKeepExpiredStories:
             VadoGramSettings.keepExpiredStories = value
+        case .vgShakeToOpenMenu:
+            VadoGramSettings.shakeToOpenMenu = value
+        case .vgPinBeyondLimit:
+            VadoGramSettings.pinBeyondLimit = value
         case .vgCleanLinks:
             VadoGramSettings.cleanLinks = value
         case .vgHideViaBot:
@@ -1730,7 +1738,7 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
                 ]), nil)
             case .islandLabelText: // MARK: VGram — your own text under the Dynamic Island
                 let lang = context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode
-                presentControllerImpl?(promptController(context: context, text: i18n("VGram.IslandLabel.Prompt", lang), value: vgIslandLabelTextValue(), placeholder: "VGram", characterLimit: 24, apply: { value in
+                presentControllerImpl?(promptController(context: context, text: i18n("VGram.IslandLabel.Prompt", lang), value: vgIslandLabelTextValue(), placeholder: "VGRAM", characterLimit: 24, apply: { value in
                     guard let value else {
                         return
                     }
@@ -2064,6 +2072,7 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
     case .chatList:
         return [
             VGBlock(vgT("Список чатов", "Chat list"), [.bool(.compactChatList), .bool(.compactMessagePreview)]),
+            VGBlock([.bool(.vgPinBeyondLimit)]),
             VGBlock(vgT("Папки", "Folders"), [.bool(.compactFolderNames), .bool(.foldersAtBottom), .bool(.vgHideConnecting), .bool(.vgHideChatListSearch), .many(.allChatsTitleLengthOverride)]),
             VGBlock([.bool(.allChatsHidden)]),
             VGBlock([.bool(.rememberLastFolder)]),
@@ -2082,6 +2091,7 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
         ]
     case .appearance:
         return [
+            VGBlock(vgT("Меню VGRAM", "VGRAM menu"), [.bool(.vgShakeToOpenMenu)]),
             VGBlock(vgT("Тема", "Theme"), [.link(.vgApplyThemes)], footer: vgT("Светлая чёрно-белая днём и тёмная градиентная, когда на телефоне тёмный режим. Переключается сама вместе с системой.", "Light black-and-white by day and the dark gradient one when the phone is in dark mode. It switches by itself with the system.")),
             VGBlock(vgT("Сезонные эффекты", "Seasonal effects"), [.bool(.vgBananaSnow), .many(.vgParticlesKind), .many(.vgParticlesDensity), .many(.vgParticlesSize), .many(.vgParticlesSpeed), .many(.vgParticlesColor), .bool(.vgParticlesTilt), .bool(.vgParticlesChatList), .bool(.vgParticlesChats)]),
             VGBlock(vgT("Живость", "Motion"), [.bool(.vgLiveBackground), .many(.vgSendAnimation), .bool(.vgHaptics)]),
@@ -2174,7 +2184,7 @@ private let vgHubOnlyRows: Set<VGRow> = [.link(.contactDeveloper), .link(.vipnCo
 // MARK: VGram — short descriptions under settings that have none of their own (BananaGram layout)
 private let vgRowDescriptions: [VGRow: VGText] = [
     .many(.vgBubbleAccentColor): vgT("Цвет для градиента и свечения пузырей: под акцент темы или свой из палитры. Применяется к сообщениям, когда чат перерисуется.", "Colour for the bubble gradient and glow: the theme accent or your own from the palette. Applies to messages as the chat redraws."),
-    .link(.islandLabelText): vgT("Своя надпись вместо «VGram», до 24 символов.", "Your own text instead of \"VGram\", up to 24 characters."),
+    .link(.islandLabelText): vgT("Своя надпись вместо «VGRAM», до 24 символов.", "Your own text instead of \"VGRAM\", up to 24 characters."),
     .many(.vgIslandLabelColor): vgT("Цвет надписи под Dynamic Island.", "Colour of the label under the Dynamic Island."),
     .bool(.showDeletedBadge): vgT("Рядом со временем у сохранённого удалённого сообщения стоит пометка.", "Saved deleted messages get a mark next to their time."),
     .many(.vgEditedMarkStyle): vgT("Как помечать изменённые сообщения: текстом, значком карандаша или обоими.", "How edited messages are marked: text, a pencil icon or both."),
@@ -2246,7 +2256,9 @@ private let vgRowDescriptions: [VGRow: VGText] = [
     .bool(.vgNoCallRating): vgT("После звонка не просит оценить качество.", "No call quality rating after a call."),
     .bool(.stickerTimestamp): vgT("Время рядом со стикерами.", "The time next to stickers."),
     .bool(.vgRoundVideo60FPS): vgT("Кружки снимаются с 60 кадрами в секунду, с тем же углом обзора, что и в 30.", "Round videos record at 60 frames per second, as wide as at 30."),
+    .bool(.vgPinBeyondLimit): vgT("Закрепляй сколько угодно чатов. Сверх лимита Telegram чат закрепляется только на этом телефоне, под остальными закреплёнными во «Всех чатах».", "Pin as many chats as you like. Past Telegram's limit a chat is pinned on this phone only, under the other pinned chats in All Chats."),
     .bool(.vgKeepOwnDeleted): vgT("Сообщение, которое ты удалил сам, у собеседника пропадает, а у тебя остаётся в чате с пометкой «ты удалил» и попадает в корзину. Удали его ещё раз, чтобы убрать насовсем.", "A message you delete disappears for the other person but stays in your chat marked \"you deleted\" and goes to the bin. Delete it again to remove it for good."),
+    .bool(.vgShakeToOpenMenu): vgT("Встряхни телефон в любом месте VGRAM, и откроется меню VGRAM.", "Shake the phone anywhere in VGRAM to open the VGRAM menu."),
     .bool(.vgKeepExpiredStories): vgT("Истории других людей, которые ты успел загрузить, не пропадают через сутки: остаются в чате с человеком и в корзине «Удалённые и изменённые» как «Истекло: История».", "Other people's stories you have loaded stay after 24 hours: in your chat with them and in the Deleted and edited bin as \"Expired: Story\"."),
     .bool(.vgKeepExpiredMedia): vgT("Фото и видео с таймером или на один просмотр не пропадают, когда истекают, и попадают в корзину «Удалённые и изменённые».", "Timed and view-once photos and videos stay when they expire and go to the Deleted and edited bin."),
     .bool(.vgNotifyDeletedEdited): vgT("Уведомление, когда кто-то удалил или изменил сообщение: кто, в каком чате, что было и что стало. Если удалили сразу много (очистили чат), придёт одно уведомление.", "A notification when someone deletes or edits a message: who, in which chat, what it was and what it is now. Many deletions at once (a cleared chat) come as one notification."),
@@ -2523,7 +2535,7 @@ private func vgGlowColorTitle(_ value: String, _ lang: String) -> String {
 // MARK: VGram — the app name under the Dynamic Island: text and colour
 private func vgIslandLabelTextValue() -> String {
     let text = (UserDefaults.standard.string(forKey: "vadogram.islandLabelText") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-    return text.isEmpty ? "VGram" : text
+    return (text.isEmpty || text == "VGram") ? "VGRAM" : text
 }
 
 private let vgIslandColorValues: [String] = ["ffffff", "c7c7cc", "8e8e93", "000000", "ff3b30", "ff9500", "ffcc00", "34c759", "30d5c8", "007aff", "af52de", "ff2d92"]

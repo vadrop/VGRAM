@@ -1655,7 +1655,7 @@ public final class ChatListNode: ListViewImpl {
                     } else {
                         location = .group(groupId._asGroup())
                     }
-                    let _ = (context.engine.peers.toggleItemPinned(location: location, itemId: itemId)
+                    let _ = (vgToggleChatListItemPinned(context: context, location: location, itemId: itemId)
                     |> deliverOnMainQueue).startStandalone(next: { result in
                         if let strongSelf = self {
                             switch result {
@@ -2008,7 +2008,19 @@ public final class ChatListNode: ListViewImpl {
         let chatListViewUpdate = self.chatListLocation.get()
         |> distinctUntilChanged
         |> mapToSignal { listLocation -> Signal<(ChatListNodeViewUpdate, ChatListFilter?), NoError> in
-            return chatListViewForLocation(chatListLocation: location, location: listLocation, account: context.account, shouldLoadCanMessagePeer: shouldLoadCanMessagePeer)
+            let viewUpdate = chatListViewForLocation(chatListLocation: location, location: listLocation, account: context.account, shouldLoadCanMessagePeer: shouldLoadCanMessagePeer)
+            // VGram: chats pinned on this phone (past Telegram's limit) go right under the server pins in All Chats.
+            let vgWithLocalPins: Signal<ChatListNodeViewUpdate, NoError>
+            if case .chatList = mode, case .chatList(groupId: .root) = location, listLocation.filter == nil, vgPinBeyondLimitEnabled() {
+                let localPinnedItems = vgLocalPinnedChatListItems(context: context)
+                vgWithLocalPins = viewUpdate
+                |> mapToSignal { update -> Signal<ChatListNodeViewUpdate, NoError> in
+                    return vgChatListNodeViewUpdateWithLocalPins(update: update, localPinnedItems: localPinnedItems)
+                }
+            } else {
+                vgWithLocalPins = viewUpdate
+            }
+            return vgWithLocalPins
             |> map { update in
                 return (update, listLocation.filter)
             }
@@ -3056,6 +3068,24 @@ public final class ChatListNode: ListViewImpl {
                             }
                         default:
                             break
+                        }
+                        
+                        // VGram: a chat pinned on this phone only is moved among the local pins, Telegram isn't asked.
+                        if let itemId = itemId, case let .peer(movedPeerId) = itemId, !itemIds.contains(itemId), case .group(.root) = location {
+                            var localIds = vgLocalPinnedChatIdsNow(engine: engine)
+                            if localIds.contains(movedPeerId) {
+                                localIds.removeAll(where: { $0 == movedPeerId })
+                                if let referenceId = referenceId, case let .peer(referencePeerId) = referenceId, let i = localIds.firstIndex(of: referencePeerId) {
+                                    localIds.insert(movedPeerId, at: fromIndex < toIndex ? i + 1 : i)
+                                } else if beforeAll || (referenceId.flatMap { itemIds.contains($0) } ?? false) {
+                                    localIds.insert(movedPeerId, at: 0)
+                                } else {
+                                    localIds.append(movedPeerId)
+                                }
+                                let updatedIds = localIds
+                                vgUpdateLocalPinnedChatIds(engine: engine, { _ in updatedIds })
+                                return .single(true)
+                            }
                         }
                         
                         if let itemId = itemId {

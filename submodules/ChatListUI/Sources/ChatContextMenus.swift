@@ -114,7 +114,11 @@ func chatContextMenuItems(context: AccountContext, peerId: EnginePeer.Id, promoI
             context.engine.peers.getPinnedItemIds(location: location)
         )
         |> mapToSignal { filters, pinnedItemIds -> Signal<[ContextMenuItem], NoError> in
-            let isPinned = pinnedItemIds.contains(.peer(peerId))
+            var isPinned = pinnedItemIds.contains(.peer(peerId))
+            // VGram: a chat pinned on this phone only (past Telegram's limit) shows Unpin too.
+            if !isPinned, case .group(.root) = location, vgPinBeyondLimitEnabled(), vgLocalPinnedChatIdsNow(engine: context.engine).contains(peerId) {
+                isPinned = true
+            }
             
             let renderedPeer = context.engine.data.get(TelegramEngine.EngineData.Item.Peer.RenderedPeer(id: peerId))
             
@@ -460,7 +464,7 @@ func chatContextMenuItems(context: AccountContext, peerId: EnginePeer.Id, promoI
                             }
                             
                             items.append(.action(ContextMenuActionItem(text: isPinned ? strings.ChatList_Context_Unpin : strings.ChatList_Context_Pin, icon: { theme in generateTintedImage(image: UIImage(bundleImageName: isPinned ? "Chat/Context Menu/Unpin" : "Chat/Context Menu/Pin"), color: theme.contextMenu.primaryColor) }, action: { c, f in
-                                let _ = (context.engine.peers.toggleItemPinned(location: location, itemId: .peer(peerId))
+                                let _ = (vgToggleChatListItemPinned(context: context, location: location, itemId: .peer(peerId))
                                          |> deliverOnMainQueue).startStandalone(next: { result in
                                     switch result {
                                     case .done:

@@ -1,4 +1,4 @@
-name: Build VGram IPA
+name: Build VGRAM IPA
 
 # VadoGram: Swiftgram (Telegram iOS 13.2.x) + privacy mods.
 # Every push to the `vadogram` branch builds an IPA and publishes it as a GitHub release
@@ -202,24 +202,24 @@ jobs:
           ls -la build/artifacts/
           SRC=$(ls build/artifacts/*.ipa | head -1)
           test -n "$SRC" || { echo "IPA missing"; exit 1; }
-          cp "$SRC" "build/artifacts/VGram-${APP_VERSION}-${BUILD_NUMBER}.ipa"
-          shasum -a 256 "build/artifacts/VGram-${APP_VERSION}-${BUILD_NUMBER}.ipa" | tee build/artifacts/SHA256SUMS.txt
+          cp "$SRC" "build/artifacts/VGRAM-${APP_VERSION}-${BUILD_NUMBER}.ipa"
+          shasum -a 256 "build/artifacts/VGRAM-${APP_VERSION}-${BUILD_NUMBER}.ipa" | tee build/artifacts/SHA256SUMS.txt
 
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: vgram-${{ env.APP_VERSION }}-${{ env.BUILD_NUMBER }}
           target_commitish: ${{ github.sha }}
-          name: VGram ${{ env.APP_VERSION }} (${{ env.BUILD_NUMBER }})
+          name: VGRAM ${{ env.APP_VERSION }} (${{ env.BUILD_NUMBER }})
           prerelease: true
           # dev builds stay drafts (not public) until the IPA has been checked
           draft: ${{ github.ref_name == 'dev' }}
           body: |
-            VGram ${{ env.APP_VERSION }} (${{ env.BUILD_NUMBER }}).
+            VGRAM ${{ env.APP_VERSION }} (${{ env.BUILD_NUMBER }}).
             Собрано из коммита ${{ github.sha }} (ветка ${{ github.ref_name }}).
             IPA без подписи: подпиши своим сертификатом (ESign, Sideloadly и т. п.).
           files: |
-            /Users/Shared/telegram-ios/build/artifacts/VGram-${{ env.APP_VERSION }}-${{ env.BUILD_NUMBER }}.ipa
+            /Users/Shared/telegram-ios/build/artifacts/VGRAM-${{ env.APP_VERSION }}-${{ env.BUILD_NUMBER }}.ipa
             /Users/Shared/telegram-ios/build/artifacts/SHA256SUMS.txt
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

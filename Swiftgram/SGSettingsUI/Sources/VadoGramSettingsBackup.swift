@@ -47,7 +47,7 @@ func vadoGramExportSettings(context: AccountContext, from controller: ViewContro
     }
     let formatter = DateFormatter()
     formatter.dateFormat = "yyyy-MM-dd"
-    let url = FileManager.default.temporaryDirectory.appendingPathComponent("VGram-settings-\(formatter.string(from: Date())).json")
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent("VGRAM-settings-\(formatter.string(from: Date())).json")
     guard (try? data.write(to: url, options: .atomic)) != nil else {
         return
     }

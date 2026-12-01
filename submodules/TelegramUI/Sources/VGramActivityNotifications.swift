@@ -44,7 +44,7 @@ final class VGActivityNotifier {
         let chat = first["chat"] as? String ?? ""
         let isPrivate = first["isPrivate"] as? Bool ?? false
         let content = UNMutableNotificationContent()
-        content.title = chat.isEmpty ? "VGram" : chat
+        content.title = chat.isEmpty ? "VGRAM" : chat
         content.threadIdentifier = "vg-activity-\(peerId)"
         content.sound = nil
 

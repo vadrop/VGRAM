@@ -18,7 +18,7 @@
 /* Example: Hide "All Chats" */
 "Settings.Folders.AllChatsHidden" = "Скрыть \"%@\"";
 "Settings.Folders.RememberLast" = "Открывать последнюю папку";
-"Settings.Folders.RememberLast.Notice" = "VGram откроет последнюю использованную папку после перезапуска или переключения учетной записи";
+"Settings.Folders.RememberLast.Notice" = "VGRAM откроет последнюю использованную папку после перезапуска или переключения учетной записи";
 
 "Settings.Folders.CompactNames" = "Уменьшенные расстояния";
 "Settings.Folders.AllChatsTitle" = "Название \"Все чаты\"";
@@ -44,7 +44,7 @@
 /* Do not translate */
 "Settings.Translation.Backend.gtranslate" = "GTranslate";
 "Settings.Translation.Backend.system" = "Система";
-"Settings.Translation.Backend.Notice" = "VGram будет использовать %@, если выбранный сервис перевода недоступен.";
+"Settings.Translation.Backend.Notice" = "VGRAM будет использовать %@, если выбранный сервис перевода недоступен.";
 
 "Settings.Transcription.Header" = "ГОЛОС В ТЕКСТ";
 "Settings.Transcription.Backend" = "Сервис";
@@ -52,7 +52,7 @@
 "Settings.Transcription.Backend.default" = "Telegram";
 /* Do not translate */
 "Settings.Transcription.Backend.apple" = "Apple";
-"Settings.Transcription.Backend.Notice" = "VGram будет использовать %@, если выбранный сервис транскрипции недоступен.";
+"Settings.Transcription.Backend.Notice" = "VGRAM будет использовать %@, если выбранный сервис транскрипции недоступен.";
 
 "Stories.Warning.Author" = "Автор";
 "Stories.Warning.ViewStory" = "Просмотреть историю?";
@@ -101,7 +101,7 @@
 "Common.RestartRequired" = "Необходим перезапуск";
 "Common.RestartNow" = "Перезапустить Сейчас";
 "Common.OpenTelegram" = "Открыть Telegram";
-"Common.UseTelegramForPremium" = "Обратите внимание, что для получения Telegram Premium, вы должны использовать официальное приложение Telegram. Как только вы получите Telegram Premium, все его функции станут доступны в VGram.";
+"Common.UseTelegramForPremium" = "Обратите внимание, что для получения Telegram Premium, вы должны использовать официальное приложение Telegram. Как только вы получите Telegram Premium, все его функции станут доступны в VGRAM.";
 "Common.UpdateOS" = "Требуется обновление iOS";
 "Common.KnowWhatYouDo" = "Пожалуйста, меняйте эти настройки только если вы знаете, что они делают.";
 
@@ -117,7 +117,7 @@
 "ContextMenu.SelectFromUser" = "Выбрать от Автора";
 
 "Settings.ContextMenu" = "КОНТЕКСТНОЕ МЕНЮ";
-"Settings.ContextMenu.Notice" = "Выключенные пункты будут доступны в подменю «VGram».";
+"Settings.ContextMenu.Notice" = "Выключенные пункты будут доступны в подменю «VGRAM».";
 
 
 "Settings.ChatSwipeOptions" = "Опции чатов при свайпе";
@@ -168,7 +168,7 @@
 "Settings.secondsInMessages" = "Секунды в Сообщениях";
 
 "Settings.CallConfirmation" = "Подтверждение вызова";
-"Settings.CallConfirmation.Notice" = "VGram запросит подтверждение перед совершением звонка.";
+"Settings.CallConfirmation.Notice" = "VGRAM запросит подтверждение перед совершением звонка.";
 
 /* Confirmation before making a Call */
 "CallConfirmation.Audio.Title" = "Позвонить?";
@@ -193,11 +193,11 @@
 "SessionBackup.LoggedIn" = "Залогинен";
 "SessionBackup.LoggedOut" = "Разлогинен";
 "SessionBackup.DeleteAll.Title" = "Удалить все сессии?";
-"SessionBackup.DeleteAll.Text" = "Все сессии будут удалены из Keychain.\n\nАккаунты не будут разлогинены из VGram.";
+"SessionBackup.DeleteAll.Text" = "Все сессии будут удалены из Keychain.\n\nАккаунты не будут разлогинены из VGRAM.";
 "SessionBackup.DeleteSingle.Title" = "Удалить 1 (одну) сессию?";
-"SessionBackup.DeleteSingle.Text" = "%@ сессия будет удалена из Keychain.\n\nАккаунт не будет разлогинен из VGram.";
+"SessionBackup.DeleteSingle.Text" = "%@ сессия будет удалена из Keychain.\n\nАккаунт не будет разлогинен из VGRAM.";
 "SessionBackup.RemoveFromApp.Title" = "Удалить аккаунт из приложения?";
-"SessionBackup.RemoveFromApp.Text" = "%@ сессия БУДЕТ УДАЛЕНА из VGram! Сессия останется активной, чтобы вы могли восстановить ее позже.";
+"SessionBackup.RemoveFromApp.Text" = "%@ сессия БУДЕТ УДАЛЕНА из VGRAM! Сессия останется активной, чтобы вы могли восстановить ее позже.";
 "SessionBackup.Notice" = "Сессии шифруются и хранятся в Keychain устройства. Сессии никогда не покидают ваше устройство.\n\nВАЖНО: Чтобы восстановить сессии на новом устройстве или после сброса системы, ОБЯЗАТЕЛЬНО включите шифрование резервных копий ОС, иначе Keychain будет утерян при восстановлении.\n\nПРИМЕЧАНИЕ: Сессии всё ещё могут быть разлогинены самим Telegram или с другого устройства.";
 
 "AuthorizationError.Notice" = "Telegram разлогинил текущую сессию.";
@@ -224,11 +224,11 @@
 
 "PayWall.SessionBackup.Title" = "Бэкап Аккаунтов";
 "PayWall.SessionBackup.Notice" = "Вход в аккаунты без кода, даже после переустановки. Безопасное хранение в Keychain на устройстве.";
-"PayWall.SessionBackup.Description" = "Смена устройства или удаление VGram больше не проблема. Восстановите все ваши Сессии, которые активны на серверах Telegram.";
+"PayWall.SessionBackup.Description" = "Смена устройства или удаление VGRAM больше не проблема. Восстановите все ваши Сессии, которые активны на серверах Telegram.";
 
 "PayWall.MessageFilter.Title" = "Фильтр сообщений";
 "PayWall.MessageFilter.Notice" = "Уменьшает видимость навязчивых сообщений со СПАМом или рекламой.";
-"PayWall.MessageFilter.Description" = "Создайте список ключевых слов, которые вы не хотите встречать, и VGram снизит их видимость.";
+"PayWall.MessageFilter.Description" = "Создайте список ключевых слов, которые вы не хотите встречать, и VGRAM снизит их видимость.";
 
 "PayWall.Notifications.Title" = "Отключение @тэгов и ответов";
 "PayWall.Notifications.Notice" = "Скрывает или приглушает неважные уведомления.";
@@ -239,10 +239,10 @@
 "PayWall.InputToolbar.Description" = "Применяйте и очищайте форматирование, переносите абзацы как Pro.";
 
 "PayWall.AppIcons.Title" = "Уникальные иконки приложения";
-"PayWall.AppIcons.Notice" = "Настройка внешнего вида VGram на главном экране.";
+"PayWall.AppIcons.Notice" = "Настройка внешнего вида VGRAM на главном экране.";
 
-"PayWall.About.Title" = "О VGram Pro";
-"PayWall.About.Notice" = "Бесплатная версия VGram предлагает десятки функций и улучшений по сравнению с приложением Telegram. Новые функции и синхронизация VGram с ежемесячными обновлениями Telegram — это огромные усилия, требующие много времени и дорогой техники.\n\nVGram — это приложение с открытым исходным кодом, которое уважает вашу конфиденциальность и не беспокоит вас рекламой. Подписываясь на VGram Pro, вы получаете доступ к эксклюзивным функциям и поддерживаете независимого разработчика.";
+"PayWall.About.Title" = "О VGRAM Pro";
+"PayWall.About.Notice" = "Бесплатная версия VGRAM предлагает десятки функций и улучшений по сравнению с приложением Telegram. Новые функции и синхронизация VGRAM с ежемесячными обновлениями Telegram — это огромные усилия, требующие много времени и дорогой техники.\n\nVGram — это приложение с открытым исходным кодом, которое уважает вашу конфиденциальность и не беспокоит вас рекламой. Подписываясь на VGRAM Pro, вы получаете доступ к эксклюзивным функциям и поддерживаете независимого разработчика.";
 /* DO NOT TRANSLATE */
 "PayWall.About.Signature" = "@vadr0p";
 /* DO NOT TRANSLATE */
@@ -254,10 +254,10 @@
 "PayWall.RestorePurchases" = "Восстановить покупки";
 "PayWall.Terms" = "Условия использования";
 "PayWall.Privacy" = "Политика конфиденциальности";
-"PayWall.TermsURL" = "https://github.com/vadrop/VGram";
-"PayWall.PrivacyURL" = "https://github.com/vadrop/VGram";
-"PayWall.Notice.Markdown" = "Подписываясь на VGram Pro, вы соглашаетесь с [Условиями использования VGram](%1$@) и [Политикой конфиденциальности](%2$@).";
-"PayWall.Notice.Raw" = "Подписываясь на VGram Pro, вы соглашаетесь с Условиями использования и Политикой конфиденциальности VGram.";
+"PayWall.TermsURL" = "https://github.com/vadrop/VGRAM";
+"PayWall.PrivacyURL" = "https://github.com/vadrop/VGRAM";
+"PayWall.Notice.Markdown" = "Подписываясь на VGRAM Pro, вы соглашаетесь с [Условиями использования VGRAM](%1$@) и [Политикой конфиденциальности](%2$@).";
+"PayWall.Notice.Raw" = "Подписываясь на VGRAM Pro, вы соглашаетесь с Условиями использования и Политикой конфиденциальности VGRAM.";
 
 "PayWall.Button.OpenPro" = "Pro функции";
 "PayWall.Button.Purchasing" = "Покупка...";
@@ -313,7 +313,7 @@
 "Ayu.Plugins.Perm.ui.inject" = "добавлять пункты меню";
 "Ayu.Plugins.Perm.network.client" = "выходить в интернет";
 "Ayu.Plugins.Perm.notifications" = "показывать уведомления";
-"VadoGram.Header" = "VGram";
+"VadoGram.Header" = "VGRAM";
 
 "Ayu.AISection" = "Поиск и ИИ";
 "Ayu.Assistant" = "ИИ-ассистент";
@@ -359,7 +359,7 @@
 "Ayu.AICopyImage" = "Скопировать картинку";
 "Ayu.AITokens" = "%@ токенов";
 "Ayu.AISeconds" = "%@ с";
-"Ayu.AIOverloaded" = "API-ключ перегружен. Получите бесплатный ключ Gemini на https://aistudio.google.com/apikey и вставьте его в Настройки → VGram → ИИ-ассистент";
+"Ayu.AIOverloaded" = "API-ключ перегружен. Получите бесплатный ключ Gemini на https://aistudio.google.com/apikey и вставьте его в Настройки → VGRAM → ИИ-ассистент";
 "Ayu.AIModelChanged" = "Модель сменилась на «%@». Не устраивает? Нажмите, чтобы получить бесплатный ключ Gemini";
 "VadoGram.AI.Footer" = "Запросы идут прямо к выбранному провайдеру с твоим ключом. Бесплатные ключи дают Gemini, Groq и OpenRouter.";
 
@@ -373,7 +373,7 @@
 "Ayu.BackgroundMode.Notice" = "Как AyuGram остаётся на связи в фоне. Все аккаунты остаются подключёнными, рендер останавливается, обрабатываются только входящие сообщения. Геолокация работает с минимальной точностью и требует доступа к геопозиции (лучше «Всегда»).";
 "Ayu.NotificationPicture" = "Загрузить фото";
 "VadoGram.Background.Title" = "Фон и уведомления";
-"VadoGram.Background.Notice" = "Установленное вручную приложение не получает пуш-уведомления от Telegram. С включённым режимом VGram остаётся на связи в фоне и сам показывает новые сообщения. Тихое аудио тратит немного заряда, геолокации нужно разрешение «Всегда». По умолчанию выключено.";
+"VadoGram.Background.Notice" = "Установленное вручную приложение не получает пуш-уведомления от Telegram. С включённым режимом VGRAM остаётся на связи в фоне и сам показывает новые сообщения. Тихое аудио тратит немного заряда, геолокации нужно разрешение «Всегда». По умолчанию выключено.";
 
 "VadoGram.HideSecretScreenshots" = "Скрывать скриншоты в секретных чатах";
 "VadoGram.HideSecretScreenshots.Notice" = "Собеседник не узнает, что ты сделал скриншот секретного чата или его исчезающих медиа.";
@@ -389,11 +389,11 @@
 "VadoGram.Security.WarnMiniApps" = "Предупреждать в мини-приложениях";
 "VadoGram.Security.ConfirmLinks" = "Подтверждать ссылки на сайты";
 "VadoGram.Security.Notice" = "Из BananaGram. Аккаунты угоняют через QR-код входа под видом голосования, код входа, введённый в бота или на сайт, и номер, отданный боту. Эти защиты закрывают все три способа. Ссылки на сайты сначала показывают настоящий адрес.";
-"VadoGram.Security.Blocked.Title" = "Заблокировано VGram";
+"VadoGram.Security.Blocked.Title" = "Заблокировано VGRAM";
 "VadoGram.Security.QrBlocked.Title" = "Вход по QR запрещён";
-"VadoGram.Security.QrBlocked.Text" = "Этот QR-код впустил бы другое устройство в твой аккаунт. Так угоняют аккаунты через «голосования» и «проверки». Отключить можно в настройках VGram → VGram.";
+"VadoGram.Security.QrBlocked.Text" = "Этот QR-код впустил бы другое устройство в твой аккаунт. Так угоняют аккаунты через «голосования» и «проверки». Отключить можно в настройках VGRAM → VGRAM.";
 "VadoGram.Security.LoginCode.Text" = "В сообщении код входа, который только что прислал Telegram. Кто его получит, получит аккаунт, поэтому сообщение не отправлено.";
-"VadoGram.Security.Phone.Text" = "Отправка своего номера выключена в VGram. Номер просят, чтобы начать вход в твой аккаунт.";
+"VadoGram.Security.Phone.Text" = "Отправка своего номера выключена в VGRAM. Номер просят, чтобы начать вход в твой аккаунт.";
 "VadoGram.Security.MiniApp.Title" = "Мини-приложение";
 "VadoGram.Security.MiniApp.Text" = "«%@» — стороннее приложение. Никогда не вводи в нём код из Telegram, облачный пароль или номер: так угоняют аккаунты.";
 
@@ -420,13 +420,13 @@
 "VadoGram.Voice.Notice" = "Голосовые меняются прямо во время записи, так что настоящий голос не сохраняется и не отправляется. Из BananaGram.";
 
 "VadoGram.ScreenShield" = "Скрывать при записи экрана";
-"VadoGram.ScreenShield.Notice" = "Пока экран записывается или транслируется, VGram показывает чёрный экран вместо чатов.";
-"VadoGram.ScreenShield.Text" = "VGram скрыт во время записи экрана";
+"VadoGram.ScreenShield.Notice" = "Пока экран записывается или транслируется, VGRAM показывает чёрный экран вместо чатов.";
+"VadoGram.ScreenShield.Text" = "VGRAM скрыт во время записи экрана";
 "VadoGram.Backup.Title" = "Резервная копия настроек";
 "VadoGram.Backup.Export" = "Экспорт настроек";
 "VadoGram.Backup.Import" = "Импорт настроек";
-"VadoGram.Backup.Notice" = "Сохраняет настройки VGram и VGram в файл JSON. Ключи ИИ остаются на телефоне. После импорта перезапусти приложение.";
-"VadoGram.Backup.BadFile" = "Это не файл настроек VGram.";
+"VadoGram.Backup.Notice" = "Сохраняет настройки VGRAM и VGRAM в файл JSON. Ключи ИИ остаются на телефоне. После импорта перезапусти приложение.";
+"VadoGram.Backup.BadFile" = "Это не файл настроек VGRAM.";
 "VadoGram.Backup.Imported" = "Импортировано настроек: %@. Перезапусти приложение, чтобы применились все.";
 
 "VadoGram.ChatLock.Lock" = "Заблокировать чат";
@@ -435,13 +435,13 @@
 "VadoGram.PreviewVoice" = "Проверять голосовые перед отправкой";
 "VadoGram.PreviewVoice.Notice" = "Когда отпускаешь кнопку записи, голосовое или кружок остаётся черновиком. Можно прослушать и нажать «Отправить».";
 "VadoGram.AlwaysOnline" = "Всегда онлайн";
-"VadoGram.AlwaysOnline.Notice" = "Показывает тебя в сети, пока VGram работает в фоне. Работает только с включённым фоновым режимом и не действует, если режим призрака скрывает онлайн. Telegram может счесть это подозрительной активностью, включай на свой риск.";
+"VadoGram.AlwaysOnline.Notice" = "Показывает тебя в сети, пока VGRAM работает в фоне. Работает только с включённым фоновым режимом и не действует, если режим призрака скрывает онлайн. Telegram может счесть это подозрительной активностью, включай на свой риск.";
 "VadoGram.Plugins.CanLeak" = "Этот плагин может читать твои сообщения и отправлять их на сайты из списка выше. Ставь, только если доверяешь автору.";
 "VadoGram.Bark.Title" = "Уведомления через Bark";
 "VadoGram.Bark.Enabled" = "Уведомления через Bark";
-"VadoGram.Bark.Info" = "Telegram не может присылать пуши в приложение, поставленное не из App Store. С этой опцией Telegram отправляет их на сервер уведомлений, а бесплатное приложение Bark показывает их на iPhone, даже когда VGram закрыт.";
+"VadoGram.Bark.Info" = "Telegram не может присылать пуши в приложение, поставленное не из App Store. С этой опцией Telegram отправляет их на сервер уведомлений, а бесплатное приложение Bark показывает их на iPhone, даже когда VGRAM закрыт.";
 "VadoGram.Bark.HowTo" = "Как настроить";
-"VadoGram.Bark.HowToText" = "1. Поставь Bark из App Store, открой его и разреши уведомления.\n2. В Bark скопируй адрес с главного экрана (выглядит как https://api.day.app/КЛЮЧ/…).\n3. Здесь нажми «Ключ Bark» и вставь: VGram сам найдёт ключ.\n4. Нажми «Сервер» и вставь адрес сервера уведомлений VGram.\n5. Включи «Уведомления через Bark» и нажми «Проверить уведомление».";
+"VadoGram.Bark.HowToText" = "1. Поставь Bark из App Store, открой его и разреши уведомления.\n2. В Bark скопируй адрес с главного экрана (выглядит как https://api.day.app/КЛЮЧ/…).\n3. Здесь нажми «Ключ Bark» и вставь: VGRAM сам найдёт ключ.\n4. Нажми «Сервер» и вставь адрес сервера уведомлений VGRAM.\n5. Включи «Уведомления через Bark» и нажми «Проверить уведомление».";
 "VadoGram.Bark.Server" = "Сервер";
 "VadoGram.Bark.Key" = "Ключ Bark";
 "VadoGram.Bark.NotSet" = "Не задан";
@@ -459,7 +459,7 @@
 "VadoGram.ViPN.Connect" = "Подключить ViPN";
 "VadoGram.ViPN.Trial" = "Попробовать ViPN бесплатно";
 "VadoGram.ViPN.Channel" = "Канал ViPN";
-"VadoGram.ViPN.Notice" = "ViPN — VPN от разработчика VGram. Кнопки открывают его бота и канал в Telegram.";
+"VadoGram.ViPN.Notice" = "ViPN — VPN от разработчика VGRAM. Кнопки открывают его бота и канал в Telegram.";
 "Telescope.PaidMediaConflict" = "Кружки нельзя продавать как платный контент. Выключи «Отправить кружком» или убери цену и попробуй снова.";
 "Settings.ChatList.Lines" = "Строк в списке чатов";
 "Settings.ChatList.Lines.1" = "1 строка";
@@ -539,7 +539,7 @@
 "DeletedLog.Media.poll" = "Опрос";
 "DeletedLog.Media.location" = "Геопозиция";
 "DeletedLog.Media.contact" = "Контакт";
-"VadoGram.About.Notice" = "Здесь все функции VGram, разложенные по разделам. Всё, что может навредить аккаунту, по умолчанию выключено.";
+"VadoGram.About.Notice" = "Здесь все функции VGRAM, разложенные по разделам. Всё, что может навредить аккаунту, по умолчанию выключено.";
 "VadoGram.Group.Ghost" = "Призрак и приватность";
 "VadoGram.Group.Deleted" = "Удалённые и изменённые";
 "VadoGram.Group.Restrictions" = "Обход ограничений";
@@ -559,12 +559,12 @@
 "VadoGram.Security.BlockPhone.Notice" = "Боты и чаты не получат твой номер телефона одним нажатием.";
 "VadoGram.Security.WarnMiniApps.Notice" = "Перед открытием мини-приложения напоминает никогда не вводить там коды Telegram и пароль.";
 "VadoGram.Security.ConfirmLinks.Notice" = "Спрашивает перед открытием ссылки на сайт из сообщения.";
-"VadoGram.Background.Short" = "VGram работает в фоне и показывает уведомления без Bark. Тратит больше заряда.";
-"VadoGram.Bark.Short" = "Уведомления через бесплатное приложение Bark, даже когда VGram закрыт.";
+"VadoGram.Background.Short" = "VGRAM работает в фоне и показывает уведомления без Bark. Тратит больше заряда.";
+"VadoGram.Bark.Short" = "Уведомления через бесплатное приложение Bark, даже когда VGRAM закрыт.";
 "VadoGram.Hub.Settings" = "Настройки";
 "VadoGram.Hub.Links" = "Ссылки";
 "VadoGram.Group.Interface" = "Интерфейс";
-"VadoGram.Hub.Channel" = "Канал VGram";
+"VadoGram.Hub.Channel" = "Канал VGRAM";
 "VadoGram.Hub.Chat" = "Идеи и ошибки";
 
 /* MARK: VGram */
@@ -675,7 +675,7 @@
 "VGram.EditLocally" = "Изменить локально";
 "VGram.EditLocally.Prompt" = "Новый текст. Видишь только ты на этом устройстве.";
 "VGram.SquareAvatars" = "Квадратные аватарки";
-"VGram.SquareAvatars.Notice" = "Скруглённые квадраты вместо кругов. Применится после перезапуска VGram.";
+"VGram.SquareAvatars.Notice" = "Скруглённые квадраты вместо кругов. Применится после перезапуска VGRAM.";
 "VGram.MediaInfoMenu" = "Сведения о медиа в меню";
 "VGram.MediaInfo" = "Сведения о медиа";
 "VGram.MediaInfo.Copy" = "Скопировать";
@@ -742,7 +742,7 @@
 "VGram.P.Appearance" = "Оформление";
 "VGram.P.AI" = "ИИ и плагины";
 "VGram.P.Backup" = "Резервная копия";
-"VGram.Hub.Footer" = "Все функции VGram собраны здесь.";
+"VGram.Hub.Footer" = "Все функции VGRAM собраны здесь.";
 "VGram.NoLinkPreviews" = "Отправлять без превью ссылок";
 "VGram.HideVerification" = "Скрыть верификацию";
 "VGram.PlainReplies" = "Ответы без цвета имени";
@@ -764,7 +764,7 @@
 "VGram.GlassBubbles" = "Стеклянные пузыри";
 "VGram.GlassBubbles.Notice" = "Нужен iOS 26. Применится, когда снова откроешь чат.";
 "VGram.Vless.Add" = "Добавить VLESS";
-"VGram.Vless.Add.Notice" = "Вставь ссылку vless://. VGram запустит встроенный Xray и пустит Telegram через него. Звонки идут напрямую.";
+"VGram.Vless.Add.Notice" = "Вставь ссылку vless://. VGRAM запустит встроенный Xray и пустит Telegram через него. Звонки идут напрямую.";
 "VGram.Vless.Prompt" = "Ссылка vless://";
 "VGram.Vless.Invalid" = "Эту ссылку VLESS не получилось разобрать. Поддерживаются tcp, ws, grpc, httpupgrade и xhttp с tls или reality.";
 "VGram.Vless.Added" = "VLESS добавлен и включён. Он появится в списке прокси, там же его можно выключить.";
@@ -789,10 +789,10 @@
 "VGram.Seconds" = "с";
 "VGram.AvatarGlowColor" = "Цвет свечения";
 "VGram.IslandLabel" = "Название под Dynamic Island";
-"VGram.IslandLabel.Notice" = "Маленькая надпись под Dynamic Island. По умолчанию «VGram» белым, текст и цвет можно сменить ниже.";
+"VGram.IslandLabel.Notice" = "Маленькая надпись под Dynamic Island. По умолчанию «VGRAM» белым, текст и цвет можно сменить ниже.";
 "VGram.IslandLabel.Text" = "Надпись";
 "VGram.IslandLabel.Color" = "Цвет надписи";
-"VGram.IslandLabel.Prompt" = "Своя надпись под Dynamic Island (до 24 символов). Пусто — вернуть «VGram».";
+"VGram.IslandLabel.Prompt" = "Своя надпись под Dynamic Island (до 24 символов). Пусто — вернуть «VGRAM».";
 "VGram.BubbleGradient" = "Градиент на пузырях";
 "VGram.BubbleGradient.Notice" = "Мягкий градиент выбранного цвета поверх пузырей сообщений.";
 "VGram.BubbleGlow" = "Свечение пузырей";
@@ -820,7 +820,7 @@
 "VGram.AlwaysSilentSend" = "Всегда отправлять без звука";
 "VGram.AlwaysSilentSend.Notice" = "Все сообщения уходят без звука уведомления у получателя.";
 "VGram.UpdateCheck" = "Сообщать о новой версии";
-"VGram.UpdateCheck.Notice" = "Раз в несколько часов VGram смотрит последний релиз на GitHub (без данных о тебе). Если есть новее, сверху списка чатов появится плашка.";
+"VGram.UpdateCheck.Notice" = "Раз в несколько часов VGRAM смотрит последний релиз на GitHub (без данных о тебе). Если есть новее, сверху списка чатов появится плашка.";
 "VGram.ParticlesChatList" = "В списке чатов";
 "VGram.ParticlesChats" = "В чатах";
 "VGram.Particles.Kind" = "Эффект";
@@ -858,7 +858,7 @@
 "VGram.Bookmark.Remove" = "Убрать из закладок";
 "VGram.Bookmarks" = "Закладки";
 "VGram.BookmarksMenu" = "«В закладки» в меню сообщения";
-"VGram.BookmarksMenu.Notice" = "Сохраняет сообщение в локальные закладки. Список открывается кнопкой «Закладки» ниже и в меню VGram.";
+"VGram.BookmarksMenu.Notice" = "Сохраняет сообщение в локальные закладки. Список открывается кнопкой «Закладки» ниже и в меню VGRAM.";
 "VGram.Hub.Sub.bookmarks" = "Сообщения, которые ты сохранил из меню";
 "VGram.Hub.Sub.activity" = "Что удалили и изменили собеседники";
 "VGram.Activity" = "Удалённые и изменённые";
@@ -888,10 +888,12 @@
 "VGram.AvatarAccentPlaceholder" = "Аватарки без фото в цвет акцента";
 "VGram.SendReadReceipt" = "Отправить прочтение";
 "VGram.GhostHideListened" = "Не отмечать голосовые и кружки прослушанными";
-"VGram.ApplyThemes" = "Включить тему VGram";
-"VGram.ApplyThemes.Done" = "Тема VGram включена: светлая днём, тёмная в тёмном режиме";
+"VGram.ApplyThemes" = "Включить тему VGRAM";
+"VGram.ApplyThemes.Done" = "Тема VGRAM включена: светлая днём, тёмная в тёмном режиме";
 "VGram.KeepExpiredMedia" = "Сохранять истёкшие фото и видео";
 "VGram.KeepExpiredMedia.Notice" = "Фото и видео с таймером или на один просмотр не пропадают, когда истекают, и попадают в корзину «Удалённые и изменённые».";
 "VGram.KeepOwnDeleted" = "Сохранять то, что удалил я";
 "VGram.KeepExpiredStories" = "Сохранять истёкшие истории";
 "DeletedLog.Media.story" = "История";
+"VGram.ShakeToOpenMenu" = "Открывать меню VGRAM встряской";
+"VGram.PinBeyondLimit" = "Закреп без лимита";

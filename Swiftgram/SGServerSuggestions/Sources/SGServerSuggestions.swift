@@ -81,7 +81,7 @@ private func vgMakeUpdateSuggestion(build: Int, url: String) -> [String: Any]? {
     return [
         "id": vgUpdateSuggestionIdPrefix + "\(build)",
         "type": "SG_URL",
-        "title": isRussian ? "Доступна новая версия VGram" : "A new version of VGram is available",
+        "title": isRussian ? "Доступна новая версия VGRAM" : "A new version of VGRAM is available",
         "text": isRussian ? "Сборка \(build). Нажми, чтобы открыть релиз." : "Build \(build). Tap to open the release.",
         "url": url,
         "need_auth": false,

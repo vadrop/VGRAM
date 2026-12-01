@@ -15,6 +15,8 @@ import PeerNameColorItem
 import WalletContext
 
 enum SettingsSection: Int, CaseIterable {
+    // MARK: VGram — the VGram row comes first in Settings
+    case swiftgram
     case edit
     case phone
     case accounts
@@ -22,7 +24,6 @@ enum SettingsSection: Int, CaseIterable {
     case wallet
     case proxy
     // MARK: Swiftgram
-    case swiftgram
     case swiftgramPro
     //
     case apps

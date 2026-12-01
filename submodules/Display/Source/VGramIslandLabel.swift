@@ -11,8 +11,9 @@ func vgIslandLabelEnabled() -> Bool {
 
 func vgIslandLabelImage() -> UIImage? {
     var text = (UserDefaults.standard.string(forKey: "vadogram.islandLabelText") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-    if text.isEmpty {
-        text = "VGram"
+    // A label saved as the old default "VGram" shows the name as it is written now.
+    if text.isEmpty || text == "VGram" {
+        text = "VGRAM"
     }
     if text.count > 24 {
         text = String(text.prefix(24))

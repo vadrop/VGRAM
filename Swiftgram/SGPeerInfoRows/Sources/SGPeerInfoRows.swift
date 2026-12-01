@@ -169,7 +169,7 @@ func sgPeerInfoSettingsItems(context: AccountContext, paymentsEnabled: Bool, pre
 
     var items: [PeerInfoScreenItem] = []
     // MARK: VGram — no "Swiftgram Pro" row: it's Swiftgram's paid service on its own servers, not part of VGram
-    items.append(PeerInfoScreenDisclosureItem(id: 1, label: swiftgramLabel, text: "VGram", icon: PresentationResourcesSettings.swiftgram, action: {
+    items.append(PeerInfoScreenDisclosureItem(id: 1, label: swiftgramLabel, text: "VGRAM", icon: PresentationResourcesSettings.swiftgram, action: {
         interaction.openSettings(.swiftgram)
     }))
     return items

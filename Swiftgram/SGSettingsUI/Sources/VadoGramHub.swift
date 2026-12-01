@@ -10,7 +10,7 @@ import SGStrings
 
 func vadoGramHubController(context: AccountContext) -> ViewController {
     return vadoGramListController(context: context, title: { _ in
-        return "VGram"
+        return "VGRAM"
     }, sections: { locale in
         // MARK: VGram — laid out like AorusGram's menu: the wordmark on top, a search button at the top right,
         // a few large groups, each row with a bold title, a grey line saying what is inside, and a plain white icon.

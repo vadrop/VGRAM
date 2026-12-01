@@ -526,6 +526,16 @@ public enum VadoGramSettings {
         set { set("vadogram.keepExpiredStories", newValue) }
     }
 
+    public static var shakeToOpenMenu: Bool {
+        get { return bool("vadogram.shakeToOpenMenu", false) }
+        set { set("vadogram.shakeToOpenMenu", newValue) }
+    }
+
+    public static var pinBeyondLimit: Bool {
+        get { return bool("vadogram.pinBeyondLimit", true) }
+        set { set("vadogram.pinBeyondLimit", newValue) }
+    }
+
     public static var viewOnceActions: Bool {
         get { return bool("vadogram.viewOnceActions", false) }
         set { set("vadogram.viewOnceActions", newValue) }
