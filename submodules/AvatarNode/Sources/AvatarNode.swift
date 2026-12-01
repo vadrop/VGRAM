@@ -263,7 +263,27 @@ public func calculateAvatarColors(context: AccountContext?, explicitColorIndex: 
         }
     }
     
+    if let theme {
+        vgNoteAccentColor(theme.list.itemAccentColor)
+    }
+    if icon == .none, colorIndex != -1, let accentColors = vgAccentPlaceholderColors() {
+        return accentColors
+    }
     return colors
+}
+
+// MARK: VGram — avatars without a photo use the theme's accent colour for everyone (Appearance switch)
+private var vgLastAccentColor: UIColor?
+
+func vgNoteAccentColor(_ color: UIColor) {
+    vgLastAccentColor = color
+}
+
+public func vgAccentPlaceholderColors() -> [UIColor]? {
+    guard (UserDefaults.standard.object(forKey: "vadogram.avatarAccentPlaceholder") as? Bool) ?? true, let accent = vgLastAccentColor else {
+        return nil
+    }
+    return [accent.mixedWith(.white, alpha: 0.28), accent]
 }
 
 public enum AvatarNodeExplicitIcon {
@@ -1335,6 +1355,16 @@ public final class AvatarNode: ASDisplayNode {
     private var vgGlowObserver: NSObjectProtocol?
     private var vgGlowLayer: CAShapeLayer?
     private var vgGlowMask: CAGradientLayer?
+    private var vgRoundGlowLayer: CAGradientLayer?
+    /// The free space around the avatar inside its row (in the avatar's own points). When set, the glow is a soft
+    /// round halo that fades out within that space, so a row never cuts it (no square look, no seam at pinned chats).
+    public var glowRowMargin: CGFloat? {
+        didSet {
+            if self.glowRowMargin != oldValue {
+                self.vgUpdateGlow()
+            }
+        }
+    }
     /// The row's edges in the avatar's coordinates. The glow fades out before them, so a row with another
     /// background (a pinned chat) shows no hard cut through the glow.
     public var glowVerticalBounds: ClosedRange<CGFloat>? {
@@ -1358,8 +1388,37 @@ public final class AvatarNode: ASDisplayNode {
         let enabled = UserDefaults.standard.bool(forKey: "vadogram.avatarGlow") && !self.bounds.isEmpty
         guard enabled else {
             self.vgGlowLayer?.isHidden = true
+            self.vgRoundGlowLayer?.isHidden = true
             return
         }
+        // MARK: VGram — round halo kept inside the row
+        if let margin = self.glowRowMargin, margin >= 2.0 {
+            self.vgGlowLayer?.isHidden = true
+            let halo: CAGradientLayer
+            if let current = self.vgRoundGlowLayer {
+                halo = current
+            } else {
+                halo = CAGradientLayer()
+                halo.type = .radial
+                halo.startPoint = CGPoint(x: 0.5, y: 0.5)
+                halo.endPoint = CGPoint(x: 1.0, y: 1.0)
+                self.vgRoundGlowLayer = halo
+                self.layer.insertSublayer(halo, at: 0)
+            }
+            let spread = min(margin, 16.0)
+            let radius = self.bounds.width * 0.5
+            let inner = radius / (radius + spread)
+            let color = self.contentNode.vgGlowColor
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            halo.isHidden = false
+            halo.frame = self.bounds.insetBy(dx: -spread, dy: -spread)
+            halo.colors = [color.withAlphaComponent(0.9).cgColor, color.withAlphaComponent(0.9).cgColor, color.withAlphaComponent(0.4).cgColor, color.withAlphaComponent(0.12).cgColor, color.withAlphaComponent(0.0).cgColor]
+            halo.locations = [0.0, NSNumber(value: Double(inner * 0.98)), NSNumber(value: Double(inner + (1.0 - inner) * 0.35)), NSNumber(value: Double(inner + (1.0 - inner) * 0.7)), 1.0]
+            CATransaction.commit()
+            return
+        }
+        self.vgRoundGlowLayer?.isHidden = true
         let glow: CAShapeLayer
         if let current = self.vgGlowLayer {
             glow = current

@@ -1507,6 +1507,7 @@ public protocol SharedAccountContext: AnyObject {
     func makeSGPayWallController(context: AccountContext) -> ViewController?
     func makeSGUpdateIOSController() -> ViewController
     func makeVGActivityLogController(context: AccountContext) -> ViewController // MARK: VGram — deleted and edited
+    func makeVGAssistantController(context: AccountContext) -> ViewController // MARK: VGram — AI assistant
 
     var currentInAppNotificationSettings: Atomic<InAppNotificationSettings> { get }
     var currentMediaInputSettings: Atomic<MediaInputSettings> { get }

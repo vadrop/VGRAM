@@ -504,9 +504,10 @@ final class AyuGramBackgroundNotifier {
         self.accountIds = ids
     }
 
-    // MARK: VGram — while the app runs in the background, download incoming photos, videos, round videos and voice
-    // messages (up to 50 MB) right away, so a message deleted later still has its media when "keep deleted" is on.
-    private static let vgPrefetchLimit: Int64 = 50 * 1024 * 1024
+    // MARK: VGram — download incoming media right away, whole and of any size (photos, videos, round videos, voice,
+    // music, files, GIFs, stickers), so a message deleted later still has it when "keep deleted" is on. The user
+    // clears space himself (Storage or the deleted messages journal). Each download runs until it finishes.
+    private static var vgPrefetchDisposables: [String: Disposable] = [:]
 
     static func vgPrefetchMedia(account: Account, messages: [EngineMessage]) {
         guard SGSimpleSettings.shared.keepDeletedMessages, UIApplication.shared.applicationState != .active || VadoGramSettings.prefetchAllMedia else {
@@ -520,17 +521,38 @@ final class AyuGramBackgroundNotifier {
                 if let image = media as? TelegramMediaImage, let representation = largestImageRepresentation(image.representations) {
                     reference = AnyMediaReference.message(message: MessageReference(message._asMessage()), media: image).resourceReference(representation.resource)
                     contentType = .image
-                } else if let file = media as? TelegramMediaFile, file.isVideo || file.isInstantVideo || file.isVoice, (file.size ?? 0) <= AyuGramBackgroundNotifier.vgPrefetchLimit {
+                } else if let file = media as? TelegramMediaFile {
                     reference = AnyMediaReference.message(message: MessageReference(message._asMessage()), media: file).resourceReference(file.resource)
-                    contentType = file.isVoice || file.isInstantVideo ? .audioVideoMessage : .video
+                    if file.isVoice || file.isInstantVideo {
+                        contentType = .audioVideoMessage
+                    } else if file.isVideo {
+                        contentType = .video
+                    } else if file.isMusic {
+                        contentType = .audio
+                    } else if file.isSticker || file.isAnimatedSticker {
+                        contentType = .sticker
+                    } else {
+                        contentType = .file
+                    }
                 }
                 guard let reference else {
                     continue
                 }
-                let disposable = engine.resources.fetch(reference: reference, userLocation: .peer(message.id.peerId), userContentType: contentType).start()
-                Queue.mainQueue().after(180.0, {
-                    disposable.dispose()
+                let key = "\(account.id.int64):\(reference.resource.id.stringRepresentation)"
+                if AyuGramBackgroundNotifier.vgPrefetchDisposables[key] != nil {
+                    continue
+                }
+                let finish = {
+                    Queue.mainQueue().async {
+                        AyuGramBackgroundNotifier.vgPrefetchDisposables.removeValue(forKey: key)?.dispose()
+                    }
+                }
+                let disposable = engine.resources.fetch(reference: reference, userLocation: .peer(message.id.peerId), userContentType: contentType, continueInBackground: true).start(error: { _ in
+                    finish()
+                }, completed: {
+                    finish()
                 })
+                AyuGramBackgroundNotifier.vgPrefetchDisposables[key] = disposable
             }
         }
     }

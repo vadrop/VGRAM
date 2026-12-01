@@ -49,6 +49,7 @@ final class CameraNeo: NSObject, CameraProtocol {
     private let audioOutputIdentity = Atomic<ObjectIdentifier?>(value: nil)
 
     private var singleFramesEnabled = true
+    private var vgAwaitingSwitchFrame = false // MARK: VGram — the switch ends with the new camera's first frame
     private var singleMediaPosition: Camera.Position
     private var recordingOrientation: AVCaptureVideoOrientation = .portrait
 
@@ -259,7 +260,9 @@ final class CameraNeo: NSObject, CameraProtocol {
             } else {
                 self.switchSingleCamera(to: position, generation: switchGeneration)
             }
-            self.sessionQueue.asyncAfter(deadline: .now() + 0.2) { [weak self] in
+            // MARK: VGram — one camera: the switch is over when the new camera's first frame arrives (see the sample
+            // handler); this is only a fallback
+            self.sessionQueue.asyncAfter(deadline: .now() + (self.useMultiCam ? 0.2 : 1.5)) { [weak self] in
                 self?.modeChangePromise.set(.none)
             }
         }
@@ -927,7 +930,9 @@ final class CameraNeo: NSObject, CameraProtocol {
             guard let connection = output?.connection(with: .video), let device else {
                 continue
             }
-            let supportsStandard = connection.isVideoStabilizationSupported && device.activeFormat.isVideoStabilizationModeSupported(.standard)
+            // MARK: VGram — at 60 FPS the front camera skips stabilization, which crops the picture and makes it look zoomed in
+            let vgSkipStabilization = device.position == .front && self.configuration.isRoundVideo && self.configuration.roundVideoProfile.frameRate > 30.0
+            let supportsStandard = !vgSkipStabilization && connection.isVideoStabilizationSupported && device.activeFormat.isVideoStabilizationModeSupported(.standard)
             connection.preferredVideoStabilizationMode = supportsStandard ? .standard : .off
             self.stabilizationObservers.append(connection.observe(\.activeVideoStabilizationMode, options: [.new]) { [weak self, weak connection] _, _ in
                 self?.sessionQueue.async { [weak self, weak connection] in
@@ -995,6 +1000,7 @@ final class CameraNeo: NSObject, CameraProtocol {
             self?.recorder?.noteSingleCameraSwitchCommitted(generation: generation)
             self?.singleMediaPosition = position
             self?.singleFramesEnabled = true
+            self?.vgAwaitingSwitchFrame = true
         }
         self.updateActiveDeviceState()
         // The new input gives the preview a new connection, which starts in portrait (not the body's orientation on
@@ -1144,6 +1150,10 @@ extension CameraNeo: AVCaptureVideoDataOutputSampleBufferDelegate, AVCaptureAudi
 
         if !self.useMultiCam, !self.singleFramesEnabled {
             return
+        }
+        if !self.useMultiCam, self.vgAwaitingSwitchFrame {
+            self.vgAwaitingSwitchFrame = false
+            self.modeChangePromise.set(.none)
         }
 
         self.recorder?.appendVideoSampleBuffer(

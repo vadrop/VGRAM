@@ -5,6 +5,8 @@ import Display
 import SwiftSignalKit
 import SGSimpleSettings
 import TelegramCore
+import TelegramPresentationData
+import SGStrings
 
 private func ayuGhostPath() -> UIBezierPath {
     let path = UIBezierPath()
@@ -125,5 +127,104 @@ func vgActivityButtonIcon(hasNew: Bool) -> UIImage {
         }
     }.withRenderingMode(.alwaysTemplate)
     vgActivityIconCache[hasNew] = image
+    return image
+}
+
+// MARK: VGram — holding the ghost button opens the ghost settings right here, no trip to Settings
+private func vgGhostChanged() {
+    SGSimpleSettings.shared.synchronizeShared()
+    NotificationCenter.default.post(name: AyuGramSettings.didChange, object: nil)
+}
+
+func vgPresentGhostQuickSettings(presentationData: PresentationData, present: @escaping (ViewController) -> Void) {
+    let lang = presentationData.strings.baseLanguageCode
+    let settings = SGSimpleSettings.shared
+    let actionSheet = ActionSheetController(presentationData: presentationData)
+    let delayTitle = i18n("VGram.GhostSendDelay.Seconds", lang) + ": \(VadoGramSettings.ghostSendDelaySeconds) " + i18n("VGram.Seconds", lang)
+    actionSheet.setItemGroups([
+        ActionSheetItemGroup(items: [
+            ActionSheetTextItem(title: i18n("VGram.GhostQuick.Title", lang)),
+            ActionSheetSwitchItem(title: i18n("Settings.Mod.Ghost.ReadReceipts", lang), isOn: settings.ghostReadReceipts, action: { value in
+                SGSimpleSettings.shared.ghostReadReceipts = value
+                vgGhostChanged()
+            }),
+            ActionSheetSwitchItem(title: i18n("Settings.Mod.Ghost.OnlineStatus", lang), isOn: settings.ghostOnlineStatus, action: { value in
+                SGSimpleSettings.shared.ghostOnlineStatus = value
+                vgGhostChanged()
+            }),
+            ActionSheetSwitchItem(title: i18n("Settings.Mod.Ghost.Typing", lang), isOn: settings.ghostTyping, action: { value in
+                SGSimpleSettings.shared.ghostTyping = value
+                vgGhostChanged()
+            }),
+            ActionSheetSwitchItem(title: i18n("VGram.GhostHideRecording", lang), isOn: VadoGramSettings.ghostHideRecording, action: { value in
+                VadoGramSettings.ghostHideRecording = value
+                vgGhostChanged()
+            }),
+            ActionSheetSwitchItem(title: i18n("VGram.GhostHideUploading", lang), isOn: VadoGramSettings.ghostHideUploading, action: { value in
+                VadoGramSettings.ghostHideUploading = value
+                vgGhostChanged()
+            }),
+            ActionSheetSwitchItem(title: presentationData.strings.Story_StealthMode_Title, isOn: settings.storyStealthMode, action: { value in
+                SGSimpleSettings.shared.storyStealthMode = value
+                vgGhostChanged()
+            })
+        ]),
+        ActionSheetItemGroup(items: [
+            ActionSheetSwitchItem(title: i18n("VGram.OfflineAfterSending", lang), isOn: VadoGramSettings.offlineAfterSending, action: { value in
+                VadoGramSettings.offlineAfterSending = value
+                vgGhostChanged()
+            }),
+            ActionSheetSwitchItem(title: i18n("VGram.GhostQuick.Scheduled", lang), isOn: VadoGramSettings.ghostSendDelay, action: { value in
+                VadoGramSettings.ghostSendDelay = value
+                vgGhostChanged()
+            }),
+            ActionSheetButtonItem(title: delayTitle, action: { [weak actionSheet] in
+                actionSheet?.dismissAnimated()
+                let delaySheet = ActionSheetController(presentationData: presentationData)
+                var items: [ActionSheetItem] = [ActionSheetTextItem(title: i18n("VGram.GhostSendDelay.Seconds", lang))]
+                for value in [5, 8, 10, 12, 15] {
+                    let mark = VadoGramSettings.ghostSendDelaySeconds == value ? " ✓" : ""
+                    items.append(ActionSheetButtonItem(title: "\(value) " + i18n("VGram.Seconds", lang) + mark, action: { [weak delaySheet] in
+                        delaySheet?.dismissAnimated()
+                        VadoGramSettings.ghostSendDelaySeconds = value
+                        vgGhostChanged()
+                    }))
+                }
+                delaySheet.setItemGroups([
+                    ActionSheetItemGroup(items: items),
+                    ActionSheetItemGroup(items: [ActionSheetButtonItem(title: presentationData.strings.Common_Cancel, action: { [weak delaySheet] in
+                        delaySheet?.dismissAnimated()
+                    })])
+                ])
+                present(delaySheet)
+            }),
+            ActionSheetSwitchItem(title: i18n("VGram.GhostSilentSend", lang), isOn: VadoGramSettings.ghostSilentSend, action: { value in
+                VadoGramSettings.ghostSilentSend = value
+                vgGhostChanged()
+            }),
+            ActionSheetSwitchItem(title: i18n("VGram.ReadOnSend", lang), isOn: VadoGramSettings.readOnSend, action: { value in
+                VadoGramSettings.readOnSend = value
+                vgGhostChanged()
+            })
+        ]),
+        ActionSheetItemGroup(items: [
+            ActionSheetButtonItem(title: presentationData.strings.Common_Done, font: .bold, action: { [weak actionSheet] in
+                actionSheet?.dismissAnimated()
+            })
+        ])
+    ])
+    present(actionSheet)
+}
+
+// MARK: VGram — the assistant button: SF "sparkles"
+private var vgAssistantIconCache: UIImage?
+
+func vgAssistantButtonIcon() -> UIImage {
+    if let image = vgAssistantIconCache {
+        return image
+    }
+    let configuration = UIImage.SymbolConfiguration(pointSize: 19.0, weight: .regular)
+    let image = (UIImage(systemName: "sparkles", withConfiguration: configuration) ?? UIImage()).withRenderingMode(.alwaysTemplate)
+    vgAssistantIconCache = image
     return image
 }

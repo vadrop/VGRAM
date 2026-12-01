@@ -1008,6 +1008,33 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                 let _ = enqueueMessages(account: context.account, peerId: message.id.peerId, messages: [.forward(source: message.id, threadId: chatPresentationInterfaceState.chatLocation.threadId, grouping: .auto, attributes: [ForwardOptionsMessageAttribute(hideNames: true, hideCaptions: false)], correlationId: nil)]).startStandalone()
             })))
         }
+        // MARK: VGram — bookmarks (from AyuGram by mapix)
+        if messages.count == 1, VadoGramSettings.bookmarks, message.id.namespace == Namespaces.Message.Cloud {
+            let lang = chatPresentationInterfaceState.strings.baseLanguageCode
+            let isBookmarked = vgIsBookmarked(message.id)
+            let bookmarkText = message.text
+            actions.append(.action(ContextMenuActionItem(text: i18n(isBookmarked ? "VGram.Bookmark.Remove" : "VGram.Bookmark.Add", lang), icon: { theme in
+                generateTintedImage(image: UIImage(systemName: isBookmarked ? "bookmark.slash" : "bookmark"), color: theme.actionSheet.primaryTextColor)
+            }, action: { _, f in
+                f(.default)
+                vgToggleBookmark(messageId: message.id, text: bookmarkText)
+            })))
+        }
+        // MARK: VGram — message screenshot (from mad): one message, as it looks, to the share sheet
+        if messages.count == 1, VadoGramSettings.messageShot, let messageNode {
+            let lang = chatPresentationInterfaceState.strings.baseLanguageCode
+            let background = chatPresentationInterfaceState.theme.chatList.backgroundColor
+            actions.append(.action(ContextMenuActionItem(text: i18n("VGram.MessageShot", lang), icon: { theme in
+                generateTintedImage(image: UIImage(systemName: "camera.viewfinder"), color: theme.actionSheet.primaryTextColor)
+            }, action: { [weak messageNode] _, f in
+                f(.default)
+                Queue.mainQueue().after(0.45) {
+                    if let messageNode {
+                        vgShareMessageShot(view: messageNode.view, background: background)
+                    }
+                }
+            })))
+        }
         // MARK: VGram — change a message's text on this device only (idea from AorusGram)
         if messages.count == 1, VadoGramSettings.localEditMenu, message.id.namespace == Namespaces.Message.Cloud, !message.media.contains(where: { $0 is TelegramMediaAction }) {
             actions.append(.action(ContextMenuActionItem(text: i18n("VGram.EditLocally", chatPresentationInterfaceState.strings.baseLanguageCode), icon: { theme in

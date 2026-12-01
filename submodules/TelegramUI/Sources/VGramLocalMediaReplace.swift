@@ -39,7 +39,7 @@ private final class VGLocalMediaPickerDelegate: NSObject, UIImagePickerControlle
 
 private var vgLocalMediaPickerDelegate: VGLocalMediaPickerDelegate?
 
-private func vgTopViewController() -> UIViewController? {
+func vgTopViewController() -> UIViewController? {
     let windows = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).flatMap({ $0.windows })
     var top = (windows.first(where: { $0.isKeyWindow }) ?? windows.first)?.rootViewController
     while let presented = top?.presentedViewController {

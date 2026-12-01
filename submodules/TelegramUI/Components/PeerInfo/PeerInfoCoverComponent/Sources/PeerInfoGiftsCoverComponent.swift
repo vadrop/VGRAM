@@ -416,14 +416,36 @@ public final class PeerInfoGiftsCoverComponent: Component {
                 let effectiveAngle = toAngle * itemScaleFraction
                 
                 let absolutePosition = getAbsolutePosition(position: effectivePosition, centerPoint: component.avatarCenter)
-                                
-                iconTransition.setBounds(layer: iconLayer, bounds: CGRect(origin: .zero, size: iconSize))
-                iconTransition.setPosition(layer: iconLayer, position: absolutePosition)
-                iconLayer.updateRotation(effectiveAngle, transition: iconTransition)
-                iconTransition.setScale(layer: iconLayer, scale: iconPosition.scale * (1.0 - itemScaleFraction))
                 
-                if !self.scheduledAnimateIn {
-                    iconTransition.setAlpha(layer: iconLayer, alpha: 1.0 - itemScaleFraction)
+                iconTransition.setBounds(layer: iconLayer, bounds: CGRect(origin: .zero, size: iconSize))
+                if vgGiftOrbitsEnabled() {
+                    // MARK: VGram — gifts in glass spheres orbiting the avatar like planets (three rings, outer ones slower)
+                    let giftCount = min(12, self.gifts.count)
+                    let ring = index % 3
+                    let ringCount = (giftCount - ring + 2) / 3
+                    let slot = index / 3
+                    let collapse = patternScaleValueAt(fraction: min(1.0, component.avatarTransitionFraction * 1.33), t: 0.25, reverse: false)
+                    let avatarRadius = component.avatarSize.width / 2.0
+                    let radiusX = (avatarRadius + 30.0 + CGFloat(ring) * 24.0) * (1.0 - collapse)
+                    let radiusY = radiusX * 0.5
+                    let duration = 20.0 + Double(ring) * 8.0
+                    let phase = Double(slot) / Double(max(1, ringCount)) + Double(ring) * 0.17
+                    iconLayer.vgSetOrbit(center: component.avatarCenter, radiusX: radiusX, radiusY: radiusY, duration: duration, phase: phase, clockwise: ring % 2 == 0)
+                    iconTransition.setPosition(layer: iconLayer, position: CGPoint(x: component.avatarCenter.x + radiusX, y: component.avatarCenter.y))
+                    iconLayer.updateRotation(0.0, transition: iconTransition)
+                    iconTransition.setScale(layer: iconLayer, scale: 1.0 - collapse)
+                    if !self.scheduledAnimateIn {
+                        iconTransition.setAlpha(layer: iconLayer, alpha: 1.0 - collapse)
+                    }
+                } else {
+                    iconLayer.vgSetOrbit(center: nil, radiusX: 0.0, radiusY: 0.0, duration: 0.0, phase: 0.0, clockwise: true)
+                    iconTransition.setPosition(layer: iconLayer, position: absolutePosition)
+                    iconLayer.updateRotation(effectiveAngle, transition: iconTransition)
+                    iconTransition.setScale(layer: iconLayer, scale: iconPosition.scale * (1.0 - itemScaleFraction))
+                    
+                    if !self.scheduledAnimateIn {
+                        iconTransition.setAlpha(layer: iconLayer, alpha: 1.0 - itemScaleFraction)
+                    }
                 }
                 
                 index += 1
@@ -552,6 +574,89 @@ private class GiftIconLayer: SimpleLayer {
     let shadowLayer = SimpleLayer()
     let starsLayer = StarsEffectLayer()
     let animationLayer: InlineStickerItemLayer
+    // MARK: VGram — glass sphere around the gift (body behind it, shine in front)
+    let vgSphereBackLayer = SimpleLayer()
+    let vgSphereFrontLayer = SimpleLayer()
+    private var vgOrbitKey: String?
+
+    func vgSetupSphere(color: UIColor) {
+        guard vgGiftOrbitsEnabled() else {
+            return
+        }
+        let side = floor(self.size.width * 1.5)
+        let images = vgGlassSphereImages(side: side, tint: color)
+        self.vgSphereBackLayer.contents = images.back?.cgImage
+        self.vgSphereFrontLayer.contents = images.front?.cgImage
+        self.insertSublayer(self.vgSphereBackLayer, below: self.animationLayer)
+        self.addSublayer(self.vgSphereFrontLayer)
+        self.starsLayer.isHidden = true
+    }
+
+    /// Moves the layer along an ellipse with Core Animation (no work per frame on the CPU). The phase follows the
+    /// clock, so re-adding the animation while the header collapses keeps the planet where it was.
+    func vgSetOrbit(center: CGPoint?, radiusX: CGFloat, radiusY: CGFloat, duration: Double, phase: Double, clockwise: Bool) {
+        guard let center, duration > 0.0, radiusX > 0.5 else {
+            if self.vgOrbitKey != nil {
+                self.removeAnimation(forKey: "vgOrbit")
+                self.removeAnimation(forKey: "vgOrbitScale")
+                self.removeAnimation(forKey: "vgOrbitZ")
+                self.vgOrbitKey = nil
+            }
+            return
+        }
+        let key = "\(Int(center.x)):\(Int(center.y)):\(Int(radiusX * 2.0)):\(duration):\(phase)"
+        if self.vgOrbitKey == key {
+            return
+        }
+        self.vgOrbitKey = key
+        let steps = 72
+        var points: [NSValue] = []
+        var scales: [NSNumber] = []
+        var zs: [NSNumber] = []
+        for i in 0 ... steps {
+            let t = Double(i) / Double(steps)
+            let angle = (clockwise ? 1.0 : -1.0) * t * 2.0 * Double.pi
+            let x = center.x + radiusX * CGFloat(cos(angle))
+            let y = center.y + radiusY * CGFloat(sin(angle))
+            points.append(NSValue(cgPoint: CGPoint(x: x, y: y)))
+            // Lower half is "closer": a little bigger and in front of the farther planets.
+            let depth = CGFloat(sin(angle))
+            scales.append(NSNumber(value: Double(0.86 + 0.14 * depth)))
+            zs.append(NSNumber(value: Double(depth * 10.0)))
+        }
+        let now = CACurrentMediaTime()
+        let offset = (now / duration + phase).truncatingRemainder(dividingBy: 1.0) * duration
+
+        let position = CAKeyframeAnimation(keyPath: "position")
+        position.values = points
+        position.calculationMode = .linear
+        position.duration = duration
+        position.repeatCount = .infinity
+        position.timeOffset = offset
+        position.beginTime = now
+        position.isRemovedOnCompletion = false
+        self.add(position, forKey: "vgOrbit")
+
+        let scale = CAKeyframeAnimation(keyPath: "sublayerTransform.scale")
+        scale.values = scales
+        scale.calculationMode = .linear
+        scale.duration = duration
+        scale.repeatCount = .infinity
+        scale.timeOffset = offset
+        scale.beginTime = now
+        scale.isRemovedOnCompletion = false
+        self.add(scale, forKey: "vgOrbitScale")
+
+        let z = CAKeyframeAnimation(keyPath: "zPosition")
+        z.values = zs
+        z.calculationMode = .linear
+        z.duration = duration
+        z.repeatCount = .infinity
+        z.timeOffset = offset
+        z.beginTime = now
+        z.isRemovedOnCompletion = false
+        self.add(z, forKey: "vgOrbitZ")
+    }
     
     override init(layer: Any) {
         guard let layer = layer as? GiftIconLayer else {
@@ -616,6 +721,7 @@ private class GiftIconLayer: SimpleLayer {
         self.addSublayer(self.shadowLayer)
         self.addSublayer(self.starsLayer)
         self.addSublayer(self.animationLayer)
+        self.vgSetupSphere(color: color)
     }
     
     init(
@@ -677,6 +783,7 @@ private class GiftIconLayer: SimpleLayer {
         self.addSublayer(self.shadowLayer)
         self.addSublayer(self.starsLayer)
         self.addSublayer(self.animationLayer)
+        self.vgSetupSphere(color: color)
     }
     
     required init?(coder: NSCoder) {
@@ -684,6 +791,10 @@ private class GiftIconLayer: SimpleLayer {
     }
     
     override func layoutSublayers() {
+        let vgSphereSide = floor(self.bounds.width * 1.5)
+        let vgSphereFrame = CGRect(x: (self.bounds.width - vgSphereSide) / 2.0, y: (self.bounds.height - vgSphereSide) / 2.0, width: vgSphereSide, height: vgSphereSide)
+        self.vgSphereBackLayer.frame = vgSphereFrame
+        self.vgSphereFrontLayer.frame = vgSphereFrame
         self.shadowLayer.frame = CGRect(origin: .zero, size: self.bounds.size).insetBy(dx: -8.0, dy: -8.0)
         self.animationLayer.bounds = CGRect(origin: .zero, size: self.bounds.size)
         self.animationLayer.position = CGPoint(x: self.bounds.width / 2.0, y: self.bounds.height / 2.0)
@@ -982,4 +1093,64 @@ private final class GiftAccessibilityElement: UIAccessibilityElement {
     override func accessibilityActivate() -> Bool {
         return self.activate?() ?? false
     }
+}
+
+// MARK: VGram — gifts in glass spheres on orbits (Profile → "Gifts orbit the avatar")
+func vgGiftOrbitsEnabled() -> Bool {
+    return (UserDefaults.standard.object(forKey: "vadogram.giftOrbits") as? Bool) ?? true
+}
+
+private var vgGlassSphereCache: [String: (back: UIImage?, front: UIImage?)] = [:]
+
+private func vgGlassSphereImages(side: CGFloat, tint: UIColor) -> (back: UIImage?, front: UIImage?) {
+    var r: CGFloat = 1.0, g: CGFloat = 1.0, b: CGFloat = 1.0, a: CGFloat = 1.0
+    tint.getRed(&r, green: &g, blue: &b, alpha: &a)
+    let key = "\(Int(side)):\(Int(r * 255.0)):\(Int(g * 255.0)):\(Int(b * 255.0))"
+    if let cached = vgGlassSphereCache[key] {
+        return cached
+    }
+    let size = CGSize(width: side, height: side)
+    let rect = CGRect(origin: .zero, size: size)
+    let colorSpace = CGColorSpaceCreateDeviceRGB()
+    // Body: almost clear in the middle, the backdrop colour and white gathering at the rim, darker at the bottom.
+    let back = generateImage(size, rotatedContext: { size, context in
+        context.clear(rect)
+        context.addEllipse(in: rect)
+        context.clip()
+        let colors = [
+            UIColor(red: r, green: g, blue: b, alpha: 0.10).cgColor,
+            UIColor(red: r, green: g, blue: b, alpha: 0.22).cgColor,
+            UIColor(white: 1.0, alpha: 0.38).cgColor
+        ] as CFArray
+        if let gradient = CGGradient(colorsSpace: colorSpace, colors: colors, locations: [0.0, 0.72, 1.0]) {
+            let center = CGPoint(x: size.width / 2.0, y: size.height / 2.0)
+            context.drawRadialGradient(gradient, startCenter: center, startRadius: 0.0, endCenter: center, endRadius: size.width / 2.0, options: [])
+        }
+        let shade = [UIColor(white: 0.0, alpha: 0.0).cgColor, UIColor(white: 0.0, alpha: 0.16).cgColor] as CFArray
+        if let gradient = CGGradient(colorsSpace: colorSpace, colors: shade, locations: [0.55, 1.0]) {
+            context.drawLinearGradient(gradient, start: CGPoint(x: 0.0, y: 0.0), end: CGPoint(x: 0.0, y: size.height), options: [])
+        }
+    })
+    // Shine: a soft highlight top left, a small bounce light bottom right and a thin rim.
+    let front = generateImage(size, rotatedContext: { size, context in
+        context.clear(rect)
+        let highlightRect = CGRect(x: size.width * 0.17, y: size.height * 0.10, width: size.width * 0.42, height: size.height * 0.28)
+        context.saveGState()
+        context.addEllipse(in: highlightRect)
+        context.clip()
+        let highlight = [UIColor(white: 1.0, alpha: 0.85).cgColor, UIColor(white: 1.0, alpha: 0.0).cgColor] as CFArray
+        if let gradient = CGGradient(colorsSpace: colorSpace, colors: highlight, locations: [0.0, 1.0]) {
+            context.drawLinearGradient(gradient, start: CGPoint(x: highlightRect.minX, y: highlightRect.minY), end: CGPoint(x: highlightRect.minX, y: highlightRect.maxY), options: [])
+        }
+        context.restoreGState()
+        let bounceRect = CGRect(x: size.width * 0.62, y: size.height * 0.70, width: size.width * 0.16, height: size.height * 0.09)
+        context.setFillColor(UIColor(white: 1.0, alpha: 0.35).cgColor)
+        context.fillEllipse(in: bounceRect)
+        context.setStrokeColor(UIColor(white: 1.0, alpha: 0.55).cgColor)
+        context.setLineWidth(1.0)
+        context.strokeEllipse(in: rect.insetBy(dx: 0.75, dy: 0.75))
+    })
+    let result = (back: back, front: front)
+    vgGlassSphereCache[key] = result
+    return result
 }

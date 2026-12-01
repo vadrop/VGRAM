@@ -210,18 +210,18 @@
 "PayWall.InputToolbar.Notice" = "Säästä aikaa valmistellessasi julkaisuja paneelilla juuri näppäimistösi yläpuolella.";
 
 "PayWall.AppIcons.Title" = "Ainutlaatuiset sovelluskuvakkeet";
-"PayWall.AppIcons.Notice" = "Mukauta Swiftgramin ulkoasu aloitusnäytölläsi.";
+"PayWall.AppIcons.Notice" = "Mukauta VGramin ulkoasu aloitusnäytölläsi.";
 
-"PayWall.About.Title" = "Tietoja Swiftgram Prosta";
-"PayWall.About.Notice" = "Swiftgramin ilmainen versio tarjoaa kymmeniä ominaisuuksia ja parannuksia Telegram-sovellukseen verrattuna. Innovointi ja Swiftgramin synkronointi kuukausittaisiin Telegram-päivityksiin vaatii valtavasti aikaa ja kallista laitteistoa.\n\nSwiftgram on avoimen lähdekoodin sovellus, joka kunnioittaa yksityisyyttäsi eikä vaivaa sinua mainoksilla. Tilatessasi Swiftgram Prota saat pääsyn eksklusiivisiin ominaisuuksiin ja tuet itsenäistä kehittäjää.\n\n- @Kylmakalle";
+"PayWall.About.Title" = "Tietoja VGram Prosta";
+"PayWall.About.Notice" = "VGramin ilmainen versio tarjoaa kymmeniä ominaisuuksia ja parannuksia Telegram-sovellukseen verrattuna. Innovointi ja VGramin synkronointi kuukausittaisiin Telegram-päivityksiin vaatii valtavasti aikaa ja kallista laitteistoa.\n\nVGram on avoimen lähdekoodin sovellus, joka kunnioittaa yksityisyyttäsi eikä vaivaa sinua mainoksilla. Tilatessasi VGram Prota saat pääsyn eksklusiivisiin ominaisuuksiin ja tuet itsenäistä kehittäjää.\n\n- @Kylmakalle";
 
 "PayWall.RestorePurchases" = "Palauta ostot";
 "PayWall.Terms" = "Käyttöehdot";
 "PayWall.Privacy" = "Tietosuojakäytäntö";
 "PayWall.TermsURL" = "https://github.com/vadrop/VGram";
 "PayWall.PrivacyURL" = "https://github.com/vadrop/VGram";
-"PayWall.Notice.Markdown" = "Tilatessasi Swiftgram Prota hyväksyt [Swiftgramin käyttöehdot](%1$@) ja [tietosuojakäytännön](%2$@).";
-"PayWall.Notice.Raw" = "Tilatessasi Swiftgram Prota hyväksyt Swiftgramin käyttöehdot ja tietosuojakäytännön.";
+"PayWall.Notice.Markdown" = "Tilatessasi VGram Prota hyväksyt [VGramin käyttöehdot](%1$@) ja [tietosuojakäytännön](%2$@).";
+"PayWall.Notice.Raw" = "Tilatessasi VGram Prota hyväksyt VGramin käyttöehdot ja tietosuojakäytännön.";
 
 "PayWall.Button.OpenPro" = "Käytä Pro-ominaisuuksia";
 "PayWall.Button.Purchasing" = "Ostetaan...";

@@ -5439,6 +5439,10 @@ extension SharedAccountContextImpl {
         return vgActivityLogController(context: context)
     }
 
+    public func makeVGAssistantController(context: AccountContext) -> ViewController {
+        return ayuGramAssistantController(context: context)
+    }
+
     public func makeSGProController(context: AccountContext) -> ViewController {
         let controller = sgProController(context: context)
         return controller

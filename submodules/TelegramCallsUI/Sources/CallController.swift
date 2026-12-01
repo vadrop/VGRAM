@@ -201,7 +201,29 @@ public final class CallController: ViewController {
         fatalError("init(coder:) has not been implemented")
     }
     
+    // MARK: VGram — "● REC" chip while the call is being recorded
+    private var vgRecChip: UILabel?
+    private var vgRecObserver: NSObjectProtocol?
+    private var vgLastLayout: ContainerViewLayout?
+
+    private func vgUpdateRecChip() {
+        guard let chip = self.vgRecChip else {
+            return
+        }
+        let isRecording = VGCallRecordings.activeCallIds.contains(self.call.internalId)
+        chip.isHidden = !isRecording
+        if let layout = self.vgLastLayout {
+            let size = chip.sizeThatFits(CGSize(width: 200.0, height: 30.0))
+            let width = size.width + 20.0
+            let top = max(layout.safeInsets.top, layout.statusBarHeight ?? 20.0) + 6.0
+            chip.frame = CGRect(x: floor((layout.size.width - width) / 2.0), y: top, width: width, height: 24.0)
+        }
+    }
+
     deinit {
+        if let vgRecObserver = self.vgRecObserver {
+            NotificationCenter.default.removeObserver(vgRecObserver)
+        }
         self.peerDisposable?.dispose()
         self.disposable?.dispose()
         self.callMutedDisposable?.dispose()
@@ -235,6 +257,23 @@ public final class CallController: ViewController {
             restoreUIForPictureInPicture(completion)
         }
         self.displayNodeDidLoad()
+        
+        let vgRecChip = UILabel()
+        vgRecChip.text = "● REC"
+        vgRecChip.font = UIFont.systemFont(ofSize: 13.0, weight: .semibold)
+        vgRecChip.textColor = .white
+        vgRecChip.textAlignment = .center
+        vgRecChip.backgroundColor = UIColor(red: 1.0, green: 0.23, blue: 0.19, alpha: 0.85)
+        vgRecChip.layer.cornerRadius = 12.0
+        vgRecChip.clipsToBounds = true
+        vgRecChip.isHidden = true
+        vgRecChip.isUserInteractionEnabled = false
+        self.view.addSubview(vgRecChip)
+        self.vgRecChip = vgRecChip
+        self.vgRecObserver = NotificationCenter.default.addObserver(forName: vgCallRecordingChangedNotification, object: nil, queue: .main, using: { [weak self] _ in
+            self?.vgUpdateRecChip()
+        })
+        self.vgUpdateRecChip()
         
         self.controllerNode.toggleMute = { [weak self] in
             self?.call.toggleIsMuted()
@@ -479,6 +518,11 @@ public final class CallController: ViewController {
         super.containerLayoutUpdated(layout, transition: transition)
         
         self.controllerNode.containerLayoutUpdated(layout, navigationBarHeight: self.navigationLayout(layout: layout).navigationFrame.maxY, transition: transition)
+        self.vgLastLayout = layout
+        if let vgRecChip = self.vgRecChip {
+            self.view.bringSubviewToFront(vgRecChip)
+        }
+        self.vgUpdateRecChip()
     }
     
     override public func dismiss(completion: (() -> Void)? = nil) {

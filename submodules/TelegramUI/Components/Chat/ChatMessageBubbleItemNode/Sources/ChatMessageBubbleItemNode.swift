@@ -4578,36 +4578,9 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
         strongSelf.backgroundWallpaperNode.setType(type: backgroundType, theme: item.presentationData.theme, essentialGraphics: graphics, maskMode: strongSelf.backgroundMaskMode, backgroundNode: presentationContext.backgroundNode)
         strongSelf.shadowNode.setType(type: backgroundType, hasWallpaper: hasWallpaper, graphics: graphics)
 
-        // MARK: VGram — Liquid Glass bubbles (ported from BananaGram, iOS 26+): the bubble is clear glass
-        // tinted with the theme's bubble colour. With the switch off this costs one flag read.
-        var glassBubbleStyle: ChatMessageGlassBubbleStyle?
-        var glassBubbleTint: UIColor?
-        if UserDefaults.standard.bool(forKey: "vadogram.glassBubbles") && ChatMessageGlassBubbleStyle.isAvailable {
-            glassBubbleStyle = ChatMessageGlassBubbleStyle(tintPercent: 25, rimTopPercent: 95, rimSidesPercent: 20, rimBottomPercent: 55)
-            switch backgroundType {
-            case .none:
-                glassBubbleTint = nil
-            case .incoming:
-                let bubble = item.presentationData.theme.theme.chat.message.incoming.bubble
-                glassBubbleTint = (hasWallpaper ? bubble.withWallpaper.fill : bubble.withoutWallpaper.fill).first
-            case .outgoing:
-                let bubble = item.presentationData.theme.theme.chat.message.outgoing.bubble
-                glassBubbleTint = (hasWallpaper ? bubble.withWallpaper.fill : bubble.withoutWallpaper.fill).first
-            }
-        }
-        if var style = glassBubbleStyle, let tint = glassBubbleTint {
-            // Raise the tint until the bubble's text reads at 4.5:1 over the chat behind it.
-            let theme = item.presentationData.theme.theme
-            let textColor: UIColor
-            if case .outgoing = backgroundType {
-                textColor = theme.chat.message.outgoing.primaryTextColor
-            } else {
-                textColor = theme.chat.message.incoming.primaryTextColor
-            }
-            style.tintAlpha = vgGlassBubbleReadableTintAlpha(tint: tint, textColor: textColor, isDark: theme.overallDarkAppearance, minimum: style.tintAlpha)
-            glassBubbleStyle = style
-        }
-        let isGlassBubble = strongSelf.backgroundNode.setGlass(tint: glassBubbleTint, isDark: item.presentationData.theme.theme.overallDarkAppearance, style: glassBubbleStyle)
+        // MARK: VGram — no glass message bubbles (the user meant glass spheres for profile gifts); a bubble that was
+        // glass before is turned back into a normal one here
+        let isGlassBubble = strongSelf.backgroundNode.setGlass(tint: nil, isDark: item.presentationData.theme.theme.overallDarkAppearance, style: nil)
         strongSelf.backgroundWallpaperNode.hidesContentForGlass = isGlassBubble
         // MARK: VGram — bubble gradient and glow (Appearance → Bubbles), in the theme accent or a palette colour
         let vgBubbleGradient = UserDefaults.standard.bool(forKey: "vadogram.bubbleGradient")

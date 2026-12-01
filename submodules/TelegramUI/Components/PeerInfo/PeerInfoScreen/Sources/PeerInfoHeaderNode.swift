@@ -105,7 +105,13 @@ final class PeerInfoHeaderNode: ASDisplayNode {
     private let isOpenedFromChat: Bool
     private let isSettings: Bool
     private let isMyProfile: Bool
-    private var vgSettingsLastSeenShown: Bool = false // MARK: VGram
+    // MARK: VGram — your own last seen under the phone number in Settings (as other people see it), from AyuGram by mapix
+    private let vgPresenceLabel = UILabel()
+    private let vgPresenceDisposable = MetaDisposable()
+    private var vgPresenceTimer: SwiftSignalKit.Timer?
+    private var vgServerPresence: EnginePeer.Presence?
+    private var vgPresenceReceivedAt: Date?
+    private var vgPresenceRequestInFlight = false
     private var vgOwnPresenceObserver: NSObjectProtocol?
     private let videoCallsEnabled: Bool
     private let forumTopicThreadId: Int64?
@@ -465,6 +471,8 @@ final class PeerInfoHeaderNode: ASDisplayNode {
     
     deinit {
         self.emojiStatusPackDisposable.dispose()
+        self.vgPresenceDisposable.dispose()
+        self.vgPresenceTimer?.invalidate()
         if let vgOwnPresenceObserver = self.vgOwnPresenceObserver {
             NotificationCenter.default.removeObserver(vgOwnPresenceObserver)
         }
@@ -495,18 +503,49 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         let phoneGestureRecognizer = UILongPressGestureRecognizer(target: self, action: #selector(self.handlePhoneLongPress(_:)))
         self.subtitleNodeRawContainer.view.addGestureRecognizer(phoneGestureRecognizer)
 
-        // MARK: VGram — refresh the last seen line when the server reports a new status for you
-        if self.isSettings || self.isMyProfile {
+        // MARK: VGram — ask the server for your status every few seconds while Settings is on screen
+        if self.isSettings {
+            self.vgPresenceLabel.font = UIFont.systemFont(ofSize: 14.0)
+            self.vgPresenceLabel.textAlignment = .center
+            self.vgPresenceLabel.isAccessibilityElement = true
+            self.vgPresenceLabel.isHidden = true
+            self.regularContentNode.view.addSubview(self.vgPresenceLabel)
+            self.vgRefreshServerPresence()
+            let timer = SwiftSignalKit.Timer(timeout: 5.0, repeat: true, completion: { [weak self] in
+                guard let self, self.view.window != nil else {
+                    return
+                }
+                self.vgRefreshServerPresence()
+            }, queue: .mainQueue())
+            self.vgPresenceTimer = timer
+            timer.start()
             self.vgOwnPresenceObserver = NotificationCenter.default.addObserver(forName: vgOwnServerPresenceChangedNotification, object: nil, queue: .main, using: { [weak self] _ in
                 self?.requestUpdateLayout?(false)
             })
         }
     }
-    
-    @objc private func handleUsernameLongPress(_ gestureRecognizer: UILongPressGestureRecognizer) {
-        if self.isSettings && self.vgSettingsLastSeenShown { // MARK: VGram — that line is the last seen, nothing to copy
+
+    private func vgRefreshServerPresence() {
+        guard VadoGramSettings.showOwnLastSeen, !self.vgPresenceRequestInFlight else {
             return
         }
+        self.vgPresenceRequestInFlight = true
+        self.vgPresenceDisposable.set((self.context.engine.peers.vgAccountServerPresence()
+        |> deliverOnMainQueue).start(next: { [weak self] presence in
+            guard let self else {
+                return
+            }
+            if let presence {
+                self.vgServerPresence = presence
+                self.vgPresenceReceivedAt = Date()
+            }
+            self.requestUpdateLayout?(false)
+        }, completed: { [weak self] in
+            self?.vgPresenceRequestInFlight = false
+        }))
+    }
+    
+    @objc private func handleUsernameLongPress(_ gestureRecognizer: UILongPressGestureRecognizer) {
         if gestureRecognizer.state == .began {
             self.displayCopyContextMenu?(self.usernameNodeRawContainer, !self.isAvatarExpanded, true)
         }
@@ -1350,25 +1389,12 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                 subtitleAttributes = MultiScaleTextState.Attributes(font: Font.regular(17.0), color: .white)
                 smallSubtitleAttributes = MultiScaleTextState.Attributes(font: Font.regular(16.0), color: .white, shadowColor: titleShadowColor)
                 
-                // MARK: VGram — your real "last seen" (what the server shows other people) as a line under the phone number
-                if let lastSeen = vgOwnLastSeenText(strings: presentationData.strings) {
-                    usernameString = (lastSeen, MultiScaleTextState.Attributes(font: Font.regular(15.0), color: UIColor(white: 1.0, alpha: 0.75)))
-                    self.vgSettingsLastSeenShown = true
-                } else {
-                    usernameString = ("", MultiScaleTextState.Attributes(font: Font.regular(16.0), color: .white))
-                    self.vgSettingsLastSeenShown = false
-                }
-                //
+                usernameString = ("", MultiScaleTextState.Attributes(font: Font.regular(16.0), color: .white))
             } else if self.isMyProfile {
                 let subtitleColor: UIColor
                 subtitleColor = .white
                 
-                var vgOwnSubtitle = presentationData.strings.Presence_online
-                // MARK: VGram — your real "last seen" in your own profile too (only you see it)
-                if let lastSeen = vgOwnLastSeenText(strings: presentationData.strings) {
-                    vgOwnSubtitle = lastSeen
-                }
-                subtitleStringText = vgOwnSubtitle
+                subtitleStringText = presentationData.strings.Presence_online
                 subtitleAttributes = MultiScaleTextState.Attributes(font: Font.regular(17.0), color: subtitleColor)
                 smallSubtitleAttributes = MultiScaleTextState.Attributes(font: Font.regular(16.0), color: .white, shadowColor: titleShadowColor)
                 
@@ -1856,7 +1882,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             }
             
             let totalSubtitleWidth = effectiveSubtitleWidth + usernameSpacing + usernameSize.width
-            if usernameSize.width == 0.0 || (self.isSettings && self.vgSettingsLastSeenShown) { // MARK: VGram — last seen goes on its own line
+            if usernameSize.width == 0.0 {
                 subtitleFrame = CGRect(origin: CGPoint(x: (hasStrip ? bandCenteredOrigin(width: effectiveSubtitleWidth, margin: 16.0) : floorToScreenPixels((width - effectiveSubtitleWidth) / 2.0)) + subtitleLeadingInset - subtitleButtonHorizontalOffset * (1.0 - titleCollapseFraction), y: titleFrame.maxY + 1.0), size: subtitleSize)
                 usernameFrame = CGRect(origin: CGPoint(x: hasStrip ? bandCenteredOrigin(width: usernameSize.width, margin: 16.0) : floorToScreenPixels((width - usernameSize.width) / 2.0), y: subtitleFrame.maxY + 1.0), size: usernameSize)
             } else {
@@ -1865,6 +1891,27 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             }
         }
         
+        // MARK: VGram — your own last seen under the phone number in Settings (fresh from the server, else the last known)
+        if self.isSettings {
+            var text = ""
+            if VadoGramSettings.showOwnLastSeen {
+                if let presence = self.vgServerPresence, let receivedAt = self.vgPresenceReceivedAt, Date().timeIntervalSince(receivedAt) < 30.0 {
+                    let (status, _) = stringAndActivityForUserPresence(strings: presentationData.strings, dateTimeFormat: presentationData.dateTimeFormat, presence: presence, relativeTo: Int32(Date().timeIntervalSince1970), expanded: true)
+                    text = status
+                } else if let lastSeen = vgOwnLastSeenText(strings: presentationData.strings) {
+                    text = lastSeen
+                }
+            }
+            self.vgPresenceLabel.isHidden = text.isEmpty
+            self.vgPresenceLabel.text = text
+            self.vgPresenceLabel.accessibilityLabel = text
+            self.vgPresenceLabel.textColor = navigationContentsSecondaryColor
+            self.vgPresenceLabel.lineBreakMode = .byTruncatingTail
+            let frame = CGRect(x: 24.0, y: subtitleFrame.maxY + titleOffset + 9.0, width: max(0.0, width - 48.0), height: 20.0)
+            transition.updateFrame(view: self.vgPresenceLabel, frame: frame)
+            transition.updateAlpha(layer: self.vgPresenceLabel.layer, alpha: state.isEditing || self.isAvatarExpanded || isSearching ? 0.0 : 1.0 - titleCollapseFraction)
+        }
+
         let titleMinScale: CGFloat = 0.6
         let subtitleMinScale: CGFloat = 0.8
         let avatarMinScale: CGFloat = 0.55
@@ -2142,9 +2189,6 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             var expandablePart: CGFloat = panelWithAvatarHeight - contentOffset
             if self.isSettings || self.isMyProfile {
                 expandablePart += 20.0
-                if self.isSettings && self.vgSettingsLastSeenShown {
-                    expandablePart += 20.0 // MARK: VGram — room for the last seen line
-                }
             } else {
                 if case let .replyThread(replyThreadMessage) = self.chatLocation, replyThreadMessage.peerId == self.context.account.peerId {
                     expandablePart = 0.0

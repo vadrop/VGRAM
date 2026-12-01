@@ -7,7 +7,11 @@ import SwiftSignalKit
 // reads after the message itself is gone; tapping one opens the message if it is still stored.
 // Kept in a Postbox ordered item list, written in the transaction that marks the message deleted.
 private let sgDeletedMessagesLogCollectionId: Int32 = 1000
-private let sgDeletedMessagesLogMaxCount = 2000
+// MARK: VGram — no limit by default ("vadogram.deletedLogLimit" = 0); the journal is cleared by hand
+private func sgDeletedMessagesLogMaxCount() -> Int? {
+    let value = UserDefaults.standard.integer(forKey: "vadogram.deletedLogLimit")
+    return value > 0 ? value : nil
+}
 private let sgDeletedMessagesLogMaxTextLength = 4000
 
 public struct SGDeletedMessageLogEntry: Codable, Equatable {
@@ -118,8 +122,11 @@ func sgAddDeletedMessagesLogEntry(transaction: Transaction, message: Message, de
         deletedDate: deletedDate
     )
     if let contents = CodableEntry(entry) {
-        transaction.addOrMoveToFirstPositionOrderedItemListItem(collectionId: sgDeletedMessagesLogCollectionId, item: OrderedItemListEntry(id: sgDeletedMessagesLogItemId(message.id), contents: contents), removeTailIfCountExceeds: sgDeletedMessagesLogMaxCount)
+        transaction.addOrMoveToFirstPositionOrderedItemListItem(collectionId: sgDeletedMessagesLogCollectionId, item: OrderedItemListEntry(id: sgDeletedMessagesLogItemId(message.id), contents: contents), removeTailIfCountExceeds: sgDeletedMessagesLogMaxCount())
         vgNoteActivity()
+        if message.flags.contains(.Incoming) {
+            vgPostActivityEvent(kind: "deleted", message: message, text: message.text, oldText: "")
+        }
     }
 }
 
@@ -157,8 +164,29 @@ public func sgClearDeletedMessagesLog(account: Account) -> Signal<Never, NoError
 // MARK: VGram — "Deleted and edited": edits of incoming messages are logged too (in UserDefaults, newest first),
 // and the chat list header shows a dot while there is something newer than the last time the list was opened.
 public let vgActivityLogChangedNotification = Notification.Name("vadogram.activityLogChanged")
+/// MARK: VGram — one deletion or edit of someone else's message, for a local notification. userInfo: "kind"
+/// ("deleted" or "edited"), "chat", "author" (titles), "peerId" (Int64), "text", "oldText", "media".
+public let vgActivityEventNotification = Notification.Name("vadogram.activityEvent")
+
+func vgPostActivityEvent(kind: String, message: Message, text: String, oldText: String) {
+    let chatTitle = message.peers[message.id.peerId]?.debugDisplayTitle ?? ""
+    let authorTitle = message.author?.debugDisplayTitle ?? ""
+    let info: [String: Any] = [
+        "kind": kind,
+        "chat": chatTitle,
+        "author": authorTitle,
+        "peerId": message.id.peerId.toInt64(),
+        "isPrivate": message.id.peerId.namespace == Namespaces.Peer.CloudUser,
+        "text": String(text.prefix(300)),
+        "oldText": String(oldText.prefix(300)),
+        "media": sgDeletedMessageMediaKind(message)
+    ]
+    DispatchQueue.main.async {
+        NotificationCenter.default.post(name: vgActivityEventNotification, object: nil, userInfo: info)
+    }
+}
 private let vgEditLogKey = "vadogram.editLog"
-private let vgEditLogMaxCount = 500
+private let vgEditLogMaxCount = 10000
 
 public struct VGEditLogEntry: Equatable {
     public let messageId: MessageId
@@ -193,8 +221,10 @@ func vgAddEditLogEntry(messageId: MessageId, authorId: PeerId?, oldText: String,
         "t": String(newText.prefix(2000)),
         "d": date
     ], at: 0)
-    if list.count > vgEditLogMaxCount {
-        list.removeLast(list.count - vgEditLogMaxCount)
+    // Edits live in UserDefaults, so even "no limit" keeps the newest 10 000 to stay quick to read.
+    let limit = sgDeletedMessagesLogMaxCount().map { min($0, vgEditLogMaxCount) } ?? vgEditLogMaxCount
+    if list.count > limit {
+        list.removeLast(list.count - limit)
     }
     UserDefaults.standard.set(list, forKey: vgEditLogKey)
     vgNoteActivity()

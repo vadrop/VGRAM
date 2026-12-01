@@ -1344,23 +1344,7 @@ extension PeerInfoScreenNode {
                             context.sharedContext.navigateToChatController(NavigateToChatControllerParams(navigationController: navigationController, context: context, chatLocation: .peer(floatPeer), keepStack: .default))
                         })
                     }))
-                    let floatProfilePeer = peer
-                    let floatProfileItem: ContextMenuItem = .action(ContextMenuActionItem(text: i18n("VGram.FloatProfile", presentationData.strings.baseLanguageCode), icon: { theme in
-                        generateTintedImage(image: UIImage(systemName: "person.crop.square.on.square.angled"), color: theme.contextMenu.primaryColor)
-                    }, action: { [weak self] _, f in
-                        f(.dismissWithoutContent)
-                        guard let self else {
-                            return
-                        }
-                        let context = self.context
-                        let navigationController = self.controller?.navigationController as? NavigationController
-                        ayuGramOpenFloatingProfile(context: context, peer: floatProfilePeer, openFull: { [weak navigationController] in
-                            guard let navigationController, let controller = context.sharedContext.makePeerInfoController(context: context, updatedPresentationData: nil, peer: floatProfilePeer, mode: .generic, avatarInitiallyExpanded: false, fromChat: false, requestsContext: nil) else {
-                                return
-                            }
-                            navigationController.pushViewController(controller)
-                        })
-                    }))
+                    // MARK: VGram — no separate "open profile in window": "open in window" above does the same
                     let localNamePeer = chatPeer
                     let localNameItem: ContextMenuItem = .action(ContextMenuActionItem(text: i18n("VGram.LocalName", presentationData.strings.baseLanguageCode), icon: { theme in
                         generateTintedImage(image: UIImage(systemName: "character.cursor.ibeam"), color: theme.contextMenu.primaryColor)
@@ -1379,11 +1363,9 @@ extension PeerInfoScreenNode {
                         }
                     }) {
                         items.insert(floatItem, at: separatorIndex)
-                        items.insert(floatProfileItem, at: separatorIndex + 1)
-                        items.insert(localNameItem, at: separatorIndex + 2)
+                        items.insert(localNameItem, at: separatorIndex + 1)
                     } else {
                         items.append(floatItem)
-                        items.append(floatProfileItem)
                         items.append(localNameItem)
                     }
                 }

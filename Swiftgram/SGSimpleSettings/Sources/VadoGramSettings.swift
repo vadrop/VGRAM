@@ -163,7 +163,7 @@ public enum VadoGramSettings {
     }
 
     public static var prefetchAllMedia: Bool {
-        get { return bool("vadogram.prefetchAllMedia", false) }
+        get { return bool("vadogram.prefetchAllMedia", true) }
         set { set("vadogram.prefetchAllMedia", newValue) }
     }
 
@@ -461,6 +461,51 @@ public enum VadoGramSettings {
         set { set("vadogram.particlesTilt", newValue) }
     }
 
+    public static var messageShot: Bool {
+        get { return bool("vadogram.messageShot", true) }
+        set { set("vadogram.messageShot", newValue) }
+    }
+
+    public static var bookmarks: Bool {
+        get { return bool("vadogram.bookmarks", true) }
+        set { set("vadogram.bookmarks", newValue) }
+    }
+
+    public static var roundInstantSwitch: Bool {
+        get { return bool("vadogram.roundInstantSwitch", false) }
+        set { set("vadogram.roundInstantSwitch", newValue) }
+    }
+
+    public static var recordCalls: Bool {
+        get { return bool("vadogram.recordCalls", false) }
+        set { set("vadogram.recordCalls", newValue) }
+    }
+
+    public static var recordCallsOwnVoice: Bool {
+        get { return bool("vadogram.recordCallsOwnVoice", true) }
+        set { set("vadogram.recordCallsOwnVoice", newValue) }
+    }
+
+    public static var giftOrbits: Bool {
+        get { return bool("vadogram.giftOrbits", true) }
+        set { set("vadogram.giftOrbits", newValue) }
+    }
+
+    public static var notifyDeletedEdited: Bool {
+        get { return bool("vadogram.notifyDeletedEdited", true) }
+        set { set("vadogram.notifyDeletedEdited", newValue) }
+    }
+
+    public static var assistantButton: Bool {
+        get { return bool("vadogram.assistantButton", true) }
+        set { set("vadogram.assistantButton", newValue) }
+    }
+
+    public static var avatarAccentPlaceholder: Bool {
+        get { return bool("vadogram.avatarAccentPlaceholder", true) }
+        set { set("vadogram.avatarAccentPlaceholder", newValue) }
+    }
+
     public static var viewOnceActions: Bool {
         get { return bool("vadogram.viewOnceActions", false) }
         set { set("vadogram.viewOnceActions", newValue) }
@@ -608,7 +653,7 @@ public enum VadoGramSettings {
 
     /// AI suggestions button in chats (AyuGram Copilot). Off by default.
     public static var chatCopilot: Bool {
-        get { return bool("vadogram.chatCopilot", false) }
+        get { return bool("vadogram.chatCopilot", true) }
         set { set("vadogram.chatCopilot", newValue) }
     }
 }

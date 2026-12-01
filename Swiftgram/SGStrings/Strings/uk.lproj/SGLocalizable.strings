@@ -201,11 +201,11 @@
 
 "PayWall.SessionBackup.Title" = "Резервне копіювання сесії";
 "PayWall.SessionBackup.Notice" = "Вхід до облікових записів без коду, навіть після перевстановлення. Безпечне сховище з Ключарем пристрою.";
-"PayWall.SessionBackup.Description" = "Зміна пристрою або видалення Swiftgram більше не проблема. Відновити всі сеанси, які досі активні на серверах Telegram.";
+"PayWall.SessionBackup.Description" = "Зміна пристрою або видалення VGram більше не проблема. Відновити всі сеанси, які досі активні на серверах Telegram.";
 
 "PayWall.MessageFilter.Title" = "Фільтр повідомлень";
 "PayWall.MessageFilter.Notice" = "Зменшити видимість СПАМу, реклам та набридливих повідомлень.";
-"PayWall.MessageFilter.Description" = "Створити список ключових слів, які ви не хочете бачити часто, а Swiftgram зменшить відволікання.";
+"PayWall.MessageFilter.Description" = "Створити список ключових слів, які ви не хочете бачити часто, а VGram зменшить відволікання.";
 
 "PayWall.Notifications.Title" = "Вимкнути @згадки та відповіді";
 "PayWall.Notifications.Notice" = "Сховати або приглушити непотрібні сповіщення.";
@@ -216,10 +216,10 @@
 "PayWall.InputToolbar.Description" = "Застосувати і очистити форматування або вставити нові лінії, як Pro.";
 
 "PayWall.AppIcons.Title" = "Унікальні значки додатків";
-"PayWall.AppIcons.Notice" = "Налаштуйте вигляд Swiftgram на вашому домашньому екрані.";
+"PayWall.AppIcons.Notice" = "Налаштуйте вигляд VGram на вашому домашньому екрані.";
 
-"PayWall.About.Title" = "Про Swiftgram Pro";
-"PayWall.About.Notice" = "Безкоштовна версія Swiftgram надає десятки функцій та покращень у порівнянні з додатком Telegram. Інновації та підтримка Swiftgram в актуальному стані з місячними оновленнями Telegram потребує величезних зусиль, що вимагають багато часу та дорогого обладнання.\n\nSwiftgram — це додаток з відкритим кодом, який поважає вашу конфіденційність і не турбує вас рекламою. Підписуючись на Swiftgram Pro, ви отримуєте доступ до ексклюзивних функцій і підтримуєте незалежного розробника.\n\n- @Kylmakalle";
+"PayWall.About.Title" = "Про VGram Pro";
+"PayWall.About.Notice" = "Безкоштовна версія VGram надає десятки функцій та покращень у порівнянні з додатком Telegram. Інновації та підтримка VGram в актуальному стані з місячними оновленнями Telegram потребує величезних зусиль, що вимагають багато часу та дорогого обладнання.\n\nVGram — це додаток з відкритим кодом, який поважає вашу конфіденційність і не турбує вас рекламою. Підписуючись на VGram Pro, ви отримуєте доступ до ексклюзивних функцій і підтримуєте незалежного розробника.\n\n- @Kylmakalle";
 /* DO NOT TRANSLATE */
 "PayWall.About.Signature" = "@vadr0p";
 /* DO NOT TRANSLATE */
@@ -233,8 +233,8 @@
 "PayWall.Privacy" = "Політика конфіденційності";
 "PayWall.TermsURL" = "https://github.com/vadrop/VGram";
 "PayWall.PrivacyURL" = "https://github.com/vadrop/VGram";
-"PayWall.Notice.Markdown" = "Підписуючись на Swiftgram Pro, ви погоджуєтеся з [Умовами обслуговування Swiftgram](%1$@) та [Політикою конфіденційності](%2$@).";
-"PayWall.Notice.Raw" = "Підписуючись на Swiftgram Pro, ви погоджуєтеся з Умовами обслуговування Swiftgram та Політикою конфіденційності.";
+"PayWall.Notice.Markdown" = "Підписуючись на VGram Pro, ви погоджуєтеся з [Умовами обслуговування VGram](%1$@) та [Політикою конфіденційності](%2$@).";
+"PayWall.Notice.Raw" = "Підписуючись на VGram Pro, ви погоджуєтеся з Умовами обслуговування VGram та Політикою конфіденційності.";
 
 "PayWall.Button.OpenPro" = "Використовувати функції Pro";
 "PayWall.Button.Purchasing" = "Придбання...";

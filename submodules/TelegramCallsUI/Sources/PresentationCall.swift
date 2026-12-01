@@ -448,7 +448,32 @@ public final class PresentationCallImpl: PresentationCall {
         }
     }
     
+    // MARK: VGram — call recording (see VGramCallRecording.swift)
+    private var vgRecordingSession: VGCallRecordingSession?
+
+    private func vgUpdateRecording(_ state: PresentationCallState) {
+        switch state.state {
+        case .active, .reconnecting:
+            if self.vgRecordingSession == nil, VGCallRecordings.isEnabled, let effects = self.sharedAudioContext?.audioDevice?.ggAudioEffects {
+                let session = VGCallRecordingSession(callId: self.internalId, effects: effects, peerTitle: self.peer?.debugDisplayTitle ?? "")
+                self.vgRecordingSession = session
+                session.start()
+            }
+        case .terminating, .terminated:
+            if let session = self.vgRecordingSession {
+                self.vgRecordingSession = nil
+                session.finish()
+            }
+        default:
+            break
+        }
+    }
+
     deinit {
+        if let session = self.vgRecordingSession {
+            self.vgRecordingSession = nil
+            session.finish()
+        }
         self.audioSessionShouldBeActiveDisposable?.dispose()
         self.audioSessionActiveDisposable?.dispose()
         self.sessionStateDisposable?.dispose()
@@ -1376,6 +1401,7 @@ public final class PresentationCallImpl: PresentationCall {
             if let presentationState {
                 self.statePromise.set(presentationState)
                 self.updateTone(presentationState, callContextState: callContextState, previous: previous, previousRemoteVideoState: previousRemoteVideoState)
+                self.vgUpdateRecording(presentationState)
             }
         }
     }

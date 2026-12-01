@@ -1533,15 +1533,18 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController 
                     )
                 }
                 
+                // MARK: VGram — a tap must always open the chat: don't wait forever for the cached data (after another
+                // account was added the read could stall), and use the window's navigation if ours is gone
                 let _ = (combineLatest(queue: .mainQueue(),
-                    self.context.engine.data.get(TelegramEngine.EngineData.Item.Peer.CachedData(id: peer.id)),
-                    forumSourcePeer
+                    self.context.engine.data.get(TelegramEngine.EngineData.Item.Peer.CachedData(id: peer.id)) |> timeout(1.5, queue: Queue.mainQueue(), alternate: .single(nil)),
+                    forumSourcePeer |> timeout(1.5, queue: Queue.mainQueue(), alternate: .single(nil))
                 )
                 |> deliverOnMainQueue).start(next: { [weak self] cachedPeerData, forumSourcePeer in
                     guard let self else {
                         return
                     }
-                    guard let navigationController = self.navigationController as? NavigationController else {
+                    guard let navigationController = (self.navigationController as? NavigationController) ?? (self.context.sharedContext.mainWindow?.viewController as? NavigationController) else {
+                        self.chatListDisplayNode.mainContainerNode.currentItemNode.clearHighlightAnimated(true)
                         return
                     }
                     
@@ -7025,6 +7028,7 @@ private final class ChatListLocationContext {
     var storyButton: NavigationBarComponent.Button?
     var ghostButton: NavigationBarComponent.Button? // MARK: VGram
     var activityButton: NavigationBarComponent.Button? // MARK: VGram — deleted and edited
+    var assistantButton: NavigationBarComponent.Button? // MARK: VGram — AI assistant
     
     var rightButtons: [NavigationBarComponent.Button] {
         var result: [NavigationBarComponent.Button] = []
@@ -7044,6 +7048,9 @@ private final class ChatListLocationContext {
         }
         if let activityButton = self.activityButton { // MARK: VGram
             result.append(activityButton)
+        }
+        if let assistantButton = self.assistantButton { // MARK: VGram
+            result.append(assistantButton)
         }
         if let proxyButton = self.proxyButton {
             result.append(proxyButton)
@@ -7485,6 +7492,7 @@ private final class ChatListLocationContext {
                 self.storyButton = nil
                 self.ghostButton = nil // MARK: VGram
                 self.activityButton = nil
+                self.assistantButton = nil
                 self.proxyButton = nil
             }
             let title = !stateAndFilterId.state.selectedPeerIds.isEmpty ? presentationData.strings.ChatList_SelectedChats(Int32(stateAndFilterId.state.selectedPeerIds.count)) : defaultTitle
@@ -7503,6 +7511,7 @@ private final class ChatListLocationContext {
                 self.storyButton = nil
                 self.ghostButton = nil // MARK: VGram
                 self.activityButton = nil
+                self.assistantButton = nil
                 self.proxyButton = nil
             }
             self.leftButton = NavigationBarComponent.Button(id: "done",
@@ -7612,10 +7621,37 @@ private final class ChatListLocationContext {
                             let presentationData = parentController.context.sharedContext.currentPresentationData.with { $0 }
                             let text = i18n(enabled ? "VGram.Ghost.On" : "VGram.Ghost.Off", presentationData.strings.baseLanguageCode)
                             parentController.present(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: text, timeout: 2.0, customUndoText: nil), elevatedLayout: false, action: { _ in return false }), in: .current)
+                        },
+                        contextAction: { [weak self] _, gesture in
+                            // MARK: VGram — hold: ghost settings right here
+                            gesture?.cancel()
+                            guard let self, let parentController = self.parentController else {
+                                return
+                            }
+                            parentController.view.window?.endEditing(true)
+                            let presentationData = parentController.context.sharedContext.currentPresentationData.with { $0 }
+                            vgPresentGhostQuickSettings(presentationData: presentationData, present: { [weak parentController] controller in
+                                parentController?.present(controller, in: .window(.root))
+                            })
                         }
                     )
                 } else {
                     self.ghostButton = nil
+                }
+                // MARK: VGram — AI assistant from the chat list
+                if case .chatList(.root) = self.location, VadoGramSettings.assistantButton {
+                    self.assistantButton = NavigationBarComponent.Button(id: "vgAssistant",
+                        content: .image(vgAssistantButtonIcon()),
+                        action: { [weak self] _ in
+                            guard let self, let parentController = self.parentController else {
+                                return
+                            }
+                            let controller = parentController.context.sharedContext.makeVGAssistantController(context: parentController.context)
+                            (parentController.navigationController as? NavigationController)?.pushViewController(controller)
+                        }
+                    )
+                } else {
+                    self.assistantButton = nil
                 }
                 // MARK: VGram — deleted and edited messages, with a dot while there is something new
                 if case .chatList(.root) = self.location, VadoGramSettings.activityButton {

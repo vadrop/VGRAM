@@ -421,7 +421,7 @@ public func drawPeerAvatarLetters(context: CGContext, size: CGSize, round: Bool 
                 break
             }
         }
-        colorsArray = AvatarNode.gradientColors[index].map(\.cgColor) as NSArray
+        colorsArray = (vgAccentPlaceholderColors() ?? AvatarNode.gradientColors[index]).map(\.cgColor) as NSArray // MARK: VGram
     }
     
     var locations: [CGFloat] = [1.0, 0.0]
@@ -505,7 +505,7 @@ public func generateAvatarImage(size: CGSize, icon: UIImage?, iconScale: CGFloat
             if colorIndex == -1 {
                 colorsArray = AvatarNode.grayscaleColors.map(\.cgColor) as NSArray
             } else {
-                colorsArray = AvatarNode.gradientColors[colorIndex % AvatarNode.gradientColors.count].map(\.cgColor) as NSArray
+                colorsArray = (vgAccentPlaceholderColors() ?? AvatarNode.gradientColors[colorIndex % AvatarNode.gradientColors.count]).map(\.cgColor) as NSArray // MARK: VGram
             }
         }
                 

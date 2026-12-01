@@ -2,6 +2,7 @@
 #define OngoingCallContext_h
 
 #import <Foundation/Foundation.h>
+#import <GGCallAudio/GGCallAudio.h> // VGram (from Ghostgram): call audio effects of SharedCallAudioDevice (Ghostgram calls)
 
 #if TARGET_OS_IOS
 #import <UIKit/UIKit.h>
@@ -75,6 +76,9 @@
 
 /// Stops the real device for good and ignores every later activation change.
 - (void)stop;
+
+// VGram (from Ghostgram): silent mute, soundboard, voice effect and recording tap of this device only (GGCallAudio)
+@property (nonatomic, strong, readonly) GGCallAudioEffects * _Nonnull ggAudioEffects;
 
 @end
 

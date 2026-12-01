@@ -39,6 +39,8 @@ func vadoGramHubController(context: AccountContext) -> ViewController {
                 row("appearance", "paintbrush", "VGram.P.Appearance")
             ]),
             VadoGramListSection([
+                row("bookmarks", "bookmark", "VGram.Bookmarks"),
+                row("activity", "clock.arrow.circlepath", "VGram.Activity"),
                 row("ai", "sparkles", "VGram.P.AI"),
                 row("backup", "arrow.up.arrow.down", "VGram.P.Backup")
             ]),
@@ -82,6 +84,14 @@ func vadoGramHubController(context: AccountContext) -> ViewController {
         }
         if let page {
             navigationController?.pushViewController(sgSettingsPageController(context: context, page: page))
+            return
+        }
+        if id == "bookmarks" {
+            navigationController?.pushViewController(vgBookmarksController(context: context))
+            return
+        }
+        if id == "activity" {
+            navigationController?.pushViewController(vgActivityLogController(context: context))
             return
         }
         switch id {

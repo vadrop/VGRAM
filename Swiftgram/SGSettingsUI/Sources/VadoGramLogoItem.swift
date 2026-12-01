@@ -67,10 +67,10 @@ final class VadoGramLogoItemNode: ListViewItemNode, ItemListItemNode {
     }
 
     func asyncLayout() -> (_ item: VadoGramLogoItem, _ params: ListViewItemLayoutParams) -> (ListViewItemNodeLayout, () -> Void) {
-        return { item, params in
+        return { [weak self] item, params in
             let height: CGFloat = 104.0
             let layout = ListViewItemNodeLayout(contentSize: CGSize(width: params.width, height: height), insets: UIEdgeInsets())
-            return (layout, { [weak self] in
+            return (layout, {
                 guard let self else {
                     return
                 }

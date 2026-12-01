@@ -169,6 +169,15 @@ private enum SGBoolSetting: String {
     case vgConfirmUnpin
     case vgRoundFromGallery
     case vgViewOnceActions
+    case vgAvatarAccentPlaceholder
+    case vgAssistantButton
+    case vgNotifyDeletedEdited
+    case vgGiftOrbits
+    case vgRecordCallsOwnVoice
+    case vgRecordCalls
+    case vgRoundInstantSwitch
+    case vgBookmarksMenu
+    case vgMessageShot
     case vgParticlesTilt
     case vgLiveBackground
     case vgHaptics
@@ -265,6 +274,7 @@ private enum SGOneFromManySetting: String {
     case vgAvatarGlowColor
     case vgIslandLabelColor
     case vgBubbleAccentColor
+    case vgDeletedLogLimit
     case vgSendAnimation
     case vgBubbleRadius
     case vgBubbleTails
@@ -309,6 +319,9 @@ private enum SGDisclosureLink: String {
     case pageVoiceAndRound
     case vlessAdd // MARK: VGram — VLESS
     case islandLabelText // MARK: VGram — text under the Dynamic Island
+    case bookmarksList // MARK: VGram — bookmarks
+    case callRecordingsList // MARK: VGram — call recordings
+    case clearDeletedLog // MARK: VGram — clear the deleted and edited journal
     case hiddenAccounts // MARK: VGram — hidden accounts
 }
 
@@ -488,8 +501,6 @@ private func SGControllerEntries(presentationData: PresentationData, callListSet
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgHideChatListSearch, value: VadoGramSettings.hideChatListSearch, text: i18n("VGram.HideChatListSearch", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgHideReplyEmoji, value: VadoGramSettings.hideReplyEmoji, text: i18n("VGram.HideReplyEmoji", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgAvatarGlow, value: VadoGramSettings.avatarGlow, text: i18n("VGram.AvatarGlow", lang), enabled: true))
-    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgGlassBubbles, value: VadoGramSettings.glassBubbles, text: i18n("VGram.GlassBubbles", lang), enabled: true))
-    entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.GlassBubbles.Notice", lang)))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgGhostSendDelay, value: VadoGramSettings.ghostSendDelay, text: i18n("VGram.GhostSendDelay", lang), enabled: true))
     entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.GhostSendDelay.Notice", lang)))
     entries.append(.oneFromManySelector(id: id.count, section: .vgSending, settingName: .vgGhostSendDelaySeconds, text: i18n("VGram.GhostSendDelay.Seconds", lang), value: "\(VadoGramSettings.ghostSendDelaySeconds) " + i18n("VGram.Seconds", lang), enabled: true))
@@ -524,10 +535,26 @@ private func SGControllerEntries(presentationData: PresentationData, callListSet
     entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.LiveBackground.Notice", lang)))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgParticlesTilt, value: VadoGramSettings.particlesTilt, text: i18n("VGram.ParticlesTilt", lang), enabled: true))
     entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.ParticlesTilt.Notice", lang)))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgMessageShot, value: VadoGramSettings.messageShot, text: i18n("VGram.MessageShotMenu", lang), enabled: true))
+    entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.MessageShotMenu.Notice", lang)))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgBookmarksMenu, value: VadoGramSettings.bookmarks, text: i18n("VGram.BookmarksMenu", lang), enabled: true))
+    entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.BookmarksMenu.Notice", lang)))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgRoundInstantSwitch, value: VadoGramSettings.roundInstantSwitch, text: i18n("VGram.RoundInstantSwitch", lang), enabled: true))
+    entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.RoundInstantSwitch.Notice", lang)))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgRecordCalls, value: VadoGramSettings.recordCalls, text: i18n("VGram.RecordCalls", lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgRecordCallsOwnVoice, value: VadoGramSettings.recordCallsOwnVoice, text: i18n("VGram.RecordCallsOwnVoice", lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgGiftOrbits, value: VadoGramSettings.giftOrbits, text: i18n("VGram.GiftOrbits", lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgNotifyDeletedEdited, value: VadoGramSettings.notifyDeletedEdited, text: i18n("VGram.NotifyDeletedEdited", lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgAssistantButton, value: VadoGramSettings.assistantButton, text: i18n("VGram.AssistantButton", lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgAvatarAccentPlaceholder, value: VadoGramSettings.avatarAccentPlaceholder, text: i18n("VGram.AvatarAccentPlaceholder", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgCleanLinks, value: VadoGramSettings.cleanLinks, text: i18n("VGram.CleanLinks", lang), enabled: true))
     entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.CleanLinks.Notice", lang)))
     entries.append(.disclosure(id: id.count, section: .vgSending, link: .stopWords, text: i18n("VGram.StopWords", lang)))
     entries.append(.disclosure(id: id.count, section: .vgSending, link: .vlessAdd, text: i18n("VGram.Vless.Add", lang)))
+    entries.append(.disclosure(id: id.count, section: .vgSending, link: .bookmarksList, text: i18n("VGram.Bookmarks", lang)))
+    entries.append(.disclosure(id: id.count, section: .vgSending, link: .callRecordingsList, text: i18n("VGram.CallRec.List", lang)))
+    entries.append(.disclosure(id: id.count, section: .vgSending, link: .clearDeletedLog, text: i18n("DeletedLog.Clear", lang)))
+    entries.append(.oneFromManySelector(id: id.count, section: .vgSending, settingName: .vgDeletedLogLimit, text: i18n("VGram.DeletedLogLimit", lang), value: vgDeletedLogLimitTitle(UserDefaults.standard.integer(forKey: "vadogram.deletedLogLimit"), lang), enabled: true))
     entries.append(.disclosure(id: id.count, section: .vgSending, link: .islandLabelText, text: i18n("VGram.IslandLabel.Text", lang) + ": " + vgIslandLabelTextValue()))
     for (setting, key, fallback, titleKey) in vgParticleSelectors {
         let current = UserDefaults.standard.string(forKey: key).flatMap { $0.isEmpty ? nil : $0 } ?? (UserDefaults.standard.object(forKey: key) as? Double).map { vgParticleNumberString($0) } ?? fallback
@@ -1233,6 +1260,24 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
         case .vgParticlesTilt:
             VadoGramSettings.particlesTilt = value
             NotificationCenter.default.post(name: BananaSnowSettings.didChangeNotification, object: nil)
+        case .vgMessageShot:
+            VadoGramSettings.messageShot = value
+        case .vgBookmarksMenu:
+            VadoGramSettings.bookmarks = value
+        case .vgRoundInstantSwitch:
+            VadoGramSettings.roundInstantSwitch = value
+        case .vgRecordCalls:
+            VadoGramSettings.recordCalls = value
+        case .vgRecordCallsOwnVoice:
+            VadoGramSettings.recordCallsOwnVoice = value
+        case .vgGiftOrbits:
+            VadoGramSettings.giftOrbits = value
+        case .vgNotifyDeletedEdited:
+            VadoGramSettings.notifyDeletedEdited = value
+        case .vgAssistantButton:
+            VadoGramSettings.assistantButton = value
+        case .vgAvatarAccentPlaceholder:
+            VadoGramSettings.avatarAccentPlaceholder = value
         case .vgCleanLinks:
             VadoGramSettings.cleanLinks = value
         case .vgHideViaBot:
@@ -1506,6 +1551,16 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
                         }))
                     }
                 }
+            // MARK: VGram — how many deleted messages the journal keeps
+            case .vgDeletedLogLimit:
+                let lang = presentationData.strings.baseLanguageCode
+                let current = UserDefaults.standard.integer(forKey: "vadogram.deletedLogLimit")
+                for value in [0, 2000, 10000, 50000] {
+                    options.append(SGOneFromManyOption(title: vgDeletedLogLimitTitle(value, lang), isSelected: current == value, action: {
+                        UserDefaults.standard.set(value, forKey: "vadogram.deletedLogLimit")
+                        simplePromise.set(true)
+                    }))
+                }
             // MARK: VGram — send animation
             case .vgSendAnimation:
                 let lang = presentationData.strings.baseLanguageCode
@@ -1633,6 +1688,20 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
                         })
                     }
                 })
+            case .bookmarksList:
+                pushControllerImpl?(vgBookmarksController(context: context))
+            case .callRecordingsList:
+                pushControllerImpl?(vgCallRecordingsController(context: context))
+            case .clearDeletedLog:
+                let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+                let lang = presentationData.strings.baseLanguageCode
+                presentControllerImpl?(textAlertController(context: context, title: nil, text: i18n("DeletedLog.Clear.Confirm", lang), actions: [
+                    TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {}),
+                    TextAlertAction(type: .destructiveAction, title: i18n("DeletedLog.Clear", lang), action: {
+                        let _ = sgClearDeletedMessagesLog(account: context.account).start()
+                        vgClearEditLog()
+                    })
+                ]), nil)
             case .islandLabelText: // MARK: VGram — your own text under the Dynamic Island
                 let lang = context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode
                 presentControllerImpl?(promptController(context: context, text: i18n("VGram.IslandLabel.Prompt", lang), value: vgIslandLabelTextValue(), placeholder: "VGram", characterLimit: 24, apply: { value in
@@ -1852,8 +1921,8 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
         return []
     case .ninja:
         return [
-            VGBlock([.bool(.keepDeletedMessages)]),
-            VGBlock([.link(.deletedMessagesLog)]),
+            VGBlock([.bool(.keepDeletedMessages), .bool(.vgNotifyDeletedEdited)]),
+            VGBlock([.link(.deletedMessagesLog), .many(.vgDeletedLogLimit), .link(.clearDeletedLog)]),
             VGBlock([.bool(.vgActivityButton)]),
             VGBlock([.bool(.saveEditHistory)]),
             VGBlock([.bool(.vgPrefetchAllMedia)]),
@@ -1930,12 +1999,15 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
             VGBlock([.bool(.contextShowSaveToCloud)]),
             VGBlock([.bool(.contextShowSelectFromUser)]),
             VGBlock([.bool(.vgLocalEdit)]),
+            VGBlock([.bool(.vgMessageShot)]),
+            VGBlock([.bool(.vgBookmarksMenu), .link(.bookmarksList)]),
             VGBlock(vgT("Меню сообщения", "Message menu"), [.bool(.contextShowHideForwardName), .bool(.contextShowReply), .bool(.contextShowPin), .bool(.contextShowSaveMedia), .bool(.contextShowMessageReplies), .bool(.contextShowRestrict), .bool(.contextShowReport), .bool(.contextShowJson)])
         ]
     case .calls:
         return [
             VGBlock([.link(.pageVoiceAndRound)]),
             VGBlock(vgT("Звонки", "Calls"), [.bool(.confirmCalls)]),
+            VGBlock(vgT("Запись звонков", "Call recording"), [.bool(.vgRecordCalls), .bool(.vgRecordCallsOwnVoice), .link(.callRecordingsList)]),
             VGBlock([.bool(.forceBuiltInMic)]),
             VGBlock([.bool(.vgNoCallRating), .bool(.enableVoipTcp)]),
             VGBlock([.bool(.vgPauseMedia), .bool(.swipeForVideoPIP), .bool(.videoControlsInFooter), .bool(.combinedMediaViewer)]),
@@ -1943,7 +2015,7 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
         ]
     case .voiceAndRound:
         return [
-            VGBlock(vgT("Голосовые и кружки", "Voice and round videos"), [.bool(.vgRoundVideo60FPS), .bool(.vgRoundVideoHighQuality), .bool(.vgRoundTapFocus), .bool(.vgRoundFromGallery)]),
+            VGBlock(vgT("Голосовые и кружки", "Voice and round videos"), [.bool(.vgRoundVideo60FPS), .bool(.vgRoundInstantSwitch), .bool(.vgRoundVideoHighQuality), .bool(.vgRoundTapFocus), .bool(.vgRoundFromGallery)]),
             VGBlock([.bool(.vgStopAfterVoice), .bool(.startTelescopeWithRearCam), .bool(.vgRememberRoundCamera), .bool(.vgPreviewVoice)]),
             VGBlock([.link(.voiceChanger)])
         ]
@@ -1951,7 +2023,7 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
         return [
             VGBlock([.bool(.showDC), .bool(.showRegDate), .bool(.showProfileId), .bool(.vgExactLastSeen), .bool(.vgRestoreDeletedGifts)], footer: vgT("Показывает дополнительные сведения в профилях.", "Shows extra details in profiles.")),
             VGBlock(vgT("Профиль", "Profile"), [.bool(.showCreationDate), .bool(.vgHideEmojiStatuses), .bool(.vgHideVerification), .bool(.vgNoProfileMusic), .bool(.vgStaticAvatars)]),
-            VGBlock(vgT("Эффекты", "Effects"), [.slider(.accountColorsSaturation), .colors]),
+            VGBlock(vgT("Эффекты", "Effects"), [.bool(.vgGiftOrbits), .slider(.accountColorsSaturation), .colors]),
             VGBlock(vgT("Истории", "Stories"), [.bool(.hideStories), .bool(.disableSwipeToRecordStory), .bool(.showRepostToStory)])
         ]
     case .network:
@@ -1986,11 +2058,11 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
             VGBlock(vgT("Сезонные эффекты", "Seasonal effects"), [.bool(.vgBananaSnow), .many(.vgParticlesKind), .many(.vgParticlesDensity), .many(.vgParticlesSize), .many(.vgParticlesSpeed), .many(.vgParticlesColor), .bool(.vgParticlesTilt), .bool(.vgParticlesChatList), .bool(.vgParticlesChats)]),
             VGBlock(vgT("Живость", "Motion"), [.bool(.vgLiveBackground), .many(.vgSendAnimation), .bool(.vgHaptics)]),
             VGBlock(vgT("Шрифт", "Font"), [.many(.vgAppFont)]),
-            VGBlock(vgT("Пузыри", "Bubbles"), [.bool(.vgGlassBubbles), .bool(.vgBubbleGradient), .bool(.vgBubbleGlow), .bool(.vgBubbleOutline), .many(.vgBubbleAccentColor)]),
+            VGBlock(vgT("Пузыри", "Bubbles"), [.bool(.vgBubbleGradient), .bool(.vgBubbleGlow), .bool(.vgBubbleOutline), .many(.vgBubbleAccentColor)]),
             VGBlock(vgT("Форма пузырей", "Bubble shape"), [.many(.vgBubbleRadius), .many(.vgBubbleTails), .many(.vgBubbleOpacity)]),
             VGBlock(vgT("Текст", "Text"), [.many(.vgChatTextSize), .many(.vgMenuTextSize), .many(.vgChatFont)]),
             VGBlock(vgT("Свечение интерфейса", "Interface glow"), [.bool(.vgItemGlow), .many(.vgItemGlowColor)]),
-            VGBlock(vgT("Аватарки", "Avatars"), [.bool(.vgSquareAvatars), .bool(.vgAvatarGlow), .many(.vgAvatarGlowColor)]),
+            VGBlock(vgT("Аватарки", "Avatars"), [.bool(.vgSquareAvatars), .bool(.vgAvatarAccentPlaceholder), .bool(.vgAvatarGlow), .many(.vgAvatarGlowColor)]),
             VGBlock(vgT("Под Dynamic Island", "Under the Dynamic Island"), [.bool(.vgIslandLabel), .link(.islandLabelText), .many(.vgIslandLabelColor)]),
             VGBlock([.bool(.disableSnapDeletionEffect)]),
             VGBlock([.bool(.vgHideWallet)]),
@@ -1999,6 +2071,7 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
     case .ai:
         return [
             VGBlock([.link(.assistant)]),
+            VGBlock([.bool(.vgAssistantButton)], footer: vgT("Кнопка со звёздочками вверху списка чатов открывает ассистента. В самих чатах кнопка помощника включается в настройках ассистента («Копилот в чатах»), теперь она включена сразу.", "The sparkles button at the top of the chat list opens the assistant. Inside chats the copilot button is switched in the assistant settings and is now on by default.")),
             VGBlock([.link(.plugins)])
         ]
     case .backup:
@@ -2144,7 +2217,12 @@ private let vgRowDescriptions: [VGRow: VGText] = [
     .bool(.quickTranslateButton): vgT("Кнопка перевода прямо у сообщения.", "A translate button right on the message."),
     .bool(.vgNoCallRating): vgT("После звонка не просит оценить качество.", "No call quality rating after a call."),
     .bool(.stickerTimestamp): vgT("Время рядом со стикерами.", "The time next to stickers."),
-    .bool(.vgRoundVideo60FPS): vgT("Кружки снимаются с 60 кадрами в секунду на обеих камерах.", "Round videos record at 60 frames per second on both cameras."),
+    .bool(.vgRoundVideo60FPS): vgT("Кружки снимаются с 60 кадрами в секунду, с тем же углом обзора, что и в 30.", "Round videos record at 60 frames per second, as wide as at 30."),
+    .bool(.vgNotifyDeletedEdited): vgT("Уведомление, когда кто-то удалил или изменил сообщение: кто, в каком чате, что было и что стало. Если удалили сразу много (очистили чат), придёт одно уведомление.", "A notification when someone deletes or edits a message: who, in which chat, what it was and what it is now. Many deletions at once (a cleared chat) come as one notification."),
+    .bool(.vgGiftOrbits): vgT("Закреплённые подарки в профиле сидят внутри стеклянных шариков и плавно летают вокруг аватарки по орбитам, как планеты. Анимация идёт силами системы и почти не греет телефон.", "Pinned gifts on profiles sit inside glass spheres and orbit the avatar like planets. The system runs the animation, so it barely warms the phone."),
+    .bool(.vgRecordCalls): vgT("Голосовые звонки записываются целиком, обе стороны, в файл только на этом телефоне. Во время записи на экране звонка горит «● REC». Ничего никуда не отправляется. Помни, что собеседнику может быть неприятно, если его записывают без спроса.", "Voice calls are recorded in full, both sides, to a file on this phone only. While recording, the call screen shows \"● REC\". Nothing is sent anywhere. Keep in mind the other person may not like being recorded without asking."),
+    .bool(.vgRecordCallsOwnVoice): vgT("Выключи, чтобы в записи был только собеседник.", "Turn off to record only the other person."),
+    .bool(.vgRoundInstantSwitch): vgT("Обе камеры работают сразу, смена без паузы. Если телефон не тянет две камеры в 60 FPS, кружок пишется в 30 FPS.", "Both cameras run at once, switching with no pause. If the phone can't run two cameras at 60 FPS, the round records at 30 FPS."),
     .bool(.startTelescopeWithRearCam): vgT("Кружок открывается на задней камере.", "Round videos open on the rear camera."),
     .bool(.contextShowSaveToCloud): vgT("Пункт «Сохранить в Избранное» в меню сообщения.", "\"Save to Saved Messages\" in the message menu."),
     .bool(.contextShowSelectFromUser): vgT("Пункт «Выбрать от автора» в меню сообщения.", "\"Select from author\" in the message menu."),
@@ -2632,4 +2710,12 @@ private func vgSendAnimationTitle(_ value: String, _ lang: String) -> String {
     case "dissolve": return ru ? "Растворяется" : "Dissolves"
     default: return ru ? "Как в Telegram" : "As in Telegram"
     }
+}
+
+private func vgDeletedLogLimitTitle(_ value: Int, _ lang: String) -> String {
+    let ru = lang.hasPrefix("ru")
+    if value <= 0 {
+        return ru ? "Без ограничения" : "No limit"
+    }
+    return ru ? "Последние \(value)" : "Last \(value)"
 }

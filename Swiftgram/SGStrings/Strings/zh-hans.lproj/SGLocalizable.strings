@@ -205,11 +205,11 @@
 
 "PayWall.SessionBackup.Title" = "账号备份";
 "PayWall.SessionBackup.Notice" = "即使在重新安装后也可以登录到没有代码的帐户。使用设备上的密钥链来安全存储。";
-"PayWall.SessionBackup.Description" = "更改设备或删除 Swiftgram 已不再是一个问题。还原在Telegram 服务器上仍然活跃的所有会话。";
+"PayWall.SessionBackup.Description" = "更改设备或删除 VGram 已不再是一个问题。还原在Telegram 服务器上仍然活跃的所有会话。";
 
 "PayWall.MessageFilter.Title" = "消息过滤器";
 "PayWall.MessageFilter.Notice" = "减少 SPAM、促销和令人烦恼的消息的可见性。";
-"PayWall.MessageFilter.Description" = "创建一个您不想经常看到的关键字列表，而Swiftgram 会减少干扰。";
+"PayWall.MessageFilter.Description" = "创建一个您不想经常看到的关键字列表，而VGram 会减少干扰。";
 
 "PayWall.Notifications.Title" = "禁用 @提及和回复";
 "PayWall.Notifications.Notice" = "隐藏或静音不重要的通知。";
@@ -220,10 +220,10 @@
 "PayWall.InputToolbar.Description" = "应用并清除格式化或插入像专业版这样的新行。";
 
 "PayWall.AppIcons.Title" = "独特的应用图标";
-"PayWall.AppIcons.Notice" = "自定义 Swiftgram 在主屏幕上的外观。";
+"PayWall.AppIcons.Notice" = "自定义 VGram 在主屏幕上的外观。";
 
-"PayWall.About.Title" = "关于 Swiftgram Pro";
-"PayWall.About.Notice" = "Swiftgram 的免费版本提供超过 Telegram 应用的多个功能和改进。创新并保持 Swiftgram 与每月的 Telegram 更新同步是一项庞大的工作，需要耗费大量的时间和昂贵的硬件。\n\nSwiftgram 是一个开源应用，尊重您的隐私，并且不打扰您广告。订阅 Swiftgram Pro，您将获得独享特性并支持独立开发者。\n\n- @Kylmakalle";
+"PayWall.About.Title" = "关于 VGram Pro";
+"PayWall.About.Notice" = "VGram 的免费版本提供超过 Telegram 应用的多个功能和改进。创新并保持 VGram 与每月的 Telegram 更新同步是一项庞大的工作，需要耗费大量的时间和昂贵的硬件。\n\nVGram 是一个开源应用，尊重您的隐私，并且不打扰您广告。订阅 VGram Pro，您将获得独享特性并支持独立开发者。\n\n- @Kylmakalle";
 /* DO NOT TRANSLATE */
 "PayWall.About.Signature" = "@vadr0p";
 /* DO NOT TRANSLATE */
@@ -237,8 +237,8 @@
 "PayWall.Privacy" = "隐私政策";
 "PayWall.TermsURL" = "https://github.com/vadrop/VGram";
 "PayWall.PrivacyURL" = "https://github.com/vadrop/VGram";
-"PayWall.Notice.Markdown" = "通过订阅 Swiftgram Pro，您同意 [Swiftgram 服务条款](%1$@) 和 [隐私政策](%2$@)。";
-"PayWall.Notice.Raw" = "通过订阅 Swiftgram Pro，您同意 Swiftgram 服务条款和隐私政策。";
+"PayWall.Notice.Markdown" = "通过订阅 VGram Pro，您同意 [VGram 服务条款](%1$@) 和 [隐私政策](%2$@)。";
+"PayWall.Notice.Raw" = "通过订阅 VGram Pro，您同意 VGram 服务条款和隐私政策。";
 
 "PayWall.Button.OpenPro" = "使用专业功能";
 "PayWall.Button.Purchasing" = "正在购买……";

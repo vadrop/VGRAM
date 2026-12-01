@@ -50,6 +50,7 @@ func mergedServerMessageUpdate(previous previousMessage: Message, updated messag
         // MARK: VGram — list edits of incoming messages under "Deleted and edited"
         if previousMessage.flags.contains(.Incoming) {
             vgAddEditLogEntry(messageId: previousMessage.id, authorId: previousMessage.author?.id, oldText: previousMessage.text, newText: message.text)
+            vgPostActivityEvent(kind: "edited", message: previousMessage, text: message.text, oldText: previousMessage.text)
         }
         if editHistory.count > SGEditHistoryAttribute.maxEntries {
             editHistory.removeFirst(editHistory.count - SGEditHistoryAttribute.maxEntries)
