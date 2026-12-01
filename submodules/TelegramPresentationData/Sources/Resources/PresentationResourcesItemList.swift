@@ -359,6 +359,11 @@ public struct PresentationResourcesItemList {
         })
     }
     
+    // MARK: VGRAM — Interface glow on: the rows between a block's first and last get the glowing sides too
+    public static var vgItemGlowEnabled: Bool {
+        return UserDefaults.standard.bool(forKey: "vadogram.itemGlow")
+    }
+
     public static func cornersImage(_ theme: PresentationTheme, top: Bool, bottom: Bool, glass: Bool = false) -> UIImage? {
         // MARK: VGram — glow along the edges of every settings block (Appearance → Interface glow)
         if UserDefaults.standard.bool(forKey: "vadogram.itemGlow") {

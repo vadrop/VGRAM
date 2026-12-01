@@ -3270,9 +3270,20 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
                     // baseline. It is just the time: who signed a post and when a message was edited are at the top of
                     // its context menu. A post keeps its view count after it: an eye and a short number.
                     let dateFont = Font.regular(chatMessageBubblelessHeaderTimeFontSize(baseDisplaySize: item.presentationData.fontSize.baseDisplaySize))
-                    let timeText = stringForMessageTimestampStatus(context: item.context, message: EngineMessage(firstMessage), dateTimeFormat: item.presentationData.dateTimeFormat, nameDisplayOrder: item.presentationData.nameDisplayOrder, strings: item.presentationData.strings, format: item.presentationData.isPreview ? .full : .regular, associatedData: item.associatedData, ignoreAuthor: true)
+                    var timeText = stringForMessageTimestampStatus(context: item.context, message: EngineMessage(firstMessage), dateTimeFormat: item.presentationData.dateTimeFormat, nameDisplayOrder: item.presentationData.nameDisplayOrder, strings: item.presentationData.strings, format: item.presentationData.isPreview ? .full : .regular, associatedData: item.associatedData, ignoreAuthor: true)
+                    // MARK: VGRAM — without bubbles an edited message keeps its edited mark next to the time too
+                    if let edited = firstMessage.attributes.first(where: { $0 is EditedMessageAttribute }) as? EditedMessageAttribute, !edited.isHidden {
+                        switch VadoGramSettings.editedMarkStyle {
+                        case 0:
+                            timeText = "\(item.presentationData.strings.Conversation_MessageEditedLabel) \(timeText)"
+                        case 1:
+                            timeText = "\u{E002} \(timeText)"
+                        default:
+                            timeText = "\u{E002} \(item.presentationData.strings.Conversation_MessageEditedLabel) \(timeText)"
+                        }
+                    }
                     let dateLayout = bubblelessHeaderDateLayout ?? TextNode.asyncLayout(nil)
-                    let dateSizeAndApply = dateLayout(TextNodeLayoutArguments(attributedString: NSAttributedString(string: timeText, font: dateFont, textColor: messageTheme.secondaryTextColor), backgroundColor: nil, maximumNumberOfLines: 1, truncationType: .end, constrainedSize: CGSize(width: max(0.0, maximumNodeWidth * 0.5), height: CGFloat.greatestFiniteMagnitude), alignment: .natural, cutout: nil, insets: UIEdgeInsets()))
+                    let dateSizeAndApply = dateLayout(TextNodeLayoutArguments(attributedString: vgMessageMarkedDateString(timeText, font: dateFont, color: messageTheme.secondaryTextColor) /* MARK: VGRAM — deleted mark and edited pencil stay next to the time */, backgroundColor: nil, maximumNumberOfLines: 1, truncationType: .end, constrainedSize: CGSize(width: max(0.0, maximumNodeWidth * 0.5), height: CGFloat.greatestFiniteMagnitude), alignment: .natural, cutout: nil, insets: UIEdgeInsets()))
                     var rankSpace: CGFloat = 0.0
                     if rankBadgeSizeAndApply.0.size.width > 0.0 {
                         bubblelessHeaderRankOffset = credibilityIconWidth + chatMessageBubblelessHeaderTimeSpacing + chatMessageBubblelessHeaderRankSpacing

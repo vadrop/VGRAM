@@ -12,7 +12,7 @@ func vadoGramHubController(context: AccountContext) -> ViewController {
     return vadoGramListController(context: context, title: { _ in
         return "VGRAM"
     }, sections: { locale in
-        // MARK: VGram — laid out like AorusGram's menu: the wordmark on top, a search button at the top right,
+        // MARK: VGram — laid out like AorusGram's menu: the wordmark on top,
         // a few large groups, each row with a bold title, a grey line saying what is inside, and a plain white icon.
         let row: (String, String, String) -> VadoGramListRow = { id, icon, titleKey in
             return .richLink(id: id, icon: icon, title: i18n(titleKey, locale), subtitle: i18n("VGram.Hub.Sub." + id, locale))
@@ -111,7 +111,5 @@ func vadoGramHubController(context: AccountContext) -> ViewController {
             break
         }
     }, toggle: { _, _ in
-    }, search: { controller in
-        (controller?.navigationController as? NavigationController)?.pushViewController(sgSettingsPageController(context: context, page: .search))
-    })
+    }) // MARK: VGRAM — no settings search: removed at the user's request (item 55)
 }

@@ -546,6 +546,16 @@ public enum VadoGramSettings {
         set { set("vadogram.particlesEverywhere", newValue) }
     }
 
+    public static var showProfileActions: Bool {
+        get { return bool("vadogram.showProfileActions", false) }
+        set { set("vadogram.showProfileActions", newValue) }
+    }
+
+    public static var soundInSilentMode: Bool {
+        get { return bool("vadogram.soundInSilentMode", true) }
+        set { set("vadogram.soundInSilentMode", newValue) }
+    }
+
     public static var viewOnceActions: Bool {
         get { return bool("vadogram.viewOnceActions", false) }
         set { set("vadogram.viewOnceActions", newValue) }

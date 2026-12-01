@@ -374,6 +374,11 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
         interaction.openSettings(.tips)
     }))
     
+    // MARK: VGRAM — the block under the profile (emoji status, profile colour, photo, username, ID) is hidden unless
+    // VGRAM → Privacy → "Actions under the profile" is on
+    if !UserDefaults.standard.bool(forKey: "vadogram.showProfileActions") {
+        items[.edit] = []
+    }
     var result: [(AnyHashable, [PeerInfoScreenItem])] = []
     for section in SettingsSection.allCases {
         if let sectionItems = items[section], !sectionItems.isEmpty {

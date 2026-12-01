@@ -169,6 +169,8 @@ private enum SGBoolSetting: String {
     case vgConfirmUnpin
     case vgRoundFromGallery
     case vgViewOnceActions
+    case vgSoundInSilentMode
+    case vgShowProfileActions
     case vgParticlesEverywhere
     case vgRecordVideoCalls
     case vgPinBeyondLimit
@@ -566,6 +568,8 @@ private func SGControllerEntries(presentationData: PresentationData, callListSet
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgPinBeyondLimit, value: VadoGramSettings.pinBeyondLimit, text: i18n("VGram.PinBeyondLimit", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgRecordVideoCalls, value: VadoGramSettings.recordVideoCalls, text: i18n("VGram.RecordVideoCalls", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgParticlesEverywhere, value: VadoGramSettings.particlesEverywhere, text: i18n("VGram.ParticlesEverywhere", lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgShowProfileActions, value: VadoGramSettings.showProfileActions, text: i18n("VGram.ShowProfileActions", lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgSoundInSilentMode, value: VadoGramSettings.soundInSilentMode, text: i18n("VGram.SoundInSilentMode", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgCleanLinks, value: VadoGramSettings.cleanLinks, text: i18n("VGram.CleanLinks", lang), enabled: true))
     entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.CleanLinks.Notice", lang)))
     entries.append(.disclosure(id: id.count, section: .vgSending, link: .stopWords, text: i18n("VGram.StopWords", lang)))
@@ -1316,6 +1320,10 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
         case .vgParticlesEverywhere:
             VadoGramSettings.particlesEverywhere = value
             NotificationCenter.default.post(name: BananaSnowSettings.didChangeNotification, object: nil)
+        case .vgShowProfileActions:
+            VadoGramSettings.showProfileActions = value
+        case .vgSoundInSilentMode:
+            VadoGramSettings.soundInSilentMode = value
         case .vgCleanLinks:
             VadoGramSettings.cleanLinks = value
         case .vgHideViaBot:
@@ -1999,6 +2007,7 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
         ]
     case .privacy:
         return [
+            VGBlock([.bool(.vgShowProfileActions)]),
             VGBlock([.bool(.hidePhoneInSettings), .bool(.vgHideAllPhones)], footer: vgT("Режим стримера: скрывает номер телефона в Настройках и в чужих профилях.", "Streamer mode: hides phone numbers in Settings and in other profiles.")),
             VGBlock([.bool(.hideAccountInNotifications)]),
             VGBlock(vgT("Скрытые аккаунты", "Hidden accounts"), [.link(.hiddenAccounts)]),
@@ -2056,6 +2065,7 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
         return [
             VGBlock([.link(.pageVoiceAndRound)]),
             VGBlock(vgT("Звонки", "Calls"), [.bool(.confirmCalls)]),
+            VGBlock([.bool(.vgSoundInSilentMode)]),
             VGBlock(vgT("Запись звонков", "Call recording"), [.bool(.vgRecordCalls), .bool(.vgRecordCallsOwnVoice), .bool(.vgRecordVideoCalls), .link(.callRecordingsList)]),
             VGBlock([.bool(.forceBuiltInMic)]),
             VGBlock([.bool(.vgNoCallRating), .bool(.enableVoipTcp)]),
@@ -2279,6 +2289,8 @@ private let vgRowDescriptions: [VGRow: VGText] = [
     .bool(.vgGiftOrbits): vgT("Закреплённые подарки в профиле сидят внутри стеклянных шариков и плавно летают вокруг аватарки по орбитам, как планеты. Анимация идёт силами системы и почти не греет телефон.", "Pinned gifts on profiles sit inside glass spheres and orbit the avatar like planets. The system runs the animation, so it barely warms the phone."),
     .bool(.vgRecordCalls): vgT("Звонки записываются целиком, обе стороны, в файл только на этом телефоне. Во время записи на экране звонка горит «● REC». Ничего никуда не отправляется. Помни, что собеседнику может быть неприятно, если его записывают без спроса.", "Calls are recorded in full, both sides, to a file on this phone only. While recording, the call screen shows \"● REC\". Nothing is sent anywhere. Keep in mind the other person may not like being recorded without asking."),
     .bool(.vgParticlesEverywhere): vgT("Снег и другие эффекты идут на всех экранах VGRAM: в настройках, профилях, меню и везде, а не только в чатах и списке чатов.", "Snow and the other effects fall on every VGRAM screen: settings, profiles, menus and everywhere else, not only in chats and the chat list."),
+    .bool(.vgShowProfileActions): vgT("Блок в Настройках под профилем: эмодзи-статус, цвет профиля, фото, имя пользователя и ID. Выключен, включи, чтобы вернуть.", "The block in Settings under your profile: emoji status, profile colour, photo, username and ID. Off, turn on to bring it back."),
+    .bool(.vgSoundInSilentMode): vgT("Видео, кружки, голосовые и всё остальное в VGRAM играет со звуком, даже когда на айфоне включён беззвучный режим.", "Videos, round videos, voice messages and everything else in VGRAM play with sound even when the iPhone is set to silent."),
     .bool(.vgRecordVideoCalls): vgT("В видеозвонке запись идёт в видеофайл со звуком: собеседник на весь кадр, ты в маленьком окне в углу. Пока VGRAM свёрнут или экран заблокирован, iOS не даёт видео, и в эти минуты в записи чёрный кадр, а звук пишется дальше.", "In a video call the recording is a video file with sound: the other person fills the frame, you are in a small window in the corner. While VGRAM is in the background or the screen is locked, iOS gives no video, so those minutes are a black frame while the sound keeps recording."),
     .bool(.vgRecordCallsOwnVoice): vgT("Выключи, чтобы в записи был только собеседник.", "Turn off to record only the other person."),
     .bool(.vgRoundInstantSwitch): vgT("Обе камеры работают сразу, смена без паузы. Если телефон не тянет две камеры в 60 FPS, кружок пишется в 30 FPS.", "Both cameras run at once, switching with no pause. If the phone can't run two cameras at 60 FPS, the round records at 30 FPS."),
@@ -2337,10 +2349,23 @@ private func vgArrangeEntries(_ entries: [SGControllerEntry], page: VadoGramSett
     var result: [SGControllerEntry] = []
     var nextId = 0
     var blockIndex = 0
-    // BananaGram layout: a setting that has a description stands in a block of its own with the description under
-    // it; settings without one share a block. The block's header goes on top, its footer at the bottom.
-    func emitGroup(header: String?, keys: [VGRow], footer: String?) {
-        if keys.isEmpty {
+    // MARK: VGRAM — every block of the layout is one card group. A setting's description goes inside its own row,
+    // under its bold title (toggles, links, choices); a row that can't hold one (a slider) leaves it under the block.
+    func vgWithDescription(_ entry: SGControllerEntry, _ description: String) -> SGControllerEntry? {
+        switch entry {
+        case let .toggle(id, section, setting, value, text, enabled):
+            return .toggle(id: id, section: section, settingName: setting, value: value, text: text + sgRowDescriptionSeparator + description, enabled: enabled)
+        case let .disclosure(id, section, link, text):
+            return .disclosure(id: id, section: section, link: link, text: text + sgRowDescriptionSeparator + description)
+        case let .oneFromManySelector(id, section, setting, text, value, enabled):
+            return .oneFromManySelector(id: id, section: section, settingName: setting, text: text + sgRowDescriptionSeparator + description, value: value, enabled: enabled)
+        default:
+            return nil
+        }
+    }
+    func emit(header: String?, keys: [VGRow], footer: String?) {
+        let present = keys.filter { rows[$0] != nil }
+        if present.isEmpty {
             return
         }
         let section = SGControllerSection.block(blockIndex)
@@ -2349,46 +2374,30 @@ private func vgArrangeEntries(_ entries: [SGControllerEntry], page: VadoGramSett
             result.append(.header(id: nextId, section: section, text: header.uppercased(), badge: nil))
             nextId += 1
         }
-        for key in keys {
-            for entry in rows[key] ?? [] {
-                result.append(vgRelabel(entry, id: nextId, section: section))
+        var leftoverNotes: [String] = []
+        for key in present {
+            let description = (notes[key] ?? []).joined(separator: "\n\n")
+            var placed = description.isEmpty
+            for rawEntry in rows[key] ?? [] {
+                var entry = vgRelabel(rawEntry, id: nextId, section: section)
+                if !placed, let described = vgWithDescription(entry, description) {
+                    entry = described
+                    placed = true
+                }
+                result.append(entry)
                 nextId += 1
+            }
+            if !placed {
+                leftoverNotes.append(description)
             }
         }
         if let footer, !footer.isEmpty {
-            result.append(.notice(id: nextId, section: section, text: footer))
+            leftoverNotes.append(footer)
+        }
+        if !leftoverNotes.isEmpty {
+            result.append(.notice(id: nextId, section: section, text: leftoverNotes.joined(separator: "\n\n")))
             nextId += 1
         }
-    }
-    func emit(header: String?, keys: [VGRow], footer: String?) {
-        let present = keys.filter { rows[$0] != nil }
-        if present.isEmpty {
-            return
-        }
-        var pendingHeader = header
-        var plain: [VGRow] = []
-        func flushPlain(footer: String?) {
-            if !plain.isEmpty {
-                emitGroup(header: pendingHeader, keys: plain, footer: footer)
-                pendingHeader = nil
-                plain = []
-            }
-        }
-        for (index, key) in present.enumerated() {
-            let isLast = index == present.count - 1
-            if let list = notes[key], !list.isEmpty {
-                flushPlain(footer: nil)
-                var text = list.joined(separator: "\n\n")
-                if isLast, let footer, !footer.isEmpty {
-                    text += "\n\n" + footer
-                }
-                emitGroup(header: pendingHeader, keys: [key], footer: text)
-                pendingHeader = nil
-            } else {
-                plain.append(key)
-            }
-        }
-        flushPlain(footer: footer)
     }
 
     if page == .search {

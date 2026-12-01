@@ -981,7 +981,7 @@ public class Window1 {
             }
             self.badgeView.image = vgIslandLabelImage(darkText: self.vgIslandLabelDarkText)
             if let image = self.badgeView.image {
-                self.badgeView.frame = CGRect(origin: CGPoint(x: floorToScreenPixels((self.windowLayout.size.width - image.size.width) / 2.0), y: self.deviceMetrics.sgAppBadgeOffset()), size: image.size)
+                self.badgeView.frame = CGRect(origin: CGPoint(x: floorToScreenPixels((self.windowLayout.size.width - image.size.width) / 2.0), y: self.deviceMetrics.sgAppBadgeOffset() - 2.5), size: image.size)
             }
             self.updateBadgeVisibility()
         })
@@ -1334,7 +1334,7 @@ public class Window1 {
             self.vgIslandLabelDarkText = darkText
             self.badgeView.image = vgIslandLabelImage(darkText: darkText)
             if let image = self.badgeView.image {
-                self.badgeView.frame = CGRect(origin: CGPoint(x: floorToScreenPixels((self.windowLayout.size.width - image.size.width) / 2.0), y: self.deviceMetrics.sgAppBadgeOffset()), size: image.size)
+                self.badgeView.frame = CGRect(origin: CGPoint(x: floorToScreenPixels((self.windowLayout.size.width - image.size.width) / 2.0), y: self.deviceMetrics.sgAppBadgeOffset() - 2.5), size: image.size)
             }
         }
     }
@@ -1558,7 +1558,7 @@ public class Window1 {
                 
                 if let image = self.badgeView.image {
                     self.updateBadgeVisibility()
-                    self.badgeView.frame = CGRect(origin: CGPoint(x: floorToScreenPixels((self.windowLayout.size.width - image.size.width) / 2.0), y: self.deviceMetrics.sgAppBadgeOffset()), size: image.size)
+                    self.badgeView.frame = CGRect(origin: CGPoint(x: floorToScreenPixels((self.windowLayout.size.width - image.size.width) / 2.0), y: self.deviceMetrics.sgAppBadgeOffset() - 2.5), size: image.size)
                 }
             }
         }

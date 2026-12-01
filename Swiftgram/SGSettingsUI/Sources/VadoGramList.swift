@@ -84,16 +84,19 @@ private struct VadoGramListEntry: ItemListNodeEntry {
         case let .header(text):
             return ItemListSectionHeaderItem(presentationData: presentationData, text: text, sectionId: self.section)
         case let .link(id, title, label):
-            return ItemListDisclosureItem(presentationData: presentationData, title: title, label: label, sectionId: self.section, style: .blocks, action: {
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: label, sectionId: self.section, style: .blocks, action: {
                 args.tap(id)
             })
         case let .iconLink(id, icon, title, label):
-            return ItemListDisclosureItem(presentationData: presentationData, icon: vadoGramIcon(icon, dark: presentationData.theme.overallDarkAppearance), title: title, label: label, sectionId: self.section, style: .blocks, action: {
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: vadoGramIcon(icon, dark: presentationData.theme.overallDarkAppearance), title: title, label: label, sectionId: self.section, style: .blocks, action: {
                 args.tap(id)
             })
         case let .toggle(id, title, value):
-            return ItemListSwitchItem(presentationData: presentationData, title: title, value: value, sectionId: self.section, style: .blocks, updated: { updated in
+            // MARK: VGRAM — ON/OFF pill, the whole row toggles it
+            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: title, value: value, type: .vgPill, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { updated in
                 args.toggle(id, updated)
+            }, action: {
+                args.toggle(id, !value)
             })
         case let .footer(text):
             return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
@@ -101,7 +104,7 @@ private struct VadoGramListEntry: ItemListNodeEntry {
             return VadoGramLogoItem(color: presentationData.theme.list.itemPrimaryTextColor, sectionId: self.section)
         case let .richLink(id, icon, title, subtitle):
             let attributedTitle = NSAttributedString(string: title, font: Font.semibold(presentationData.fontSize.itemListBaseFontSize), textColor: presentationData.theme.list.itemPrimaryTextColor)
-            return ItemListDisclosureItem(presentationData: presentationData, icon: vadoGramPlainIcon(icon, color: presentationData.theme.list.itemPrimaryTextColor), title: title, attributedTitle: attributedTitle, label: subtitle, labelStyle: .multilineDetailText, sgLabelMaximumNumberOfLines: 2, sectionId: self.section, style: .blocks, action: {
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: vadoGramPlainIcon(icon, color: presentationData.theme.list.itemPrimaryTextColor), title: title, attributedTitle: attributedTitle, label: subtitle, labelStyle: .multilineDetailText, sgLabelMaximumNumberOfLines: 2, sectionId: self.section, style: .blocks, action: {
                 args.tap(id)
             })
         }

@@ -189,11 +189,12 @@ private final class PeerInfoScreenAgentProviderItemNode: PeerInfoScreenItemNode 
             transition.updateFrame(node: self.checkNode, frame: CGRect(origin: CGPoint(x: width - 16.0 - safeInsets.right - checkImage.size.width, y: floorToScreenPixels((height - checkImage.size.height) / 2.0)), size: checkImage.size))
         }
 
+        let vgRoundedLayout = hasCorners // MARK: VGRAM — middle rows of a block keep the glow along their sides
         let hasCorners = hasCorners && (topItem == nil || bottomItem == nil)
         let hasTopCorners = hasCorners && topItem == nil
         let hasBottomCorners = hasCorners && bottomItem == nil
 
-        self.maskNode.image = hasCorners ? PresentationResourcesItemList.cornersImage(presentationData.theme, top: hasTopCorners, bottom: hasBottomCorners, glass: true) : nil
+        self.maskNode.image = (hasCorners || (vgRoundedLayout && PresentationResourcesItemList.vgItemGlowEnabled)) ? PresentationResourcesItemList.cornersImage(presentationData.theme, top: hasTopCorners, bottom: hasBottomCorners, glass: true) : nil
         self.maskNode.frame = CGRect(origin: CGPoint(x: safeInsets.left, y: 0.0), size: CGSize(width: width - safeInsets.left - safeInsets.right, height: height))
         self.bottomSeparatorNode.isHidden = hasBottomCorners
 

@@ -69,6 +69,11 @@ public enum ManagedAudioSessionType: Equatable {
 private func nativeCategoryForType(_ type: ManagedAudioSessionType, headphones: Bool, outputMode: AudioSessionOutputMode) -> AVAudioSession.Category {
     switch type {
     case .ambient:
+        // MARK: VGRAM — sound in silent mode (on by default): the ambient category is the one the ring/silent switch
+        // mutes, so videos, rounds and other media play as "playback" mixed with other apps instead
+        if (UserDefaults.standard.object(forKey: "vadogram.soundInSilentMode") as? Bool) ?? true {
+            return .playback
+        }
         return .ambient
     case .play:
         return .playback

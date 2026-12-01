@@ -906,3 +906,5 @@
 "VGram.RecordVideoCalls" = "Record video in video calls";
 "VGram.GhostExceptions" = "Exceptions";
 "VGram.ParticlesEverywhere" = "Effects everywhere";
+"VGram.ShowProfileActions" = "Actions under the profile";
+"VGram.SoundInSilentMode" = "Sound in silent mode";

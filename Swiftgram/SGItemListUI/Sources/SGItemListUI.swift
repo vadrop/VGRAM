@@ -21,6 +21,18 @@ import AppBundle
 import WebKit
 import PeerNameColorScreen
 
+// MARK: VGRAM — a row's text may carry its description after this separator: "Title\u{1F}Description". The row then
+// shows the title in bold with the description under it, in the same card.
+public let sgRowDescriptionSeparator = "\u{1F}"
+
+func sgSplitRowText(_ text: String) -> (String, String?) {
+    guard let range = text.range(of: sgRowDescriptionSeparator) else {
+        return (text, nil)
+    }
+    let description = String(text[range.upperBound...])
+    return (String(text[..<range.lowerBound]), description.isEmpty ? nil : description)
+}
+
 public class SGItemListCounter {
     private var _count = 0
     
@@ -185,15 +197,20 @@ public enum SGItemListUIEntry<Section: SGItemListSection, BoolSetting: Hashable,
             return ItemListSectionHeaderItem(presentationData: presentationData, text: string, badge: badge, sectionId: self.section)
             
         case let .toggle(_, _, setting, value, text, enabled):
-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: text, value: value, enabled: enabled, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { value in
+            // MARK: VGRAM — an ON/OFF pill instead of a switch; a tap anywhere on the card toggles it
+            let (title, description) = sgSplitRowText(text)
+            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: title, text: description, value: value, type: .vgPill, enabled: enabled, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { value in
                 arguments.setBoolValue(setting, value)
+            }, action: {
+                arguments.setBoolValue(setting, !value)
             })
         case let .notice(_, _, string):
             return ItemListTextItem(presentationData: presentationData, text: .markdown(string), sectionId: self.section)
         case let .disclosure(_, _, link, text):
-            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: text, label: "", sectionId: self.section, style: .blocks) {
+            let (title, description) = sgSplitRowText(text)
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, titleFont: description == nil ? .regular : .bold, label: "", additionalDetailLabel: description, sectionId: self.section, style: .blocks, action: {
                 arguments.openDisclosureLink(link)
-            }
+            }, vgMultilineDetail: true)
         case let .percentageSlider(_, _, setting, value):
             return SliderPercentageItem(
                 theme: presentationData.theme,
@@ -211,10 +228,11 @@ public enum SGItemListUIEntry<Section: SGItemListSection, BoolSetting: Hashable,
             })
         
         case let .oneFromManySelector(_, _, settingName, text, value, enabled):
-            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: text, enabled: enabled, label: value, sgLabelMaximumNumberOfLines: 2, sectionId: self.section, style: .blocks, disclosureStyle: .optionArrows, action: {
+            let (title, description) = sgSplitRowText(text)
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, enabled: enabled, titleFont: description == nil ? .regular : .bold, label: value, sgLabelMaximumNumberOfLines: 2, additionalDetailLabel: description, sectionId: self.section, style: .blocks, disclosureStyle: .optionArrows, action: {
                 UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) // Closing search keyboard if active
                 arguments.setOneFromManyValue(settingName)
-            }, tag: SGOneFromManyTag(setting: settingName))
+            }, tag: SGOneFromManyTag(setting: settingName), vgMultilineDetail: true)
         case let .action(_, _, actionType, text, kind):
             return ItemListActionItem(presentationData: presentationData, systemStyle: .glass, title: text, kind: kind, alignment: .natural, sectionId: self.section, style: .blocks, action: {
                 UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) // Closing search keyboard if active
