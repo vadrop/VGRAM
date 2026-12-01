@@ -262,7 +262,11 @@ public func stringForMessageTimestampStatus(
     // MARK: Swiftgram Mod — deleted-message marker: wrap the label in private-use sentinel
     // characters; ChatMessageDateAndStatusNode renders it as a colored prefix.
     if SGSimpleSettings.shared.showDeletedBadge, message.attributes.contains(where: { $0 is SGDeletedMessageAttribute }) {
-        let label = SGSimpleSettings.shared.deletedBadgeText
+        var label = SGSimpleSettings.shared.deletedBadgeText
+        // MARK: VGram — your own message that you deleted yourself (kept on this phone)
+        if !message.flags.contains(.Incoming) {
+            label = strings.baseLanguageCode.hasPrefix("ru") ? "ты удалил" : "you deleted"
+        }
         // MARK: VGram — text, a trash icon (\u{E003}) or both, as chosen in the settings
         switch VadoGramSettings.deletedMarkStyle {
         case 0:

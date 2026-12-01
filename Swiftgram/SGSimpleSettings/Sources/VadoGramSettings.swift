@@ -516,6 +516,11 @@ public enum VadoGramSettings {
         set { set("vadogram.keepExpiredMedia", newValue) }
     }
 
+    public static var keepOwnDeleted: Bool {
+        get { return bool("vadogram.keepOwnDeleted", true) }
+        set { set("vadogram.keepOwnDeleted", newValue) }
+    }
+
     public static var viewOnceActions: Bool {
         get { return bool("vadogram.viewOnceActions", false) }
         set { set("vadogram.viewOnceActions", newValue) }

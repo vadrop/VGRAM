@@ -898,3 +898,4 @@
 "VGram.ApplyThemes.Done" = "VGram theme on: light by day, dark in dark mode";
 "VGram.KeepExpiredMedia" = "Keep expired photos and videos";
 "VGram.KeepExpiredMedia.Notice" = "Timed and view-once photos and videos stay when they expire and go to the Deleted and edited bin.";
+"VGram.KeepOwnDeleted" = "Keep what I delete";

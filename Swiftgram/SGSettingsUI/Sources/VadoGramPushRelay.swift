@@ -173,6 +173,111 @@ enum VadoGramPushRelay {
         if currentSubscription() != nil || UserDefaults.standard.string(forKey: subscriptionKey) != nil {
             apply(context: context)
         }
+        // MARK: VGram — messages deleted while VGram was closed: fetched at launch and whenever it comes back
+        collectContext = context
+        if activeObserver == nil {
+            activeObserver = NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main, using: { _ in
+                Queue.mainQueue().after(3.0, {
+                    collectDeleted()
+                })
+            })
+        }
+        Queue.mainQueue().after(8.0, {
+            collectDeleted()
+        })
+    }
+
+    private static weak var collectContext: AccountContext?
+    private static var activeObserver: NSObjectProtocol?
+    private static var collecting = false
+    private static let ackKey = "vadogram.bark.deletedAck"
+
+    private static func base64urlDecode(_ text: String) -> Data? {
+        var value = text.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        while value.count % 4 != 0 {
+            value += "="
+        }
+        return Data(base64Encoded: value)
+    }
+
+    private static func relayPeerId(chat: String) -> EnginePeer.Id? {
+        let kinds: [(String, EnginePeer.Id.Namespace)] = [("user", Namespaces.Peer.CloudUser), ("chat", Namespaces.Peer.CloudGroup), ("channel", Namespaces.Peer.CloudChannel)]
+        for (prefix, namespace) in kinds where chat.hasPrefix(prefix) {
+            if let value = Int64(chat.dropFirst(prefix.count)) {
+                return EnginePeer.Id(namespace: namespace, id: EnginePeer.Id.Id._internalFromInt64Value(value))
+            }
+        }
+        return nil
+    }
+
+    /// Asks the notification server for messages it saw deleted and keeps them in the bin (and in their chats).
+    static func collectDeleted() {
+        guard let context = collectContext, self.enabled, !self.server.isEmpty, !self.barkKey.isEmpty, SGSimpleSettings.shared.keepDeletedMessages, !collecting, let url = URL(string: self.server + "/vadogram-deleted") else {
+            return
+        }
+        let ack = UserDefaults.standard.stringArray(forKey: ackKey) ?? []
+        guard let body = try? JSONSerialization.data(withJSONObject: ["barkKey": self.barkKey, "ack": ack] as [String: Any]) else {
+            return
+        }
+        collecting = true
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.httpBody = body
+        request.setValue("application/json", forHTTPHeaderField: "content-type")
+        request.timeoutInterval = 20.0
+        URLSession.shared.dataTask(with: request, completionHandler: { data, response, _ in
+            DispatchQueue.main.async {
+                guard (response as? HTTPURLResponse)?.statusCode == 200, let data, let entries = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] else {
+                    collecting = false
+                    return
+                }
+                UserDefaults.standard.removeObject(forKey: ackKey)
+                let ids = entries.compactMap { $0["id"] as? String }
+                if ids.isEmpty {
+                    collecting = false
+                    return
+                }
+                let messages = decodeDeleted(entries)
+                let _ = (engines(context: context)
+                |> mapToSignal { engines -> Signal<Int, NoError> in
+                    if engines.isEmpty {
+                        return .single(0)
+                    }
+                    return combineLatest(engines.map { $0.vgKeepRelayedDeletedMessages(messages) })
+                    |> map { counts in
+                        return counts.reduce(0, +)
+                    }
+                }
+                |> take(1)
+                |> deliverOnMainQueue).startStandalone(next: { _ in
+                    UserDefaults.standard.set(ids, forKey: ackKey)
+                    collecting = false
+                    if ids.count >= 300 {
+                        collectDeleted()
+                    }
+                })
+            }
+        }).resume()
+    }
+
+    private static func decodeDeleted(_ entries: [[String: Any]]) -> [VGRelayedDeletedMessage] {
+        let auth = webPushKeys().subdata(in: 97 ..< 113)
+        let key = SymmetricKey(data: Data(SHA256.hash(data: Data("vgram-stash|".utf8) + auth)))
+        let now = Int32(Date().timeIntervalSince1970)
+        var result: [VGRelayedDeletedMessage] = []
+        for entry in entries {
+            guard let ivText = entry["iv"] as? String, let sealedText = entry["data"] as? String, let iv = base64urlDecode(ivText), let sealed = base64urlDecode(sealedText), iv.count == 12, sealed.count > 16,
+                  let box = try? AES.GCM.SealedBox(combined: iv + sealed), let plain = try? AES.GCM.open(box, using: key),
+                  let record = (try? JSONSerialization.jsonObject(with: plain)) as? [String: Any],
+                  let chat = record["chat"] as? String, let message = (record["msg"] as? NSNumber)?.int32Value, let peerId = relayPeerId(chat: chat) else {
+                continue
+            }
+            let authorId = (record["from"] as? String).flatMap { Int64($0) }.map { EnginePeer.Id(namespace: Namespaces.Peer.CloudUser, id: EnginePeer.Id.Id._internalFromInt64Value($0)) }
+            let text = (record["text"] as? String) ?? ""
+            let date = (record["date"] as? NSNumber)?.int32Value ?? now
+            result.append(VGRelayedDeletedMessage(peerId: peerId, messageId: message, authorId: authorId, text: text, timestamp: date))
+        }
+        return result
     }
 
     /// Asks the server for a test notification.

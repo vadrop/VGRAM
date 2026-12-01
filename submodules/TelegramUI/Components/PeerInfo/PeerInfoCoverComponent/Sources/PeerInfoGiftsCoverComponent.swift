@@ -118,7 +118,15 @@ public final class PeerInfoGiftsCoverComponent: Component {
         return true
     }
     
-    public final class View: UIView {
+    public final class View: UIView, UIGestureRecognizerDelegate {
+        // MARK: VGram — gifts as soap bubbles you can grab, fling and spin (like the official app)
+        private var vgBodies: [AnyHashable: VGBubbleBody] = [:]
+        private var vgDisplayLink: CADisplayLink?
+        private var vgLastStep: CFTimeInterval = 0.0
+        private var vgDragId: AnyHashable?
+        private var vgDragOffset = CGPoint()
+        private var vgPanRecognizer: UIPanGestureRecognizer?
+
         private var currentSize: CGSize?
         private var component: PeerInfoGiftsCoverComponent?
         private var state: EmptyComponentState?
@@ -149,6 +157,7 @@ public final class PeerInfoGiftsCoverComponent: Component {
                 }
                 self.isCurrentlyInHierarchy = true
                 self.updateAnimations()
+                self.vgUpdateDisplayLink()
             }
             
             self.trackingLayer.didExitHierarchy = { [weak self] in
@@ -156,9 +165,187 @@ public final class PeerInfoGiftsCoverComponent: Component {
                     return
                 }
                 self.isCurrentlyInHierarchy = false
+                self.vgUpdateDisplayLink()
             }
             
             self.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(self.tapped(_:))))
+            if vgGiftOrbitsEnabled() {
+                let pan = UIPanGestureRecognizer(target: self, action: #selector(self.vgPanned(_:)))
+                pan.delegate = self
+                pan.maximumNumberOfTouches = 1
+                self.addGestureRecognizer(pan)
+                self.vgPanRecognizer = pan
+                let longPress = UILongPressGestureRecognizer(target: self, action: #selector(self.vgLongPressed(_:)))
+                longPress.minimumPressDuration = 0.4
+                longPress.delegate = self
+                self.addGestureRecognizer(longPress)
+            }
+        }
+
+        // MARK: VGram — the bubble under a point (the whole bubble, not only the gift inside it)
+        private func vgBubbleId(at point: CGPoint) -> AnyHashable? {
+            var best: (AnyHashable, CGFloat)?
+            for (id, body) in self.vgBodies where body.isActive {
+                guard let layer = self.iconLayers[id], layer.opacity > 0.01 else {
+                    continue
+                }
+                let dx = point.x - body.position.x
+                let dy = point.y - body.position.y
+                let distance = sqrt(dx * dx + dy * dy)
+                if distance <= body.radius + 6.0 && (best == nil || distance < best!.1) {
+                    best = (id, distance)
+                }
+            }
+            return best?.0
+        }
+
+        public func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            if gestureRecognizer === self.vgPanRecognizer || gestureRecognizer is UILongPressGestureRecognizer {
+                return self.vgBubbleId(at: gestureRecognizer.location(in: self)) != nil
+            }
+            return true
+        }
+
+        public func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+            // While a bubble is held, the page under it does not scroll.
+            if gestureRecognizer === self.vgPanRecognizer, otherGestureRecognizer.view is UIScrollView {
+                return true
+            }
+            return false
+        }
+
+        public func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+            return (gestureRecognizer === self.vgPanRecognizer && otherGestureRecognizer is UILongPressGestureRecognizer) || (otherGestureRecognizer === self.vgPanRecognizer && gestureRecognizer is UILongPressGestureRecognizer)
+        }
+
+        @objc private func vgPanned(_ recognizer: UIPanGestureRecognizer) {
+            let location = recognizer.location(in: self)
+            switch recognizer.state {
+            case .began:
+                guard let id = self.vgBubbleId(at: location), let body = self.vgBodies[id] else {
+                    return
+                }
+                self.vgDragId = id
+                body.isDragging = true
+                self.vgDragOffset = CGPoint(x: body.position.x - location.x, y: body.position.y - location.y)
+                self.vgUpdateDisplayLink()
+            case .changed:
+                guard let id = self.vgDragId, let body = self.vgBodies[id] else {
+                    return
+                }
+                body.position = CGPoint(x: location.x + self.vgDragOffset.x, y: location.y + self.vgDragOffset.y)
+                let velocity = recognizer.velocity(in: self)
+                body.velocity = velocity
+                // Dragged off-centre, the bubble turns, like a ball rolled under a finger.
+                let rx = -self.vgDragOffset.x
+                let ry = -self.vgDragOffset.y
+                let torque = (rx * velocity.y - ry * velocity.x) / (rx * rx + ry * ry + 300.0)
+                body.spin = max(-18.0, min(18.0, body.spin * 0.6 + torque * 0.4))
+            case .ended, .cancelled, .failed:
+                guard let id = self.vgDragId, let body = self.vgBodies[id] else {
+                    return
+                }
+                self.vgDragId = nil
+                body.isDragging = false
+                let velocity = recognizer.velocity(in: self)
+                let speed = sqrt(velocity.x * velocity.x + velocity.y * velocity.y)
+                let factor = speed > 2600.0 ? 2600.0 / speed : 1.0
+                body.velocity = CGPoint(x: velocity.x * factor, y: velocity.y * factor)
+            default:
+                break
+            }
+        }
+
+        @objc private func vgLongPressed(_ recognizer: UILongPressGestureRecognizer) {
+            guard recognizer.state == .began, self.vgDragId == nil, let component = self.component, let id = self.vgBubbleId(at: recognizer.location(in: self)), let iconLayer = self.iconLayers[id], let body = self.vgBodies[id] else {
+                return
+            }
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            body.spin += 9.0
+            component.action(iconLayer.gift)
+        }
+
+        private func vgUpdateDisplayLink() {
+            let needed = self.isCurrentlyInHierarchy && self.vgBodies.values.contains(where: { $0.isActive })
+            if needed, self.vgDisplayLink == nil {
+                let link = CADisplayLink(target: VGDisplayLinkTarget(self), selector: #selector(VGDisplayLinkTarget.step(_:)))
+                if #available(iOS 15.0, *) {
+                    link.preferredFrameRateRange = CAFrameRateRange(minimum: 30.0, maximum: 60.0, preferred: 60.0)
+                }
+                link.add(to: .main, forMode: .common)
+                self.vgDisplayLink = link
+                self.vgLastStep = 0.0
+            } else if !needed, let link = self.vgDisplayLink {
+                link.invalidate()
+                self.vgDisplayLink = nil
+            }
+        }
+
+        fileprivate func vgStep(_ link: CADisplayLink) {
+            let now = link.timestamp
+            var dt = self.vgLastStep == 0.0 ? 1.0 / 60.0 : now - self.vgLastStep
+            self.vgLastStep = now
+            dt = max(1.0 / 240.0, min(1.0 / 30.0, dt))
+            let t = CGFloat(CACurrentMediaTime())
+            let bodies = self.vgBodies.filter { $0.value.isActive }
+            for (_, body) in bodies {
+                if !body.isDragging {
+                    // Each bubble drifts slowly around its own place and is pulled back to it by a soft spring.
+                    let target = CGPoint(x: body.home.x + 5.0 * sin(t * 0.6 + body.phase), y: body.home.y + 6.0 * cos(t * 0.47 + body.phase * 1.3))
+                    let k: CGFloat = 22.0
+                    let damping: CGFloat = 4.6
+                    body.velocity.x += ((target.x - body.position.x) * k - body.velocity.x * damping) * CGFloat(dt)
+                    body.velocity.y += ((target.y - body.position.y) * k - body.velocity.y * damping) * CGFloat(dt)
+                    body.position.x += body.velocity.x * CGFloat(dt)
+                    body.position.y += body.velocity.y * CGFloat(dt)
+                    body.spin += (-body.angle * 7.0 - body.spin * 1.6) * CGFloat(dt)
+                }
+                body.angle += body.spin * CGFloat(dt)
+            }
+            // Bubbles push each other apart instead of passing through.
+            let list = Array(bodies.values)
+            if list.count > 1 {
+                for i in 0 ..< list.count - 1 {
+                    for j in (i + 1) ..< list.count {
+                        let a = list[i]
+                        let b = list[j]
+                        let dx = b.position.x - a.position.x
+                        let dy = b.position.y - a.position.y
+                        let distance = max(0.001, sqrt(dx * dx + dy * dy))
+                        let minDistance = (a.radius + b.radius) * 0.9
+                        if distance < minDistance {
+                            let overlap = (minDistance - distance)
+                            let nx = dx / distance
+                            let ny = dy / distance
+                            let aShare: CGFloat = a.isDragging ? 0.0 : (b.isDragging ? 1.0 : 0.5)
+                            let bShare: CGFloat = 1.0 - aShare
+                            a.position.x -= nx * overlap * aShare
+                            a.position.y -= ny * overlap * aShare
+                            b.position.x += nx * overlap * bShare
+                            b.position.y += ny * overlap * bShare
+                            let relative = (b.velocity.x - a.velocity.x) * nx + (b.velocity.y - a.velocity.y) * ny
+                            if relative < 0.0 {
+                                let impulse = -relative * 0.8
+                                a.velocity.x -= nx * impulse * aShare
+                                a.velocity.y -= ny * impulse * aShare
+                                b.velocity.x += nx * impulse * bShare
+                                b.velocity.y += ny * impulse * bShare
+                                a.spin += (nx * b.velocity.y - ny * b.velocity.x) * 0.002
+                                b.spin -= (nx * a.velocity.y - ny * a.velocity.x) * 0.002
+                            }
+                        }
+                    }
+                }
+            }
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            for (id, body) in bodies {
+                if let layer = self.iconLayers[id] {
+                    layer.position = body.position
+                    layer.updateRotation(body.baseAngle + body.angle, transition: .immediate)
+                }
+            }
+            CATransaction.commit()
         }
         
         required public init?(coder aDecoder: NSCoder) {
@@ -174,6 +361,10 @@ public final class PeerInfoGiftsCoverComponent: Component {
                 return
             }
             let location = gestureRecognizer.location(in: self)
+            if let id = self.vgBubbleId(at: location), let iconLayer = self.iconLayers[id] {
+                component.action(iconLayer.gift)
+                return
+            }
             for (_, iconLayer) in self.iconLayers {
                 if iconLayer.frame.contains(location) {
                     component.action(iconLayer.gift)
@@ -234,6 +425,9 @@ public final class PeerInfoGiftsCoverComponent: Component {
         }
         
         public override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+            if self.vgBubbleId(at: point) != nil {
+                return true
+            }
             for (_, iconLayer) in self.iconLayers {
                 if iconLayer.frame.contains(point) {
                     return true
@@ -419,24 +613,34 @@ public final class PeerInfoGiftsCoverComponent: Component {
                 
                 iconTransition.setBounds(layer: iconLayer, bounds: CGRect(origin: .zero, size: iconSize))
                 if vgGiftOrbitsEnabled() {
-                    // MARK: VGram — gifts in glass spheres orbiting the avatar like planets (three rings, outer ones slower)
-                    let giftCount = min(12, self.gifts.count)
-                    let ring = index % 3
-                    let ringCount = (giftCount - ring + 2) / 3
-                    let slot = index / 3
-                    let collapse = patternScaleValueAt(fraction: min(1.0, component.avatarTransitionFraction * 1.33), t: 0.25, reverse: false)
-                    let avatarRadius = component.avatarSize.width / 2.0
-                    let radiusX = (avatarRadius + 30.0 + CGFloat(ring) * 24.0) * (1.0 - collapse)
-                    // Wide ellipses that still clear the avatar at the top and bottom, so a planet is never hidden behind it.
-                    let radiusY = (avatarRadius + 22.0 + CGFloat(ring) * 10.0) * (1.0 - collapse)
-                    let duration = 20.0 + Double(ring) * 8.0
-                    let phase = Double(slot) / Double(max(1, ringCount)) + Double(ring) * 0.17
-                    iconLayer.vgSetOrbit(center: component.avatarCenter, radiusX: radiusX, radiusY: radiusY, duration: duration, phase: phase, clockwise: ring % 2 == 0)
-                    iconTransition.setPosition(layer: iconLayer, position: CGPoint(x: component.avatarCenter.x + radiusX, y: component.avatarCenter.y))
-                    iconLayer.updateRotation(0.0, transition: iconTransition)
-                    iconTransition.setScale(layer: iconLayer, scale: 1.0 - collapse)
+                    // MARK: VGram — soap bubbles of different sizes in the free places around the avatar (clear of the
+                    // name, the number and the buttons). The display link moves them; here they only get their place.
+                    iconLayer.vgSetOrbit(center: nil, radiusX: 0.0, radiusY: 0.0, duration: 0.0, phase: 0.0, clockwise: true)
+                    let body: VGBubbleBody
+                    if let current = self.vgBodies[id] {
+                        body = current
+                    } else {
+                        body = VGBubbleBody(sizeFactor: vgBubbleSizeFactors[index % vgBubbleSizeFactors.count], phase: CGFloat(index) * 1.7)
+                        self.vgBodies[id] = body
+                    }
+                    let scale = body.sizeFactor * (1.0 - itemScaleFraction)
+                    body.home = absolutePosition
+                    body.radius = iconSize.width * 0.75 * body.sizeFactor
+                    body.baseAngle = effectiveAngle
+                    let isActive = itemScaleFraction < 0.001 && !self.scheduledAnimateIn
+                    if !body.isPlaced || !isActive {
+                        body.position = absolutePosition
+                        body.velocity = CGPoint()
+                        body.isPlaced = true
+                    }
+                    body.isActive = isActive
+                    if !isActive || self.vgDisplayLink == nil {
+                        iconTransition.setPosition(layer: iconLayer, position: body.position)
+                        iconLayer.updateRotation(effectiveAngle + body.angle, transition: iconTransition)
+                    }
+                    iconTransition.setScale(layer: iconLayer, scale: scale)
                     if !self.scheduledAnimateIn {
-                        iconTransition.setAlpha(layer: iconLayer, alpha: 1.0 - collapse)
+                        iconTransition.setAlpha(layer: iconLayer, alpha: 1.0 - itemScaleFraction)
                     }
                 } else {
                     iconLayer.vgSetOrbit(center: nil, radiusX: 0.0, radiusY: 0.0, duration: 0.0, phase: 0.0, clockwise: true)
@@ -464,7 +668,12 @@ public final class PeerInfoGiftsCoverComponent: Component {
             }
             for id in removeIds {
                 self.iconLayers.removeValue(forKey: id)
+                self.vgBodies.removeValue(forKey: id)
             }
+            for id in Array(self.vgBodies.keys) where self.iconLayers[id] == nil {
+                self.vgBodies.removeValue(forKey: id)
+            }
+            self.vgUpdateDisplayLink()
             return availableSize
         }
     }
@@ -590,7 +799,7 @@ private class GiftIconLayer: SimpleLayer {
         self.vgSphereFrontLayer.contents = images.front?.cgImage
         self.insertSublayer(self.vgSphereBackLayer, below: self.animationLayer)
         self.addSublayer(self.vgSphereFrontLayer)
-        self.starsLayer.isHidden = true
+        self.starsLayer.isHidden = false
     }
 
     /// Moves the layer along an ellipse with Core Animation (no work per frame on the CPU). The phase follows the
@@ -1097,6 +1306,47 @@ private final class GiftAccessibilityElement: UIAccessibilityElement {
 }
 
 // MARK: VGram — gifts in glass spheres on orbits (Profile → "Gifts orbit the avatar")
+// MARK: VGram — one gift bubble's state for the little physics of the header
+private final class VGBubbleBody {
+    let sizeFactor: CGFloat
+    let phase: CGFloat
+    var home = CGPoint()
+    var position = CGPoint()
+    var velocity = CGPoint()
+    var angle: CGFloat = 0.0
+    var baseAngle: CGFloat = 0.0
+    var spin: CGFloat = 0.0
+    var radius: CGFloat = 24.0
+    var isDragging = false
+    var isPlaced = false
+    var isActive = false
+
+    init(sizeFactor: CGFloat, phase: CGFloat) {
+        self.sizeFactor = sizeFactor
+        self.phase = phase
+    }
+}
+
+/// Bubbles of different sizes, as in the official app.
+private let vgBubbleSizeFactors: [CGFloat] = [1.35, 0.9, 1.15, 0.8, 1.25, 1.0, 0.85, 1.2, 1.05, 0.9, 1.1, 0.95]
+
+/// The display link holds this, not the view, so the view can go away.
+private final class VGDisplayLinkTarget: NSObject {
+    private weak var view: PeerInfoGiftsCoverComponent.View?
+
+    init(_ view: PeerInfoGiftsCoverComponent.View) {
+        self.view = view
+    }
+
+    @objc func step(_ link: CADisplayLink) {
+        if let view = self.view {
+            view.vgStep(link)
+        } else {
+            link.invalidate()
+        }
+    }
+}
+
 func vgGiftOrbitsEnabled() -> Bool {
     return (UserDefaults.standard.object(forKey: "vadogram.giftOrbits") as? Bool) ?? true
 }
@@ -1119,9 +1369,9 @@ private func vgGlassSphereImages(side: CGFloat, tint: UIColor) -> (back: UIImage
         context.addEllipse(in: rect)
         context.clip()
         let colors = [
-            UIColor(red: r, green: g, blue: b, alpha: 0.10).cgColor,
-            UIColor(red: r, green: g, blue: b, alpha: 0.22).cgColor,
-            UIColor(white: 1.0, alpha: 0.38).cgColor
+            UIColor(red: r, green: g, blue: b, alpha: 0.16).cgColor,
+            UIColor(red: r, green: g, blue: b, alpha: 0.24).cgColor,
+            UIColor(white: 1.0, alpha: 0.30).cgColor
         ] as CFArray
         if let gradient = CGGradient(colorsSpace: colorSpace, colors: colors, locations: [0.0, 0.72, 1.0]) {
             let center = CGPoint(x: size.width / 2.0, y: size.height / 2.0)
@@ -1147,9 +1397,20 @@ private func vgGlassSphereImages(side: CGFloat, tint: UIColor) -> (back: UIImage
         let bounceRect = CGRect(x: size.width * 0.62, y: size.height * 0.70, width: size.width * 0.16, height: size.height * 0.09)
         context.setFillColor(UIColor(white: 1.0, alpha: 0.35).cgColor)
         context.fillEllipse(in: bounceRect)
-        context.setStrokeColor(UIColor(white: 1.0, alpha: 0.55).cgColor)
+        context.setStrokeColor(UIColor(white: 1.0, alpha: 0.5).cgColor)
         context.setLineWidth(1.0)
         context.strokeEllipse(in: rect.insetBy(dx: 0.75, dy: 0.75))
+        // MARK: VGram — a soap-film shimmer along the rim: pink at the top right, blue at the bottom left
+        context.saveGState()
+        context.setLineWidth(max(1.5, size.width * 0.035))
+        context.addEllipse(in: rect.insetBy(dx: size.width * 0.03, dy: size.width * 0.03))
+        context.replacePathWithStrokedPath()
+        context.clip()
+        let film = [UIColor(red: 1.0, green: 0.55, blue: 0.85, alpha: 0.45).cgColor, UIColor(white: 1.0, alpha: 0.05).cgColor, UIColor(red: 0.45, green: 0.75, blue: 1.0, alpha: 0.45).cgColor] as CFArray
+        if let gradient = CGGradient(colorsSpace: colorSpace, colors: film, locations: [0.0, 0.5, 1.0]) {
+            context.drawLinearGradient(gradient, start: CGPoint(x: size.width, y: 0.0), end: CGPoint(x: 0.0, y: size.height), options: [])
+        }
+        context.restoreGState()
     })
     let result = (back: back, front: front)
     vgGlassSphereCache[key] = result
