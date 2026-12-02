@@ -1,7 +1,6 @@
 import Foundation
 import UIKit
 import Display
-import Postbox
 import SwiftSignalKit
 import TelegramCore
 import AccountContext
@@ -20,9 +19,7 @@ func vgTripleTapDeleteIsEnabled() -> Bool {
     return VadoGramSettings.tripleTapDelete
 }
 
-func vgTripleTapDelete(context: AccountContext, message: Message, present: (ViewController) -> Void) {
-    let messageId = message.id
-    let forEveryone = !message.effectivelyIncoming(context.account.peerId)
+func vgTripleTapDelete(context: AccountContext, messageId: EngineMessage.Id, forEveryone: Bool, present: (ViewController) -> Void) {
     UIImpactFeedbackGenerator(style: .medium).impactOccurred()
     let presentationData = context.sharedContext.currentPresentationData.with { $0 }
     let isRu = presentationData.strings.baseLanguageCode == "ru"

@@ -143,7 +143,8 @@ private enum VGActivityLogEntry: ItemListNodeEntry {
                 arguments.open(chat, messageId)
             })
         case let .chat(_, peer, messageIds, text, label):
-            return ItemListPeerItem(presentationData: presentationData, dateTimeFormat: PresentationDateTimeFormat(), nameDisplayOrder: .firstLast, context: arguments.context, peer: peer, presence: nil, text: .text(text, .secondary), label: .disclosure(label), editing: ItemListPeerItemEditing(editable: false, editing: false, revealed: nil), switchValue: nil, enabled: true, selectable: true, sectionId: self.section, action: {
+            return ItemListPeerItem(presentationData: presentationData, dateTimeFormat: PresentationDateTimeFormat(), nameDisplayOrder: .firstLast, context: arguments.context, peer: peer, presence: nil, text: .text(text, .secondary), label: .badge(label), // MARK: VGRAM — a counter badge, like unread messages
+ editing: ItemListPeerItemEditing(editable: false, editing: false, revealed: nil), switchValue: nil, enabled: true, selectable: true, sectionId: self.section, action: {
                 arguments.openTrashChat(peer, messageIds, peer.debugDisplayTitle)
             }, setPeerIdWithRevealedOptions: { _, _ in }, removePeer: { _ in })
         case let .clear(text):
@@ -280,8 +281,10 @@ private func vgActivityLogEntries(presentationData: PresentationData, deleted: [
                 counts.append((ru ? "истекло " : "expired ") + "\(group.expired)")
             }
             let preview = short(group.lastText.replacingOccurrences(of: "\n", with: " "))
-            let text = counts.joined(separator: ", ") + " · " + preview
-            entries.append(.chat(index: index, peer: peer, messageIds: group.ids, text: text, label: timeFormatter.string(from: Date(timeIntervalSince1970: Double(group.lastDate)))))
+            // MARK: VGRAM — the badge shows how many messages were deleted in this chat (or changed, if none were deleted)
+            let text = timeFormatter.string(from: Date(timeIntervalSince1970: Double(group.lastDate))) + " · " + counts.joined(separator: ", ") + " · " + preview
+            let badgeCount = group.deleted > 0 ? group.deleted : group.edited + group.expired
+            entries.append(.chat(index: index, peer: peer, messageIds: group.ids, text: text, label: "\(badgeCount)"))
         }
         entries.append(.clear(i18n("DeletedLog.Clear", lang)))
     }

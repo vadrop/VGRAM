@@ -111,14 +111,91 @@ public func vadoGramBackupSettingsController(context: AccountContext) -> ViewCon
                 .link(id: "export", title: i18n("VadoGram.Backup.Export", locale), label: ""),
                 .link(id: "import", title: i18n("VadoGram.Backup.Import", locale), label: ""),
                 .footer(i18n("VadoGram.Backup.Notice", locale))
-            ])
+            ]),
+            // MARK: VGRAM — every mod switch off in one go, and back as it was
+            VadoGramListSection(([
+                .link(id: "disableAll", title: locale == "ru" ? "Выключить все функции мода" : "Turn off all mod features", label: ""),
+                vgDisableAllSnapshotExists() ? .link(id: "restoreAll", title: locale == "ru" ? "Вернуть как было" : "Put them back", label: "") : nil,
+                .footer(locale == "ru" ? "Выключает все переключатели VGRAM и режим призрака. Текущие значения запоминаются, и «Вернуть как было» включает их обратно." : "Turns off every VGRAM switch and ghost mode. The current values are remembered, and Put them back turns them on again.")
+            ] as [VadoGramListRow?]).compactMap { $0 })
         ]
     }, tap: { id, controller in
         if id == "export" {
             vadoGramExportSettings(context: context, from: controller)
         } else if id == "import" {
             vadoGramImportSettings(context: context, from: controller)
+        } else if id == "disableAll" || id == "restoreAll" {
+            let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+            let ru = presentationData.strings.baseLanguageCode == "ru"
+            let disable = id == "disableAll"
+            let text = disable ? (ru ? "Выключить все функции VGRAM? Вернуть их можно здесь же." : "Turn off all VGRAM features? You can put them back here.") : (ru ? "Вернуть функции, как они были до выключения?" : "Put the features back as they were?")
+            controller?.present(textAlertController(context: context, title: nil, text: text, actions: [
+                TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {}),
+                TextAlertAction(type: .defaultAction, title: disable ? (ru ? "Выключить" : "Turn off") : (ru ? "Вернуть" : "Put back"), action: {
+                    if disable {
+                        vgDisableAllModFeatures()
+                    } else {
+                        vgRestoreModFeatures()
+                    }
+                    controller?.present(textAlertController(context: context, title: nil, text: ru ? "Готово. Часть изменений применится после перезапуска VGRAM." : "Done. Some changes apply after VGRAM restarts.", actions: [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})]), in: .window(.root))
+                })
+            ]), in: .window(.root))
         }
     }, toggle: { _, _ in
     })
+}
+
+// MARK: VGRAM — "Turn off all mod features": every VGRAM switch (vadogram.* on/off values) and Swiftgram's ghost mode go
+// off; what was on is remembered so it can be put back.
+private let vgDisableAllSnapshotKey = "vadogram.disableAllSnapshot"
+
+private func vgDisableAllSnapshotExists() -> Bool {
+    return UserDefaults.standard.string(forKey: vgDisableAllSnapshotKey) != nil
+}
+
+private func vgDisableAllModFeatures() {
+    let standard = UserDefaults.standard
+    var turnedOff: [String] = []
+    for (key, value) in standard.dictionaryRepresentation() where key.hasPrefix("vadogram.") {
+        if let number = value as? NSNumber, CFGetTypeID(number) == CFBooleanGetTypeID(), number.boolValue {
+            standard.set(false, forKey: key)
+            turnedOff.append(key)
+        }
+    }
+    let settings = SGSimpleSettings.shared
+    if settings.ghostReadReceipts {
+        settings.ghostReadReceipts = false
+        turnedOff.append("sg.ghostReadReceipts")
+    }
+    if settings.ghostTyping {
+        settings.ghostTyping = false
+        turnedOff.append("sg.ghostTyping")
+    }
+    if settings.ghostOnlineStatus {
+        settings.ghostOnlineStatus = false
+        turnedOff.append("sg.ghostOnlineStatus")
+    }
+    if let data = try? JSONSerialization.data(withJSONObject: turnedOff), let string = String(data: data, encoding: .utf8) {
+        standard.set(string, forKey: vgDisableAllSnapshotKey)
+    }
+}
+
+private func vgRestoreModFeatures() {
+    let standard = UserDefaults.standard
+    guard let string = standard.string(forKey: vgDisableAllSnapshotKey), let data = string.data(using: .utf8), let keys = (try? JSONSerialization.jsonObject(with: data)) as? [String] else {
+        return
+    }
+    let settings = SGSimpleSettings.shared
+    for key in keys {
+        if key == "sg.ghostReadReceipts" {
+            settings.ghostReadReceipts = true
+        } else if key == "sg.ghostTyping" {
+            settings.ghostTyping = true
+        } else if key == "sg.ghostOnlineStatus" {
+            settings.ghostOnlineStatus = true
+        } else if !key.hasPrefix("sg.") {
+            standard.set(true, forKey: key)
+        }
+    }
+    standard.removeObject(forKey: vgDisableAllSnapshotKey)
 }

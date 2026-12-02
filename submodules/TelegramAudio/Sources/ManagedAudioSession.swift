@@ -572,6 +572,19 @@ public final class ManagedAudioSessionImpl: NSObject, ManagedAudioSession {
                 if let strongSelf = self {
                     if type == .began {
                         strongSelf.updateHolders(interruption: true)
+                    } else if type == .ended {
+                        // MARK: VGRAM — when a call (or another app) gives the sound back, restore the session for what
+                        // is playing now, so Telegram is not left quiet after a call
+                        queue.after(0.5, {
+                            if let (currentType, outputMode) = strongSelf.currentTypeAndOutputMode {
+                                switch currentType {
+                                case .voiceCall, .videoCall:
+                                    break
+                                default:
+                                    strongSelf.setup(type: currentType, outputMode: outputMode, activateNow: true)
+                                }
+                            }
+                        })
                     }
                 }
             }
@@ -1019,6 +1032,27 @@ public final class ManagedAudioSessionImpl: NSObject, ManagedAudioSession {
         self.deactivateTimer = nil
         
         let wasPlaybackActive = self.currentTypeAndOutputMode?.0.isPlay ?? false
+        
+        // MARK: VGRAM — after a call the system can leave the session in call mode (play-and-record, voice chat), and
+        // video or music then plays quietly until Telegram is restarted. If the session no longer matches what this type
+        // needs, set it up again.
+        if let current = self.currentTypeAndOutputMode, current == (type, outputMode) {
+            var isCall = false
+            switch type {
+            case .voiceCall, .videoCall:
+                isCall = true
+            default:
+                break
+            }
+            if !isCall {
+                let session = AVAudioSession.sharedInstance()
+                let expected = nativeCategoryForType(type, headphones: self.isHeadsetPluggedInValue, outputMode: outputMode)
+                if session.category != expected || session.mode == .voiceChat || session.mode == .videoChat {
+                    managedAudioSessionLog("ManagedAudioSession VGRAM: session left in another mode, setting it up again")
+                    self.currentTypeAndOutputMode = nil
+                }
+            }
+        }
         
         if self.currentTypeAndOutputMode == nil || self.currentTypeAndOutputMode! != (type, outputMode) {
             self.currentTypeAndOutputMode = (type, outputMode)

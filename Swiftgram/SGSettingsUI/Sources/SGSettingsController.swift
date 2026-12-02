@@ -579,7 +579,9 @@ private func SGControllerEntries(presentationData: PresentationData, callListSet
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgCleanLinks, value: VadoGramSettings.cleanLinks, text: i18n("VGram.CleanLinks", lang), enabled: true))
     entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.CleanLinks.Notice", lang)))
     entries.append(.disclosure(id: id.count, section: .vgSending, link: .stopWords, text: i18n("VGram.StopWords", lang)))
+    entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.StopWords.Notice", lang)))
     entries.append(.disclosure(id: id.count, section: .vgSending, link: .vlessAdd, text: i18n("VGram.Vless.Add", lang)))
+    entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.Vless.Add.Notice", lang)))
     entries.append(.disclosure(id: id.count, section: .vgSending, link: .bookmarksList, text: i18n("VGram.Bookmarks", lang)))
     entries.append(.disclosure(id: id.count, section: .vgSending, link: .callRecordingsList, text: i18n("VGram.CallRec.List", lang)))
     entries.append(.disclosure(id: id.count, section: .vgSending, link: .vgApplyThemes, text: i18n("VGram.ApplyThemes", lang)))
@@ -596,11 +598,9 @@ private func SGControllerEntries(presentationData: PresentationData, callListSet
     entries.append(.oneFromManySelector(id: id.count, section: .vgSending, settingName: .vgItemGlowColor, text: i18n("VGram.ItemGlowColor", lang), value: vgItemGlowColorTitle(UserDefaults.standard.string(forKey: "vadogram.itemGlowColor") ?? "theme", lang), enabled: true))
     entries.append(.oneFromManySelector(id: id.count, section: .vgSending, settingName: .vgBubbleAccentColor, text: i18n("VGram.BubbleAccentColor", lang), value: vgGlowColorTitle(UserDefaults.standard.string(forKey: "vadogram.bubbleAccentColor") ?? "theme", lang), enabled: true))
     entries.append(.oneFromManySelector(id: id.count, section: .vgSending, settingName: .vgIslandLabelColor, text: i18n("VGram.IslandLabel.Color", lang), value: vgIslandColorTitle(UserDefaults.standard.string(forKey: "vadogram.islandLabelColor") ?? "auto", lang), enabled: true))
-    entries.append(.disclosure(id: id.count, section: .vgSending, link: .hiddenAccounts, text: i18n("VGram.Hidden.Title", lang)))
     entries.append(.disclosure(id: id.count, section: .vgSending, link: .ghostExceptions, text: i18n("VGram.GhostExceptions", lang)))
+    entries.append(.disclosure(id: id.count, section: .vgSending, link: .hiddenAccounts, text: i18n("VGram.Hidden.Title", lang)))
     entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.Hidden.Notice", lang)))
-    entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.Vless.Add.Notice", lang)))
-    entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.StopWords.Notice", lang)))
     entries.append(.disclosure(id: id.count, section: .vgSending, link: .textRules, text: i18n("VadoGram.TextRules.Title", lang)))
     entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VadoGram.TextRules.Short", lang)))
 
@@ -675,8 +675,6 @@ private func SGControllerEntries(presentationData: PresentationData, callListSet
     entries.append(.header(id: id.count, section: .vgNotifications, text: i18n("VadoGram.Group.Notifications", lang), badge: nil))
     entries.append(.disclosure(id: id.count, section: .vgNotifications, link: .background, text: i18n("VadoGram.Background.Title", lang)))
     entries.append(.notice(id: id.count, section: .vgNotifications, text: i18n("VadoGram.Background.Short", lang)))
-    entries.append(.disclosure(id: id.count, section: .vgNotifications, link: .notifications, text: i18n("VadoGram.Bark.Title", lang)))
-    entries.append(.notice(id: id.count, section: .vgNotifications, text: i18n("VadoGram.Bark.Short", lang)))
 
     // ViPN, the developer's VPN: the buttons only open its bot and channel in Telegram
     entries.append(.header(id: id.count, section: .vgViPN, text: "ViPN", badge: nil))
@@ -2006,7 +2004,7 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
             VGBlock([.bool(.ghostModeAll), .bool(.ghostReadReceipts), .bool(.ghostOnlineStatus), .bool(.ghostTyping), .bool(.vgOfflineAfterSending)], footer: vgT("Режим призрака включает все пункты «Не…». Каждый можно изменить отдельно.", "Ghost mode turns on every \"Don't…\" item. Each can be changed on its own.")),
             VGBlock([.link(.ghostExceptions)], footer: vgT("Чаты, где режим призрака не работает: там прочтение, «печатает» и отправка как обычно.", "Chats ghost mode leaves alone: reading, typing and sending work as usual there.")),
             VGBlock([.bool(.vgReadOnSend)]),
-            VGBlock([.bool(.vgGhostHideTyping), .bool(.vgGhostHideRecording), .bool(.vgGhostHideUploading)]),
+            VGBlock(vgT("По отдельности (когда общий пункт выключен)", "Separately (when the general item is off)"), [.bool(.vgGhostHideTyping), .bool(.vgGhostHideRecording), .bool(.vgGhostHideUploading)]),
             VGBlock([.bool(.vgGhostHideListened)], footer: vgT("Голосовые и кружки играют у тебя, а у собеседника остаются непрослушанными.", "Voice and round messages play for you and stay unlistened for the sender.")),
             VGBlock([.bool(.vgGhostSendDelay), .many(.vgGhostSendDelaySeconds)]),
             VGBlock([.bool(.vgGhostSilentSend)]),
@@ -2102,8 +2100,7 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
             VGBlock(vgT("VLESS", "VLESS"), [.link(.vlessAdd)]),
             VGBlock([.bool(.vgHideProxySponsor)]),
             VGBlock([.bool(.uploadSpeedBoost), .many(.downloadSpeedBoost)]),
-            VGBlock([.link(.background)]),
-            VGBlock([.link(.notifications)])
+            VGBlock([.link(.background)])
         ]
     case .chatList:
         return [

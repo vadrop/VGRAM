@@ -18,6 +18,8 @@ public func vadoGramStartFeatures(context: AccountContext) {
     vgStartLastOnlineTracking()
     // MARK: VGRAM — face down and back blurs messages (a switch in the menu, off by default)
     VGFlipToHide.start()
+    // MARK: VGRAM — what changed in this build, shown once after an update
+    vgShowWhatsNewIfNeeded(context: context)
     // MARK: VGram — shake the phone to open the VGram menu (a switch in the menu, off by default)
     if let window = context.sharedContext.mainWindow {
         window.motionShake = { [weak context] in

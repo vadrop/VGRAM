@@ -101,7 +101,66 @@ private func vgReplaceWithImage(context: AccountContext, messageId: EngineMessag
     let _ = context.engine.messages.vgReplaceMediaLocally(id: messageId, media: media).startStandalone()
 }
 
+// MARK: VGRAM — a round video has to be square: the middle square of the picked or recorded video is cut out (the
+// rest is cropped, not squeezed), at up to 640×640, before it replaces the round.
+private func vgSquareVideo(url: URL, completion: @escaping (URL?) -> Void) {
+    let asset = AVURLAsset(url: url)
+    guard let track = asset.tracks(withMediaType: .video).first else {
+        completion(nil)
+        return
+    }
+    let transform = track.preferredTransform
+    let natural = track.naturalSize.applying(transform)
+    let oriented = CGSize(width: abs(natural.width), height: abs(natural.height))
+    let side = min(oriented.width, oriented.height)
+    if side <= 0.0 {
+        completion(nil)
+        return
+    }
+    let outputSide = min(640.0, floor(side / 2.0) * 2.0)
+    let scale = outputSide / side
+    let composition = AVMutableVideoComposition()
+    composition.renderSize = CGSize(width: outputSide, height: outputSide)
+    let frameRate = track.nominalFrameRate > 0 ? track.nominalFrameRate : 30.0
+    composition.frameDuration = CMTime(value: 1, timescale: CMTimeScale(frameRate.rounded()))
+    let instruction = AVMutableVideoCompositionInstruction()
+    instruction.timeRange = CMTimeRange(start: .zero, duration: asset.duration)
+    let layerInstruction = AVMutableVideoCompositionLayerInstruction(assetTrack: track)
+    // The track's own rotation first, moved back into positive space, then the centre square scaled to the output.
+    let rotated = CGRect(origin: .zero, size: track.naturalSize).applying(transform)
+    var t = transform.concatenating(CGAffineTransform(translationX: -rotated.minX, y: -rotated.minY))
+    t = t.concatenating(CGAffineTransform(translationX: -(oriented.width - side) / 2.0, y: -(oriented.height - side) / 2.0))
+    t = t.concatenating(CGAffineTransform(scaleX: scale, y: scale))
+    layerInstruction.setTransform(t, at: .zero)
+    instruction.layerInstructions = [layerInstruction]
+    composition.instructions = [instruction]
+    guard let export = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetHighestQuality) else {
+        completion(nil)
+        return
+    }
+    let outputUrl = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("vg-round-\(Int64.random(in: 0 ... Int64.max)).mp4")
+    export.outputURL = outputUrl
+    export.outputFileType = .mp4
+    export.videoComposition = composition
+    export.shouldOptimizeForNetworkUse = true
+    export.exportAsynchronously {
+        DispatchQueue.main.async {
+            completion(export.status == .completed ? outputUrl : nil)
+        }
+    }
+}
+
 private func vgReplaceWithVideo(context: AccountContext, messageId: EngineMessage.Id, url: URL, round: Bool) {
+    if round {
+        vgSquareVideo(url: url, completion: { squareUrl in
+            vgReplaceWithVideoFile(context: context, messageId: messageId, url: squareUrl ?? url, round: true)
+        })
+    } else {
+        vgReplaceWithVideoFile(context: context, messageId: messageId, url: url, round: false)
+    }
+}
+
+private func vgReplaceWithVideoFile(context: AccountContext, messageId: EngineMessage.Id, url: URL, round: Bool) {
     guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else {
         return
     }

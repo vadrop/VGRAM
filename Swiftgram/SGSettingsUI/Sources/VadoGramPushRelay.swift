@@ -170,21 +170,15 @@ enum VadoGramPushRelay {
 
     /// Called at launch: keeps the subscription registered for every account (new logins included).
     static func renew(context: AccountContext) {
-        if currentSubscription() != nil || UserDefaults.standard.string(forKey: subscriptionKey) != nil {
+        // MARK: VGRAM — Bark is removed (the user's wish): turn it off and unsubscribe a subscription left from before.
+        if self.enabled || !self.server.isEmpty || !self.barkKey.isEmpty {
+            self.enabled = false
+            self.server = ""
+            self.barkKey = ""
+        }
+        if UserDefaults.standard.string(forKey: subscriptionKey) != nil {
             apply(context: context)
         }
-        // MARK: VGram — messages deleted while VGram was closed: fetched at launch and whenever it comes back
-        collectContext = context
-        if activeObserver == nil {
-            activeObserver = NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main, using: { _ in
-                Queue.mainQueue().after(3.0, {
-                    collectDeleted()
-                })
-            })
-        }
-        Queue.mainQueue().after(8.0, {
-            collectDeleted()
-        })
     }
 
     private static weak var collectContext: AccountContext?

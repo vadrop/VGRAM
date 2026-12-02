@@ -796,6 +796,9 @@ public final class AvatarNode: ASDisplayNode {
             }
         }
         private var vgCachedGlowColor: UIColor?
+        fileprivate func vgResetGlowCache() {
+            self.vgCachedGlowColor = nil
+        }
         fileprivate var vgGlowThemeAccent: UIColor?
         /// The avatar picture when it is loaded straight into the image node (the chat list's path).
         private var vgGlowImage: UIImage? {
@@ -1569,6 +1572,8 @@ public final class AvatarNode: ASDisplayNode {
             self.updateStoryIndicator(transition: .immediate)
             self.vgUpdateGlow()
             self.vgGlowObserver = NotificationCenter.default.addObserver(forName: vgAvatarGlowChangedNotification, object: nil, queue: .main) { [weak self] _ in
+                // MARK: VGRAM — a new colour choice applies at once, also to avatars whose photo colour was cached
+                self?.contentNode.vgResetGlowCache()
                 self?.vgUpdateGlow()
             }
         }

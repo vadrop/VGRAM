@@ -6841,7 +6841,7 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
         if item.message.id.namespace != Namespaces.Message.Cloud {
             return
         }
-        vgTripleTapDelete(context: item.context, message: item.message, present: { controller in
+        vgTripleTapDelete(context: item.context, messageId: item.message.id, forEveryone: !item.message.effectivelyIncoming(item.context.account.peerId), present: { controller in
             item.controllerInteraction.presentController(controller, nil)
         })
     }

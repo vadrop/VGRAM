@@ -911,3 +911,4 @@
 "VGram.FlipToHide" = "Hide by flipping";
 "VGram.TripleTapDelete" = "Delete with a triple tap";
 "VGram.OfflineDot" = "Grey offline dot";
+"VGram.WhatsNew.Text" = "• Hide by flipping now blurs names, avatars, numbers, usernames, previews and messages\n• A second shake closes the VGRAM menu\n• Delete with a triple tap (with undo)\n• Quick replies: hold the paperclip\n• Grey dot for people who are offline\n• To the beginning in the chat avatar menu\n• 0.5x on the speed button\n• The usual switches are back\n• The label under the Dynamic Island always reads VGRAM, only its colour changes\n• Deleted and protected messages forward as copies with their files\n• Forwarding in chats with copying turned off\n• Sound comes back after a call\n• A round replaced on this device is no longer squeezed\n• Descriptions in the menu sit under their own settings\n• Bark removed";
