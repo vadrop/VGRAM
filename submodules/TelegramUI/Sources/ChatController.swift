@@ -6297,6 +6297,26 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                             f(.dismissWithoutContent)
                             self?.scrollToStartOfHistory()
                         })))
+                        // MARK: VGRAM — export this chat as a text file (all kept messages, or only the deleted ones)
+                        items.append(.action(ContextMenuActionItem(text: strongSelf.presentationData.strings.baseLanguageCode == "ru" ? "Экспорт чата" : "Export chat", icon: { theme in
+                            return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Share"), color: theme.actionSheet.primaryTextColor)
+                        }, action: { _, f in
+                            f(.dismissWithoutContent)
+                            self?.vgPresentChatExport(peerId: peer.id)
+                        })))
+                        // MARK: VGRAM — notify me when this chat reads my messages
+                        let vgRu = strongSelf.presentationData.strings.baseLanguageCode == "ru"
+                        let vgWatching = vgReadWatchContains(peer.id)
+                        items.append(.action(ContextMenuActionItem(text: vgWatching ? (vgRu ? "Не уведомлять о прочтении" : "Stop read notifications") : (vgRu ? "Уведомлять о прочтении" : "Notify when read"), icon: { theme in
+                            return generateTintedImage(image: UIImage(bundleImageName: vgWatching ? "Chat/Context Menu/Unmute" : "Chat/Context Menu/Read"), color: theme.actionSheet.primaryTextColor)
+                        }, action: { _, f in
+                            f(.dismissWithoutContent)
+                            guard let self else {
+                                return
+                            }
+                            let isOn = vgReadWatchToggle(peer.id)
+                            self.present(UndoOverlayController(presentationData: self.presentationData, content: .info(title: nil, text: isOn ? (vgRu ? "Пришлю уведомление, когда здесь прочитают твои сообщения" : "You'll get a notification when your messages here are read") : (vgRu ? "Уведомления о прочтении выключены" : "Read notifications are off"), timeout: 2.5, customUndoText: nil), elevatedLayout: false, action: { _ in return false }), in: .current)
+                        })))
                                                 
                         return items
                     }
@@ -8113,10 +8133,12 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
     }
 
     private var vgGhostOpenPeerId: Int64?
+    let vgBeatBubbles = VGBeatBubbles() // MARK: VGRAM — bubbles dancing to the music
 
     override public func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         self.forwardSideListAppearance(.didAppear, animated: animated)
+        self.vgBeatBubbles.start(context: self.context, historyNode: self.chatDisplayNode.historyNode)
         // MARK: VGRAM — the open chat, for ghost-mode exceptions (online shows while one of them is open)
         if self.vgGhostOpenPeerId == nil, case let .peer(peerId) = self.chatLocation {
             self.vgGhostOpenPeerId = peerId.toInt64()
@@ -8583,6 +8605,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
     override public func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         self.forwardSideListAppearance(.willDisappear, animated: animated)
+        self.vgBeatBubbles.stop()
 
         // MARK: VadoGram — JS plugins: onChatClose
         if let peerId = self.chatLocation.peerId {
@@ -11861,5 +11884,51 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
     
     public var contentContainerNode: ASDisplayNode {
         return self.chatDisplayNode.contentContainerNode
+    }
+}
+
+
+// MARK: VGRAM — chat export: pick all messages or only the deleted ones, then share the text file
+extension ChatControllerImpl {
+    func vgPresentChatExport(peerId: EnginePeer.Id) {
+        let presentationData = self.presentationData
+        let ru = presentationData.strings.baseLanguageCode == "ru"
+        let context = self.context
+        let actionSheet = ActionSheetController(presentationData: presentationData)
+        let export: (Bool) -> Void = { [weak self] onlyDeleted in
+            let _ = (context.engine.messages.vgExportChatText(peerId: peerId, onlyDeleted: onlyDeleted, ru: ru)
+            |> deliverOnMainQueue).startStandalone(next: { text in
+                guard let self else {
+                    return
+                }
+                let title = (self.presentationInterfaceState.renderedPeer?.chatMainPeer.flatMap { EnginePeer($0).compactDisplayTitle } ?? "chat")
+                let safeTitle = String(title.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) || $0 == " " }.map(Character.init)).trimmingCharacters(in: .whitespaces)
+                let url = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("VGRAM " + (safeTitle.isEmpty ? "chat" : safeTitle) + (onlyDeleted ? (ru ? " удалённые" : " deleted") : "") + ".txt")
+                try? text.data(using: .utf8)?.write(to: url, options: .atomic)
+                let activity = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+                if let popover = activity.popoverPresentationController {
+                    popover.sourceView = self.view
+                    popover.sourceRect = CGRect(x: self.view.bounds.midX, y: self.view.bounds.midY, width: 1.0, height: 1.0)
+                }
+                self.view.window?.rootViewController?.present(activity, animated: true)
+            })
+        }
+        actionSheet.setItemGroups([
+            ActionSheetItemGroup(items: [
+                ActionSheetTextItem(title: ru ? "Текстовый файл со всеми сообщениями, которые есть на этом телефоне. Импорт переписки из WhatsApp встроен в Telegram: в WhatsApp «Экспорт чата» → Telegram." : "A text file with every message kept on this phone. Importing a WhatsApp chat is built into Telegram: in WhatsApp, Export chat → Telegram."),
+                ActionSheetButtonItem(title: ru ? "Весь чат" : "Whole chat", action: { [weak actionSheet] in
+                    actionSheet?.dismissAnimated()
+                    export(false)
+                }),
+                ActionSheetButtonItem(title: ru ? "Только удалённые" : "Only deleted", action: { [weak actionSheet] in
+                    actionSheet?.dismissAnimated()
+                    export(true)
+                })
+            ]),
+            ActionSheetItemGroup(items: [ActionSheetButtonItem(title: presentationData.strings.Common_Cancel, action: { [weak actionSheet] in
+                actionSheet?.dismissAnimated()
+            })])
+        ])
+        self.present(actionSheet, in: .window(.root))
     }
 }

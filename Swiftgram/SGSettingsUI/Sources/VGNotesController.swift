@@ -1,0 +1,466 @@
+import Foundation
+import UIKit
+import UserNotifications
+import Display
+import SwiftSignalKit
+import TelegramCore
+import TelegramPresentationData
+import ItemListUI
+import PresentationDataUtils
+import AccountContext
+import PromptUI
+
+// MARK: VGRAM — Notes: your own sections (for example "Homework") with notes inside. A note can have a due date and
+// time; VGRAM then reminds you with a notification at that moment. Everything stays on this phone (UserDefaults).
+struct VGNote: Codable, Equatable {
+    var id: String
+    var section: String
+    var text: String
+    var due: Double?
+    var done: Bool
+    var created: Double
+}
+
+enum VGNotesStore {
+    private static let notesKey = "vadogram.notes.items"
+    private static let sectionsKey = "vadogram.notes.sections"
+    static let changed = Notification.Name("vadogram.notesChanged")
+
+    static var sections: [String] {
+        get {
+            let stored = UserDefaults.standard.stringArray(forKey: sectionsKey) ?? []
+            return stored.isEmpty ? [defaultSection] : stored
+        }
+        set {
+            UserDefaults.standard.set(newValue, forKey: sectionsKey)
+            NotificationCenter.default.post(name: changed, object: nil)
+        }
+    }
+
+    static var defaultSection: String {
+        return Locale.preferredLanguages.first?.hasPrefix("ru") == true ? "Заметки" : "Notes"
+    }
+
+    static var notes: [VGNote] {
+        get {
+            guard let data = UserDefaults.standard.data(forKey: notesKey), let notes = try? JSONDecoder().decode([VGNote].self, from: data) else {
+                return []
+            }
+            return notes
+        }
+        set {
+            if let data = try? JSONEncoder().encode(newValue) {
+                UserDefaults.standard.set(data, forKey: notesKey)
+            }
+            NotificationCenter.default.post(name: changed, object: nil)
+        }
+    }
+
+    static func save(_ note: VGNote) {
+        var all = notes
+        if let index = all.firstIndex(where: { $0.id == note.id }) {
+            all[index] = note
+        } else {
+            all.append(note)
+        }
+        notes = all
+        scheduleReminder(note)
+    }
+
+    static func remove(id: String) {
+        notes = notes.filter { $0.id != id }
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ["vg-note-" + id])
+    }
+
+    static func removeSection(_ section: String) {
+        for note in notes where note.section == section {
+            UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ["vg-note-" + note.id])
+        }
+        notes = notes.filter { $0.section != section }
+        sections = sections.filter { $0 != section }
+    }
+
+    static func scheduleReminder(_ note: VGNote) {
+        let identifier = "vg-note-" + note.id
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: [identifier])
+        guard !note.done, let due = note.due, due > Date().timeIntervalSince1970 else {
+            return
+        }
+        center.requestAuthorization(options: [.alert, .sound, .badge], completionHandler: { _, _ in
+            let content = UNMutableNotificationContent()
+            content.title = note.section
+            content.body = note.text
+            content.sound = .default
+            content.threadIdentifier = "vg-notes"
+            let components = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: Date(timeIntervalSince1970: due))
+            let trigger = UNCalendarNotificationTrigger(dateMatching: components, repeats: false)
+            center.add(UNNotificationRequest(identifier: identifier, content: content, trigger: trigger), withCompletionHandler: nil)
+        })
+    }
+}
+
+private final class VGNotesArguments {
+    let openSection: (String) -> Void
+    let addSection: () -> Void
+    let openNote: (VGNote) -> Void
+    let addNote: () -> Void
+    let removeSection: () -> Void
+
+    init(openSection: @escaping (String) -> Void, addSection: @escaping () -> Void, openNote: @escaping (VGNote) -> Void, addNote: @escaping () -> Void, removeSection: @escaping () -> Void) {
+        self.openSection = openSection
+        self.addSection = addSection
+        self.openNote = openNote
+        self.addNote = addNote
+        self.removeSection = removeSection
+    }
+}
+
+private enum VGNotesEntry: ItemListNodeEntry {
+    case section(index: Int, name: String, label: String)
+    case addSection(String)
+    case note(index: Int, note: VGNote, label: String)
+    case addNote(String)
+    case info(String)
+    case removeSection(String)
+
+    var section: ItemListSectionId {
+        switch self {
+        case .section, .note:
+            return 0
+        case .addSection, .addNote:
+            return 1
+        case .info:
+            return 2
+        case .removeSection:
+            return 3
+        }
+    }
+
+    var stableId: Int {
+        switch self {
+        case let .section(index, _, _), let .note(index, _, _):
+            return 10 + index
+        case .addSection, .addNote:
+            return 1
+        case .info:
+            return 2
+        case .removeSection:
+            return 3
+        }
+    }
+
+    static func <(lhs: VGNotesEntry, rhs: VGNotesEntry) -> Bool {
+        if lhs.section != rhs.section {
+            return lhs.section < rhs.section
+        }
+        return lhs.stableId < rhs.stableId
+    }
+
+    static func ==(lhs: VGNotesEntry, rhs: VGNotesEntry) -> Bool {
+        switch (lhs, rhs) {
+        case let (.section(li, ln, ll), .section(ri, rn, rl)):
+            return li == ri && ln == rn && ll == rl
+        case let (.note(li, ln, ll), .note(ri, rn, rl)):
+            return li == ri && ln == rn && ll == rl
+        case let (.addSection(l), .addSection(r)), let (.addNote(l), .addNote(r)), let (.info(l), .info(r)), let (.removeSection(l), .removeSection(r)):
+            return l == r
+        default:
+            return false
+        }
+    }
+
+    func item(presentationData: ItemListPresentationData, arguments: Any) -> ListViewItem {
+        let arguments = arguments as! VGNotesArguments
+        switch self {
+        case let .section(_, name, label):
+            return ItemListDisclosureItem(presentationData: presentationData, title: name, label: label, sectionId: self.section, style: .blocks, action: {
+                arguments.openSection(name)
+            })
+        case let .addSection(text):
+            return ItemListActionItem(presentationData: presentationData, title: text, kind: .generic, alignment: .natural, sectionId: self.section, style: .blocks, action: {
+                arguments.addSection()
+            })
+        case let .note(_, note, label):
+            return ItemListTextWithLabelItem(presentationData: presentationData, label: label, text: note.done ? "✓ " + note.text : note.text, style: .blocks, enabledEntityTypes: [], multiline: true, sectionId: self.section, action: {
+                arguments.openNote(note)
+            })
+        case let .addNote(text):
+            return ItemListActionItem(presentationData: presentationData, title: text, kind: .generic, alignment: .natural, sectionId: self.section, style: .blocks, action: {
+                arguments.addNote()
+            })
+        case let .info(text):
+            return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
+        case let .removeSection(text):
+            return ItemListActionItem(presentationData: presentationData, title: text, kind: .destructive, alignment: .natural, sectionId: self.section, style: .blocks, action: {
+                arguments.removeSection()
+            })
+        }
+    }
+}
+
+private func vgDueText(_ due: Double?, ru: Bool) -> String {
+    guard let due else {
+        return ru ? "Без срока" : "No due date"
+    }
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier: ru ? "ru_RU" : "en_US")
+    formatter.dateStyle = .medium
+    formatter.timeStyle = .short
+    let text = formatter.string(from: Date(timeIntervalSince1970: due))
+    if due < Date().timeIntervalSince1970 {
+        return (ru ? "Срок прошёл · " : "Overdue · ") + text
+    }
+    return (ru ? "До " : "Due ") + text
+}
+
+private func vgNotesChanges() -> Signal<Int, NoError> {
+    return Signal { subscriber in
+        subscriber.putNext(0)
+        let observer = NotificationCenter.default.addObserver(forName: VGNotesStore.changed, object: nil, queue: .main, using: { _ in
+            subscriber.putNext(0)
+        })
+        return ActionDisposable {
+            NotificationCenter.default.removeObserver(observer)
+        }
+    }
+}
+
+/// A small sheet with the system date-and-time picker: Done keeps the date, Remove clears it.
+private final class VGDuePickerController: UIViewController {
+    private let picker = UIDatePicker()
+    private let initial: Date
+    private let ru: Bool
+    private let completion: (Date?, Bool) -> Void
+
+    init(initial: Date, ru: Bool, completion: @escaping (Date?, Bool) -> Void) {
+        self.initial = initial
+        self.ru = ru
+        self.completion = completion
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        self.view.backgroundColor = .systemBackground
+        self.picker.datePickerMode = .dateAndTime
+        if #available(iOS 14.0, *) {
+            self.picker.preferredDatePickerStyle = .inline
+        }
+        self.picker.date = self.initial
+        self.picker.minuteInterval = 5
+        self.picker.translatesAutoresizingMaskIntoConstraints = false
+        self.view.addSubview(self.picker)
+
+        let done = UIButton(type: .system)
+        done.setTitle(self.ru ? "Готово" : "Done", for: .normal)
+        done.titleLabel?.font = UIFont.boldSystemFont(ofSize: 17.0)
+        done.addTarget(self, action: #selector(self.donePressed), for: .touchUpInside)
+        let remove = UIButton(type: .system)
+        remove.setTitle(self.ru ? "Без срока" : "No due date", for: .normal)
+        remove.setTitleColor(.systemRed, for: .normal)
+        remove.addTarget(self, action: #selector(self.removePressed), for: .touchUpInside)
+        let stack = UIStackView(arrangedSubviews: [remove, done])
+        stack.axis = .horizontal
+        stack.distribution = .equalSpacing
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        self.view.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: self.view.safeAreaLayoutGuide.topAnchor, constant: 12.0),
+            stack.leadingAnchor.constraint(equalTo: self.view.leadingAnchor, constant: 20.0),
+            stack.trailingAnchor.constraint(equalTo: self.view.trailingAnchor, constant: -20.0),
+            self.picker.topAnchor.constraint(equalTo: stack.bottomAnchor, constant: 8.0),
+            self.picker.leadingAnchor.constraint(equalTo: self.view.leadingAnchor, constant: 12.0),
+            self.picker.trailingAnchor.constraint(equalTo: self.view.trailingAnchor, constant: -12.0)
+        ])
+    }
+
+    @objc private func donePressed() {
+        let date = self.picker.date
+        self.dismiss(animated: true, completion: { [completion] in
+            completion(date, true)
+        })
+    }
+
+    @objc private func removePressed() {
+        self.dismiss(animated: true, completion: { [completion] in
+            completion(nil, true)
+        })
+    }
+}
+
+private func vgPresentDuePicker(from controller: ViewController?, note: VGNote, ru: Bool) {
+    let initial = note.due.map { Date(timeIntervalSince1970: $0) } ?? Date().addingTimeInterval(3600.0)
+    let picker = VGDuePickerController(initial: initial, ru: ru, completion: { date, _ in
+        var updated = note
+        updated.due = date?.timeIntervalSince1970
+        VGNotesStore.save(updated)
+    })
+    if #available(iOS 15.0, *) {
+        picker.sheetPresentationController?.detents = [.medium(), .large()]
+    }
+    controller?.view.window?.rootViewController?.present(picker, animated: true)
+}
+
+private func vgNotesSectionController(context: AccountContext, section: String) -> ViewController {
+    var presentControllerImpl: ((ViewController) -> Void)?
+    var popImpl: (() -> Void)?
+    weak var controllerRef: ViewController?
+
+    let arguments = VGNotesArguments(openSection: { _ in }, addSection: {}, openNote: { note in
+        let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+        let ru = presentationData.strings.baseLanguageCode == "ru"
+        let sheet = ActionSheetController(presentationData: presentationData)
+        sheet.setItemGroups([
+            ActionSheetItemGroup(items: [
+                ActionSheetTextItem(title: vgDueText(note.due, ru: ru)),
+                ActionSheetButtonItem(title: ru ? "Изменить текст" : "Edit text", action: { [weak sheet] in
+                    sheet?.dismissAnimated()
+                    presentControllerImpl?(promptController(context: context, text: ru ? "Заметка" : "Note", value: note.text, characterLimit: 4000, apply: { value in
+                        if let value, !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            var updated = note
+                            updated.text = value
+                            VGNotesStore.save(updated)
+                        }
+                    }))
+                }),
+                ActionSheetButtonItem(title: ru ? "Срок и напоминание" : "Due date and reminder", action: { [weak sheet] in
+                    sheet?.dismissAnimated()
+                    vgPresentDuePicker(from: controllerRef, note: note, ru: ru)
+                }),
+                ActionSheetButtonItem(title: note.done ? (ru ? "Снять отметку «Сделано»" : "Mark as not done") : (ru ? "Сделано" : "Done"), action: { [weak sheet] in
+                    sheet?.dismissAnimated()
+                    var updated = note
+                    updated.done = !note.done
+                    VGNotesStore.save(updated)
+                }),
+                ActionSheetButtonItem(title: ru ? "Удалить" : "Delete", color: .destructive, action: { [weak sheet] in
+                    sheet?.dismissAnimated()
+                    VGNotesStore.remove(id: note.id)
+                })
+            ]),
+            ActionSheetItemGroup(items: [ActionSheetButtonItem(title: presentationData.strings.Common_Cancel, action: { [weak sheet] in
+                sheet?.dismissAnimated()
+            })])
+        ])
+        presentControllerImpl?(sheet)
+    }, addNote: {
+        let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+        let ru = presentationData.strings.baseLanguageCode == "ru"
+        presentControllerImpl?(promptController(context: context, text: ru ? "Новая заметка" : "New note", value: nil, characterLimit: 4000, apply: { value in
+            guard let value, !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                return
+            }
+            let note = VGNote(id: UUID().uuidString, section: section, text: value, due: nil, done: false, created: Date().timeIntervalSince1970)
+            VGNotesStore.save(note)
+            let ask = textAlertController(context: context, title: nil, text: ru ? "Поставить срок и напоминание?" : "Set a due date and reminder?", actions: [
+                TextAlertAction(type: .genericAction, title: ru ? "Без срока" : "No", action: {}),
+                TextAlertAction(type: .defaultAction, title: ru ? "Выбрать" : "Choose", action: {
+                    vgPresentDuePicker(from: controllerRef, note: note, ru: ru)
+                })
+            ])
+            presentControllerImpl?(ask)
+        }))
+    }, removeSection: {
+        let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+        let ru = presentationData.strings.baseLanguageCode == "ru"
+        presentControllerImpl?(textAlertController(context: context, title: nil, text: ru ? "Удалить раздел «\(section)» со всеми заметками?" : "Delete the section \"\(section)\" with all its notes?", actions: [
+            TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {}),
+            TextAlertAction(type: .destructiveAction, title: ru ? "Удалить" : "Delete", action: {
+                VGNotesStore.removeSection(section)
+                popImpl?()
+            })
+        ]))
+    })
+
+    let signal = combineLatest(queue: .mainQueue(), context.sharedContext.presentationData, vgNotesChanges())
+    |> map { presentationData, _ -> (ItemListControllerState, (ItemListNodeState, Any)) in
+        let ru = presentationData.strings.baseLanguageCode == "ru"
+        var entries: [VGNotesEntry] = []
+        let notes = VGNotesStore.notes.filter { $0.section == section }.sorted { a, b in
+            if a.done != b.done {
+                return !a.done
+            }
+            switch (a.due, b.due) {
+            case let (l?, r?):
+                return l < r
+            case (.some, .none):
+                return true
+            case (.none, .some):
+                return false
+            default:
+                return a.created > b.created
+            }
+        }
+        for (index, note) in notes.enumerated() {
+            entries.append(.note(index: index, note: note, label: vgDueText(note.due, ru: ru)))
+        }
+        entries.append(.addNote(ru ? "Новая заметка" : "New note"))
+        entries.append(.info(ru ? "Нажми на заметку, чтобы изменить её, поставить срок с напоминанием или отметить сделанной." : "Tap a note to edit it, set a due date with a reminder, or mark it done."))
+        entries.append(.removeSection(ru ? "Удалить раздел" : "Delete section"))
+        let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(section), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
+        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks)
+        return (controllerState, (listState, arguments))
+    }
+
+    let controller = ItemListController(context: context, state: signal)
+    controllerRef = controller
+    presentControllerImpl = { [weak controller] c in
+        controller?.present(c, in: .window(.root))
+    }
+    popImpl = { [weak controller] in
+        let _ = controller?.navigationController?.popViewController(animated: true)
+    }
+    return controller
+}
+
+public func vgNotesController(context: AccountContext) -> ViewController {
+    var presentControllerImpl: ((ViewController) -> Void)?
+    var pushImpl: ((ViewController) -> Void)?
+
+    let arguments = VGNotesArguments(openSection: { section in
+        pushImpl?(vgNotesSectionController(context: context, section: section))
+    }, addSection: {
+        let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+        let ru = presentationData.strings.baseLanguageCode == "ru"
+        presentControllerImpl?(promptController(context: context, text: ru ? "Название раздела, например «Домашка»" : "Section name, for example \"Homework\"", value: nil, characterLimit: 60, apply: { value in
+            guard let value else {
+                return
+            }
+            let name = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            if name.isEmpty || VGNotesStore.sections.contains(name) {
+                return
+            }
+            VGNotesStore.sections = VGNotesStore.sections + [name]
+        }))
+    }, openNote: { _ in }, addNote: {}, removeSection: {})
+
+    let signal = combineLatest(queue: .mainQueue(), context.sharedContext.presentationData, vgNotesChanges())
+    |> map { presentationData, _ -> (ItemListControllerState, (ItemListNodeState, Any)) in
+        let ru = presentationData.strings.baseLanguageCode == "ru"
+        let notes = VGNotesStore.notes
+        var entries: [VGNotesEntry] = []
+        for (index, section) in VGNotesStore.sections.enumerated() {
+            let open = notes.filter { $0.section == section && !$0.done }.count
+            entries.append(.section(index: index, name: section, label: open > 0 ? "\(open)" : ""))
+        }
+        entries.append(.addSection(ru ? "Новый раздел" : "New section"))
+        entries.append(.info(ru ? "Свои разделы с заметками. У заметки может быть срок: VGRAM напомнит уведомлением. Всё хранится только на этом телефоне." : "Your own sections with notes. A note can have a due date: VGRAM reminds you with a notification. Everything stays on this phone."))
+        let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(ru ? "Заметки" : "Notes"), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
+        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks)
+        return (controllerState, (listState, arguments))
+    }
+
+    let controller = ItemListController(context: context, state: signal)
+    presentControllerImpl = { [weak controller] c in
+        controller?.present(c, in: .window(.root))
+    }
+    pushImpl = { [weak controller] c in
+        (controller?.navigationController as? NavigationController)?.pushViewController(c)
+    }
+    return controller
+}

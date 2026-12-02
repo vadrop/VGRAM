@@ -232,3 +232,43 @@ func vgAssistantButtonIcon() -> UIImage {
     vgAssistantIconCache = image
     return image
 }
+
+// MARK: VGRAM — the notes button in the chat list header
+private var vgNotesIconCache: UIImage?
+
+func vgNotesButtonIcon() -> UIImage {
+    if let image = vgNotesIconCache {
+        return image
+    }
+    let size = CGSize(width: 30.0, height: 30.0)
+    let configuration = UIImage.SymbolConfiguration(pointSize: 17.0, weight: .regular)
+    let glyph = UIImage(systemName: "note.text", withConfiguration: configuration)
+    let image = UIGraphicsImageRenderer(size: size).image { _ in
+        if let glyph {
+            let glyphSize = glyph.size
+            glyph.withTintColor(.black, renderingMode: .alwaysOriginal).draw(in: CGRect(x: floor((size.width - glyphSize.width) / 2.0), y: floor((size.height - glyphSize.height) / 2.0), width: glyphSize.width, height: glyphSize.height))
+        }
+    }.withRenderingMode(.alwaysTemplate)
+    vgNotesIconCache = image
+    return image
+}
+
+// MARK: VGRAM — the feed button in the chat list header
+private var vgFeedIconCache: UIImage?
+
+func vgFeedButtonIcon() -> UIImage {
+    if let image = vgFeedIconCache {
+        return image
+    }
+    let size = CGSize(width: 30.0, height: 30.0)
+    let configuration = UIImage.SymbolConfiguration(pointSize: 17.0, weight: .regular)
+    let glyph = UIImage(systemName: "newspaper", withConfiguration: configuration)
+    let image = UIGraphicsImageRenderer(size: size).image { _ in
+        if let glyph {
+            let glyphSize = glyph.size
+            glyph.withTintColor(.black, renderingMode: .alwaysOriginal).draw(in: CGRect(x: floor((size.width - glyphSize.width) / 2.0), y: floor((size.height - glyphSize.height) / 2.0), width: glyphSize.width, height: glyphSize.height))
+        }
+    }.withRenderingMode(.alwaysTemplate)
+    vgFeedIconCache = image
+    return image
+}

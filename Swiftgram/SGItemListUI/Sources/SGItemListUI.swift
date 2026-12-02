@@ -200,14 +200,14 @@ public enum SGItemListUIEntry<Section: SGItemListSection, BoolSetting: Hashable,
             // MARK: VGRAM — the iOS switch (the user asked for the switches back instead of ON/OFF pills); bold title and
             // the description stay inside the card
             let (title, description) = sgSplitRowText(text)
-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: title, text: description, value: value, type: .regular, enabled: enabled, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { value in
+            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: vgRowIcon(for: title), title: title, text: description, value: value, type: .regular, enabled: enabled, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { value in
                 arguments.setBoolValue(setting, value)
             })
         case let .notice(_, _, string):
             return ItemListTextItem(presentationData: presentationData, text: .markdown(string), sectionId: self.section)
         case let .disclosure(_, _, link, text):
             let (title, description) = sgSplitRowText(text)
-            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, titleFont: description == nil ? .regular : .bold, label: "", additionalDetailLabel: description, sectionId: self.section, style: .blocks, action: {
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: vgRowIcon(for: title), title: title, titleFont: description == nil ? .regular : .bold, label: "", additionalDetailLabel: description, sectionId: self.section, style: .blocks, action: {
                 arguments.openDisclosureLink(link)
             }, vgMultilineDetail: true)
         case let .percentageSlider(_, _, setting, value):
@@ -228,7 +228,7 @@ public enum SGItemListUIEntry<Section: SGItemListSection, BoolSetting: Hashable,
         
         case let .oneFromManySelector(_, _, settingName, text, value, enabled):
             let (title, description) = sgSplitRowText(text)
-            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, enabled: enabled, titleFont: description == nil ? .regular : .bold, label: value, sgLabelMaximumNumberOfLines: 2, additionalDetailLabel: description, sectionId: self.section, style: .blocks, disclosureStyle: .optionArrows, action: {
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: vgRowIcon(for: title), title: title, enabled: enabled, titleFont: description == nil ? .regular : .bold, label: value, sgLabelMaximumNumberOfLines: 2, additionalDetailLabel: description, sectionId: self.section, style: .blocks, disclosureStyle: .optionArrows, action: {
                 UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) // Closing search keyboard if active
                 arguments.setOneFromManyValue(settingName)
             }, tag: SGOneFromManyTag(setting: settingName), vgMultilineDetail: true)

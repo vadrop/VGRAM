@@ -138,6 +138,23 @@ public final class BananaSnowView: UIView {
         self.motionManager?.stopDeviceMotionUpdates()
     }
 
+    // MARK: VGRAM — the theme's accent, for the "theme accent" colour choice
+    private var accentColor: UIColor?
+
+    public func update(isDark: Bool, accent: UIColor) {
+        if let current = self.accentColor, current.isEqual(accent) {
+        } else {
+            self.accentColor = accent
+            if self.config.color == "accent" {
+                self.sprites = nil
+                if !self.flakes.isEmpty {
+                    self.refill()
+                }
+            }
+        }
+        self.update(isDark: isDark)
+    }
+
     public func update(isDark: Bool) {
         if self.isDark == isDark {
             return
@@ -445,6 +462,8 @@ public final class BananaSnowView: UIView {
             return self.isDark ? natural : (lightNatural ?? natural)
         case "mono", "":
             return self.isDark ? .white : UIColor(white: 0.55, alpha: 1.0)
+        case "accent":
+            return self.accentColor ?? (self.isDark ? .white : UIColor(white: 0.55, alpha: 1.0))
         default:
             if self.config.color.count == 6, let value = UInt32(self.config.color, radix: 16) {
                 return UIColor(red: CGFloat((value >> 16) & 0xff) / 255.0, green: CGFloat((value >> 8) & 0xff) / 255.0, blue: CGFloat(value & 0xff) / 255.0, alpha: 1.0)

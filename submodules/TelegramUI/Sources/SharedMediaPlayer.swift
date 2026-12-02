@@ -258,6 +258,12 @@ final class SharedMediaPlayer {
                                             strongSelf.playbackItem?.seek(0.0)
                                             strongSelf.playbackItem?.play()
                                         default:
+                                            // MARK: VGram — "Repeat round videos": a round starts again from the beginning
+                                            if case .voice = strongSelf.type, case .instantVideo? = strongSelf.playbackItem, UserDefaults.standard.bool(forKey: "vadogram.repeatRound") {
+                                                strongSelf.playbackItem?.seek(0.0)
+                                                strongSelf.playbackItem?.play()
+                                                return
+                                            }
                                             // MARK: VGram — stop after one voice message or round video instead of playing the next one
                                             if case .voice = strongSelf.type, UserDefaults.standard.bool(forKey: "vadogram.stopAfterVoice") {
                                                 strongSelf.stop()

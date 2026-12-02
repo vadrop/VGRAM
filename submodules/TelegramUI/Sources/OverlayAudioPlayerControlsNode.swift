@@ -192,6 +192,7 @@ final class OverlayAudioPlayerControlsNode: ASDisplayNode {
     var isExpanded = false
     var updateIsExpanded: (() -> Void)?
     var requestAlbumArtDisplay: (((FileMediaReference, SharedMediaPlaybackAlbumArt)?) -> Void)?
+    var vgRequestLyrics: (() -> Void)? // MARK: VGRAM
     
     var requestCollapse: (() -> Void)?
     var requestShare: ((ShareControllerSubject) -> Void)?
@@ -1212,6 +1213,11 @@ final class OverlayAudioPlayerControlsNode: ASDisplayNode {
                 if bounds.width > bounds.height {
                     return
                 }
+            }
+            // MARK: VGRAM — lyrics open even for a song without a cover
+            if vgLyricsEnabled() {
+                self.vgRequestLyrics?()
+                return
             }
             if let currentFileReference = self.currentFileReference, let currentAlbumArt = self.currentAlbumArt {
                 self.requestAlbumArtDisplay?((currentFileReference, currentAlbumArt))

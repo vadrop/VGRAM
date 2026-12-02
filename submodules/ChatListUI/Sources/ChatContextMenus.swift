@@ -656,7 +656,7 @@ func chatContextMenuItems(context: AccountContext, peerId: EnginePeer.Id, promoI
                         items.removeLast()
                     }
 
-                    return items
+                    return vgFilterMenu(items, menu: "chat") // MARK: VGRAM — menu editor
                 }
             }
         }

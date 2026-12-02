@@ -734,6 +734,49 @@ public struct PresentationThemeSettings: Codable {
     )
 
     /// The VGram themes put on top of any settings: day and night accents, switching with the system appearance.
+    // MARK: VGRAM — classic gradient themes: one colour for the accent, and a chat background that runs from that
+    // colour at the top down to white (light mode) or black (dark mode). The phone's light or dark mode picks which.
+    public static let vgGradientColors: [UInt32] = [0xffff5a52, 0xffff9500, 0xffffcc00, 0xff56c447, 0xff30d5c8, 0xff2ebfd1, 0xff4a9ff3, 0xff007aff, 0xff5856d6, 0xff9f6cf1, 0xffaf52de, 0xffff5294, 0xffff2d55, 0xffa2845e, 0xff8e8e93]
+
+    private static func vgMix(_ a: UInt32, _ b: UInt32, _ t: Double) -> UInt32 {
+        func channel(_ value: UInt32, _ shift: UInt32) -> Double {
+            return Double((value >> shift) & 0xff)
+        }
+        var result: UInt32 = 0xff000000
+        for shift: UInt32 in [16, 8, 0] {
+            let mixed = channel(a, shift) * (1.0 - t) + channel(b, shift) * t
+            result |= UInt32(max(0.0, min(255.0, mixed.rounded()))) << shift
+        }
+        return result
+    }
+
+    public func withVGramGradientTheme(color: UInt32?) -> PresentationThemeSettings {
+        guard let color else {
+            return self.withVGramDefaultThemes()
+        }
+        let light = PresentationThemeAccentColor(
+            index: 9100,
+            baseColor: .preset,
+            accentColor: color,
+            bubbleColors: [PresentationThemeSettings.vgMix(color, 0xffffffff, 0.55)],
+            wallpaper: .gradient(TelegramWallpaper.Gradient(id: nil, colors: [PresentationThemeSettings.vgMix(color, 0xffffffff, 0.35), 0xffffffff], settings: WallpaperSettings(rotation: 0)))
+        )
+        let dark = PresentationThemeAccentColor(
+            index: 9101,
+            baseColor: .preset,
+            accentColor: PresentationThemeSettings.vgMix(color, 0xffffffff, 0.15),
+            bubbleColors: [PresentationThemeSettings.vgMix(color, 0xff000000, 0.45)],
+            wallpaper: .gradient(TelegramWallpaper.Gradient(id: nil, colors: [PresentationThemeSettings.vgMix(color, 0xff000000, 0.45), 0xff000000], settings: WallpaperSettings(rotation: 0)))
+        )
+        var accents = self.themeSpecificAccentColors
+        accents[PresentationThemeReference.builtin(.day).index] = light
+        accents[PresentationThemeReference.builtin(.night).index] = dark
+        var wallpapers = self.themeSpecificChatWallpapers
+        wallpapers.removeValue(forKey: PresentationThemeReference.builtin(.day).index)
+        wallpapers.removeValue(forKey: PresentationThemeReference.builtin(.night).index)
+        return PresentationThemeSettings(theme: .builtin(.day), themePreferredBaseTheme: self.themePreferredBaseTheme, themeSpecificAccentColors: accents, themeSpecificChatWallpapers: wallpapers, useSystemFont: self.useSystemFont, fontSize: self.fontSize, listsFontSize: self.listsFontSize, chatBubbleSettings: self.chatBubbleSettings, automaticThemeSwitchSetting: AutomaticThemeSwitchSetting(force: false, trigger: .system, theme: .builtin(.night)), largeEmoji: self.largeEmoji, reduceMotion: self.reduceMotion)
+    }
+
     public func withVGramDefaultThemes() -> PresentationThemeSettings {
         var accents = self.themeSpecificAccentColors
         accents[PresentationThemeReference.builtin(.day).index] = PresentationThemeSettings.vgLightAccent

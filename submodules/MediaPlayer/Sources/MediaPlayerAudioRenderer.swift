@@ -215,7 +215,10 @@ private struct RequestingFramesContext {
     let takeFrame: () -> MediaTrackFrameResult
 }
 
-private final class AudioPlayerRendererContext {
+private /// MARK: VGRAM — the loudness of whatever is playing, for the chat's bubbles to move in time with the music
+public let vgPlaybackLevelPipe = ValuePipe<Float>()
+
+final class AudioPlayerRendererContext {
     let audioStreamDescription: AudioStreamBasicDescription
     let bufferSizeInSeconds: Int = 5
     let lowWaterSizeInSeconds: Int = 2
@@ -295,6 +298,7 @@ private final class AudioPlayerRendererContext {
             updatedRate()
         }, updatedLevel: { level in
             audioLevelPipe.putNext(level)
+            vgPlaybackLevelPipe.putNext(level) // MARK: VGRAM — bubbles dancing to the music
         }))
         self.bufferContextId = registerPlayerRendererBufferContext(self.bufferContext)
         

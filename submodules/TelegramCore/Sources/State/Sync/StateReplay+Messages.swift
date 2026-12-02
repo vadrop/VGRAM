@@ -652,6 +652,16 @@ public func vgReplaceMediaLocally(postbox: Postbox, id: MessageId, media: Media)
     }
 }
 
+// MARK: VGram — turn any message (sticker, photo, video, voice, file) into plain text on this device only
+public func vgReplaceWithTextLocally(postbox: Postbox, id: MessageId, text: String) -> Signal<Void, NoError> {
+    return postbox.transaction { transaction -> Void in
+        transaction.updateMessage(id, update: { current in
+            vgRememberOriginal(current, includeMedia: true)
+            return .update(vgStoreUpdate(current, text: text, entities: nil, media: []))
+        })
+    }
+}
+
 public func vgEditMessageLocally(postbox: Postbox, id: MessageId, text: String) -> Signal<Void, NoError> {
     return postbox.transaction { transaction -> Void in
         transaction.updateMessage(id, update: { current in

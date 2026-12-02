@@ -1362,7 +1362,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
             self.bananaSnowView = snowView
         }
         snowView.frame = CGRect(origin: CGPoint(), size: size)
-        snowView.update(isDark: self.backgroundNode.contentStats?.isDark ?? self.chatPresentationInterfaceState.theme.overallDarkAppearance)
+        snowView.update(isDark: self.backgroundNode.contentStats?.isDark ?? self.chatPresentationInterfaceState.theme.overallDarkAppearance, accent: self.chatPresentationInterfaceState.theme.list.itemAccentColor)
 
         // MARK: VGram — live chat background: a gradient wallpaper slowly shifts on its own, one step every
         // few seconds (the same animation Telegram plays on send). Costs a short animation per step, nothing between.

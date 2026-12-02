@@ -823,8 +823,66 @@ public func enqueueMessages(account: Account, peerId: PeerId, messages: [Enqueue
     |> mapToSignal { messages -> Signal<[EnqueueMessage], NoError> in
         return vgQuoteRepliesToDeletedMessages(account: account, messages: messages)
     }
-    |> mapToSignal { messages -> Signal<[MessageId?], NoError> in
+    |> mapToSignal { messages -> Signal<([EnqueueMessage], Set<Int>), NoError> in
+        return vgAddSenderLinksToForwards(account: account, messages: messages)
+    }
+    |> mapToSignal { messages, insertedIndices -> Signal<[MessageId?], NoError> in
         return vadoGramEnqueueMessages(account: account, peerId: peerId, messages: messages)
+        |> map { ids -> [MessageId?] in
+            // The added link lines are not the caller's messages: their ids are left out so the rest line up.
+            if insertedIndices.isEmpty {
+                return ids
+            }
+            return ids.enumerated().filter { !insertedIndices.contains($0.offset) }.map { $0.element }
+        }
+    }
+}
+
+// MARK: VGRAM — "Link to the sender when forwarding" (off by default): someone who hides their name in forwards arrives
+// as plain text with no way to reach them. Before forwarded messages by another person, a short line goes out with a
+// link to that person (their @username link, or a mention). One line per run of messages by the same person.
+private func vgAddSenderLinksToForwards(account: Account, messages: [EnqueueMessage]) -> Signal<([EnqueueMessage], Set<Int>), NoError> {
+    guard UserDefaults.standard.bool(forKey: "vadogram.forwardSenderLink"), messages.contains(where: { if case .forward = $0 { return true } else { return false } }) else {
+        return .single((messages, Set()))
+    }
+    return account.postbox.transaction { transaction -> ([EnqueueMessage], Set<Int>) in
+        var result: [EnqueueMessage] = []
+        var inserted = Set<Int>()
+        var lastAuthor: PeerId?
+        for message in messages {
+            guard case let .forward(source, threadId, _, _, _) = message, let sourceMessage = transaction.getMessage(source) else {
+                lastAuthor = nil
+                result.append(message)
+                continue
+            }
+            // The person who wrote it: the original author of a forward we can see, otherwise the message's author.
+            var author: Peer? = sourceMessage.author
+            if let forwardInfo = sourceMessage.forwardInfo {
+                author = forwardInfo.author
+            }
+            guard let user = author as? TelegramUser, user.id != account.peerId, user.botInfo == nil else {
+                lastAuthor = nil
+                result.append(message)
+                continue
+            }
+            if lastAuthor != user.id {
+                let name = user.debugDisplayTitle
+                let prefix = Locale.preferredLanguages.first?.hasPrefix("ru") == true ? "↪ От: " : "↪ From: "
+                let text = prefix + name
+                let nameRange = (prefix as NSString).length ..< (text as NSString).length
+                let entity: MessageTextEntity
+                if let username = user.addressName, !username.isEmpty {
+                    entity = MessageTextEntity(range: nameRange, type: .TextUrl(url: "https://t.me/" + username))
+                } else {
+                    entity = MessageTextEntity(range: nameRange, type: .TextMention(peerId: user.id))
+                }
+                inserted.insert(result.count)
+                result.append(.message(text: text, attributes: [TextEntitiesMessageAttribute(entities: [entity])], inlineStickers: [:], mediaReference: nil, threadId: threadId, replyToMessageId: nil, replyToStoryId: nil, localGroupingKey: nil, correlationId: nil, bubbleUpEmojiOrStickersets: []))
+                lastAuthor = user.id
+            }
+            result.append(message)
+        }
+        return (result, inserted)
     }
 }
 

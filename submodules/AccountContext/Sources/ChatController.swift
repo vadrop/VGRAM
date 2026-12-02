@@ -1391,6 +1391,14 @@ public enum ChatCustomContentsKind: Equatable {
 public protocol VGTitledChatContents: AnyObject {
     var vgTitle: String { get }
     var vgSubtitle: String? { get }
+    var vgIsJournal: Bool { get }
+}
+
+public extension VGTitledChatContents {
+    /// true for a chat of the deleted-messages journal (its menu can take messages out of the journal)
+    var vgIsJournal: Bool {
+        return false
+    }
 }
 
 public protocol ChatCustomContentsProtocol: AnyObject {

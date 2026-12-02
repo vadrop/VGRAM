@@ -9,9 +9,12 @@ final class VGTrashChatContents: ChatCustomContentsProtocol, VGTitledChatContent
     let kind: ChatCustomContentsKind = .hashTagSearch(publicPosts: false)
     let vgTitle: String
     let vgSubtitle: String?
+    var vgIsJournal: Bool {
+        return true
+    }
 
     private let context: AccountContext
-    private let messageIds: [EngineMessage.Id]
+    private var messageIds: [EngineMessage.Id]
     private let viewPromise = Promise<(EngineRawMessageHistoryView, EngineViewUpdateType)>()
 
     var hashtagSearchResultsUpdate: ((SearchMessagesResult, SearchMessagesState)) -> Void = { _ in }
@@ -21,8 +24,12 @@ final class VGTrashChatContents: ChatCustomContentsProtocol, VGTitledChatContent
         self.vgTitle = title
         self.vgSubtitle = subtitle
         self.messageIds = messageIds
+        self.reload()
+    }
 
-        let ids = Array(Set(messageIds))
+    private func reload() {
+        let context = self.context
+        let ids = Array(Set(self.messageIds))
         self.viewPromise.set(context.engine.data.get(EngineDataMap(ids.map { TelegramEngine.EngineData.Item.Messages.Message(id: $0) }))
         |> map { result -> (EngineRawMessageHistoryView, EngineViewUpdateType) in
             var messages: [EngineMessage] = []
@@ -51,7 +58,12 @@ final class VGTrashChatContents: ChatCustomContentsProtocol, VGTitledChatContent
     func enqueueMessages(messages: [EnqueueMessage]) {
     }
 
+    // MARK: VGram — "Delete" here takes the messages out of the journal only; the kept copies stay in the chat
     func deleteMessages(ids: [EngineMessage.Id]) {
+        let removed = Set(ids)
+        self.messageIds.removeAll(where: { removed.contains($0) })
+        let _ = vgRemoveFromActivityLog(account: self.context.account, peerId: nil, messageIds: ids).start()
+        self.reload()
     }
 
     func editMessage(id: EngineMessage.Id, text: String, media: RequestEditMessageMedia, entities: TextEntitiesMessageAttribute?, webpagePreviewAttribute: WebpagePreviewMessageAttribute?, disableUrlPreview: Bool) {

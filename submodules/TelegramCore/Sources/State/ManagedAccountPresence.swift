@@ -19,6 +19,8 @@ private final class AccountPresenceManagerImpl {
     
     private var wasOnline: Bool = false
     private var vgExceptionObserver: NSObjectProtocol?
+    private var vgSettingsObserver: NSObjectProtocol?
+    private var vgLastGhostOnline: Bool = SGSimpleSettings.shared.ghostOnlineStatus
     
     init(queue: Queue, shouldKeepOnlinePresence: Signal<Bool, NoError>, network: Network) {
         self.queue = queue
@@ -31,6 +33,20 @@ private final class AccountPresenceManagerImpl {
                     return
                 }
                 self.updatePresence(self.wasOnline)
+            }
+        })
+        // MARK: VGRAM — turning ghost mode's "hide online" on or off applies at once: the server is told right away,
+        // without waiting for the next online refresh or a restart
+        self.vgSettingsObserver = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: nil, using: { [weak self] _ in
+            queue.async {
+                guard let self else {
+                    return
+                }
+                let ghostOnline = SGSimpleSettings.shared.ghostOnlineStatus
+                if ghostOnline != self.vgLastGhostOnline {
+                    self.vgLastGhostOnline = ghostOnline
+                    self.updatePresence(self.wasOnline)
+                }
             }
         })
         self.shouldKeepOnlinePresenceDisposable = (shouldKeepOnlinePresence
@@ -50,6 +66,9 @@ private final class AccountPresenceManagerImpl {
         assert(self.queue.isCurrent())
         if let vgExceptionObserver = self.vgExceptionObserver {
             NotificationCenter.default.removeObserver(vgExceptionObserver)
+        }
+        if let vgSettingsObserver = self.vgSettingsObserver {
+            NotificationCenter.default.removeObserver(vgSettingsObserver)
         }
         self.shouldKeepOnlinePresenceDisposable?.dispose()
         self.currentRequestDisposable.dispose()

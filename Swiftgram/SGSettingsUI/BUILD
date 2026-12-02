@@ -36,6 +36,7 @@ swift_library(
         "//submodules/AppBundle:AppBundle",
         "//submodules/TelegramUI/Components/Settings/PeerNameColorScreen",
         "//submodules/UndoUI:UndoUI",
+        "//submodules/ContextUI:ContextUI", # MARK: VGRAM — menu editor
         "//submodules/LocalizedPeerData:LocalizedPeerData", # MARK: Swiftgram Mod — Deleted Messages Log
         # MARK: VadoGram — ported features
         "//submodules/Postbox:Postbox",

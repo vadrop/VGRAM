@@ -270,7 +270,7 @@ public final class PrincipalThemeEssentialGraphics {
         let maxCornerRadius = bubbleCorners.mainRadius
         let minCornerRadius = (bubbleCorners.mergeBubbleCorners && maxCornerRadius >= 10.0) ? bubbleCorners.auxiliaryRadius : bubbleCorners.mainRadius
         // Bubble mode off: outgoing bubbles keep their merge corners and lose the tail.
-        let outgoingTail = bubbleCorners.bubbleMode
+        let outgoingTail = bubbleCorners.bubbleMode && !bubbleCorners.vgTailsTurnedOff // MARK: VGram — tails turned off
         
         let emptyImage = UIImage()
         if preview {

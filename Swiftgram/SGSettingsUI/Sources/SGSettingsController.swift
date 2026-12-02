@@ -169,6 +169,22 @@ private enum SGBoolSetting: String {
     case vgConfirmUnpin
     case vgRoundFromGallery
     case vgViewOnceActions
+    case vgVkStyle
+    case vgVgramAfterProfile
+    case vgHideAccountsBlock
+    case vgBeatBubbles
+    case vgSubpages
+    case vgLyrics
+    case vgRowIcons
+    case vgHideChannelReactions
+    case vgStayOnLast
+    case vgFeedIncludeChats
+    case vgFeedButton
+    case vgRepeatRound
+    case vgLongRounds
+    case vgForwardSenderLink
+    case vgNotesButton
+    case vgCamera60
     case vgOfflineDot
     case vgTripleTapDelete
     case vgFlipToHide
@@ -285,6 +301,8 @@ private enum SGOneFromManySetting: String {
     case vgEditedMarkStyle
     case vgGhostSendDelaySeconds
     case vgAvatarGlowColor
+    case vgGradientTheme // MARK: VGram — classic gradient themes in one accent colour
+    case vgProfileEffect // MARK: VGram — effect around the avatar in profiles
     case vgIslandLabelColor
     case vgBubbleAccentColor
     case vgDeletedLogLimit
@@ -310,6 +328,8 @@ private enum SGSliderSetting: String {
 }
 
 private enum SGDisclosureLink: String {
+    // MARK: VGRAM — sub-pages of a big section (like Leadgram): one row per group, tap opens just that group
+    case vgSub0, vgSub1, vgSub2, vgSub3, vgSub4, vgSub5, vgSub6, vgSub7, vgSub8, vgSub9, vgSub10, vgSub11, vgSub12, vgSub13, vgSub14, vgSub15
     case contentSettings
     case languageSettings
     case deletedMessagesLog // MARK: Swiftgram Mod
@@ -336,6 +356,8 @@ private enum SGDisclosureLink: String {
     case callRecordingsList // MARK: VGram — call recordings
     case vgApplyThemes // MARK: VGram — the VGram light and dark themes
     case clearDeletedLog // MARK: VGram — clear the deleted and edited journal
+    case vgReadAll // MARK: VGram — mark every chat as read (like Leadgram)
+    case vgMenuEditor // MARK: VGRAM — turn long-press menu items on and off, and reorder them
     case hiddenAccounts // MARK: VGram — hidden accounts
     case ghostExceptions // MARK: VGRAM — chats ghost mode leaves alone
 }
@@ -395,7 +417,7 @@ public enum VadoGramSettingsPage: Equatable, CaseIterable {
 
 private typealias SGControllerEntry = SGItemListUIEntry<SGControllerSection, SGBoolSetting, SGSliderSetting, SGOneFromManySetting, SGDisclosureLink, AnyHashable>
 
-private func SGControllerEntries(presentationData: PresentationData, callListSettings: CallListSettings, experimentalUISettings: ExperimentalUISettings, appConfiguration: AppConfiguration, nameColors: PeerNameColors, state: SGSettingsControllerState, page: VadoGramSettingsPage) -> [SGControllerEntry] {
+private func SGControllerEntries(presentationData: PresentationData, callListSettings: CallListSettings, experimentalUISettings: ExperimentalUISettings, appConfiguration: AppConfiguration, nameColors: PeerNameColors, state: SGSettingsControllerState, page: VadoGramSettingsPage, subBlock: Int? = nil) -> [SGControllerEntry] {
     
     let lang = presentationData.strings.baseLanguageCode
     let strings = presentationData.strings
@@ -558,6 +580,7 @@ private func SGControllerEntries(presentationData: PresentationData, callListSet
     entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.RoundInstantSwitch.Notice", lang)))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgRecordCalls, value: VadoGramSettings.recordCalls, text: i18n("VGram.RecordCalls", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgRecordCallsOwnVoice, value: VadoGramSettings.recordCallsOwnVoice, text: i18n("VGram.RecordCallsOwnVoice", lang), enabled: true))
+    entries.append(.oneFromManySelector(id: id.count, section: .vgSending, settingName: .vgProfileEffect, text: i18n("VGram.ProfileEffect", lang), value: vgProfileEffectTitle(UserDefaults.standard.string(forKey: "vadogram.profileEffect") ?? "none", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgGiftOrbits, value: VadoGramSettings.giftOrbits, text: i18n("VGram.GiftOrbits", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgNotifyDeletedEdited, value: VadoGramSettings.notifyDeletedEdited, text: i18n("VGram.NotifyDeletedEdited", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgAssistantButton, value: VadoGramSettings.assistantButton, text: i18n("VGram.AssistantButton", lang), enabled: true))
@@ -576,6 +599,22 @@ private func SGControllerEntries(presentationData: PresentationData, callListSet
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgFlipToHide, value: VadoGramSettings.flipToHide, text: i18n("VGram.FlipToHide", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgTripleTapDelete, value: VadoGramSettings.tripleTapDelete, text: i18n("VGram.TripleTapDelete", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgOfflineDot, value: VadoGramSettings.offlineDot, text: i18n("VGram.OfflineDot", lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgCamera60, value: VadoGramSettings.camera60, text: i18n("VGram.Camera60", lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgNotesButton, value: VadoGramSettings.notesButton, text: i18n("VGram.NotesButton", lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgForwardSenderLink, value: VadoGramSettings.forwardSenderLink, text: i18n("VGram.ForwardSenderLink", lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgLongRounds, value: VadoGramSettings.longRounds, text: i18n("VGram.LongRounds", lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgRepeatRound, value: VadoGramSettings.repeatRound, text: i18n("VGram.RepeatRound", lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgFeedButton, value: VadoGramSettings.feedButton, text: i18n("VGram.FeedButton", lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgFeedIncludeChats, value: VadoGramSettings.feedIncludeChats, text: i18n("VGram.FeedIncludeChats", lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgStayOnLast, value: VadoGramSettings.stayOnLast, text: i18n("VGram.StayOnLast", lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgHideChannelReactions, value: VadoGramSettings.hideChannelReactions, text: i18n("VGram.HideChannelReactions", lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgRowIcons, value: VadoGramSettings.rowIcons, text: i18n("VGram.RowIcons", lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgLyrics, value: VadoGramSettings.lyrics, text: i18n("VGram.Lyrics", lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgSubpages, value: VadoGramSettings.subpages, text: i18n("VGram.Subpages", lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgBeatBubbles, value: VadoGramSettings.beatBubbles, text: i18n("VGram.BeatBubbles", lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgHideAccountsBlock, value: VadoGramSettings.hideAccountsBlock, text: i18n("VGram.HideAccountsBlock", lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgVgramAfterProfile, value: VadoGramSettings.vgramAfterProfile, text: i18n("VGram.VgramAfterProfile", lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgVkStyle, value: VadoGramSettings.vkStyle, text: i18n("VGram.VkStyle", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgCleanLinks, value: VadoGramSettings.cleanLinks, text: i18n("VGram.CleanLinks", lang), enabled: true))
     entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.CleanLinks.Notice", lang)))
     entries.append(.disclosure(id: id.count, section: .vgSending, link: .stopWords, text: i18n("VGram.StopWords", lang)))
@@ -585,7 +624,10 @@ private func SGControllerEntries(presentationData: PresentationData, callListSet
     entries.append(.disclosure(id: id.count, section: .vgSending, link: .bookmarksList, text: i18n("VGram.Bookmarks", lang)))
     entries.append(.disclosure(id: id.count, section: .vgSending, link: .callRecordingsList, text: i18n("VGram.CallRec.List", lang)))
     entries.append(.disclosure(id: id.count, section: .vgSending, link: .vgApplyThemes, text: i18n("VGram.ApplyThemes", lang)))
+    entries.append(.oneFromManySelector(id: id.count, section: .vgSending, settingName: .vgGradientTheme, text: i18n("VGram.GradientTheme", lang), value: vgGradientThemeTitle(UserDefaults.standard.string(forKey: "vadogram.gradientTheme") ?? "", lang), enabled: true))
     entries.append(.disclosure(id: id.count, section: .vgSending, link: .clearDeletedLog, text: i18n("DeletedLog.Clear", lang)))
+    entries.append(.disclosure(id: id.count, section: .vgSending, link: .vgReadAll, text: i18n("VGram.ReadAll", lang)))
+    entries.append(.disclosure(id: id.count, section: .vgSending, link: .vgMenuEditor, text: i18n("VGram.MenuEditor", lang)))
     entries.append(.oneFromManySelector(id: id.count, section: .vgSending, settingName: .vgDeletedLogLimit, text: i18n("VGram.DeletedLogLimit", lang), value: vgDeletedLogLimitTitle(UserDefaults.standard.integer(forKey: "vadogram.deletedLogLimit"), lang), enabled: true))
     for (setting, key, fallback, titleKey) in vgParticleSelectors {
         let current = UserDefaults.standard.string(forKey: key).flatMap { $0.isEmpty ? nil : $0 } ?? (UserDefaults.standard.object(forKey: key) as? Double).map { vgParticleNumberString($0) } ?? fallback
@@ -891,7 +933,7 @@ private func SGControllerEntries(presentationData: PresentationData, callListSet
     entries.append(.disclosure(id: id.count, section: .vgMedia, link: .pageVoiceAndRound, text: i18n("VGram.P.VoiceAndRound", lang)))
 
     // MARK: VGram — every row is built above; the page takes its rows in BananaGram's order and blocks
-    return vgArrangeEntries(entries, page: page, query: state.searchQuery, lang: lang)
+    return vgArrangeEntries(entries, page: page, query: state.searchQuery, lang: lang, subBlock: subBlock)
 }
 
 // MARK: VadoGram — ViPN links
@@ -902,7 +944,7 @@ public func sgSettingsController(context: AccountContext) -> ViewController {
     return vadoGramHubController(context: context) // MARK: VadoGram — the mod's main screen
 }
 
-public func sgSettingsPageController(context: AccountContext, page: VadoGramSettingsPage) -> ViewController {
+public func sgSettingsPageController(context: AccountContext, page: VadoGramSettingsPage, subBlock: Int? = nil) -> ViewController {
     var presentControllerImpl: ((ViewController, ViewControllerPresentationArguments?) -> Void)?
     var pushControllerImpl: ((ViewController) -> Void)?
     var openTelegramUrlImpl: ((String) -> Void)? // MARK: VadoGram
@@ -1333,6 +1375,43 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
             VadoGramSettings.tripleTapDelete = value
         case .vgOfflineDot:
             VadoGramSettings.offlineDot = value
+        case .vgCamera60:
+            VadoGramSettings.camera60 = value
+        case .vgNotesButton:
+            VadoGramSettings.notesButton = value
+        case .vgForwardSenderLink:
+            VadoGramSettings.forwardSenderLink = value
+        case .vgLongRounds:
+            VadoGramSettings.longRounds = value
+        case .vgRepeatRound:
+            VadoGramSettings.repeatRound = value
+        case .vgFeedButton:
+            VadoGramSettings.feedButton = value
+        case .vgFeedIncludeChats:
+            VadoGramSettings.feedIncludeChats = value
+        case .vgStayOnLast:
+            VadoGramSettings.stayOnLast = value
+        case .vgHideChannelReactions:
+            VadoGramSettings.hideChannelReactions = value
+        case .vgRowIcons:
+            VadoGramSettings.rowIcons = value
+        case .vgLyrics:
+            VadoGramSettings.lyrics = value
+        case .vgSubpages:
+            VadoGramSettings.subpages = value
+        case .vgBeatBubbles:
+            VadoGramSettings.beatBubbles = value
+        case .vgHideAccountsBlock:
+            VadoGramSettings.hideAccountsBlock = value
+        case .vgVgramAfterProfile:
+            VadoGramSettings.vgramAfterProfile = value
+        case .vgVkStyle:
+            VadoGramSettings.vkStyle = value
+            // Icons only in the tab bar, like VK; the tab bar is rebuilt after a restart
+            if SGSimpleSettings.shared.showTabNames == value {
+                SGSimpleSettings.shared.showTabNames = !value
+                askForRestart?()
+            }
         case .vgCleanLinks:
             VadoGramSettings.cleanLinks = value
         case .vgHideViaBot:
@@ -1577,6 +1656,26 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
                     }))
                 }
             // MARK: VGram — where the avatar glow takes its colour from
+            case .vgProfileEffect:
+                let current = UserDefaults.standard.string(forKey: "vadogram.profileEffect") ?? "none"
+                for value in vgProfileEffectValues {
+                    options.append(SGOneFromManyOption(title: vgProfileEffectTitle(value, presentationData.strings.baseLanguageCode), isSelected: current == value, action: {
+                        UserDefaults.standard.set(value, forKey: "vadogram.profileEffect")
+                        simplePromise.set(true)
+                    }))
+                }
+            case .vgGradientTheme:
+                let current = UserDefaults.standard.string(forKey: "vadogram.gradientTheme") ?? ""
+                for value in [""] + PresentationThemeSettings.vgGradientColors.map({ String(format: "%08x", $0) }) {
+                    options.append(SGOneFromManyOption(title: vgGradientThemeTitle(value, presentationData.strings.baseLanguageCode), isSelected: current == value, action: {
+                        UserDefaults.standard.set(value, forKey: "vadogram.gradientTheme")
+                        let color = UInt32(value, radix: 16)
+                        let _ = updatePresentationThemeSettingsInteractively(accountManager: context.sharedContext.accountManager, { settings in
+                            return settings.withVGramGradientTheme(color: color)
+                        }).start()
+                        simplePromise.set(true)
+                    }))
+                }
             case .vgAvatarGlowColor:
                 let lang = presentationData.strings.baseLanguageCode
                 let current = UserDefaults.standard.string(forKey: "vadogram.avatarGlowColor") ?? ""
@@ -1700,6 +1799,10 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
             case .languageSettings:
                 pushControllerImpl?(context.sharedContext.makeLocalizationListController(context: context))
             // MARK: Swiftgram Mod
+            case .vgSub0, .vgSub1, .vgSub2, .vgSub3, .vgSub4, .vgSub5, .vgSub6, .vgSub7, .vgSub8, .vgSub9, .vgSub10, .vgSub11, .vgSub12, .vgSub13, .vgSub14, .vgSub15:
+                if let index = Int(link.rawValue.dropFirst("vgSub".count)) {
+                    pushControllerImpl?(sgSettingsPageController(context: context, page: page, subBlock: index))
+                }
             case .deletedMessagesLog:
                 pushControllerImpl?(sgDeletedMessagesLogController(context: context))
             // MARK: VadoGram
@@ -1756,6 +1859,17 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
                     return settings.withVGramDefaultThemes()
                 }).start()
                 presentControllerImpl?(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: i18n("VGram.ApplyThemes.Done", lang), timeout: 2.5, customUndoText: nil), elevatedLayout: false, action: { _ in return false }), nil)
+            case .vgMenuEditor:
+                pushControllerImpl?(vgMenuEditorController(context: context))
+            case .vgReadAll:
+                let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+                let ru = presentationData.strings.baseLanguageCode.hasPrefix("ru")
+                presentControllerImpl?(textAlertController(context: context, title: nil, text: ru ? "Отметить прочитанными все чаты? Собеседники увидят, что сообщения прочитаны." : "Mark every chat as read? The senders will see that their messages were read.", actions: [
+                    TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {}),
+                    TextAlertAction(type: .defaultAction, title: ru ? "Прочитать всё" : "Read all", action: {
+                        let _ = context.engine.messages.markAllChatsAsRead().start()
+                    })
+                ]), nil)
             case .clearDeletedLog:
                 let presentationData = context.sharedContext.currentPresentationData.with { $0 }
                 let lang = presentationData.strings.baseLanguageCode
@@ -1855,9 +1969,9 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
         let experimentalUISettings: ExperimentalUISettings = sharedData.entries[ApplicationSpecificSharedDataKeys.experimentalUISettings]?.get(ExperimentalUISettings.self) ?? ExperimentalUISettings.defaultSettings
         
         let presentationData = vadoGramMonochrome(presentationData) // MARK: VadoGram — black and white
-        let entries = SGControllerEntries(presentationData: presentationData, callListSettings: callListSettings, experimentalUISettings: experimentalUISettings, appConfiguration: appConfiguration, nameColors: PeerNameColors.with(availableReplyColors: availableReplyColors, availableProfileColors: availableProfileColors), state: state, page: page)
+        let entries = SGControllerEntries(presentationData: presentationData, callListSettings: callListSettings, experimentalUISettings: experimentalUISettings, appConfiguration: appConfiguration, nameColors: PeerNameColors.with(availableReplyColors: availableReplyColors, availableProfileColors: availableProfileColors), state: state, page: page, subBlock: subBlock)
         
-        let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(i18n(page.titleKey, presentationData.strings.baseLanguageCode)), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
+        let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(subBlock.flatMap { vgSubpageTitle(page: page, index: $0, lang: presentationData.strings.baseLanguageCode) } ?? i18n(page.titleKey, presentationData.strings.baseLanguageCode)), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
         
         // TODO(swiftgram): focusOnItemTag support
         /* var index = 0
@@ -2034,12 +2148,12 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
     case .messages:
         return [
             VGBlock([.link(.pageMessageSending), .link(.pageMessageActions)]),
-            VGBlock(vgT("Отображение", "Display"), [.bool(.secondsInMessages)]),
+            VGBlock(vgT("Отображение", "Display"), [.bool(.secondsInMessages), .bool(.vgStayOnLast)]),
             VGBlock([.bool(.vgExactCounters), .bool(.vgForwardCounter)]),
             VGBlock([.bool(.wideChannelPosts)]),
             VGBlock(vgT("Размер стикеров", "Sticker size"), [.slider(.stickerSize)]),
             VGBlock([.bool(.vgHidePaidReactions), .bool(.vgHideGiftButton), .bool(.hideReactions), .bool(.vgForwardDate)]),
-            VGBlock(vgT("Вид чата", "Chat view"), [.bool(.vgPlainReplies), .bool(.vgHideReplyEmoji), .bool(.vgIgnoreChatWallpapers), .bool(.vgHideShareButton), .bool(.hideChannelBottomButton), .bool(.vgHidePinBar)]),
+            VGBlock(vgT("Вид чата", "Chat view"), [.bool(.vgPlainReplies), .bool(.vgHideReplyEmoji), .bool(.vgIgnoreChatWallpapers), .bool(.vgHideShareButton), .bool(.hideChannelBottomButton), .bool(.vgHidePinBar), .bool(.vgHideChannelReactions)]),
             VGBlock([.bool(.disableScrollToNextChannel), .bool(.disableScrollToNextTopic)]),
             VGBlock([.bool(.vgHashtagInChat)]),
             VGBlock(vgT("Боты и служебные сообщения", "Bots and service messages"), [.bool(.vgHideViaBot), .bool(.vgHideBusinessBotPanel), .bool(.vgHideGreeting)]),
@@ -2062,6 +2176,7 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
     case .messageActions:
         return [
             VGBlock([.bool(.vgDoubleTapCopy), .bool(.messageDoubleTapActionOutgoingEdit), .bool(.vgTripleTapDelete)]),
+            VGBlock([.bool(.vgForwardSenderLink)]),
             VGBlock([.bool(.vgMessageIdMenu), .bool(.vgRevealSpoilers), .bool(.vgRepeatMenu)]),
             VGBlock([.bool(.quickTranslateButton)]),
             VGBlock([.bool(.contextShowSaveToCloud)]),
@@ -2069,6 +2184,7 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
             VGBlock([.bool(.vgLocalEdit)]),
             VGBlock([.bool(.vgMessageShot)]),
             VGBlock([.bool(.vgBookmarksMenu), .link(.bookmarksList)]),
+            VGBlock(vgT("Редактор меню", "Menu editor"), [.link(.vgMenuEditor)]),
             VGBlock(vgT("Меню сообщения", "Message menu"), [.bool(.contextShowHideForwardName), .bool(.contextShowReply), .bool(.contextShowPin), .bool(.contextShowSaveMedia), .bool(.contextShowMessageReplies), .bool(.contextShowRestrict), .bool(.contextShowReport), .bool(.contextShowJson)])
         ]
     case .calls:
@@ -2084,15 +2200,15 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
         ]
     case .voiceAndRound:
         return [
-            VGBlock(vgT("Голосовые и кружки", "Voice and round videos"), [.bool(.vgRoundVideo60FPS), .bool(.vgRoundInstantSwitch), .bool(.vgRoundVideoHighQuality), .bool(.vgRoundTapFocus), .bool(.vgRoundFromGallery)]),
-            VGBlock([.bool(.vgStopAfterVoice), .bool(.startTelescopeWithRearCam), .bool(.vgRememberRoundCamera), .bool(.vgPreviewVoice)]),
+            VGBlock(vgT("Голосовые и кружки", "Voice and round videos"), [.bool(.vgRoundVideo60FPS), .bool(.vgLongRounds), .bool(.vgCamera60), .bool(.vgRoundInstantSwitch), .bool(.vgRoundVideoHighQuality), .bool(.vgRoundTapFocus), .bool(.vgRoundFromGallery)]),
+            VGBlock([.bool(.vgLyrics), .bool(.vgStopAfterVoice), .bool(.vgRepeatRound), .bool(.startTelescopeWithRearCam), .bool(.vgRememberRoundCamera), .bool(.vgPreviewVoice)]),
             VGBlock([.link(.voiceChanger)])
         ]
     case .profile:
         return [
             VGBlock([.bool(.showDC), .bool(.showRegDate), .bool(.showProfileId), .bool(.vgExactLastSeen), .bool(.vgRestoreDeletedGifts)], footer: vgT("Показывает дополнительные сведения в профилях.", "Shows extra details in profiles.")),
             VGBlock(vgT("Профиль", "Profile"), [.bool(.showCreationDate), .bool(.vgHideEmojiStatuses), .bool(.vgHideVerification), .bool(.vgNoProfileMusic), .bool(.vgStaticAvatars)]),
-            VGBlock(vgT("Эффекты", "Effects"), [.bool(.vgGiftOrbits), .slider(.accountColorsSaturation), .colors]),
+            VGBlock(vgT("Эффекты", "Effects"), [.bool(.vgGiftOrbits), .many(.vgProfileEffect), .slider(.accountColorsSaturation), .colors]),
             VGBlock(vgT("Истории", "Stories"), [.bool(.hideStories), .bool(.disableSwipeToRecordStory), .bool(.showRepostToStory)])
         ]
     case .network:
@@ -2104,7 +2220,7 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
         ]
     case .chatList:
         return [
-            VGBlock(vgT("Список чатов", "Chat list"), [.bool(.compactChatList), .bool(.compactMessagePreview)]),
+            VGBlock(vgT("Список чатов", "Chat list"), [.bool(.compactChatList), .bool(.compactMessagePreview), .link(.vgReadAll)]),
             VGBlock([.bool(.vgPinBeyondLimit)]),
             VGBlock(vgT("Папки", "Folders"), [.bool(.compactFolderNames), .bool(.foldersAtBottom), .bool(.vgHideConnecting), .bool(.vgHideChatListSearch), .many(.allChatsTitleLengthOverride)]),
             VGBlock([.bool(.allChatsHidden)]),
@@ -2113,6 +2229,7 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
             VGBlock([.bool(.vgHideArchive)]),
             VGBlock([.bool(.vgDisableStoryCreation)]),
             VGBlock([.bool(.vgHideFolderBadges), .bool(.vgHideListTyping), .bool(.vgOfflineDot)]),
+            VGBlock([.bool(.vgNotesButton), .bool(.vgFeedButton), .bool(.vgFeedIncludeChats)]),
             VGBlock([.bool(.vgHideMentionBadges)]),
             VGBlock([.bool(.disableChatSwipeOptions), .bool(.disableDeleteChatSwipeOption)]),
             VGBlock([.bool(.vgHideSimilarChannels)])
@@ -2124,10 +2241,11 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
         ]
     case .appearance:
         return [
-            VGBlock(vgT("Меню VGRAM", "VGRAM menu"), [.bool(.vgShakeToOpenMenu)]),
-            VGBlock(vgT("Тема", "Theme"), [.link(.vgApplyThemes)], footer: vgT("Светлая чёрно-белая днём и тёмная градиентная, когда на телефоне тёмный режим. Переключается сама вместе с системой.", "Light black-and-white by day and the dark gradient one when the phone is in dark mode. It switches by itself with the system.")),
+            VGBlock(vgT("Меню VGRAM", "VGRAM menu"), [.bool(.vgShakeToOpenMenu), .bool(.vgRowIcons), .bool(.vgSubpages)]),
+            VGBlock(vgT("Как в ВК", "Like VK"), [.bool(.vgVkStyle)]),
+            VGBlock(vgT("Тема", "Theme"), [.link(.vgApplyThemes), .many(.vgGradientTheme)], footer: vgT("Светлая чёрно-белая днём и тёмная градиентная, когда на телефоне тёмный режим. Переключается сама вместе с системой.", "Light black-and-white by day and the dark gradient one when the phone is in dark mode. It switches by itself with the system.")),
             VGBlock(vgT("Сезонные эффекты", "Seasonal effects"), [.bool(.vgBananaSnow), .many(.vgParticlesKind), .many(.vgParticlesDensity), .many(.vgParticlesSize), .many(.vgParticlesSpeed), .many(.vgParticlesColor), .bool(.vgParticlesTilt), .bool(.vgParticlesEverywhere), .bool(.vgParticlesChatList), .bool(.vgParticlesChats)]),
-            VGBlock(vgT("Живость", "Motion"), [.bool(.vgLiveBackground), .many(.vgSendAnimation), .bool(.vgHaptics)]),
+            VGBlock(vgT("Живость", "Motion"), [.bool(.vgLiveBackground), .bool(.vgBeatBubbles), .many(.vgSendAnimation), .bool(.vgHaptics)]),
             VGBlock(vgT("Шрифт", "Font"), [.many(.vgAppFont)]),
             VGBlock(vgT("Пузыри", "Bubbles"), [.bool(.vgBubbleGradient), .bool(.vgBubbleGlow), .bool(.vgBubbleOutline), .many(.vgBubbleAccentColor)]),
             VGBlock(vgT("Форма пузырей", "Bubble shape"), [.many(.vgBubbleRadius), .many(.vgBubbleTails), .many(.vgBubbleOpacity)]),
@@ -2136,7 +2254,7 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
             VGBlock(vgT("Аватарки", "Avatars"), [.bool(.vgSquareAvatars), .bool(.vgAvatarAccentPlaceholder), .bool(.vgAvatarGlow), .many(.vgAvatarGlowColor)]),
             VGBlock(vgT("Под Dynamic Island", "Under the Dynamic Island"), [.bool(.vgIslandLabel), .many(.vgIslandLabelColor)]),
             VGBlock([.bool(.disableSnapDeletionEffect)]),
-            VGBlock([.bool(.vgHideWallet)]),
+            VGBlock(vgT("Экран Настроек", "Settings screen"), [.bool(.vgHideAccountsBlock), .bool(.vgVgramAfterProfile), .bool(.vgHideWallet)]),
             VGBlock([.link(.contentSettings)])
         ]
     case .ai:
@@ -2216,6 +2334,23 @@ private let vgHubOnlyRows: Set<VGRow> = [.link(.contactDeveloper), .link(.vipnCo
 
 // MARK: VGram — short descriptions under settings that have none of their own (BananaGram layout)
 private let vgRowDescriptions: [VGRow: VGText] = [
+    .bool(.vgForwardSenderLink): vgT("Перед пересланными сообщениями человека уходит строка «↪ От: имя» со ссылкой на него — полезно, если он скрыл имя при пересылке.", "Before forwarded messages by a person, a line \"↪ From: name\" goes out with a link to them — useful when they hide their name in forwards."),
+    .bool(.vgHideChannelReactions): vgT("Под постами каналов не показываются реакции. В чатах и группах всё как обычно.", "Reactions under channel posts are hidden. Chats and groups stay as usual."),
+    .link(.vgMenuEditor): vgT("Включай и выключай пункты в меню по удержанию сообщения, чата и вкладки «Чаты» и поднимай нужные выше.", "Turn items of the long-press menus (message, chat, Chats tab) on or off and lift the ones you need higher."),
+    .bool(.vgVkStyle): vgT("Нижнее меню только из значков, у открытой вкладки мягкое свечение. Меню по удержанию открывается с ощутимой вибрацией, а на вкладке «Чаты» в нём есть «Избранное», «Архив» и «Непрочитанные». Применяется после перезапуска.", "The bottom bar shows icons only, with a soft glow on the open tab. Menus on a long press open with a firm vibration, and the Chats tab's menu gets Saved Messages, Archive and Unread. Applies after a restart."),
+    .bool(.vgHideAccountsBlock): vgT("На экране Настроек не видно других аккаунтов и строки «Добавить аккаунт». Переключаться можно долгим нажатием на «Настройки» внизу.", "The Settings screen doesn't show your other accounts or «Add account». Switch accounts by holding «Settings» at the bottom."),
+    .bool(.vgVgramAfterProfile): vgT("Строка VGRAM в Настройках стоит не первой, а сразу под «Мой профиль».", "The VGRAM row in Settings sits right under «My Profile» instead of at the top."),
+    .bool(.vgBeatBubbles): vgT("Пока играет музыка, пузыри сообщений в открытом чате пульсируют и чуть покачиваются в такт её громкости. Включается при следующем открытии чата.", "While music plays, the message bubbles in the open chat pulse and sway a little with its loudness. Takes effect next time you open a chat."),
+    .bool(.vgLyrics): vgT("В музыкальном плеере нажми на обложку: откроются слова песни, которые подсвечиваются в такт, как в Apple Music. Нажатие на строку перематывает песню туда. Слова берутся из открытой библиотеки LRCLIB, туда уходит только название, исполнитель и длина песни.", "In the music player tap the cover: the song's words open and light up in time, like Apple Music. Tap a line to jump there. Words come from the open LRCLIB library; only the title, artist and length are sent there."),
+    .bool(.vgSubpages): vgT("Большой раздел меню открывается коротким списком групп, как в Leadgram: нажал на группу — видишь только её настройки. Выключено — всё на одном длинном экране.", "A big menu section opens as a short list of groups, like Leadgram: tap a group to see only its settings. Off: everything on one long screen."),
+    .bool(.vgRowIcons): vgT("У каждого пункта меню VGRAM слева цветной значок по смыслу, как в Leadgram.", "Every row of the VGRAM menu gets a coloured icon by its meaning, like in Leadgram."),
+    .bool(.vgStayOnLast): vgT("Чат открывается в самом низу, на последнем сообщении, а не на первом непрочитанном.", "A chat opens at the very bottom, at the last message, not at the first unread one."),
+    .bool(.vgFeedButton): vgT("Кнопка с газетой в шапке списка чатов открывает ленту: все непрочитанные посты каналов одним потоком, как в одном чате. Ничего не отмечается прочитанным.", "A newspaper button in the chat list header opens the feed: every unread channel post in one stream, like one chat. Nothing gets marked as read."),
+    .bool(.vgFeedIncludeChats): vgT("В ленту попадают и непрочитанные сообщения из личных переписок и групп, а не только посты каналов.", "The feed also shows unread messages from private chats and groups, not only channel posts."),
+    .bool(.vgNotesButton): vgT("Кнопка в шапке списка чатов открывает заметки: свои разделы, сроки и напоминания. Ещё заметки есть в Настройках Telegram под «Избранным».", "A button in the chat list header opens your notes: your own sections, due dates and reminders. Notes are also in Telegram Settings under Saved Messages."),
+    .bool(.vgRepeatRound): vgT("Кружок крутится по кругу, пока не остановишь. Выключено — доигрывает до конца и останавливается.", "A round video plays again and again until you stop it. Off: it plays to the end and stops."),
+    .bool(.vgLongRounds): vgT("Кружок не обрывается на минуте: каждая полная минута сразу уходит отдельным кружком, а запись продолжается. Остановишь, когда сам захочешь.", "A round video doesn't stop at one minute: each full minute goes out as its own round and recording goes on until you stop it."),
+    .bool(.vgCamera60): vgT("Камера Telegram для фото и видео снимает в 60 кадров в секунду, если камера айфона это умеет. Кружки — отдельным пунктом выше.", "Telegram's photo and video camera films at 60 frames per second when the iPhone's camera can. Round videos have their own switch above."),
     .bool(.vgOfflineDot): vgT("В списке чатов у людей не в сети серая точка на аватарке, там где у тех, кто в сети, зелёная.", "In the chat list, people who are offline get a grey dot on the avatar where online people have a green one."),
     .bool(.vgTripleTapDelete): vgT("Три быстрых касания по сообщению удаляют его: своё у всех, чужое у вас. Три секунды можно отменить.", "Three quick taps on a message delete it: yours for everyone, others' for you. You can undo for three seconds."),
     .many(.vgBubbleAccentColor): vgT("Цвет для градиента и свечения пузырей: под акцент темы или свой из палитры. Применяется к сообщениям, когда чат перерисуется.", "Colour for the bubble gradient and glow: the theme accent or your own from the palette. Applies to messages as the chat redraws."),
@@ -2241,6 +2376,8 @@ private let vgRowDescriptions: [VGRow: VGText] = [
     .bool(.vgForwardCounter): vgT("Рядом с просмотрами у постов в каналах показывается, сколько раз их переслали.", "Channel posts show how many times they were forwarded, next to the views."),
     .bool(.vgHideChatListSearch): vgT("Убирает строку поиска над списком чатов.", "Removes the search bar above the chat list."),
     .bool(.vgHideReplyEmoji): vgT("Убирает узор из премиум-эмодзи на фоне цитат.", "Removes the premium emoji pattern behind replies."),
+    .many(.vgProfileEffect): vgT("Анимация вокруг аватарки в профилях: звёзды, искры, мыльные пузыри, сердечки, светящаяся орбита или пульсирующее свечение в цвете темы. Работает вместе с подарками в шарах.", "An animation around the avatar on profiles: stars, sparks, soap bubbles, hearts, a glowing orbit or a pulsing glow in the theme colour. Works together with the gifts in spheres."),
+    .many(.vgGradientTheme): vgT("Классическая тема в одном цвете: сверху цвет акцента, вниз он плавно уходит в белый днём и в чёрный в тёмном режиме. «VGRAM» возвращает обычные темы мода.", "A classic theme in one colour: the accent colour at the top fades into white by day and into black in dark mode. «VGRAM» brings back the mod's usual themes."),
     .many(.vgAvatarGlowColor): vgT("Цвет свечения: из самой фотографии, из цвета профиля, под акцент выбранной темы или свой из палитры.", "Glow colour: from the photo itself, from the profile colour, from the current theme's accent, or your own from the palette."),
     .bool(.vgAvatarGlow): vgT("Мягкое свечение вокруг аватарок в цвет фото.", "A soft glow around avatars in the photo's colour."),
     .bool(.vgHideGiftButton): vgT("Убирает кнопку подарка из поля ввода.", "Removes the gift button from the input field."),
@@ -2326,7 +2463,7 @@ private let vgRowDescriptions: [VGRow: VGText] = [
     .bool(.hideAccountInNotifications): vgT("В уведомлениях не видно, на какой аккаунт пришло сообщение.", "Notifications don't show which account the message is for."),
 ]
 
-private func vgArrangeEntries(_ entries: [SGControllerEntry], page: VadoGramSettingsPage, query: String?, lang: String) -> [SGControllerEntry] {
+private func vgArrangeEntries(_ entries: [SGControllerEntry], page: VadoGramSettingsPage, query: String?, lang: String, subBlock: Int? = nil) -> [SGControllerEntry] {
     var rows: [VGRow: [SGControllerEntry]] = [:]
     var notes: [VGRow: [String]] = [:]
     var order: [VGRow] = []
@@ -2469,9 +2606,7 @@ private func vgArrangeEntries(_ entries: [SGControllerEntry], page: VadoGramSett
         return result
     }
 
-    for block in vgLayout(page) {
-        emit(header: block.header?.string(lang), keys: block.rows, footer: block.footer?.string(lang))
-    }
+    var blocks: [(header: String?, keys: [VGRow], footer: String?)] = vgLayout(page).map { ($0.header?.string(lang), $0.rows, $0.footer?.string(lang)) }
     if page == .appearance {
         var placed = Set<VGRow>()
         for layoutPage in VadoGramSettingsPage.allCases {
@@ -2480,9 +2615,64 @@ private func vgArrangeEntries(_ entries: [SGControllerEntry], page: VadoGramSett
             }
         }
         let leftover = order.filter { !placed.contains($0) && !vgHubOnlyRows.contains($0) }
-        emit(header: vgT("Прочее", "Other").string(lang), keys: leftover, footer: nil)
+        blocks.append((vgT("Прочее", "Other").string(lang), leftover, nil))
+    }
+    // MARK: VGRAM — a big section opens as a short list of its groups (like Leadgram); each opens on its own screen
+    if let subBlock {
+        if subBlock >= 0 && subBlock < blocks.count {
+            let block = blocks[subBlock]
+            emit(header: nil, keys: block.keys, footer: block.footer)
+        }
+        return result
+    }
+    let presentBlocks = blocks.enumerated().filter { item in item.element.keys.contains(where: { key in rows[key] != nil }) }
+    if vgSubpagesEnabled() && presentBlocks.count >= 4 && blocks.count <= 16 {
+        let section = SGControllerSection.block(0)
+        for (index, block) in presentBlocks {
+            guard let link = SGDisclosureLink(rawValue: "vgSub\(index)") else {
+                continue
+            }
+            let names = block.keys.compactMap { rows[$0]?.first }.map { sgSplitRowTitle(vgRowTitle($0)) }.filter { !$0.isEmpty }
+            var title = block.header ?? ""
+            if title.isEmpty {
+                title = names.first ?? vgT("Основное", "Main").string(lang)
+            }
+            var summary = names.prefix(3).joined(separator: ", ")
+            if names.count > 3 {
+                summary += "…"
+            }
+            result.append(.disclosure(id: nextId, section: section, link: link, text: title + sgRowDescriptionSeparator + summary))
+            nextId += 1
+        }
+        return result
+    }
+    for block in blocks {
+        emit(header: block.header, keys: block.keys, footer: block.footer)
     }
     return result
+}
+
+private func sgSplitRowTitle(_ text: String) -> String {
+    if let range = text.range(of: sgRowDescriptionSeparator) {
+        return String(text[..<range.lowerBound])
+    }
+    return text
+}
+
+public func vgSubpagesEnabled() -> Bool {
+    return (UserDefaults.standard.object(forKey: "vadogram.subpages") as? Bool) ?? true
+}
+
+/// The title of a group of a section, for its own screen
+private func vgSubpageTitle(page: VadoGramSettingsPage, index: Int, lang: String) -> String? {
+    let layout = vgLayout(page)
+    if index < layout.count {
+        return layout[index].header?.string(lang)
+    }
+    if page == .appearance && index == layout.count {
+        return vgT("Прочее", "Other").string(lang)
+    }
+    return nil
 }
 
 
@@ -2547,6 +2737,36 @@ private func vgPresentHiddenAccountsSheet(context: AccountContext, present: @esc
 
 // MARK: VGram — avatar glow colours: the photo's own colour, the profile colour, or one picked from the palette
 private let vgGlowColorValues: [String] = ["photo", "profile", "theme", "ffffff", "c7c7cc", "ff3b30", "ff9500", "ffcc00", "34c759", "30d5c8", "007aff", "af52de", "ff2d92"]
+
+private let vgProfileEffectValues = ["none", "stars", "sparkles", "bubbles", "hearts", "orbit", "aura"]
+
+private func vgProfileEffectTitle(_ value: String, _ lang: String) -> String {
+    let ru = lang.hasPrefix("ru")
+    switch value {
+    case "stars": return ru ? "Звёзды" : "Stars"
+    case "sparkles": return ru ? "Искры" : "Sparks"
+    case "bubbles": return ru ? "Мыльные пузыри" : "Soap bubbles"
+    case "hearts": return ru ? "Сердечки" : "Hearts"
+    case "orbit": return ru ? "Светящаяся орбита" : "Glowing orbit"
+    case "aura": return ru ? "Свечение" : "Aura"
+    default: return ru ? "Нет" : "None"
+    }
+}
+
+private let vgGradientThemeNames: [String: (String, String)] = [
+    "ffff5a52": ("Красная", "Red"), "ffff9500": ("Оранжевая", "Orange"), "ffffcc00": ("Жёлтая", "Yellow"),
+    "ff56c447": ("Зелёная", "Green"), "ff30d5c8": ("Бирюзовая", "Turquoise"), "ff2ebfd1": ("Морская", "Teal"),
+    "ff4a9ff3": ("Голубая", "Light blue"), "ff007aff": ("Синяя", "Blue"), "ff5856d6": ("Индиго", "Indigo"),
+    "ff9f6cf1": ("Лавандовая", "Lavender"), "ffaf52de": ("Фиолетовая", "Purple"), "ffff5294": ("Розовая", "Pink"),
+    "ffff2d55": ("Малиновая", "Crimson"), "ffa2845e": ("Кофейная", "Coffee"), "ff8e8e93": ("Серая", "Grey")
+]
+
+private func vgGradientThemeTitle(_ value: String, _ lang: String) -> String {
+    if let name = vgGradientThemeNames[value] {
+        return lang.hasPrefix("ru") ? name.0 : name.1
+    }
+    return "VGRAM"
+}
 
 private func vgGlowColorTitle(_ value: String, _ lang: String) -> String {
     let ru = lang.hasPrefix("ru")
@@ -2613,7 +2833,7 @@ private func vgParticleValues(_ setting: SGOneFromManySetting) -> [String] {
     case .vgParticlesSpeed:
         return ["0.5", "1", "1.6"]
     case .vgParticlesColor:
-        return ["mono", "natural"] + vgGlowColorValues.filter { $0 != "photo" && $0 != "profile" && $0 != "theme" }
+        return ["mono", "natural", "accent"] + vgGlowColorValues.filter { $0 != "photo" && $0 != "profile" && $0 != "theme" }
     default:
         return []
     }
@@ -2654,6 +2874,7 @@ private func vgParticleOptionTitle(_ setting: SGOneFromManySetting, _ value: Str
         switch value {
         case "mono": return ru ? "Чёрно-белый" : "Black and white"
         case "natural": return ru ? "Цвета сезона" : "Season colours"
+        case "accent": return ru ? "Под акцент темы" : "Theme accent"
         default: return vgGlowColorTitle(value, lang)
         }
     default:

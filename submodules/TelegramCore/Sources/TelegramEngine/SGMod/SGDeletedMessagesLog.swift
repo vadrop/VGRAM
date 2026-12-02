@@ -309,3 +309,86 @@ public func vgMarkActivitySeen() {
     UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "vadogram.activitySeenAt")
     NotificationCenter.default.post(name: vgActivityLogChangedNotification, object: nil)
 }
+
+// MARK: VGram — clear the journal for one chat, or take single messages out of it. Kept copies stay in their chats.
+public func vgRemoveFromActivityLog(account: Account, peerId: PeerId?, messageIds: [MessageId]) -> Signal<Never, NoError> {
+    let idSet = Set(messageIds)
+    let edits = UserDefaults.standard.array(forKey: vgEditLogKey) as? [[String: Any]] ?? []
+    let keptEdits = edits.filter { item in
+        guard let peer = (item["p"] as? NSNumber)?.int64Value, let namespace = (item["n"] as? NSNumber)?.int32Value, let id = (item["i"] as? NSNumber)?.int32Value else {
+            return true
+        }
+        let messageId = MessageId(peerId: PeerId(peer), namespace: namespace, id: id)
+        if let peerId, messageId.peerId == peerId {
+            return false
+        }
+        return !idSet.contains(messageId)
+    }
+    if keptEdits.count != edits.count {
+        UserDefaults.standard.set(keptEdits, forKey: vgEditLogKey)
+    }
+    return account.postbox.transaction { transaction -> Void in
+        let items = transaction.getOrderedListItems(collectionId: sgDeletedMessagesLogCollectionId)
+        var kept: [OrderedItemListEntry] = []
+        for item in items {
+            if let entry = item.contents.get(SGDeletedMessageLogEntry.self) {
+                if let peerId, entry.messageId.peerId == peerId {
+                    continue
+                }
+                if idSet.contains(entry.messageId) {
+                    continue
+                }
+            }
+            kept.append(item)
+        }
+        if kept.count != items.count {
+            transaction.replaceOrderedItemListItems(collectionId: sgDeletedMessagesLogCollectionId, items: kept)
+        }
+    }
+    |> afterCompleted {
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(name: vgActivityLogChangedNotification, object: nil)
+        }
+    }
+    |> ignoreValues
+}
+
+// MARK: VGram — "who read my messages" watch list: chats picked from the chat's avatar menu
+public let vgReadWatchKey = "vadogram.readWatch"
+
+public func vgReadWatchContains(_ peerId: PeerId) -> Bool {
+    let list = UserDefaults.standard.array(forKey: vgReadWatchKey) as? [NSNumber] ?? []
+    let value = peerId.toInt64()
+    return list.contains(where: { $0.int64Value == value })
+}
+
+public func vgReadWatchToggle(_ peerId: PeerId) -> Bool {
+    var list = UserDefaults.standard.array(forKey: vgReadWatchKey) as? [NSNumber] ?? []
+    let value = peerId.toInt64()
+    let isOn: Bool
+    if let index = list.firstIndex(where: { $0.int64Value == value }) {
+        list.remove(at: index)
+        isOn = false
+    } else {
+        list.append(NSNumber(value: value))
+        isOn = true
+    }
+    UserDefaults.standard.set(list, forKey: vgReadWatchKey)
+    return isOn
+}
+
+func vgPostReadEvent(peerId: PeerId, title: String) {
+    let info: [String: Any] = [
+        "kind": "read",
+        "chat": title,
+        "author": "",
+        "peerId": peerId.toInt64(),
+        "isPrivate": peerId.namespace == Namespaces.Peer.CloudUser,
+        "text": "",
+        "oldText": "",
+        "media": ""
+    ]
+    DispatchQueue.main.async {
+        NotificationCenter.default.post(name: vgActivityEventNotification, object: nil, userInfo: info)
+    }
+}

@@ -464,7 +464,13 @@ private final class VideoMessageCameraScreenComponent: CombinedComponent {
                                 controller.node.setupLiveUpload(filePath: recordingData.filePath)
                             }
                             if duration > 59.5 {
-                                controller.onStop()
+                                // MARK: VGram — long rounds: each full minute goes out as its own round and recording goes on
+                                if UserDefaults.standard.bool(forKey: "vadogram.longRounds") && controller.node.results.isEmpty && !controller.vgAutoContinue {
+                                    controller.vgAutoContinue = true
+                                    controller.sendVideoRecording()
+                                } else if !controller.vgAutoContinue {
+                                    controller.onStop()
+                                }
                             }
                         }
                     }, error: { [weak self] _ in
@@ -1846,6 +1852,9 @@ public class VideoMessageCameraScreen: ViewController {
     private let micLevelValue = ValuePromise<Float>(0.0)
     private let durationValue = ValuePromise<TimeInterval>(0.0)
     public let recordingStatus: RecordingStatus
+
+    /// MARK: VGram — this round was cut at the minute mark; the chat starts the next one right after sending it
+    public var vgAutoContinue = false
 
     public var onStop: () -> Void = {
     }

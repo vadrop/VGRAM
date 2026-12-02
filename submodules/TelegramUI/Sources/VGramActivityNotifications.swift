@@ -22,7 +22,15 @@ final class VGActivityNotifier {
             return
         }
         self.observer = NotificationCenter.default.addObserver(forName: vgActivityEventNotification, object: nil, queue: .main, using: { [weak self] notification in
-            guard let self, VadoGramSettings.notifyDeletedEdited, let info = notification.userInfo as? [String: Any], let peerId = info["peerId"] as? Int64 else {
+            guard let self, let info = notification.userInfo as? [String: Any], let peerId = info["peerId"] as? Int64 else {
+                return
+            }
+            // MARK: VGram — "read" events come only from chats on the watch list and are shown at once
+            if (info["kind"] as? String) == "read" {
+                self.showRead(peerId: peerId, chat: info["chat"] as? String ?? "")
+                return
+            }
+            guard VadoGramSettings.notifyDeletedEdited else {
                 return
             }
             self.pending[peerId, default: []].append(info)
@@ -33,6 +41,16 @@ final class VGActivityNotifier {
                 })
             }
         })
+    }
+
+    private func showRead(peerId: Int64, chat: String) {
+        let ru = (Locale.preferredLanguages.first ?? "en").hasPrefix("ru")
+        let content = UNMutableNotificationContent()
+        content.title = chat.isEmpty ? "VGRAM" : chat
+        content.body = ru ? "Прочитал(а) твои сообщения" : "Read your messages"
+        content.threadIdentifier = "vg-read-\(peerId)"
+        let request = UNNotificationRequest(identifier: "vg-read-\(peerId)", content: content, trigger: nil)
+        UNUserNotificationCenter.current().add(request, withCompletionHandler: nil)
     }
 
     private func flush(peerId: Int64) {

@@ -81,6 +81,10 @@ extension ReactionsMessageAttribute {
 }
 
 public func mergedMessageReactionsAndPeers(accountPeerId: EnginePeer.Id, accountPeer: EnginePeer?, message: Message) -> (reactions: [MessageReaction], peers: [(MessageReaction.Reaction, EnginePeer)]) {
+    // MARK: VGram — "Hide reactions in channels"
+    if UserDefaults.standard.bool(forKey: "vadogram.hideChannelReactions"), let channel = message.peers[message.id.peerId] as? TelegramChannel, case .broadcast = channel.info {
+        return ([], [])
+    }
     guard let attribute = mergedMessageReactions(attributes: message.attributes, isTags: message.areReactionsTags(accountPeerId: accountPeerId)) else {
         return ([], [])
     }

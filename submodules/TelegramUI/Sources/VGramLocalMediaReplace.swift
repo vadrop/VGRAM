@@ -9,6 +9,10 @@ import SwiftSignalKit
 import TelegramCore
 import AccountContext
 import LocalMediaResources
+import Photos
+import PhotosUI
+import Display
+import SGSettingsUI
 
 enum VGLocalMediaSource {
     case library
@@ -54,6 +58,12 @@ func vgCanRecordRound() -> Bool {
 
 /// Opens the photo library (or the front camera for a round video) and swaps the message's media for the result.
 func vgPresentLocalMediaReplace(context: AccountContext, messageId: EngineMessage.Id, round: Bool, source: VGLocalMediaSource) {
+    // MARK: VGRAM — a round from the gallery: pick the video, then move it inside the circle (and pick the part in
+    // time) with the same round editor as «Send as round video»
+    if round && source == .library {
+        vgPresentRoundPicker(context: context, messageId: messageId)
+        return
+    }
     let picker = UIImagePickerController()
     if source == .camera && UIImagePickerController.isSourceTypeAvailable(.camera) {
         picker.sourceType = .camera
@@ -104,7 +114,11 @@ private func vgReplaceWithImage(context: AccountContext, messageId: EngineMessag
 // MARK: VGRAM — a round video has to be square: the middle square of the picked or recorded video is cut out (the
 // rest is cropped, not squeezed), at up to 640×640, before it replaces the round.
 private func vgSquareVideo(url: URL, completion: @escaping (URL?) -> Void) {
-    let asset = AVURLAsset(url: url)
+    vgSquareVideo(asset: AVURLAsset(url: url), crop: nil, timeRange: nil, completion: completion)
+}
+
+/// crop: the square to keep, as fractions of the upright picture (nil: the middle square)
+private func vgSquareVideo(asset: AVAsset, crop: CGRect?, timeRange: CMTimeRange?, completion: @escaping (URL?) -> Void) {
     guard let track = asset.tracks(withMediaType: .video).first else {
         completion(nil)
         return
@@ -112,7 +126,12 @@ private func vgSquareVideo(url: URL, completion: @escaping (URL?) -> Void) {
     let transform = track.preferredTransform
     let natural = track.naturalSize.applying(transform)
     let oriented = CGSize(width: abs(natural.width), height: abs(natural.height))
-    let side = min(oriented.width, oriented.height)
+    var side = min(oriented.width, oriented.height)
+    var origin = CGPoint(x: (oriented.width - side) / 2.0, y: (oriented.height - side) / 2.0)
+    if let crop {
+        side = max(2.0, min(crop.width * oriented.width, crop.height * oriented.height))
+        origin = CGPoint(x: max(0.0, min(oriented.width - side, crop.minX * oriented.width)), y: max(0.0, min(oriented.height - side, crop.minY * oriented.height)))
+    }
     if side <= 0.0 {
         completion(nil)
         return
@@ -129,7 +148,7 @@ private func vgSquareVideo(url: URL, completion: @escaping (URL?) -> Void) {
     // The track's own rotation first, moved back into positive space, then the centre square scaled to the output.
     let rotated = CGRect(origin: .zero, size: track.naturalSize).applying(transform)
     var t = transform.concatenating(CGAffineTransform(translationX: -rotated.minX, y: -rotated.minY))
-    t = t.concatenating(CGAffineTransform(translationX: -(oriented.width - side) / 2.0, y: -(oriented.height - side) / 2.0))
+    t = t.concatenating(CGAffineTransform(translationX: -origin.x, y: -origin.y))
     t = t.concatenating(CGAffineTransform(scaleX: scale, y: scale))
     layerInstruction.setTransform(t, at: .zero)
     instruction.layerInstructions = [layerInstruction]
@@ -143,6 +162,9 @@ private func vgSquareVideo(url: URL, completion: @escaping (URL?) -> Void) {
     export.outputFileType = .mp4
     export.videoComposition = composition
     export.shouldOptimizeForNetworkUse = true
+    if let timeRange {
+        export.timeRange = timeRange
+    }
     export.exportAsynchronously {
         DispatchQueue.main.async {
             completion(export.status == .completed ? outputUrl : nil)
@@ -191,4 +213,62 @@ private func vgReplaceWithVideoFile(context: AccountContext, messageId: EngineMe
     let flags: TelegramMediaVideoFlags = round ? [.instantRoundVideo] : [.supportsStreaming]
     let media = TelegramMediaFile(fileId: EngineMedia.Id(namespace: Namespaces.Media.LocalFile, id: Int64.random(in: Int64.min ... Int64.max)), partialReference: nil, resource: resource, previewRepresentations: previewRepresentations, videoThumbnails: [], immediateThumbnailData: nil, mimeType: "video/mp4", size: Int64(data.count), attributes: [.FileName(fileName: "video.mp4"), .Video(duration: duration, size: PixelDimensions(size), flags: flags, preloadSize: nil, coverTime: nil, videoCodec: nil)], alternativeRepresentations: [])
     let _ = context.engine.messages.vgReplaceMediaLocally(id: messageId, media: media).startStandalone()
+}
+
+private final class VGRoundPickerDelegate: NSObject, PHPickerViewControllerDelegate {
+    let completion: (String?) -> Void
+
+    init(completion: @escaping (String?) -> Void) {
+        self.completion = completion
+    }
+
+    func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
+        picker.dismiss(animated: true)
+        self.completion(results.first?.assetIdentifier)
+    }
+}
+
+private var vgRoundPickerDelegate: VGRoundPickerDelegate?
+
+private func vgPresentRoundPicker(context: AccountContext, messageId: EngineMessage.Id) {
+    var configuration = PHPickerConfiguration(photoLibrary: .shared())
+    configuration.filter = .videos
+    configuration.selectionLimit = 1
+    let picker = PHPickerViewController(configuration: configuration)
+    let delegate = VGRoundPickerDelegate(completion: { identifier in
+        vgRoundPickerDelegate = nil
+        guard let identifier, let asset = PHAsset.fetchAssets(withLocalIdentifiers: [identifier], options: nil).firstObject else {
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: {
+            let editor = ayuGramRoundVideoEditorController(context: context, asset: asset, completion: { selection in
+                vgReplaceWithRoundSelection(context: context, messageId: messageId, selection: selection)
+            })
+            (context.sharedContext.mainWindow?.viewController as? NavigationController)?.pushViewController(editor)
+        })
+    })
+    vgRoundPickerDelegate = delegate
+    picker.delegate = delegate
+    vgTopViewController()?.present(picker, animated: true)
+}
+
+private func vgReplaceWithRoundSelection(context: AccountContext, messageId: EngineMessage.Id, selection: AyuGramRoundVideoSelection) {
+    let options = PHVideoRequestOptions()
+    options.isNetworkAccessAllowed = true
+    options.deliveryMode = .highQualityFormat
+    PHImageManager.default().requestAVAsset(forVideo: selection.asset, options: options, resultHandler: { avAsset, _, _ in
+        guard let avAsset else {
+            return
+        }
+        let dimensions = selection.dimensions
+        let crop = CGRect(x: selection.cropRect.minX / max(1.0, dimensions.width), y: selection.cropRect.minY / max(1.0, dimensions.height), width: selection.cropRect.width / max(1.0, dimensions.width), height: selection.cropRect.height / max(1.0, dimensions.height))
+        let timeRange = CMTimeRange(start: CMTime(seconds: selection.start, preferredTimescale: 600), duration: CMTime(seconds: min(60.0, selection.duration), preferredTimescale: 600))
+        DispatchQueue.main.async {
+            vgSquareVideo(asset: avAsset, crop: crop, timeRange: timeRange, completion: { url in
+                if let url {
+                    vgReplaceWithVideoFile(context: context, messageId: messageId, url: url, round: true)
+                }
+            })
+        }
+    })
 }

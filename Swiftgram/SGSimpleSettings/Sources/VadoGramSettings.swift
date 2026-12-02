@@ -571,8 +571,88 @@ public enum VadoGramSettings {
         set { set("vadogram.offlineDot", newValue) }
     }
 
+    public static var camera60: Bool {
+        get { return bool("vadogram.camera60", true) }
+        set { set("vadogram.camera60", newValue) }
+    }
+
+    public static var notesButton: Bool {
+        get { return bool("vadogram.notesButton", true) }
+        set { set("vadogram.notesButton", newValue) }
+    }
+
+    public static var forwardSenderLink: Bool {
+        get { return bool("vadogram.forwardSenderLink", false) }
+        set { set("vadogram.forwardSenderLink", newValue) }
+    }
+
+    public static var longRounds: Bool {
+        get { return bool("vadogram.longRounds", false) }
+        set { set("vadogram.longRounds", newValue) }
+    }
+
+    public static var repeatRound: Bool {
+        get { return bool("vadogram.repeatRound", false) }
+        set { set("vadogram.repeatRound", newValue) }
+    }
+
+    public static var feedButton: Bool {
+        get { return bool("vadogram.feedButton", true) }
+        set { set("vadogram.feedButton", newValue) }
+    }
+
+    public static var feedIncludeChats: Bool {
+        get { return bool("vadogram.feedIncludeChats", false) }
+        set { set("vadogram.feedIncludeChats", newValue) }
+    }
+
+    public static var stayOnLast: Bool {
+        get { return bool("vadogram.stayOnLast", false) }
+        set { set("vadogram.stayOnLast", newValue) }
+    }
+
+    public static var hideChannelReactions: Bool {
+        get { return bool("vadogram.hideChannelReactions", false) }
+        set { set("vadogram.hideChannelReactions", newValue) }
+    }
+
+    public static var rowIcons: Bool {
+        get { return bool("vadogram.rowIcons", true) }
+        set { set("vadogram.rowIcons", newValue) }
+    }
+
+    public static var lyrics: Bool {
+        get { return bool("vadogram.lyrics", true) }
+        set { set("vadogram.lyrics", newValue) }
+    }
+
+    public static var subpages: Bool {
+        get { return bool("vadogram.subpages", true) }
+        set { set("vadogram.subpages", newValue) }
+    }
+
+    public static var beatBubbles: Bool {
+        get { return bool("vadogram.beatBubbles", false) }
+        set { set("vadogram.beatBubbles", newValue) }
+    }
+
+    public static var hideAccountsBlock: Bool {
+        get { return bool("vadogram.hideAccountsBlock", false) }
+        set { set("vadogram.hideAccountsBlock", newValue) }
+    }
+
+    public static var vgramAfterProfile: Bool {
+        get { return bool("vadogram.vgramAfterProfile", false) }
+        set { set("vadogram.vgramAfterProfile", newValue) }
+    }
+
+    public static var vkStyle: Bool {
+        get { return bool("vadogram.vkStyle", false) }
+        set { set("vadogram.vkStyle", newValue) }
+    }
+
     public static var viewOnceActions: Bool {
-        get { return bool("vadogram.viewOnceActions", false) }
+        get { return bool("vadogram.viewOnceActions", true) }
         set { set("vadogram.viewOnceActions", newValue) }
     }
 

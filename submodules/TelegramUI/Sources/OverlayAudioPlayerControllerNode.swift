@@ -414,6 +414,13 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
             }
         }
         
+        // MARK: VGRAM — a tap on the cover opens the song's lyrics in time with the music
+        self.controlsNode.vgRequestLyrics = { [weak self] in
+            guard let self else {
+                return
+            }
+            vgPresentLyrics(context: self.context)
+        }
         self.controlsNode.requestAlbumArtDisplay = { [weak self] fileReferenceAndAlbumArt in
             guard let self, let layout = self.validLayout else {
                 return

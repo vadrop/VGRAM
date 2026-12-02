@@ -72,7 +72,7 @@ final class CameraDeviceContext {
         let audio = cameraAttachesAudio(captureMode: captureMode, configuredAudio: audio)
                 
         self.device.configure(for: session, position: position, dual: !self.exclusive || self.additional, switchAudio: switchAudio)
-        self.device.configureDeviceFormat(maxDimensions: self.maxDimensions(additional: self.additional, preferWide: preferWide), maxFramerate: self.preferredMaxFrameRate(useLower: preferLowerFramerate), captureMode: captureMode)
+        self.device.configureDeviceFormat(maxDimensions: self.maxDimensions(additional: self.additional, preferWide: preferWide), maxFramerate: captureMode == .photo ? min(30.0, self.preferredMaxFrameRate(useLower: preferLowerFramerate)) : self.preferredMaxFrameRate(useLower: preferLowerFramerate), captureMode: captureMode) // MARK: VGRAM — photos keep full resolution
         self.input.configure(for: session, device: self.device, audio: audio && switchAudio)
         self.output.configure(for: session, device: self.device, input: self.input, previewView: previewView, audio: audio && switchAudio, photo: photo, metadata: metadata, captureMode: captureMode)
         
@@ -102,6 +102,11 @@ final class CameraDeviceContext {
     }
     
     private func preferredMaxFrameRate(useLower: Bool) -> Double {
+        // MARK: VGRAM — "Camera at 60 FPS everywhere" (on by default): the photo/video camera films at 60 where the
+        // phone's camera format allows it; otherwise the camera keeps its own rate
+        if !useLower, (UserDefaults.standard.object(forKey: "vadogram.camera60") as? Bool) ?? true {
+            return 60.0
+        }
         if !self.exclusive || self.isRoundVideo || useLower {
             return 30.0
         }

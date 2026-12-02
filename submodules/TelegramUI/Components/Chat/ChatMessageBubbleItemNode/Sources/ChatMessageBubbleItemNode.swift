@@ -4582,7 +4582,12 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
         if hideBackground {
             backgroundType = .none
         } else if !incoming {
-            backgroundType = .outgoing(mergeType)
+            // MARK: VGram — tails turned off: my own bubbles lose the tail too, with a soft rounded corner in its place
+            if item.presentationData.chatBubbleCorners.vgTailsTurnedOff {
+                backgroundType = .outgoing(.Extracted)
+            } else {
+                backgroundType = .outgoing(mergeType)
+            }
         } else {
             if case let .messageOptions(_, _, info) = item.associatedData.subject, case let .link(link) = info, link.isCentered {
                 backgroundType = .incoming(.Extracted)

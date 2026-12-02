@@ -131,6 +131,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
     let backgroundBannerView: UIView
     let backgroundCover = ComponentView<Empty>()
     let giftsCover = ComponentView<Empty>()
+    private var vgProfileEffectView: VGProfileEffectView? // MARK: VGram
     var didSetupBackgroundCover = false
     let buttonsContainerNode: SparseNode
     let buttonsBackgroundNode: NavigationBackgroundNode
@@ -2593,6 +2594,21 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             }
         }
         
+        // MARK: VGram — profile effect around the avatar (stars, sparks, bubbles, hearts, orbit, aura)
+        if VGProfileEffectView.selectedKind() != "none" || self.vgProfileEffectView != nil {
+            let effectView: VGProfileEffectView
+            if let current = self.vgProfileEffectView {
+                effectView = current
+            } else {
+                effectView = VGProfileEffectView(frame: .zero)
+                self.vgProfileEffectView = effectView
+                self.view.insertSubview(effectView, aboveSubview: self.backgroundBannerView)
+            }
+            effectView.frame = CGRect(origin: .zero, size: CGSize(width: width, height: apparentBackgroundHeight))
+            effectView.alpha = backgroundBannerAlpha * (1.0 - max(0.0, min(1.0, titleCollapseFraction)))
+            effectView.update(avatarCenter: apparentAvatarFrame.center, avatarRadius: apparentAvatarFrame.width / 2.0, accent: self.presentationData?.theme.list.itemAccentColor ?? .white)
+        }
+
         if let profileGiftsContext, let peer {
             let giftsCoverSize = self.giftsCover.update(
                 transition: ComponentTransition(transition),

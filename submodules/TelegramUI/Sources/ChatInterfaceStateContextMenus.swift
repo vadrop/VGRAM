@@ -1048,31 +1048,28 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                     }
                 }), nil)
             })))
-            // MARK: VGram — swap the photo, video or round video on this device only
-            var vgReplaceKind: String?
-            for media in message.media {
-                if media is TelegramMediaImage {
-                    vgReplaceKind = "media"
-                } else if let file = media as? TelegramMediaFile {
-                    if file.isInstantVideo {
-                        vgReplaceKind = "round"
-                    } else if file.isVideo && !file.isAnimated {
-                        vgReplaceKind = "media"
-                    }
-                }
-            }
-            if let vgReplaceKind {
+            // MARK: VGram — swap anything for anything on this device only: any message can become a photo, a video,
+            // a round video or plain text (a sticker, voice, file or photo turns into text and the media goes away)
+            do {
                 let lang = chatPresentationInterfaceState.strings.baseLanguageCode
-                let isRound = vgReplaceKind == "round"
-                actions.append(.action(ContextMenuActionItem(text: i18n(isRound ? "VGram.ReplaceRoundLocally" : "VGram.ReplaceMediaLocally", lang), icon: { theme in
+                let ru = lang.hasPrefix("ru")
+                actions.append(.action(ContextMenuActionItem(text: i18n("VGram.ReplaceMediaLocally", lang), icon: { theme in
                     generateTintedImage(image: UIImage(systemName: "photo.on.rectangle.angled"), color: theme.actionSheet.primaryTextColor)
                 }, action: { _, f in
                     f(.default)
                     Queue.mainQueue().after(0.3) {
-                        vgPresentLocalMediaReplace(context: context, messageId: message.id, round: isRound, source: .library)
+                        vgPresentLocalMediaReplace(context: context, messageId: message.id, round: false, source: .library)
                     }
                 })))
-                if isRound && vgCanRecordRound() {
+                actions.append(.action(ContextMenuActionItem(text: i18n("VGram.ReplaceRoundLocally", lang), icon: { theme in
+                    generateTintedImage(image: UIImage(systemName: "circle.dashed"), color: theme.actionSheet.primaryTextColor)
+                }, action: { _, f in
+                    f(.default)
+                    Queue.mainQueue().after(0.3) {
+                        vgPresentLocalMediaReplace(context: context, messageId: message.id, round: true, source: .library)
+                    }
+                })))
+                if vgCanRecordRound() {
                     actions.append(.action(ContextMenuActionItem(text: i18n("VGram.RecordRoundLocally", lang), icon: { theme in
                         generateTintedImage(image: UIImage(systemName: "video.circle"), color: theme.actionSheet.primaryTextColor)
                     }, action: { _, f in
@@ -1080,6 +1077,18 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                         Queue.mainQueue().after(0.3) {
                             vgPresentLocalMediaReplace(context: context, messageId: message.id, round: true, source: .camera)
                         }
+                    })))
+                }
+                if !message.media.isEmpty {
+                    actions.append(.action(ContextMenuActionItem(text: ru ? "Заменить на текст" : "Replace with text", icon: { theme in
+                        generateTintedImage(image: UIImage(systemName: "text.bubble"), color: theme.actionSheet.primaryTextColor)
+                    }, action: { _, f in
+                        f(.default)
+                        controllerInteraction.presentController(promptController(context: context, text: ru ? "Текст вместо этого сообщения (только у тебя)" : "Text instead of this message (only on this device)", value: message.text, characterLimit: 4096, apply: { value in
+                            if let value, !value.isEmpty {
+                                let _ = context.engine.messages.vgReplaceWithTextLocally(id: message.id, text: value).startStandalone()
+                            }
+                        }), nil)
                     })))
                 }
             }
@@ -1685,7 +1694,8 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                     })
                     f(.default)
                 })))
-                if !SGSimpleSettings.shared.contextShowSaveMedia { sgActions.append(actions.removeLast()) } // MARK: Swiftgram
+                // MARK: VGRAM — a kept deleted photo, video or round keeps «Save» right in the menu, not in the submenu
+                if !SGSimpleSettings.shared.contextShowSaveMedia && !message.attributes.contains(where: { $0 is SGDeletedMessageAttribute }) { sgActions.append(actions.removeLast()) } // MARK: Swiftgram
             }
         }
         
@@ -2711,7 +2721,17 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
         if let message = messages.first, case let .customChatContents(customChatContents) = chatPresentationInterfaceState.subject {
             switch customChatContents.kind {
             case .hashTagSearch:
-                break
+                // MARK: VGram — inside a chat of the deleted-messages journal: take these messages out of the journal
+                if let titled = customChatContents as? VGTitledChatContents, titled.vgIsJournal {
+                    let ru = chatPresentationInterfaceState.strings.baseLanguageCode.hasPrefix("ru")
+                    actions.append(.separator)
+                    actions.append(.action(ContextMenuActionItem(text: ru ? "Убрать из журнала" : "Remove from the journal", textColor: .destructive, icon: { theme in
+                        return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Delete"), color: theme.actionSheet.destructiveActionTextColor)
+                    }, action: { [weak customChatContents] _, f in
+                        f(.dismissWithoutContent)
+                        customChatContents?.deleteMessages(ids: messages.map(\.id))
+                    })))
+                }
             case .quickReplyMessageInput, .welcomeMessages:
                 actions.removeAll()
                 if message.id.namespace == Namespaces.Message.WelcomeMessageLocal, message.attributes.contains(where: { ($0 as? EphemeralOutgoingMessageAttribute)?.state == .failed }) {
@@ -2852,7 +2872,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
             }
         }
         
-        return ContextController.Items(content: .list(actions), tip: nil)
+        return ContextController.Items(content: .list(vgFilterMenu(actions, menu: "message")), tip: nil) // MARK: VGRAM — menu editor
     }
 }
 

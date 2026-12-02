@@ -1,4 +1,5 @@
 import SGStrings
+import SGSimpleSettings
 import AccountContext
 import Display
 import Foundation
@@ -19,6 +20,9 @@ private final class VGActivityLogArguments {
     let open: (EnginePeer?, EngineMessage.Id?) -> Void
     let openTrashChat: (EnginePeer, [EngineMessage.Id], String) -> Void
     let clear: () -> Void
+    var openAccount: (Int) -> Void = { _ in }
+    var removeChat: (EnginePeer) -> Void = { _ in }
+    var toggleCleared: () -> Void = {}
 
     init(context: AccountContext, open: @escaping (EnginePeer?, EngineMessage.Id?) -> Void, openTrashChat: @escaping (EnginePeer, [EngineMessage.Id], String) -> Void, clear: @escaping () -> Void) {
         self.context = context
@@ -33,11 +37,15 @@ private enum VGActivityLogSection: Int32 {
     case cleared
     case list
     case actions
+    case accounts
 }
 
 private enum VGActivityLogEntryId: Hashable {
+    case accountsHeader
+    case account(Int)
     case info
     case clearedHeader
+    case clearedToggle
     case cleared(Int64, Int32)
     case listHeader
     case empty
@@ -50,23 +58,30 @@ private enum VGActivityLogEntryId: Hashable {
 private enum VGActivityLogEntry: ItemListNodeEntry {
     case info(String)
     case clearedHeader(String)
+    // MARK: VGRAM — «Снесённые чаты · N»: tap to fold or unfold the list of cleared chats
+    case clearedToggle(String, Int, Bool)
     case cleared(index: Int, id: VGActivityLogEntryId, chat: EnginePeer?, messageId: EngineMessage.Id?, label: String, text: String)
     case listHeader(String)
     case empty(String)
     case row(index: Int, id: VGActivityLogEntryId, chat: EnginePeer?, messageId: EngineMessage.Id?, label: String, text: String)
     case chat(index: Int, peer: EnginePeer, messageIds: [EngineMessage.Id], text: String, label: String)
     case clear(String)
+    // MARK: VGRAM — the journal of every account in one place: your other accounts with how much was deleted there
+    case accountsHeader(String)
+    case account(index: Int, peer: EnginePeer, count: Int)
 
     var section: ItemListSectionId {
         switch self {
         case .info:
             return VGActivityLogSection.info.rawValue
-        case .clearedHeader, .cleared:
+        case .clearedHeader, .clearedToggle, .cleared:
             return VGActivityLogSection.cleared.rawValue
         case .listHeader, .empty, .row, .chat:
             return VGActivityLogSection.list.rawValue
         case .clear:
             return VGActivityLogSection.actions.rawValue
+        case .accountsHeader, .account:
+            return VGActivityLogSection.accounts.rawValue
         }
     }
 
@@ -76,6 +91,8 @@ private enum VGActivityLogEntry: ItemListNodeEntry {
             return .info
         case .clearedHeader:
             return .clearedHeader
+        case .clearedToggle:
+            return .clearedToggle
         case let .cleared(_, id, _, _, _, _):
             return id
         case .listHeader:
@@ -88,6 +105,10 @@ private enum VGActivityLogEntry: ItemListNodeEntry {
             return .chat(peer.id)
         case .clear:
             return .clear
+        case .accountsHeader:
+            return .accountsHeader
+        case let .account(index, _, _):
+            return .account(index)
         }
     }
 
@@ -97,8 +118,10 @@ private enum VGActivityLogEntry: ItemListNodeEntry {
             return 0
         case .clearedHeader:
             return 1
+        case .clearedToggle:
+            return 2
         case let .cleared(index, _, _, _, _, _):
-            return 2 + index
+            return 3 + index
         case .listHeader:
             return 100000
         case .empty:
@@ -109,6 +132,10 @@ private enum VGActivityLogEntry: ItemListNodeEntry {
             return 100002 + index
         case .clear:
             return Int.max
+        case .accountsHeader:
+            return 50000
+        case let .account(index, _, _):
+            return 50001 + index
         }
     }
 
@@ -126,6 +153,12 @@ private enum VGActivityLogEntry: ItemListNodeEntry {
             return li == ri && lid == rid && lc == rc && lm == rm && ll == rl && lt == rt
         case let (.chat(li, lp, lm, lt, ll), .chat(ri, rp, rm, rt, rl)):
             return li == ri && lp == rp && lm == rm && lt == rt && ll == rl
+        case let (.clearedToggle(lt, lc, le), .clearedToggle(rt, rc, re)):
+            return lt == rt && lc == rc && le == re
+        case let (.accountsHeader(l), .accountsHeader(r)):
+            return l == r
+        case let (.account(li, lp, lc), .account(ri, rp, rc)):
+            return li == ri && lp == rp && lc == rc
         default:
             return false
         }
@@ -136,17 +169,33 @@ private enum VGActivityLogEntry: ItemListNodeEntry {
         switch self {
         case let .info(text), let .empty(text):
             return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
-        case let .clearedHeader(text), let .listHeader(text):
+        case let .clearedHeader(text), let .listHeader(text), let .accountsHeader(text):
             return ItemListSectionHeaderItem(presentationData: presentationData, text: text, sectionId: self.section)
+        case let .account(index, peer, count):
+            return ItemListPeerItem(presentationData: presentationData, dateTimeFormat: PresentationDateTimeFormat(), nameDisplayOrder: .firstLast, context: arguments.context, peer: peer, presence: nil, text: .text(presentationData.strings.baseLanguageCode.hasPrefix("ru") ? "Удалено и изменено в этом аккаунте" : "Deleted and edited in this account", .secondary), label: .badge("\(count)"), editing: ItemListPeerItemEditing(editable: false, editing: false, revealed: nil), switchValue: nil, enabled: true, selectable: true, sectionId: self.section, action: {
+                arguments.openAccount(index)
+            }, setPeerIdWithRevealedOptions: { _, _ in }, removePeer: { _ in })
+        case let .clearedToggle(title, count, expanded):
+            return ItemListDisclosureItem(presentationData: presentationData, title: title, label: "\(count)", labelStyle: .badge(presentationData.theme.list.itemDestructiveColor), sectionId: self.section, style: .blocks, disclosureStyle: expanded ? .optionArrows : .arrow, action: {
+                arguments.toggleCleared()
+            })
+        case let .cleared(_, _, chat, messageId, label, text) where chat != nil:
+            // A short row: avatar, name, «очищен · 274 сообщ.» and the date
+            return ItemListPeerItem(presentationData: presentationData, dateTimeFormat: PresentationDateTimeFormat(), nameDisplayOrder: .firstLast, context: arguments.context, peer: chat!, presence: nil, text: .text(text, .secondary), label: .text(label, .standard, nil, false), editing: ItemListPeerItemEditing(editable: false, editing: false, revealed: nil), switchValue: nil, enabled: true, selectable: true, sectionId: self.section, action: {
+                arguments.open(chat, messageId)
+            }, setPeerIdWithRevealedOptions: { _, _ in }, removePeer: { _ in })
         case let .cleared(_, _, chat, messageId, label, text), let .row(_, _, chat, messageId, label, text):
             return ItemListTextWithLabelItem(presentationData: presentationData, label: label, text: text, style: .blocks, enabledEntityTypes: [], multiline: true, sectionId: self.section, action: {
                 arguments.open(chat, messageId)
             })
         case let .chat(_, peer, messageIds, text, label):
             return ItemListPeerItem(presentationData: presentationData, dateTimeFormat: PresentationDateTimeFormat(), nameDisplayOrder: .firstLast, context: arguments.context, peer: peer, presence: nil, text: .text(text, .secondary), label: .badge(label), // MARK: VGRAM — a counter badge, like unread messages
- editing: ItemListPeerItemEditing(editable: false, editing: false, revealed: nil), switchValue: nil, enabled: true, selectable: true, sectionId: self.section, action: {
+ editing: ItemListPeerItemEditing(editable: true, editing: false, revealed: nil), switchValue: nil, enabled: true, selectable: true, sectionId: self.section, action: {
                 arguments.openTrashChat(peer, messageIds, peer.debugDisplayTitle)
-            }, setPeerIdWithRevealedOptions: { _, _ in }, removePeer: { _ in })
+            }, setPeerIdWithRevealedOptions: { _, _ in }, removePeer: { _ in
+                // MARK: VGram — swipe left on a chat to clear its journal
+                arguments.removeChat(peer)
+            })
         case let .clear(text):
             return ItemListActionItem(presentationData: presentationData, title: text, kind: .destructive, alignment: .natural, sectionId: self.section, style: .blocks, action: {
                 arguments.clear()
@@ -155,7 +204,7 @@ private enum VGActivityLogEntry: ItemListNodeEntry {
     }
 }
 
-private func vgActivityLogEntries(presentationData: PresentationData, deleted: [SGDeletedMessageLogItem], edited: [VGEditLogItem]) -> [VGActivityLogEntry] {
+private func vgActivityLogEntries(presentationData: PresentationData, deleted: [SGDeletedMessageLogItem], edited: [VGEditLogItem], clearedExpanded: Bool) -> [VGActivityLogEntry] {
     let strings = presentationData.strings
     let lang = strings.baseLanguageCode
     let ru = lang.hasPrefix("ru")
@@ -203,10 +252,20 @@ private func vgActivityLogEntries(presentationData: PresentationData, deleted: [
     }
     let cleared = groups.filter { $0.count >= 5 }
     if !cleared.isEmpty {
-        entries.append(.clearedHeader(ru ? "Очищенные и удалённые чаты" : "Cleared and deleted chats"))
-        for (index, group) in cleared.prefix(50).enumerated() {
-            let text = ru ? "Удалено сразу \(group.count) сообщений: похоже, чат очистили или удалили. Сохранённая переписка открывается по нажатию." : "\(group.count) messages deleted at once: the chat looks cleared or deleted. Tap to open what was kept."
-            entries.append(.cleared(index: index, id: .cleared(group.peerId, group.date), chat: group.chat, messageId: group.latest.entry.messageId, label: (ru ? "Чат" : "Chat") + " · " + chatTitle(group.chat) + " · " + dateFormatter.string(from: Date(timeIntervalSince1970: Double(group.date))), text: text))
+        entries.append(.clearedToggle(ru ? "Снесённые чаты" : "Wiped chats", cleared.count, clearedExpanded))
+        if clearedExpanded {
+            let shortDate = DateFormatter()
+            shortDate.dateFormat = "dd.MM HH:mm"
+            for (index, group) in cleared.prefix(50).enumerated() {
+                let date = shortDate.string(from: Date(timeIntervalSince1970: Double(group.date)))
+                if group.chat != nil {
+                    let text = ru ? "очищен · \(group.count) сообщ." : "cleared · \(group.count) msgs"
+                    entries.append(.cleared(index: index, id: .cleared(group.peerId, group.date), chat: group.chat, messageId: group.latest.entry.messageId, label: date, text: text))
+                } else {
+                    let text = ru ? "Чат очищен · \(group.count) сообщ." : "Chat cleared · \(group.count) msgs"
+                    entries.append(.cleared(index: index, id: .cleared(group.peerId, group.date), chat: nil, messageId: group.latest.entry.messageId, label: chatTitle(group.chat) + " · " + date, text: text))
+                }
+            }
         }
     }
 
@@ -327,12 +386,67 @@ public func vgActivityLogController(context: AccountContext) -> ViewController {
         ]))
     })
 
-    let signal = combineLatest(queue: Queue.mainQueue(), context.sharedContext.presentationData, sgDeletedMessagesLog(account: context.account), vgEditLog(account: context.account))
-    |> map { presentationData, deleted, edited -> (ItemListControllerState, (ItemListNodeState, Any)) in
+    arguments.removeChat = { peer in
+        let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+        let ru = presentationData.strings.baseLanguageCode.hasPrefix("ru")
+        let title = peer.displayTitle(strings: presentationData.strings, displayOrder: presentationData.nameDisplayOrder)
+        presentControllerImpl?(textAlertController(context: context, title: nil, text: ru ? "Очистить журнал чата «\(title)»? Сами сохранённые сообщения останутся в чате." : "Clear the journal of «\(title)»? The kept messages stay in the chat.", actions: [
+            TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {}),
+            TextAlertAction(type: .destructiveAction, title: ru ? "Очистить" : "Clear", action: {
+                let _ = vgRemoveFromActivityLog(account: context.account, peerId: peer.id, messageIds: []).start()
+            })
+        ]))
+    }
+
+    // MARK: VGRAM — the other logged-in accounts, each with its journal size; a tap opens that account's journal
+    var otherContexts: [AccountContext] = []
+    arguments.openAccount = { index in
+        guard index < otherContexts.count, let navigationController = navigationControllerImpl?() else {
+            return
+        }
+        navigationController.pushViewController(vgActivityLogController(context: otherContexts[index]))
+    }
+    let otherAccounts: Signal<[(AccountContext, EnginePeer?, Int)], NoError> = context.sharedContext.activeAccountContexts
+    |> map { _, accounts, _ -> [AccountContext] in
+        // Hidden accounts stay out of sight here too.
+        return accounts.filter { !VGHiddenAccounts.isHidden($0.0.int64) }.map { $0.1 }.filter { $0.account.id != context.account.id }
+    }
+    |> mapToSignal { contexts -> Signal<[(AccountContext, EnginePeer?, Int)], NoError> in
+        if contexts.isEmpty {
+            return .single([])
+        }
+        return combineLatest(contexts.map { other -> Signal<(AccountContext, EnginePeer?, Int), NoError> in
+            return combineLatest(sgDeletedMessagesLog(account: other.account), other.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: other.account.peerId)))
+            |> map { items, peer -> (AccountContext, EnginePeer?, Int) in
+                return (other, peer, items.count)
+            }
+        })
+    }
+
+    // MARK: VGRAM — the wiped chats start folded
+    let clearedExpandedPromise = ValuePromise<Bool>(false, ignoreRepeated: true)
+    var clearedExpandedValue = false
+    arguments.toggleCleared = {
+        clearedExpandedValue = !clearedExpandedValue
+        clearedExpandedPromise.set(clearedExpandedValue)
+    }
+
+    let signal = combineLatest(queue: Queue.mainQueue(), context.sharedContext.presentationData, sgDeletedMessagesLog(account: context.account), vgEditLog(account: context.account), otherAccounts, clearedExpandedPromise.get())
+    |> map { presentationData, deleted, edited, others, clearedExpanded -> (ItemListControllerState, (ItemListNodeState, Any)) in
         let presentationData = vadoGramMonochrome(presentationData)
         let ru = presentationData.strings.baseLanguageCode.hasPrefix("ru")
+        otherContexts = others.map { $0.0 }
+        var entries = vgActivityLogEntries(presentationData: presentationData, deleted: deleted, edited: edited, clearedExpanded: clearedExpanded)
+        if !others.isEmpty {
+            entries.append(.accountsHeader(ru ? "ДРУГИЕ АККАУНТЫ" : "OTHER ACCOUNTS"))
+            for (index, other) in others.enumerated() {
+                if let peer = other.1 {
+                    entries.append(.account(index: index, peer: peer, count: other.2))
+                }
+            }
+        }
         let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(ru ? "Удалённые и изменённые" : "Deleted and edited"), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
-        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: vgActivityLogEntries(presentationData: presentationData, deleted: deleted, edited: edited), style: .blocks)
+        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks)
         return (controllerState, (listState, arguments))
     }
 

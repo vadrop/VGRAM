@@ -13,7 +13,20 @@ extension ReplayContext {
     }
     
     func applyReadOutbox(_ messageId: MessageId, _ timestamp: Int32?) {
+        // MARK: VGram — chats the user picked get a notification when the other side reads their messages
+        var vgPreviousRead: MessageId.Id?
+        let vgWatched = vgReadWatchContains(messageId.peerId)
+        if vgWatched, let states = transaction.getPeerReadStates(messageId.peerId) {
+            for (namespace, state) in states where namespace == messageId.namespace {
+                if case let .idBased(_, maxOutgoingReadId, _, _, _) = state {
+                    vgPreviousRead = maxOutgoingReadId
+                }
+            }
+        }
         transaction.applyOutgoingReadMaxId(messageId)
+        if vgWatched, let previous = vgPreviousRead, messageId.id > previous, let peer = transaction.getPeer(messageId.peerId) {
+            vgPostReadEvent(peerId: messageId.peerId, title: peer.debugDisplayTitle)
+        }
         if messageId.peerId != accountPeerId, messageId.peerId.namespace == Namespaces.Peer.CloudUser, let timestamp = timestamp {
             recordPeerActivityTimestamp(peerId: messageId.peerId, timestamp: timestamp, into: &peerActivityTimestamps)
         }

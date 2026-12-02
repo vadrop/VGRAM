@@ -5440,6 +5440,14 @@ extension SharedAccountContextImpl {
         return vgActivityLogController(context: context)
     }
 
+    public func vgOpenFeed(context: AccountContext, navigationController: NavigationController) {
+        vgOpenUnreadFeed(context: context, navigationController: navigationController)
+    }
+
+    public func makeVGNotesController(context: AccountContext) -> ViewController {
+        return vgNotesController(context: context)
+    }
+
     public func makeVGAssistantController(context: AccountContext) -> ViewController {
         return ayuGramAssistantController(context: context)
     }

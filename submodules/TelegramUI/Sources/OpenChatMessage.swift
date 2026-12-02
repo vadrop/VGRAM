@@ -299,6 +299,9 @@ func openChatMessageImpl(_ params: OpenChatMessageParams) -> Bool {
                         location = playlistLocation
                     } else if params.standalone {
                         location = .recentActions(params.message)
+                    } else if case .customChatContents = params.chatLocation {
+                        // MARK: VGram — in the deleted-messages journal a round or voice plays once and stops (it looped)
+                        location = .singleMessage(params.message.id)
                     } else {
                         location = .messages(chatLocation: params.chatLocation ?? .peer(id: params.message.id.peerId), tagMask: .voiceOrInstantVideo, at: params.message.id)
                     }

@@ -234,6 +234,11 @@ extension ChatControllerImpl {
                         let transformedMessages = self.transformEnqueueMessages(messages, silentPosting: effectiveSilentPosting, scheduleTime: scheduleTime, repeatPeriod: repeatPeriod)
                         
                         self.sendMessages(transformedMessages)
+                        
+                        // MARK: VGram — long rounds: the minute was sent, start the next round, already locked
+                        if videoController.vgAutoContinue {
+                            self.vgContinueLongRound(attempt: 0)
+                        }
                     }
                 )
                 controller.onResume = { [weak self] in
@@ -245,6 +250,23 @@ extension ChatControllerImpl {
                 self.videoRecorder.set(.single(controller))
             }
         }
+    }
+    
+    func vgContinueLongRound(attempt: Int) {
+        Queue.mainQueue().after(attempt == 0 ? 0.9 : 0.4, { [weak self] in
+            guard let self else {
+                return
+            }
+            if self.videoRecorderValue != nil {
+                if attempt < 8 {
+                    self.vgContinueLongRound(attempt: attempt + 1)
+                }
+                return
+            }
+            self.beginMediaRecordingRequestId += 1
+            self.lockMediaRecordingRequestId = self.beginMediaRecordingRequestId
+            self.requestVideoRecorder()
+        })
     }
     
     func dismissMediaRecorder(_ action: ChatFinishMediaRecordingAction) {

@@ -114,8 +114,8 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController 
             self.bananaSnowView = snowView
         }
         snowView.frame = CGRect(origin: CGPoint(), size: size)
-        snowView.update(isDark: self.presentationData.theme.overallDarkAppearance)
-        self.vgEverywhereSnowView?.update(isDark: self.presentationData.theme.overallDarkAppearance)
+        snowView.update(isDark: self.presentationData.theme.overallDarkAppearance, accent: self.presentationData.theme.list.itemAccentColor)
+        self.vgEverywhereSnowView?.update(isDark: self.presentationData.theme.overallDarkAppearance, accent: self.presentationData.theme.list.itemAccentColor)
     }
 
     // MARK: VGRAM — "Effects everywhere": one layer of particles over the whole app window, set up once by the
@@ -132,7 +132,7 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController 
         let snowView = BananaSnowView()
         snowView.vgPlace = "everywhere"
         window.setEffectsOverlay(snowView)
-        snowView.update(isDark: self.presentationData.theme.overallDarkAppearance)
+        snowView.update(isDark: self.presentationData.theme.overallDarkAppearance, accent: self.presentationData.theme.list.itemAccentColor)
         self.vgEverywhereSnowView = snowView
     }
 
@@ -6536,6 +6536,41 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController 
                 f(.dismissWithoutContent)
                 vgSetGhostMode(!vgGhostOn)
             })))
+            // MARK: VGRAM — «Как в ВК»: Saved Messages, Archive and the unread feed right from the Chats tab
+            if UserDefaults.standard.bool(forKey: "vadogram.vkStyle") {
+                items.append(.separator)
+                if let accountPeer {
+                    items.append(.action(ContextMenuActionItem(text: strongSelf.presentationData.strings.DialogList_SavedMessages, icon: { theme in
+                        return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Fave"), color: theme.contextMenu.primaryColor)
+                    }, action: { _, f in
+                        f(.dismissWithoutContent)
+                        guard let strongSelf = self, let navigationController = strongSelf.navigationController as? NavigationController else {
+                            return
+                        }
+                        strongSelf.context.sharedContext.navigateToChatController(NavigateToChatControllerParams(navigationController: navigationController, context: strongSelf.context, chatLocation: .peer(accountPeer)))
+                    })))
+                }
+                items.append(.action(ContextMenuActionItem(text: vgIsRussian ? "Архив" : "Archive", icon: { theme in
+                    return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Archive"), color: theme.contextMenu.primaryColor)
+                }, action: { _, f in
+                    f(.dismissWithoutContent)
+                    guard let strongSelf = self, let navigationController = strongSelf.navigationController as? NavigationController else {
+                        return
+                    }
+                    let chatListController = ChatListControllerImpl(context: strongSelf.context, location: .chatList(groupId: .archive), controlsHistoryPreload: false, enableDebugActions: false)
+                    chatListController.navigationPresentation = .master
+                    navigationController.pushViewController(chatListController)
+                })))
+                items.append(.action(ContextMenuActionItem(text: vgIsRussian ? "Непрочитанные" : "Unread", icon: { theme in
+                    return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/MarkAsUnread"), color: theme.contextMenu.primaryColor)
+                }, action: { _, f in
+                    f(.dismissWithoutContent)
+                    guard let strongSelf = self, let navigationController = strongSelf.navigationController as? NavigationController else {
+                        return
+                    }
+                    strongSelf.context.sharedContext.vgOpenFeed(context: strongSelf.context, navigationController: navigationController)
+                })))
+            }
             items.append(.separator)
             items.append(.action(ContextMenuActionItem(text: hasFolders ? strongSelf.presentationData.strings.ChatList_EditFolders : strongSelf.presentationData.strings.ChatList_AddFolder, icon: { theme in
                 return generateTintedImage(image: UIImage(bundleImageName: hasFolders ? "Chat/Context Menu/EditFolder" : "Chat/Context Menu/Add"), color: theme.contextMenu.primaryColor)
@@ -6634,7 +6669,7 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController 
                 }
             }
             
-            let controller = makeContextController(context: strongSelf.context, presentationData: strongSelf.presentationData, source: .reference(ChatListTabBarContextReferenceContentSource(controller: strongSelf, sourceView: sourceView)), items: .single(ContextController.Items(content: .list(items))), recognizer: nil, gesture: gesture)
+            let controller = makeContextController(context: strongSelf.context, presentationData: strongSelf.presentationData, source: .reference(ChatListTabBarContextReferenceContentSource(controller: strongSelf, sourceView: sourceView)), items: .single(ContextController.Items(content: .list(vgFilterMenu(items, menu: "chatsTab")))), recognizer: nil, gesture: gesture)
             strongSelf.context.sharedContext.mainWindow?.presentInGlobalOverlay(controller)
         })
     }
@@ -7048,6 +7083,8 @@ private final class ChatListLocationContext {
     var storyButton: NavigationBarComponent.Button?
     var ghostButton: NavigationBarComponent.Button? // MARK: VGram
     var activityButton: NavigationBarComponent.Button? // MARK: VGram — deleted and edited
+    var notesButton: NavigationBarComponent.Button? // MARK: VGRAM — notes
+    var feedButton: NavigationBarComponent.Button? // MARK: VGRAM — feed of unread posts
     var assistantButton: NavigationBarComponent.Button? // MARK: VGram — AI assistant
     
     var rightButtons: [NavigationBarComponent.Button] {
@@ -7068,6 +7105,12 @@ private final class ChatListLocationContext {
         }
         if let activityButton = self.activityButton { // MARK: VGram
             result.append(activityButton)
+        }
+        if let notesButton = self.notesButton { // MARK: VGRAM
+            result.append(notesButton)
+        }
+        if let feedButton = self.feedButton { // MARK: VGRAM
+            result.append(feedButton)
         }
         if let assistantButton = self.assistantButton { // MARK: VGram
             result.append(assistantButton)
@@ -7512,6 +7555,8 @@ private final class ChatListLocationContext {
                 self.storyButton = nil
                 self.ghostButton = nil // MARK: VGram
                 self.activityButton = nil
+                self.notesButton = nil
+                self.feedButton = nil
                 self.assistantButton = nil
                 self.proxyButton = nil
             }
@@ -7531,6 +7576,8 @@ private final class ChatListLocationContext {
                 self.storyButton = nil
                 self.ghostButton = nil // MARK: VGram
                 self.activityButton = nil
+                self.notesButton = nil
+                self.feedButton = nil
                 self.assistantButton = nil
                 self.proxyButton = nil
             }
@@ -7687,6 +7734,35 @@ private final class ChatListLocationContext {
                     )
                 } else {
                     self.activityButton = nil
+                }
+                // MARK: VGRAM — notes from the chat list
+                if case .chatList(.root) = self.location, VadoGramSettings.notesButton {
+                    self.notesButton = NavigationBarComponent.Button(id: "vgNotes",
+                        content: .image(vgNotesButtonIcon()),
+                        action: { [weak self] _ in
+                            guard let self, let parentController = self.parentController else {
+                                return
+                            }
+                            let controller = parentController.context.sharedContext.makeVGNotesController(context: parentController.context)
+                            (parentController.navigationController as? NavigationController)?.pushViewController(controller)
+                        }
+                    )
+                } else {
+                    self.notesButton = nil
+                }
+                // MARK: VGRAM — feed: every unread channel post in one stream
+                if case .chatList(.root) = self.location, VadoGramSettings.feedButton {
+                    self.feedButton = NavigationBarComponent.Button(id: "vgFeed",
+                        content: .image(vgFeedButtonIcon()),
+                        action: { [weak self] _ in
+                            guard let self, let parentController = self.parentController, let navigationController = parentController.navigationController as? NavigationController else {
+                                return
+                            }
+                            parentController.context.sharedContext.vgOpenFeed(context: parentController.context, navigationController: navigationController)
+                        }
+                    )
+                } else {
+                    self.feedButton = nil
                 }
                 
                 // MARK: Swiftgram

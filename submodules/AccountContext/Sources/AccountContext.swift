@@ -1507,6 +1507,8 @@ public protocol SharedAccountContext: AnyObject {
     func makeSGPayWallController(context: AccountContext) -> ViewController?
     func makeSGUpdateIOSController() -> ViewController
     func makeVGActivityLogController(context: AccountContext) -> ViewController // MARK: VGram — deleted and edited
+    func makeVGNotesController(context: AccountContext) -> ViewController // MARK: VGRAM — notes
+    func vgOpenFeed(context: AccountContext, navigationController: NavigationController) // MARK: VGRAM — feed of unread posts
     func makeVGAssistantController(context: AccountContext) -> ViewController // MARK: VGram — AI assistant
 
     var currentInAppNotificationSettings: Atomic<InAppNotificationSettings> { get }

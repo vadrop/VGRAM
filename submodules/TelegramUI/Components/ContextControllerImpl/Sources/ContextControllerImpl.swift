@@ -2043,6 +2043,10 @@ public final class ContextControllerImpl: ViewController, ContextController, Sta
         if !self.wasDismissed && !self.animatedDidAppear {
             self.animatedDidAppear = true
             self.controllerNode.animateIn()
+            // MARK: VGRAM — «Как в ВК»: a firm tap of the phone when a menu opens on a long press
+            if UserDefaults.standard.bool(forKey: "vadogram.vkStyle") {
+                UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
+            }
         }
     }
 

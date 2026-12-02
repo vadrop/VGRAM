@@ -104,6 +104,10 @@ func chatHistoryViewForLocation(
                 if tag != nil {
                     requestAroundId = true
                 }
+                // MARK: VGram — "Open chats at the last message" instead of the first unread one
+                if case .peer = chatLocation, UserDefaults.standard.bool(forKey: "vadogram.stayOnLast") {
+                    requestAroundId = true
+                }
                 if case let .replyThread(message) = chatLocation, (message.peerId == context.account.peerId) {
                     preFixedReadState = .peer([:])
                 }
