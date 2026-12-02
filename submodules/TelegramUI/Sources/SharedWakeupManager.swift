@@ -132,6 +132,7 @@ public final class SharedWakeupManager {
             self.ayuKeepAliveActive = value
             self.checkTasks()
         })
+        VGActivityNotifier.shared.start() // MARK: VGram — notifications about deleted and edited messages
         let ayuNotifier = AyuGramBackgroundNotifier(presentationData: presentationData)
         self.ayuNotifier = ayuNotifier
         self.ayuNotifierDisposable = (activeAccounts

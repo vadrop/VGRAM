@@ -161,6 +161,14 @@ public protocol CameraImpl: AnyObject {
         secondaryPreviewView: CameraSimplePreviewView?
     ) -> CameraProtocol
     func makeCameraSimplePreviewView(frame: CGRect, main: Bool, roundVideo: Bool) -> CameraSimplePreviewView
+    // MARK: VGram — both cameras at 60 FPS at once (round videos)
+    func isDualCamera60Supported() -> Bool
+}
+
+public extension CameraImpl {
+    func isDualCamera60Supported() -> Bool {
+        return false
+    }
 }
 
 public final class CameraHolder {

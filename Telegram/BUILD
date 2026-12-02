@@ -697,7 +697,7 @@ plist_fragment(
     template =
     """
     <key>CFBundleDisplayName</key>
-    <string>VGram</string>
+    <string>VGRAM</string>
     """
 )
 #
@@ -1908,11 +1908,11 @@ plist_fragment(
     <key>CFBundleDevelopmentRegion</key>
     <string>en</string>
     <key>CFBundleDisplayName</key>
-    <string>VGram</string>
+    <string>VGRAM</string>
     <key>CFBundleIdentifier</key>
     <string>{telegram_bundle_id}</string>
     <key>CFBundleName</key>
-    <string>VGram</string>
+    <string>VGRAM</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleSignature</key>

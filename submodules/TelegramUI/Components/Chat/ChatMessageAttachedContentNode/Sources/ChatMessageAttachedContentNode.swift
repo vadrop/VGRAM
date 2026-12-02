@@ -765,7 +765,7 @@ public final class ChatMessageAttachedContentNode: ASDisplayNode {
                 
                 var statusLayoutAndContinue: (CGFloat, (CGFloat) -> (CGSize, (ListViewItemUpdateAnimation) -> ChatMessageDateAndStatusNode))?
                 if case .customChatContents = associatedData.subject {
-                } else if !presentationData.chatBubbleCorners.hasTails {
+                } else if !presentationData.chatBubbleCorners.hasTails && !presentationData.chatBubbleCorners.vgTailsTurnedOff {
                 } else if bubbleStyle.hidesIncomingStatus {
                     // Without bubbles the time is in the author header.
                 } else if case let .messageOptions(_, _, info) = associatedData.subject, case let .link(link) = info, link.isCentered {

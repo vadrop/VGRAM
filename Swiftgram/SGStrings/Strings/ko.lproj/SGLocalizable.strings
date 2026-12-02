@@ -97,7 +97,7 @@
 "ContextMenu.SelectFromUser" = "사용자에서 선택";
 
 "Settings.ContextMenu" = "컨텍스트 메뉴";
-"Settings.ContextMenu.Notice" = "'VGram' 하위 메뉴에서 비활성화된 항목을 사용할 수 있습니다.";
+"Settings.ContextMenu.Notice" = "'VGRAM' 하위 메뉴에서 비활성화된 항목을 사용할 수 있습니다.";
 
 
 "Settings.ChatSwipeOptions" = "채팅 목록 스와이프 옵션";

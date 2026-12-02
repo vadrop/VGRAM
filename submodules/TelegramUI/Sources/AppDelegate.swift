@@ -3459,6 +3459,12 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
             completionHandler([])
             return
         }
+        // MARK: VGRAM — VGRAM's own notifications (deleted or edited messages, reminders) show while VGRAM is open too;
+        // they carry no account, so the check below would never answer them
+        if notification.request.identifier.hasPrefix("vg-") {
+            completionHandler([.banner, .list, .sound])
+            return
+        }
         
         let _ = (accountIdFromNotification(notification, sharedContext: self.sharedContextPromise.get())
         |> deliverOnMainQueue).start(next: { accountId in

@@ -144,11 +144,13 @@ private func actionFromActivity(_ activity: PeerInputActivity?) -> Api.SendMessa
 
 private func requestActivity(postbox: Postbox, network: Network, accountPeerId: PeerId, peerId: PeerId, threadId: Int64?, activity: PeerInputActivity?) -> Signal<Void, NoError> {
     // MARK: Swiftgram Mod — Ghost Mode: never send typing indicators
-    if SGSimpleSettings.shared.ghostTyping {
+    // MARK: VGRAM — excepted chats see typing and the rest as usual
+    let vgExcepted = VGGhostExceptions.contains(peerId.toInt64())
+    if SGSimpleSettings.shared.ghostTyping && !vgExcepted {
         return .complete()
     }
     // MARK: VGram — hide only some kinds of activity (from BananaGram)
-    if let activity {
+    if let activity, !vgExcepted {
         let defaults = UserDefaults.standard
         switch activity {
         case .typingText, .choosingSticker:

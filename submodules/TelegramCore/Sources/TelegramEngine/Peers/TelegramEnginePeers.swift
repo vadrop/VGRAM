@@ -142,6 +142,24 @@ public extension TelegramEngine {
     final class Peers {
         private let account: Account
 
+        // MARK: VGram — this account's status as the server holds it (what other people see), asked directly.
+        // From AyuGram by mapix (GPL).
+        public func vgAccountServerPresence() -> Signal<EnginePeer.Presence?, NoError> {
+            return self.account.network.request(Api.functions.users.getUsers(id: [.inputUserSelf]))
+            |> map { users -> EnginePeer.Presence? in
+                guard let user = users.first, case let .user(data) = user, let status = data.status else {
+                    return nil
+                }
+                if case .userStatusEmpty = status {
+                    return nil
+                }
+                return EnginePeer.Presence(TelegramUserPresence(apiStatus: status))
+            }
+            |> `catch` { _ -> Signal<EnginePeer.Presence?, NoError> in
+                return .single(nil)
+            }
+        }
+
         init(account: Account) {
             self.account = account
         }

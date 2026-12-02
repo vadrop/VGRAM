@@ -18,11 +18,21 @@ private final class AccountPresenceManagerImpl {
     private var onlineTimer: SignalKitTimer?
     
     private var wasOnline: Bool = false
+    private var vgExceptionObserver: NSObjectProtocol?
     
     init(queue: Queue, shouldKeepOnlinePresence: Signal<Bool, NoError>, network: Network) {
         self.queue = queue
         self.network = network
         
+        // MARK: VGRAM — opening or leaving a ghost-mode exception's chat re-sends the presence
+        self.vgExceptionObserver = NotificationCenter.default.addObserver(forName: VGGhostExceptions.openChatChangedNotification, object: nil, queue: nil, using: { [weak self] _ in
+            queue.async {
+                guard let self, SGSimpleSettings.shared.ghostOnlineStatus else {
+                    return
+                }
+                self.updatePresence(self.wasOnline)
+            }
+        })
         self.shouldKeepOnlinePresenceDisposable = (shouldKeepOnlinePresence
         |> distinctUntilChanged
         |> deliverOn(self.queue)).start(next: { [weak self] value in
@@ -38,6 +48,9 @@ private final class AccountPresenceManagerImpl {
     
     deinit {
         assert(self.queue.isCurrent())
+        if let vgExceptionObserver = self.vgExceptionObserver {
+            NotificationCenter.default.removeObserver(vgExceptionObserver)
+        }
         self.shouldKeepOnlinePresenceDisposable?.dispose()
         self.currentRequestDisposable.dispose()
         self.onlineTimer?.invalidate()
@@ -48,7 +61,12 @@ private final class AccountPresenceManagerImpl {
         // MARK: Swiftgram Mod — Ghost Mode: never report online. Transitions still send
         // an explicit offline ping so any previous online state is cleared, and the online
         // refresh timer is not started.
-        let isOnline = isOnline && !SGSimpleSettings.shared.ghostOnlineStatus
+        // MARK: VGRAM — while a chat ghost mode leaves alone is open, online shows as usual
+        let isOnline = isOnline && (!SGSimpleSettings.shared.ghostOnlineStatus || VGGhostExceptions.isExceptedChatOpen)
+        // MARK: VGram — remember when Telegram last saw you online, for your own "last seen" (only you see it)
+        if isOnline || self.onlineTimer != nil {
+            UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "vadogram.lastOnlineAt")
+        }
         if isOnline {
             let timer = SignalKitTimer(timeout: 30.0, repeat: false, completion: { [weak self] in
                 guard let strongSelf = self else {

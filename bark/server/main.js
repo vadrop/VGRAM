@@ -27,7 +27,7 @@ async function handleRequest(request, env, ctx) {
     const realPathname = pathname.replace((new RegExp('^' + rootPath.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&'))), '/')
 
     // VadoGram: Telegram web push relay (see the end of this file)
-    const vadoGramResponse = await vadoGramRoute(request, realPathname, searchParams, handler, ctx)
+    const vadoGramResponse = await vadoGramRoute(request, realPathname, searchParams, handler, ctx, env)
     if (vadoGramResponse) {
         return vadoGramResponse
     }
@@ -1286,7 +1286,17 @@ const util = new Util()
 
 const VG_ENCODER = new TextEncoder()
 
-async function vadoGramRoute(request, pathname, searchParams, handler, ctx) {
+async function vadoGramRoute(request, pathname, searchParams, handler, ctx, env) {
+    // VGram: messages that were deleted while the app was closed. The app sends its Bark key and gets
+    // back the encrypted copies; only the app can open them (the key comes from its web push secret).
+    if (request.method === 'POST' && pathname === '/vadogram-deleted') {
+        const body = await request.json().catch(() => null)
+        if (!body || typeof body.barkKey !== 'string' || !env || !env.database) {
+            return new Response('bad request\n', { status: 400 })
+        }
+        const entries = await vgCollectDeleted(env.database, body.barkKey, Array.isArray(body.ack) ? body.ack : []).catch(() => [])
+        return new Response(JSON.stringify(entries), { headers: { 'content-type': 'application/json' } })
+    }
     // Open /vadogram-test/<Bark key> in a browser to get a test notification.
     if (request.method === 'GET' && pathname.startsWith('/vadogram-test/')) {
         const key = decodeURIComponent(pathname.slice('/vadogram-test/'.length)).replace(/\/+$/, '')
@@ -1308,7 +1318,15 @@ async function vadoGramRoute(request, pathname, searchParams, handler, ctx) {
         const encoding = (request.headers.get('content-encoding') || 'aes128gcm').toLowerCase()
         const plain = encoding === 'aesgcm' ? await vgDecryptAesgcm(body, request.headers, route) : await vgDecryptAes128gcm(body, route)
         const data = JSON.parse(new TextDecoder().decode(plain))
-        const notification = vgDescribe(data, searchParams.get('h') === '1')
+        const hideText = searchParams.get('h') === '1'
+        // VGram: keep an encrypted copy of each message for two days, so one deleted while the app is
+        // closed can still go into the "Deleted and edited" bin; a deletion push marks it.
+        if (env && env.database && !hideText) {
+            const deleted = vgDeletedIds(data)
+            const stash = deleted ? vgMarkDeleted(env.database, route, deleted) : vgStashMessage(env.database, route, data)
+            ctx.waitUntil(stash.catch(() => console.log('stash failed')))
+        }
+        const notification = vgDescribe(data, hideText)
         if (notification) {
             const payload = { device_key: route.barkKey, title: notification.title, body: notification.text, group: notification.group, id: notification.id, url: 'vadogram://' }
             const work = vgDeliver(handler, payload).catch(() => console.log('push not delivered'))
@@ -1532,4 +1550,105 @@ function vgBase64urlDecode(text) {
 
 function vgBase64urlEncode(bytes) {
     return btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
+
+
+// ---------------------------------------------------------------------------------------------
+// VGram: copies of messages for the "Deleted and edited" bin (D1 table vg_stash)
+// ---------------------------------------------------------------------------------------------
+
+const VG_STASH_TTL = 2 * 24 * 60 * 60
+const VG_DELETED_TTL = 14 * 24 * 60 * 60
+let vgTableReady = false
+
+async function vgTable(database) {
+    if (!vgTableReady) {
+        await database.prepare('CREATE TABLE IF NOT EXISTS vg_stash (id TEXT NOT NULL, owner TEXT NOT NULL, iv TEXT NOT NULL, data TEXT NOT NULL, t INTEGER NOT NULL, deleted_at INTEGER, PRIMARY KEY (owner, id))').run()
+        vgTableReady = true
+    }
+}
+
+async function vgOwner(barkKey) {
+    return vgBase64urlEncode(new Uint8Array(await crypto.subtle.digest('SHA-256', VG_ENCODER.encode('vgram-owner|' + barkKey))))
+}
+
+async function vgStashKey(auth) {
+    const digest = await crypto.subtle.digest('SHA-256', vgConcat(VG_ENCODER.encode('vgram-stash|'), auth))
+    return crypto.subtle.importKey('raw', digest, 'AES-GCM', false, ['encrypt'])
+}
+
+function vgChatKey(custom) {
+    if (!custom || typeof custom !== 'object') {
+        return null
+    }
+    for (const [field, value] of [['channel', custom.channel_id], ['chat', custom.chat_id], ['user', custom.from_id]]) {
+        if (value !== undefined && /^\d+$/.test(String(value))) {
+            return field + String(value)
+        }
+    }
+    return null
+}
+
+// The message ids a MESSAGE_DELETED push names, with its chat, or null for any other push.
+function vgDeletedIds(data) {
+    const key = typeof data.loc_key === 'string' ? data.loc_key : ''
+    const chat = vgChatKey(data.custom)
+    if (!chat || !key.startsWith('MESSAGE_DELETED') || data.custom.messages === undefined) {
+        return null
+    }
+    const ids = String(data.custom.messages).split(',').map((value) => value.trim()).filter((value) => /^\d+$/.test(value))
+    return ids.length ? { chat, ids } : null
+}
+
+async function vgStashMessage(database, route, data) {
+    const key = typeof data.loc_key === 'string' ? data.loc_key : ''
+    const custom = data.custom && typeof data.custom === 'object' ? data.custom : null
+    const chat = vgChatKey(custom)
+    if (!chat || !key || key.includes('PINNED') || key.startsWith('PHONE_CALL') || VG_SILENT.test(key) || !/^\d+$/.test(String(custom.msg_id))) {
+        return
+    }
+    const notification = vgDescribe(data, false)
+    if (!notification) {
+        return
+    }
+    const args = Array.isArray(data.loc_args) ? data.loc_args.map(String) : []
+    let text = notification.text
+    if (key.startsWith('CHAT_') && args[0] && text.startsWith(args[0] + ': ')) {
+        text = text.slice(args[0].length + 2)
+    }
+    const from = /^\d+$/.test(String(custom.from_id)) ? String(custom.from_id) : null
+    const now = Math.floor(Date.now() / 1000)
+    const record = { chat, msg: Number(custom.msg_id), from, text: text.slice(0, 4096), date: now }
+    const iv = crypto.getRandomValues(new Uint8Array(12))
+    const sealed = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await vgStashKey(route.auth), VG_ENCODER.encode(JSON.stringify(record))))
+    await vgTable(database)
+    await database.prepare('INSERT OR REPLACE INTO vg_stash (id, owner, iv, data, t, deleted_at) VALUES (?, ?, ?, ?, ?, NULL)')
+        .bind(chat + 'm' + custom.msg_id, await vgOwner(route.barkKey), vgBase64urlEncode(iv), vgBase64urlEncode(sealed), now).run()
+    if (Math.random() < 0.05) {
+        await vgPurge(database, now)
+    }
+}
+
+async function vgMarkDeleted(database, route, deleted) {
+    await vgTable(database)
+    const owner = await vgOwner(route.barkKey)
+    const now = Math.floor(Date.now() / 1000)
+    for (const id of deleted.ids.slice(0, 500)) {
+        await database.prepare('UPDATE vg_stash SET deleted_at = ? WHERE owner = ? AND id = ? AND deleted_at IS NULL').bind(now, owner, deleted.chat + 'm' + id).run()
+    }
+}
+
+async function vgPurge(database, now) {
+    await database.prepare('DELETE FROM vg_stash WHERE (deleted_at IS NULL AND t < ?) OR (deleted_at IS NOT NULL AND deleted_at < ?)').bind(now - VG_STASH_TTL, now - VG_DELETED_TTL).run()
+}
+
+async function vgCollectDeleted(database, barkKey, ack) {
+    await vgTable(database)
+    const owner = await vgOwner(barkKey)
+    for (const id of ack.filter((value) => typeof value === 'string').slice(0, 1000)) {
+        await database.prepare('DELETE FROM vg_stash WHERE owner = ? AND id = ?').bind(owner, id).run()
+    }
+    await vgPurge(database, Math.floor(Date.now() / 1000))
+    const result = await database.prepare('SELECT id, iv, data, deleted_at FROM vg_stash WHERE owner = ? AND deleted_at IS NOT NULL LIMIT 300').bind(owner).all()
+    return (result.results || []).map((row) => ({ id: row.id, iv: row.iv, data: row.data, deletedAt: row.deleted_at }))
 }

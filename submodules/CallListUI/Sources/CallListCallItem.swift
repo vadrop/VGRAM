@@ -274,6 +274,13 @@ class CallListCallItemNode: ItemListRevealOptionsItemNode {
         }
     }
     
+    override func didLoad() {
+        super.didLoad()
+        // MARK: VGRAM — hide by flipping: names and avatars in the call list blur with the mode
+        VGFlipToHide.track(self.avatarNode.layer, radius: 8.0)
+        VGFlipToHide.track(self.titleNode.layer, radius: 6.0)
+    }
+
     override func layoutForParams(_ params: ListViewItemLayoutParams, item: ListViewItem, neighbors: ListViewItemNeighbors) {
         if let (item, _, _, _, _) = self.layoutParams {
             let (first, last, firstWithHeader) = CallListCallItem.mergeType(item: item, neighbors: neighbors)

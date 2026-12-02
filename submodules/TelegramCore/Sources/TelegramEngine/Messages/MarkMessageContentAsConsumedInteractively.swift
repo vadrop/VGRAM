@@ -46,7 +46,9 @@ func _internal_markMessageContentAsConsumedInteractively(postbox: Postbox, messa
                                     }
                                 }
                             }
-                        } else {
+                        } else if force || !UserDefaults.standard.bool(forKey: "vadogram.ghostHideListened") || VGGhostExceptions.contains(message.id.peerId.toInt64()) {
+                            // MARK: VGram — "don't mark voice and round messages as listened": played here, the sender
+                            // keeps seeing them as not listened (from AyuGram)
                             addSynchronizeConsumeMessageContentsOperation(transaction: transaction, messageIds: [message.id])
                         }
                     }

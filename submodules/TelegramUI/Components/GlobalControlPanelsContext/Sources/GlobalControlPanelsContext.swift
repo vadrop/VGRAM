@@ -671,6 +671,10 @@ public final class GlobalControlPanelsContext {
                 let _ = self.context.engine.notices.dismissServerProvidedSuggestion(suggestion: ServerProvidedSuggestion.starsSubscriptionLowBalance.id).startStandalone()
             case let .link(id, _, _, _):
                 let _ = self.context.engine.notices.dismissServerProvidedSuggestion(suggestion: id).startStandalone()
+            case let .sgUrl(id, _, _, _, _, _):
+                if id.hasPrefix(vgUpdateSuggestionIdPrefix) { // MARK: VGram — closing the update notice hides it for this build
+                    dismissSGProvidedSuggestion(suggestionId: id)
+                }
             default:
                 break
             }

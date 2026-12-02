@@ -1387,6 +1387,12 @@ public enum ChatCustomContentsKind: Equatable {
     case welcomeMessages
 }
 
+// MARK: VGram — custom chat contents that bring their own title (the deleted-and-edited chats)
+public protocol VGTitledChatContents: AnyObject {
+    var vgTitle: String { get }
+    var vgSubtitle: String? { get }
+}
+
 public protocol ChatCustomContentsProtocol: AnyObject {
     var kind: ChatCustomContentsKind { get }
     var historyView: Signal<(EngineRawMessageHistoryView, EngineViewUpdateType), NoError> { get }

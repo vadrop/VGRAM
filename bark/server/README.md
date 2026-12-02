@@ -1,6 +1,8 @@
 # Свой сервер уведомлений VadoGram (Cloudflare, бесплатно)
 
-Это свой сервер Bark плюс приёмник пушей Telegram для VadoGram. С ним уведомления идут так: Telegram → твой сервер в Cloudflare → Apple → приложение Bark на iPhone. Чужих серверов в цепочке нет. Сервер ничего не хранит, кроме привязки ключа Bark к твоему iPhone, логи выключены.
+Это свой сервер Bark плюс приёмник пушей Telegram для VadoGram. С ним уведомления идут так: Telegram → твой сервер в Cloudflare → Apple → приложение Bark на iPhone. Чужих серверов в цепочке нет. Сервер хранит привязку ключа Bark к твоему iPhone и два дня держит зашифрованные копии сообщений из уведомлений: если сообщение удалят, пока VGram закрыт, VGram заберёт копию в «Удалённые и изменённые». Открыть копии может только твой VGram. Логи выключены.
+
+Можно развернуть и без кнопки: добавь в репозиторий секреты `CLOUDFLARE_API_TOKEN` и `CLOUDFLARE_ACCOUNT_ID` и запусти в GitHub **Actions → Deploy VGram notification server → Run workflow**. Адрес сервера появится в итогах запуска.
 
 Код: `main.js` — это [Bark-Worker](https://github.com/cwxiaos/bark-worker) (GPL-3.0) и маршрут `/vadogram/` для пушей Telegram. Терминал не нужен.
 
@@ -9,7 +11,7 @@
 Нужен бесплатный аккаунт Cloudflare (https://dash.cloudflare.com/sign-up) и аккаунт GitHub.
 
 1. Открой кнопку развёртывания:
-   https://deploy.workers.cloudflare.com/?url=https://github.com/vadrop/VadoGram/tree/vadogram/bark/server
+   https://deploy.workers.cloudflare.com/?url=https://github.com/vadrop/VGRAM/tree/dev/bark/server
 2. Войди в Cloudflare и подключи GitHub, когда попросит.
 3. Имя проекта оставь `vadogram-bark`, база данных `vadogram-bark` создастся сама. Нажми **Create and deploy**.
 4. Через минуту появится адрес вида `https://vadogram-bark.ИМЯ.workers.dev`. Это адрес твоего сервера, скопируй его.

@@ -1052,8 +1052,10 @@ final class OverlayAudioPlayerControlsNode: ASDisplayNode {
         var nextRate: AudioPlaybackRate
         if let rate = self.currentRate {
             switch rate {
-            case .x0_5, .x2:
+            case .x0_5:
                 nextRate = .x1
+            case .x2:
+                nextRate = .x0_5 // MARK: VGRAM — 1 → 1.5 → 2 → 0.5 → 1
             case .x1:
                 nextRate = .x1_5
             case .x1_5:

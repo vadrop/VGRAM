@@ -730,10 +730,19 @@ open class ChatMessageItemView: ListViewItemNode, ChatMessageItemNodeProtocol {
             let stopWords = VadoGramSettings.stopWordList
             if !stopWords.isEmpty {
                 let text = item.message.text.lowercased()
-                if let word = stopWords.first(where: { text.contains($0) }) {
+                if let word = stopWords.first(where: { vgStopWordMatches($0, text: text) }) {
                     self.matchedFilterKeyword = word
                     self.alpha = item.presentationData.theme.theme.overallDarkAppearance ? 0.2 : 0.3
                 }
+            }
+        }
+        // MARK: VGram — ad posts (marked erid / «реклама» / #ad) are dimmed like filtered ones (from mad)
+        if !self.wasFilteredKeywordTested, self.matchedFilterKeyword == nil, VadoGramSettings.dimAdPosts {
+            let text = item.message.text.lowercased()
+            let markers = ["erid:", "erid=", "erid ", "#реклама", "на правах рекламы", "рекламодатель:", "#ad ", "#ad\n", "#sponsored", "#промо"]
+            if let marker = markers.first(where: { text.contains($0) }) {
+                self.matchedFilterKeyword = marker
+                self.alpha = item.presentationData.theme.theme.overallDarkAppearance ? 0.2 : 0.3
             }
         }
         // MARK: VGram — kept deleted messages at half opacity (from AyuGram by mapix)
@@ -1310,4 +1319,25 @@ open class ChatMessageItemView: ListViewItemNode, ChatMessageItemNodeProtocol {
             self.playEffectAnimation(effect: messageEffect, force: force)
         }
     }
+}
+
+// MARK: VGram — a stop word written as /pattern/ is a regular expression (case-insensitive), like mad's hide rules
+private var vgStopWordRegexCache: [String: NSRegularExpression?] = [:]
+
+private func vgStopWordMatches(_ word: String, text: String) -> Bool {
+    if word.count > 2, word.hasPrefix("/"), word.hasSuffix("/") {
+        let regex: NSRegularExpression?
+        if let cached = vgStopWordRegexCache[word] {
+            regex = cached
+        } else {
+            let pattern = String(word.dropFirst().dropLast())
+            regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive])
+            vgStopWordRegexCache[word] = regex
+        }
+        guard let regex else {
+            return false
+        }
+        return regex.firstMatch(in: text, options: [], range: NSRange(location: 0, length: (text as NSString).length)) != nil
+    }
+    return text.contains(word)
 }

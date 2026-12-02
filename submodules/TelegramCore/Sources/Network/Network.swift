@@ -1,6 +1,7 @@
 import SGSimpleSettings // MARK: Swiftgram
 
 import Foundation
+import TelegramVLESS
 import WebProxyTransport
 import Postbox
 internal import TelegramApi
@@ -969,6 +970,9 @@ public final class Network: NSObject {
     
     public let shouldKeepConnection = Promise<Bool>(false)
     private let shouldKeepConnectionDisposable = MetaDisposable()
+    // MARK: VGram — VLESS: the active server, re-applied when the local Xray tunnel changes state.
+    private var vgLastActiveServer: ProxyServerSettings?
+    private let vgVlessStateDisposable = MetaDisposable()
     
     public let shouldExplicitelyKeepWorkerConnections = Promise<Bool>(false)
     public let shouldKeepBackgroundDownloadConnections = Promise<Bool>(false)
@@ -1031,6 +1035,15 @@ public final class Network: NSObject {
         super.init()
         
         mainSessionDelegate.network = self
+        
+        if !isAppExtension {
+            self.vgVlessStateDisposable.set((VlessManager.shared.stateEvents |> deliverOnMainQueue).start(next: { [weak self] _ in
+                guard let self, let server = self.vgLastActiveServer, server.vgVlessURL != nil else {
+                    return
+                }
+                self.updateProxySettings(server)
+            }))
+        }
         
         let _contextProxyId = self._contextProxyId
         let networkHelper = NetworkHelper(requestPublicKeys: { [weak self] id in
@@ -1185,6 +1198,10 @@ public final class Network: NSObject {
     }
 
     func updateProxySettings(_ activeServer: ProxyServerSettings?) {
+        self.vgLastActiveServer = activeServer
+        if !self.isAppExtension {
+            VlessManager.shared.configure(activeProfileURL: activeServer?.vgVlessURL)
+        }
         let webConfiguration = activeServer?.webProxyConfiguration
         WebProxyTransport.shared.apply(configuration: self.isAppExtension ? nil : webConfiguration)
         self.webProxyActive.set(activeServer?.isWebProxy == true)
@@ -1224,6 +1241,7 @@ public final class Network: NSObject {
     deinit {
         self.livenessMonitor?.stop()
         self.shouldKeepConnectionDisposable.dispose()
+        self.vgVlessStateDisposable.dispose()
         self.isUserOnlineDisposable.dispose()
         self.webProxyCarrierDemandDisposable.dispose()
         WebProxyTransport.shared.setCarrierDemand(self.webProxyLeaseToken, wanted: false)

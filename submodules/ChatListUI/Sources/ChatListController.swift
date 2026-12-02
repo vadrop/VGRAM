@@ -115,6 +115,25 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController 
         }
         snowView.frame = CGRect(origin: CGPoint(), size: size)
         snowView.update(isDark: self.presentationData.theme.overallDarkAppearance)
+        self.vgEverywhereSnowView?.update(isDark: self.presentationData.theme.overallDarkAppearance)
+    }
+
+    // MARK: VGRAM — "Effects everywhere": one layer of particles over the whole app window, set up once by the
+    // main chat list (it runs only while that setting is on).
+    private weak var vgEverywhereSnowView: BananaSnowView?
+
+    private func vgInstallEverywhereSnow() {
+        if self.previewing || self.vgEverywhereSnowView != nil {
+            return
+        }
+        guard let window = self.context.sharedContext.mainWindow, !window.hasEffectsOverlay else {
+            return
+        }
+        let snowView = BananaSnowView()
+        snowView.vgPlace = "everywhere"
+        window.setEffectsOverlay(snowView)
+        snowView.update(isDark: self.presentationData.theme.overallDarkAppearance)
+        self.vgEverywhereSnowView = snowView
     }
 
     /// iPhone Duo: this screen lays out its own side column, back button included.
@@ -1533,15 +1552,18 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController 
                     )
                 }
                 
+                // MARK: VGram — a tap must always open the chat: don't wait forever for the cached data (after another
+                // account was added the read could stall), and use the window's navigation if ours is gone
                 let _ = (combineLatest(queue: .mainQueue(),
-                    self.context.engine.data.get(TelegramEngine.EngineData.Item.Peer.CachedData(id: peer.id)),
-                    forumSourcePeer
+                    self.context.engine.data.get(TelegramEngine.EngineData.Item.Peer.CachedData(id: peer.id)) |> timeout(1.5, queue: Queue.mainQueue(), alternate: .single(nil)),
+                    forumSourcePeer |> timeout(1.5, queue: Queue.mainQueue(), alternate: .single(nil))
                 )
                 |> deliverOnMainQueue).start(next: { [weak self] cachedPeerData, forumSourcePeer in
                     guard let self else {
                         return
                     }
-                    guard let navigationController = self.navigationController as? NavigationController else {
+                    guard let navigationController = (self.navigationController as? NavigationController) ?? (self.context.sharedContext.mainWindow?.viewController as? NavigationController) else {
+                        self.chatListDisplayNode.mainContainerNode.currentItemNode.clearHighlightAnimated(true)
                         return
                     }
                     
@@ -2519,6 +2541,7 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController 
     
     override public func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        self.vgInstallEverywhereSnow()
                 
         if self.powerSavingMonitoringDisposable == nil {
             self.powerSavingMonitoringDisposable = (self.context.sharedContext.automaticMediaDownloadSettings
@@ -2639,7 +2662,7 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController 
                             if hasPasscode {
                                 let _ = ApplicationSpecificNotice.setPasscodeLockTips(accountManager: strongSelf.context.sharedContext.accountManager).startStandalone()
                                 
-                                let tooltipController = TooltipController(content: .text(strongSelf.presentationData.strings.DialogList_PasscodeLockHelp.replacingOccurrences(of: "Telegram", with: "VGram") /* MARK: Swiftgram */), baseFontSize: strongSelf.presentationData.listsFontSize.baseDisplaySize, dismissByTapOutside: true)
+                                let tooltipController = TooltipController(content: .text(strongSelf.presentationData.strings.DialogList_PasscodeLockHelp.replacingOccurrences(of: "Telegram", with: "VGRAM") /* MARK: Swiftgram */), baseFontSize: strongSelf.presentationData.listsFontSize.baseDisplaySize, dismissByTapOutside: true)
                                 strongSelf.present(tooltipController, in: .window(.root), with: TooltipControllerPresentationArguments(sourceViewAndRect: { [weak self] in
                                     if let self, let componentView = self.chatListHeaderView(), let storyPeerListView = componentView.storyPeerListView(), let lockViewFrame = storyPeerListView.lockViewFrame() {
                                         return (storyPeerListView, lockViewFrame.offsetBy(dx: 4.0, dy: 14.0))
@@ -6504,6 +6527,16 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController 
             })
             
             var items: [ContextMenuItem] = []
+            // MARK: VGram — hold the Chats tab to switch ghost mode (from AyuGram by mapix)
+            let vgGhostOn = vgGhostModeEnabled()
+            let vgIsRussian = strongSelf.presentationData.strings.baseLanguageCode == "ru"
+            items.append(.action(ContextMenuActionItem(text: vgGhostOn ? (vgIsRussian ? "Выключить режим призрака" : "Turn off ghost mode") : (vgIsRussian ? "Включить режим призрака" : "Turn on ghost mode"), icon: { theme in
+                return generateTintedImage(image: UIImage(systemName: vgGhostOn ? "eye" : "eye.slash"), color: theme.contextMenu.primaryColor)
+            }, action: { _, f in
+                f(.dismissWithoutContent)
+                vgSetGhostMode(!vgGhostOn)
+            })))
+            items.append(.separator)
             items.append(.action(ContextMenuActionItem(text: hasFolders ? strongSelf.presentationData.strings.ChatList_EditFolders : strongSelf.presentationData.strings.ChatList_AddFolder, icon: { theme in
                 return generateTintedImage(image: UIImage(bundleImageName: hasFolders ? "Chat/Context Menu/EditFolder" : "Chat/Context Menu/Add"), color: theme.contextMenu.primaryColor)
             }, action: { c, f in
@@ -7014,6 +7047,8 @@ private final class ChatListLocationContext {
     var proxyButton: NavigationBarComponent.Button?
     var storyButton: NavigationBarComponent.Button?
     var ghostButton: NavigationBarComponent.Button? // MARK: VGram
+    var activityButton: NavigationBarComponent.Button? // MARK: VGram — deleted and edited
+    var assistantButton: NavigationBarComponent.Button? // MARK: VGram — AI assistant
     
     var rightButtons: [NavigationBarComponent.Button] {
         var result: [NavigationBarComponent.Button] = []
@@ -7030,6 +7065,12 @@ private final class ChatListLocationContext {
         }
         if let ghostButton = self.ghostButton { // MARK: VGram
             result.append(ghostButton)
+        }
+        if let activityButton = self.activityButton { // MARK: VGram
+            result.append(activityButton)
+        }
+        if let assistantButton = self.assistantButton { // MARK: VGram
+            result.append(assistantButton)
         }
         if let proxyButton = self.proxyButton {
             result.append(proxyButton)
@@ -7470,6 +7511,8 @@ private final class ChatListLocationContext {
                 self.rightButton = nil
                 self.storyButton = nil
                 self.ghostButton = nil // MARK: VGram
+                self.activityButton = nil
+                self.assistantButton = nil
                 self.proxyButton = nil
             }
             let title = !stateAndFilterId.state.selectedPeerIds.isEmpty ? presentationData.strings.ChatList_SelectedChats(Int32(stateAndFilterId.state.selectedPeerIds.count)) : defaultTitle
@@ -7487,6 +7530,8 @@ private final class ChatListLocationContext {
                 self.rightButton = nil
                 self.storyButton = nil
                 self.ghostButton = nil // MARK: VGram
+                self.activityButton = nil
+                self.assistantButton = nil
                 self.proxyButton = nil
             }
             self.leftButton = NavigationBarComponent.Button(id: "done",
@@ -7596,10 +7641,52 @@ private final class ChatListLocationContext {
                             let presentationData = parentController.context.sharedContext.currentPresentationData.with { $0 }
                             let text = i18n(enabled ? "VGram.Ghost.On" : "VGram.Ghost.Off", presentationData.strings.baseLanguageCode)
                             parentController.present(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: text, timeout: 2.0, customUndoText: nil), elevatedLayout: false, action: { _ in return false }), in: .current)
+                        },
+                        contextAction: { [weak self] _, gesture in
+                            // MARK: VGram — hold: ghost settings right here
+                            gesture?.cancel()
+                            guard let self, let parentController = self.parentController else {
+                                return
+                            }
+                            parentController.view.window?.endEditing(true)
+                            let presentationData = parentController.context.sharedContext.currentPresentationData.with { $0 }
+                            vgPresentGhostQuickSettings(presentationData: presentationData, present: { [weak parentController] controller in
+                                parentController?.present(controller, in: .window(.root))
+                            })
                         }
                     )
                 } else {
                     self.ghostButton = nil
+                }
+                // MARK: VGram — AI assistant from the chat list
+                if case .chatList(.root) = self.location, VadoGramSettings.assistantButton {
+                    self.assistantButton = NavigationBarComponent.Button(id: "vgAssistant",
+                        content: .image(vgAssistantButtonIcon()),
+                        action: { [weak self] _ in
+                            guard let self, let parentController = self.parentController else {
+                                return
+                            }
+                            let controller = parentController.context.sharedContext.makeVGAssistantController(context: parentController.context)
+                            (parentController.navigationController as? NavigationController)?.pushViewController(controller)
+                        }
+                    )
+                } else {
+                    self.assistantButton = nil
+                }
+                // MARK: VGram — deleted and edited messages, with a dot while there is something new
+                if case .chatList(.root) = self.location, VadoGramSettings.activityButton {
+                    self.activityButton = NavigationBarComponent.Button(id: vgActivityHasUnseen() ? "vgActivityNew" : "vgActivity",
+                        content: .image(vgActivityButtonIcon(hasNew: vgActivityHasUnseen())),
+                        action: { [weak self] _ in
+                            guard let self, let parentController = self.parentController else {
+                                return
+                            }
+                            let controller = parentController.context.sharedContext.makeVGActivityLogController(context: parentController.context)
+                            (parentController.navigationController as? NavigationController)?.pushViewController(controller)
+                        }
+                    )
+                } else {
+                    self.activityButton = nil
                 }
                 
                 // MARK: Swiftgram

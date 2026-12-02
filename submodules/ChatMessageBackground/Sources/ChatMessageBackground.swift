@@ -76,6 +76,28 @@ public class ChatMessageBackground: ASDisplayNode {
     private var tearBands: [BubbleTearBand] = []
     private var tearMaskView: BubbleTearMaskView?
     
+    // Liquid Glass bubble (Glassgram port, iOS 26+): a clear glass view cut to the bubble shape
+    // and a gradient rim. Nothing below is created, computed or laid out while `glassStyle` is nil.
+    private var glassStyle: ChatMessageGlassBubbleStyle?
+    private var glassTint: UIColor?
+    private var glassIsDark: Bool = false
+    private var glassView: UIVisualEffectView?
+    private var glassMaskView: UIImageView?
+    private var rimView: GlassRimView?
+    private var appliedGlassTint: UIColor?
+    private weak var glassShapeImage: UIImage?
+
+    // MARK: VGram — bubble gradient and glow, in a colour picked in Appearance. Nothing exists while both are off.
+    private var vgAccentColor: UIColor?
+    private var vgAccentGradient: Bool = false
+    private var vgAccentGlow: Bool = false
+    private var vgAccentOutlineOnly: Bool = false
+    private var vgGradientView: UIView?
+    private var vgGradientLayer: CAGradientLayer?
+    private var vgGradientMaskView: UIImageView?
+    private var vgGlowView: UIImageView?
+    private weak var vgAccentShapeImage: UIImage?
+    
     public var customHighlightColor: UIColor? {
         didSet {
             self.imageView?.tintColor = self.customHighlightColor
@@ -112,6 +134,13 @@ public class ChatMessageBackground: ASDisplayNode {
         if let imageFrame = self.imageFrame {
             imageView.frame = imageFrame
         }
+
+        if self.glassStyle != nil {
+            self.updateGlass()
+        }
+        if self.vgAccentColor != nil {
+            self.vgUpdateAccent()
+        }
     }
     
     public func updateLayout(size: CGSize, transition: ContainedViewLayoutTransition) {
@@ -122,6 +151,12 @@ public class ChatMessageBackground: ASDisplayNode {
         }
         transition.updateFrame(node: self.outlineImageNode, frame: CGRect(origin: CGPoint(), size: size).insetBy(dx: -1.0, dy: -1.0))
         self.updateTearMask(size: size, animation: .None)
+        if self.glassView != nil {
+            self.layoutGlass()
+        }
+        if self.vgGradientView != nil || self.vgGlowView != nil {
+            self.vgLayoutAccent()
+        }
     }
 
     public func updateLayout(size: CGSize, transition: ListViewItemUpdateAnimation) {
@@ -133,6 +168,246 @@ public class ChatMessageBackground: ASDisplayNode {
 
         transition.animator.updateFrame(layer: self.outlineImageNode.layer, frame: CGRect(origin: CGPoint(), size: size).insetBy(dx: -1.0, dy: -1.0), completion: nil)
         self.updateTearMask(size: size, animation: transition)
+        if self.glassView != nil {
+            self.layoutGlass()
+        }
+        if self.vgGradientView != nil || self.vgGlowView != nil {
+            self.vgLayoutAccent()
+        }
+    }
+
+    /// Draws the bubble as Liquid Glass tinted with `tint` (the theme's bubble colour). `isDark` must
+    /// follow the chat theme: themes do not use the system appearance, so without it the glass renders
+    /// light (milky) over a dark wallpaper. A nil `style` or `tint`, or a system below iOS 26, shows the
+    /// stock bubble. Returns whether the glass is active.
+    @discardableResult
+    public func setGlass(tint: UIColor?, isDark: Bool, style: ChatMessageGlassBubbleStyle?) -> Bool {
+        let effectiveStyle: ChatMessageGlassBubbleStyle? = (ChatMessageGlassBubbleStyle.isAvailable && tint != nil) ? style : nil
+        if effectiveStyle == nil && self.glassStyle == nil {
+            // The switch is off: nothing to tear down and nothing to compute.
+            return false
+        }
+        self.glassStyle = effectiveStyle
+        self.glassTint = effectiveStyle == nil ? nil : tint
+        self.glassIsDark = isDark
+        self.updateGlass()
+        return self.glassView != nil
+    }
+
+    private func updateGlass() {
+        guard self.isNodeLoaded else {
+            return
+        }
+        var shapeImage: UIImage?
+        if let type = self.type, let graphics = self.graphics {
+            shapeImage = bubbleMaskForType(type, graphics: graphics)
+        }
+        if #available(iOS 26.0, *), let style = self.glassStyle, let tint = self.glassTint, let shapeImage {
+            let glassMaskView: UIImageView
+            if let current = self.glassMaskView {
+                glassMaskView = current
+            } else {
+                glassMaskView = UIImageView()
+                self.glassMaskView = glassMaskView
+            }
+            let glassView: UIVisualEffectView
+            if let current = self.glassView {
+                glassView = current
+            } else {
+                glassView = UIVisualEffectView(effect: nil)
+                glassView.isUserInteractionEnabled = false
+                glassView.mask = glassMaskView
+                self.view.insertSubview(glassView, at: 0)
+                self.glassView = glassView
+                self.appliedGlassTint = nil
+            }
+            let interfaceStyle: UIUserInterfaceStyle = self.glassIsDark ? .dark : .light
+            if glassView.overrideUserInterfaceStyle != interfaceStyle {
+                glassView.overrideUserInterfaceStyle = interfaceStyle
+                self.appliedGlassTint = nil
+            }
+            let tintColor = tint.withAlphaComponent(style.tintAlpha)
+            if self.appliedGlassTint != tintColor {
+                let effect = UIBlurEffect(style: .systemMaterial)
+                glassView.effect = effect
+                glassView.backgroundColor = tintColor
+                self.appliedGlassTint = tintColor
+            }
+            if self.glassShapeImage !== shapeImage {
+                self.glassShapeImage = shapeImage
+                glassMaskView.image = shapeImage
+                self.rimView?.outlineView.image = style.hasRim ? makeGlassRimImage(fromShape: shapeImage) : nil
+            }
+
+            if style.hasRim {
+                let rimView: GlassRimView
+                if let current = self.rimView {
+                    rimView = current
+                } else {
+                    rimView = GlassRimView(frame: CGRect())
+                    rimView.outlineView.image = makeGlassRimImage(fromShape: shapeImage)
+                    self.view.insertSubview(rimView, aboveSubview: glassView)
+                    self.rimView = rimView
+                }
+                rimView.apply(style)
+            } else if let rimView = self.rimView {
+                rimView.removeFromSuperview()
+                self.rimView = nil
+            }
+        } else {
+            self.removeGlass()
+        }
+
+        let isGlass = self.glassView != nil
+        // The solid image stays for the highlighted state so a selected or tapped bubble still reads.
+        self.imageView?.isHidden = isGlass && self.currentHighlighted != true
+        self.outlineImageNode.isHidden = isGlass
+        if isGlass {
+            self.layoutGlass()
+        }
+    }
+
+    /// MARK: VGram — a soft gradient over the bubble and/or a glow around its edge in `color`. Pass nil to remove.
+    public func vgSetAccent(color: UIColor?, gradient: Bool, glow: Bool, outline: Bool = false) {
+        let color = (gradient || glow || outline) ? color : nil
+        if color == nil && self.vgAccentColor == nil {
+            return
+        }
+        self.vgAccentColor = color
+        self.vgAccentGradient = color != nil && gradient
+        self.vgAccentGlow = color != nil && (glow || outline)
+        self.vgAccentOutlineOnly = outline && !glow
+        self.vgUpdateAccent()
+    }
+
+    private func vgUpdateAccent() {
+        guard self.isNodeLoaded else {
+            return
+        }
+        var shapeImage: UIImage?
+        if let type = self.type, let graphics = self.graphics {
+            shapeImage = bubbleMaskForType(type, graphics: graphics)
+        }
+        guard let color = self.vgAccentColor, let shapeImage else {
+            self.vgGradientView?.removeFromSuperview()
+            self.vgGradientView = nil
+            self.vgGradientLayer = nil
+            self.vgGradientMaskView = nil
+            self.vgGlowView?.removeFromSuperview()
+            self.vgGlowView = nil
+            self.vgAccentShapeImage = nil
+            return
+        }
+        let shapeChanged = self.vgAccentShapeImage !== shapeImage
+        self.vgAccentShapeImage = shapeImage
+
+        if self.vgAccentGradient {
+            let gradientView: UIView
+            let gradientLayer: CAGradientLayer
+            let maskView: UIImageView
+            if let current = self.vgGradientView, let currentLayer = self.vgGradientLayer, let currentMask = self.vgGradientMaskView {
+                gradientView = current
+                gradientLayer = currentLayer
+                maskView = currentMask
+            } else {
+                gradientView = UIView()
+                gradientView.isUserInteractionEnabled = false
+                gradientLayer = CAGradientLayer()
+                gradientLayer.startPoint = CGPoint(x: 0.0, y: 0.0)
+                gradientLayer.endPoint = CGPoint(x: 1.0, y: 1.0)
+                gradientView.layer.addSublayer(gradientLayer)
+                maskView = UIImageView()
+                gradientView.mask = maskView
+                if let imageView = self.imageView {
+                    self.view.insertSubview(gradientView, aboveSubview: imageView)
+                } else {
+                    self.view.addSubview(gradientView)
+                }
+                self.vgGradientView = gradientView
+                self.vgGradientLayer = gradientLayer
+                self.vgGradientMaskView = maskView
+            }
+            gradientLayer.colors = [color.withAlphaComponent(0.45).cgColor, color.withAlphaComponent(0.12).cgColor, UIColor.clear.cgColor]
+            gradientLayer.locations = [0.0, 0.55, 1.0]
+            if shapeChanged || maskView.image == nil {
+                maskView.image = shapeImage
+            }
+        } else if let gradientView = self.vgGradientView {
+            gradientView.removeFromSuperview()
+            self.vgGradientView = nil
+            self.vgGradientLayer = nil
+            self.vgGradientMaskView = nil
+        }
+
+        if self.vgAccentGlow {
+            let glowView: UIImageView
+            if let current = self.vgGlowView {
+                glowView = current
+            } else {
+                glowView = UIImageView()
+                glowView.isUserInteractionEnabled = false
+                glowView.layer.shadowOffset = CGSize()
+                glowView.layer.shadowRadius = 7.0
+                glowView.layer.shadowOpacity = 0.85
+                self.view.insertSubview(glowView, at: 0)
+                self.vgGlowView = glowView
+            }
+            if shapeChanged || glowView.image == nil {
+                glowView.image = makeGlassRimImage(fromShape: shapeImage)
+            }
+            glowView.tintColor = color
+            glowView.layer.shadowColor = color.cgColor
+            glowView.layer.shadowOpacity = self.vgAccentOutlineOnly ? 0.0 : 0.85
+        } else if let glowView = self.vgGlowView {
+            glowView.removeFromSuperview()
+            self.vgGlowView = nil
+        }
+        self.vgLayoutAccent()
+    }
+
+    private func vgLayoutAccent() {
+        guard let imageFrame = self.imageFrame else {
+            return
+        }
+        if let gradientView = self.vgGradientView {
+            gradientView.frame = imageFrame
+            self.vgGradientLayer?.frame = gradientView.bounds
+            self.vgGradientMaskView?.frame = gradientView.bounds
+        }
+        if let glowView = self.vgGlowView {
+            glowView.frame = imageFrame
+        }
+    }
+
+    private func removeGlass() {
+        if let glassView = self.glassView {
+            glassView.removeFromSuperview()
+            self.glassView = nil
+        }
+        if let rimView = self.rimView {
+            rimView.removeFromSuperview()
+            self.rimView = nil
+        }
+        self.glassMaskView = nil
+        self.glassShapeImage = nil
+        self.appliedGlassTint = nil
+    }
+
+    private func layoutGlass() {
+        guard let imageFrame = self.imageFrame else {
+            return
+        }
+        if let glassView = self.glassView, let glassMaskView = self.glassMaskView {
+            // Keep the glass view tall enough to render as clear glass; the shape mask cuts it back.
+            let glassHeight = max(imageFrame.height, ChatMessageGlassBubbleStyle.minGlassHeight)
+            let glassFrame = CGRect(x: imageFrame.minX, y: floor(imageFrame.midY - glassHeight / 2.0), width: imageFrame.width, height: glassHeight)
+            glassView.frame = glassFrame
+            glassMaskView.frame = CGRect(x: 0.0, y: imageFrame.minY - glassFrame.minY, width: imageFrame.width, height: imageFrame.height)
+        }
+        if let rimView = self.rimView {
+            rimView.frame = imageFrame
+            rimView.outlineView.frame = rimView.bounds
+        }
     }
 
     public func setMaskMode(_ maskMode: Bool) {
@@ -402,6 +677,12 @@ public class ChatMessageBackground: ASDisplayNode {
         }
         
         self.outlineImageNode.image = outlineImage
+        if self.glassStyle != nil || self.glassView != nil {
+            self.updateGlass()
+        }
+        if self.vgAccentColor != nil {
+            self.vgUpdateAccent()
+        }
     }
 
     public func animateFrom(sourceView: UIView, transition: CombinedTransition) {
@@ -564,6 +845,15 @@ public final class ChatMessageBubbleBackdrop: ASDisplayNode {
     private var currentMaskMode: Bool?
     /// The wallpaper's `hasBubbleBackground` answer `backgroundContent` was built for.
     private var contentDrawsBubble: Bool?
+
+    /// Hides the gradient / wallpaper bubble fill while the bubble above it is drawn as Liquid Glass.
+    public var hidesContentForGlass: Bool = false {
+        didSet {
+            if self.hidesContentForGlass != oldValue {
+                self.backgroundContent?.isHidden = self.hidesContentForGlass
+            }
+        }
+    }
     private var theme: ChatPresentationThemeData?
     private var essentialGraphics: PrincipalThemeEssentialGraphics?
     private weak var backgroundNode: WallpaperBackgroundNode?
@@ -718,12 +1008,14 @@ public final class ChatMessageBubbleBackdrop: ASDisplayNode {
         case .incoming:
             if let backgroundContent = backgroundNode?.makeBubbleBackground(for: .incoming) {
                 backgroundContent.frame = self.bounds
+                backgroundContent.isHidden = self.hidesContentForGlass
                 self.backgroundContent = backgroundContent
                 self.insertSubnode(backgroundContent, at: 0)
             }
         case .outgoing:
             if let backgroundContent = backgroundNode?.makeBubbleBackground(for: .outgoing) {
                 backgroundContent.frame = self.bounds
+                backgroundContent.isHidden = self.hidesContentForGlass
                 self.backgroundContent = backgroundContent
                 self.insertSubnode(backgroundContent, at: 0)
             }

@@ -11,6 +11,90 @@ import ComponentFlow
 public enum ItemListSwitchItemNodeType {
     case regular
     case icon
+    /// MARK: VGRAM — a pill with ON/OFF text instead of a switch: filled with the theme's accent when on, the row's own
+    /// colour when off. The whole row toggles it (give the item an `action`).
+    case vgPill
+}
+
+/// MARK: VGRAM — the ON/OFF pill (see `ItemListSwitchItemNodeType.vgPill`).
+final class VGPillSwitchNode: ASDisplayNode, ItemListSwitchNodeImpl {
+    static let size = CGSize(width: 68.0, height: 34.0)
+
+    var frameColor: UIColor = .clear
+    var contentColor: UIColor = .clear
+    var handleColor: UIColor = .white {
+        didSet {
+            self.updateAppearance()
+        }
+    }
+    var positiveContentColor: UIColor = .systemBlue {
+        didSet {
+            self.updateAppearance()
+        }
+    }
+    var negativeContentColor: UIColor = .clear
+    var offTextColor: UIColor = .label {
+        didSet {
+            self.updateAppearance()
+        }
+    }
+    var offFillColor: UIColor = .clear {
+        didSet {
+            self.updateAppearance()
+        }
+    }
+    var onText: String = "ВКЛ"
+    var offText: String = "ВЫКЛ"
+
+    private(set) var isOn: Bool = false
+    private let pillLayer = CALayer()
+    private let textLayer = CATextLayer()
+
+    override init() {
+        super.init()
+        self.isUserInteractionEnabled = false
+        self.pillLayer.cornerRadius = VGPillSwitchNode.size.height / 2.0
+        self.layer.addSublayer(self.pillLayer)
+        self.textLayer.contentsScale = UIScreen.main.scale
+        self.textLayer.alignmentMode = .center
+        self.layer.addSublayer(self.textLayer)
+        self.updateAppearance()
+    }
+
+    override func layout() {
+        super.layout()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        self.pillLayer.frame = self.bounds
+        let font = UIFont.systemFont(ofSize: 14.0, weight: .semibold)
+        let lineHeight = ceil(font.lineHeight)
+        self.textLayer.frame = CGRect(x: 0.0, y: floor((self.bounds.height - lineHeight) / 2.0), width: self.bounds.width, height: lineHeight)
+        CATransaction.commit()
+    }
+
+    func setOn(_ value: Bool, animated: Bool) {
+        if self.isOn == value {
+            return
+        }
+        self.isOn = value
+        if animated {
+            CATransaction.begin()
+            CATransaction.setAnimationDuration(0.2)
+            self.updateAppearance()
+            CATransaction.commit()
+        } else {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            self.updateAppearance()
+            CATransaction.commit()
+        }
+    }
+
+    private func updateAppearance() {
+        let font = UIFont.systemFont(ofSize: 14.0, weight: .semibold)
+        self.pillLayer.backgroundColor = (self.isOn ? self.positiveContentColor : self.offFillColor).cgColor
+        self.textLayer.string = NSAttributedString(string: self.isOn ? self.onText : self.offText, attributes: [.font: font, .foregroundColor: self.isOn ? self.handleColor : self.offTextColor, .kern: 0.3])
+    }
 }
 
 public class ItemListSwitchItem: ListViewItem, ItemListItem {
@@ -206,6 +290,8 @@ public class ItemListSwitchItemNode: ListViewItemNode, ItemListItemNode {
                 self.switchNode = SwitchNode()
             case .icon:
                 self.switchNode = IconSwitchNode()
+            case .vgPill:
+                self.switchNode = VGPillSwitchNode()
         }
         
         self.highlightedBackgroundNode = ASDisplayNode()
@@ -294,7 +380,8 @@ public class ItemListSwitchItemNode: ListViewItemNode, ItemListItemNode {
             let itemBackgroundColor: UIColor
             let itemSeparatorColor: UIColor
             
-            let titleFont = Font.regular(item.presentationData.fontSize.itemListBaseFontSize)
+            // MARK: VGRAM — a pill row is a card: bold title, its description under it
+            let titleFont = item.type == .vgPill ? Font.semibold(item.presentationData.fontSize.itemListBaseFontSize) : Font.regular(item.presentationData.fontSize.itemListBaseFontSize)
             let textFont = Font.regular(item.presentationData.fontSize.itemListBaseFontSize * 14.0 / 17.0)
             
             var updatedTheme: PresentationTheme?
@@ -456,6 +543,16 @@ public class ItemListSwitchItemNode: ListViewItemNode, ItemListItemNode {
                         strongSelf.switchNode.handleColor = item.presentationData.theme.list.itemSwitchColors.handleColor
                         strongSelf.switchNode.positiveContentColor = item.presentationData.theme.list.itemSwitchColors.positiveColor
                         strongSelf.switchNode.negativeContentColor = item.presentationData.theme.list.itemSwitchColors.negativeColor
+                        if let pillNode = strongSelf.switchNode as? VGPillSwitchNode {
+                            // MARK: VGRAM — on: the theme's accent with the switch handle's colour for the text; off: the row's colour
+                            pillNode.offTextColor = item.presentationData.theme.list.itemPrimaryTextColor
+                            pillNode.offFillColor = item.presentationData.theme.list.itemPrimaryTextColor.withAlphaComponent(0.06)
+                            let ru = item.presentationData.strings.baseLanguageCode.hasPrefix("ru")
+                            pillNode.onText = ru ? "ВКЛ" : "ON"
+                            pillNode.offText = ru ? "ВЫКЛ" : "OFF"
+                            pillNode.handleColor = item.presentationData.theme.list.itemSwitchColors.handleColor
+                            pillNode.positiveContentColor = item.presentationData.theme.list.itemSwitchColors.positiveColor
+                        }
                         strongSelf.highlightedBackgroundNode.backgroundColor = item.presentationData.theme.list.itemHighlightedBackgroundColor
                         strongSelf.highlightNode.backgroundColor = item.presentationData.theme.list.itemSearchHighlightColor
                     }
@@ -568,7 +665,15 @@ public class ItemListSwitchItemNode: ListViewItemNode, ItemListItemNode {
                         }
                         switchView.isUserInteractionEnabled = item.enableInteractiveChanges
                     }
-                    strongSelf.switchGestureNode.isHidden = item.enableInteractiveChanges && item.enabled
+                    if let pillNode = strongSelf.switchNode as? VGPillSwitchNode {
+                        let pillSize = VGPillSwitchNode.size
+                        transition.updateFrame(node: pillNode, frame: CGRect(origin: CGPoint(x: params.width - params.rightInset - pillSize.width - 15.0, y: floor((contentSize.height - pillSize.height) / 2.0)), size: pillSize))
+                        if pillNode.isOn != item.value {
+                            pillNode.setOn(item.value, animated: animated)
+                        }
+                    }
+                    // MARK: VGRAM — the pill is toggled by a tap anywhere on the row (the item's action)
+                    strongSelf.switchGestureNode.isHidden = (item.enableInteractiveChanges && item.enabled) || strongSelf.switchNode is VGPillSwitchNode
                     
                     if item.displayLocked {
                         var lockedIconTransition = transition

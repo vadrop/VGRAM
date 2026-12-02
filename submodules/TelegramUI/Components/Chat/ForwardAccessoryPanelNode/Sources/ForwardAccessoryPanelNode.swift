@@ -228,6 +228,9 @@ public final class ForwardAccessoryPanelNode: AccessoryPanelNode {
     
     override public func didLoad() {
         super.didLoad()
+        // MARK: VGRAM — hide by flipping
+        VGFlipToHide.track(self.titleNode.layer, radius: 6.0)
+        VGFlipToHide.track(self.textNode.layer, radius: 5.0)
         
         self.view.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(self.tapGesture(_:))))
     }

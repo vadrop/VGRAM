@@ -263,7 +263,47 @@ public func calculateAvatarColors(context: AccountContext?, explicitColorIndex: 
         }
     }
     
+    if let theme {
+        vgNoteAccentColor(theme.list.itemAccentColor)
+    }
+    if icon == .none, colorIndex != -1, let accentColors = vgAccentPlaceholderColors() {
+        return accentColors
+    }
     return colors
+}
+
+// MARK: VGram — avatars without a photo use the theme's accent colour for everyone (Appearance switch)
+private var vgLastAccentColor: UIColor?
+
+func vgNoteAccentColor(_ color: UIColor) {
+    vgLastAccentColor = color
+}
+
+public func vgAccentPlaceholderColors() -> [UIColor]? {
+    guard (UserDefaults.standard.object(forKey: "vadogram.avatarAccentPlaceholder") as? Bool) ?? true, let accent = vgLastAccentColor else {
+        return nil
+    }
+    return [accent.mixedWith(.white, alpha: 0.28), accent]
+}
+
+/// MARK: VGram — the letter on a photo-less avatar: white on a dark background, near-black on a light one
+/// (a white or pale accent would otherwise hide it).
+public func vgPlaceholderLetterColor(_ colors: [UIColor]) -> UIColor {
+    guard !colors.isEmpty else {
+        return .white
+    }
+    var total: CGFloat = 0.0
+    for color in colors {
+        var r: CGFloat = 0.0, g: CGFloat = 0.0, b: CGFloat = 0.0, a: CGFloat = 0.0
+        if !color.getRed(&r, green: &g, blue: &b, alpha: &a) {
+            var w: CGFloat = 0.0
+            _ = color.getWhite(&w, alpha: &a)
+            r = w; g = w; b = w
+        }
+        total += 0.2126 * r + 0.7152 * g + 0.0722 * b
+    }
+    let luminance = total / CGFloat(colors.count)
+    return luminance > 0.62 ? UIColor(white: 0.08, alpha: 1.0) : .white
 }
 
 public enum AvatarNodeExplicitIcon {
@@ -538,7 +578,7 @@ public func drawAvatarNodeContent(bounds: CGRect, parameters: Any?, isRasterizin
             }
             
             let string = letters.count == 0 ? "" : (letters[0] + (letters.count == 1 ? "" : letters[1]))
-            let attributedString = NSAttributedString(string: string, attributes: [NSAttributedString.Key.font: parameters.font, NSAttributedString.Key.foregroundColor: UIColor.white])
+            let attributedString = NSAttributedString(string: string, attributes: [NSAttributedString.Key.font: parameters.font, NSAttributedString.Key.foregroundColor: vgPlaceholderLetterColor(parameters.colors)]) // MARK: VGram
             
             let line = CTLineCreateWithAttributedString(attributedString)
             let lineBounds = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
@@ -756,12 +796,34 @@ public final class AvatarNode: ASDisplayNode {
             }
         }
         private var vgCachedGlowColor: UIColor?
+        fileprivate func vgResetGlowCache() {
+            self.vgCachedGlowColor = nil
+        }
+        fileprivate var vgGlowThemeAccent: UIColor?
+        /// The avatar picture when it is loaded straight into the image node (the chat list's path).
+        private var vgGlowImage: UIImage? {
+            didSet {
+                self.vgCachedGlowColor = nil
+                self.vgGlowContentUpdated?()
+            }
+        }
         private var vgGlowHasImage = false
         private var vgGlowPlaceholderColors: [UIColor] = []
         fileprivate var vgGlowContentUpdated: (() -> Void)?
 
         fileprivate var vgGlowColor: UIColor {
-            if self.vgGlowHasImage, let image = self.currentImage {
+            // The photo's own colour (default), the profile colour, or a colour the user picked.
+            let mode = UserDefaults.standard.string(forKey: "vadogram.avatarGlowColor") ?? ""
+            if mode.count == 6, let value = UInt32(mode, radix: 16) {
+                return UIColor(red: CGFloat((value >> 16) & 0xff) / 255.0, green: CGFloat((value >> 8) & 0xff) / 255.0, blue: CGFloat(value & 0xff) / 255.0, alpha: 1.0)
+            }
+            if mode == "theme" {
+                // The accent colour of the theme in use.
+                return self.vgGlowThemeAccent ?? self.theme?.list.itemAccentColor ?? .gray
+            }
+            let legacyFromPhoto = (UserDefaults.standard.object(forKey: "vadogram.avatarGlowFromPhoto") as? Bool) ?? true
+            let fromPhoto = mode == "photo" || (mode.isEmpty && legacyFromPhoto)
+            if fromPhoto, self.vgGlowHasImage, let image = self.currentImage ?? self.vgGlowImage {
                 if let cached = self.vgCachedGlowColor {
                     return cached
                 }
@@ -1117,6 +1179,7 @@ public final class AvatarNode: ASDisplayNode {
                 clipStyle: clipStyle
             )
             self.vgGlowHasImage = smallProfileImage != nil
+            self.vgGlowThemeAccent = theme.list.itemAccentColor
             if UserDefaults.standard.bool(forKey: "vadogram.avatarGlow") {
                 self.vgGlowPlaceholderColors = calculateAvatarColors(context: genericContext, explicitColorIndex: nil, peerId: peer?.id, nameColor: peer?.nameColor, icon: .none, theme: theme)
             }
@@ -1166,6 +1229,7 @@ public final class AvatarNode: ASDisplayNode {
                 if let result = imageCache.getAvatarImage(peer: peerReference, resource: MediaResourceReference.avatar(peer: peerReference, resource: smallProfileImage.resource), immediateThumbnail: peer.profileImageRepresentations.first?.immediateThumbnailData, size: Int(displayDimensions.width * UIScreenScale), synchronous: synchronousLoad) {
                     if let image = result.image {
                         self.imageNode.contents = image.cgImage
+                        self.vgGlowImage = image
                     }
                     if let loadSignal = result.loadSignal {
                         self.loadDisposable.set((loadSignal |> deliverOnMainQueue).start(next: { [weak self] image in
@@ -1173,6 +1237,7 @@ public final class AvatarNode: ASDisplayNode {
                                 return
                             }
                             self.imageNode.contents = image?.cgImage
+                            self.vgGlowImage = image
                         }).strict())
                     }
                 }
@@ -1312,6 +1377,26 @@ public final class AvatarNode: ASDisplayNode {
     public let contentNode: ContentNode
     private var vgGlowObserver: NSObjectProtocol?
     private var vgGlowLayer: CAShapeLayer?
+    private var vgGlowMask: CAGradientLayer?
+    private var vgRoundGlowLayer: CAGradientLayer?
+    /// The free space around the avatar inside its row (in the avatar's own points). When set, the glow is a soft
+    /// round halo that fades out within that space, so a row never cuts it (no square look, no seam at pinned chats).
+    public var glowRowMargin: CGFloat? {
+        didSet {
+            if self.glowRowMargin != oldValue {
+                self.vgUpdateGlow()
+            }
+        }
+    }
+    /// The row's edges in the avatar's coordinates. The glow fades out before them, so a row with another
+    /// background (a pinned chat) shows no hard cut through the glow.
+    public var glowVerticalBounds: ClosedRange<CGFloat>? {
+        didSet {
+            if self.glowVerticalBounds != oldValue {
+                self.vgUpdateGlow()
+            }
+        }
+    }
 
     private func vgUpdateGlow() {
         if !Thread.isMainThread {
@@ -1326,8 +1411,37 @@ public final class AvatarNode: ASDisplayNode {
         let enabled = UserDefaults.standard.bool(forKey: "vadogram.avatarGlow") && !self.bounds.isEmpty
         guard enabled else {
             self.vgGlowLayer?.isHidden = true
+            self.vgRoundGlowLayer?.isHidden = true
             return
         }
+        // MARK: VGram — round halo kept inside the row
+        if let margin = self.glowRowMargin, margin >= 2.0 {
+            self.vgGlowLayer?.isHidden = true
+            let halo: CAGradientLayer
+            if let current = self.vgRoundGlowLayer {
+                halo = current
+            } else {
+                halo = CAGradientLayer()
+                halo.type = .radial
+                halo.startPoint = CGPoint(x: 0.5, y: 0.5)
+                halo.endPoint = CGPoint(x: 1.0, y: 1.0)
+                self.vgRoundGlowLayer = halo
+                self.layer.insertSublayer(halo, at: 0)
+            }
+            let spread = min(margin, 16.0)
+            let radius = self.bounds.width * 0.5
+            let inner = radius / (radius + spread)
+            let color = self.contentNode.vgGlowColor
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            halo.isHidden = false
+            halo.frame = self.bounds.insetBy(dx: -spread, dy: -spread)
+            halo.colors = [color.withAlphaComponent(0.9).cgColor, color.withAlphaComponent(0.9).cgColor, color.withAlphaComponent(0.4).cgColor, color.withAlphaComponent(0.12).cgColor, color.withAlphaComponent(0.0).cgColor]
+            halo.locations = [0.0, NSNumber(value: Double(inner * 0.98)), NSNumber(value: Double(inner + (1.0 - inner) * 0.35)), NSNumber(value: Double(inner + (1.0 - inner) * 0.7)), 1.0]
+            CATransaction.commit()
+            return
+        }
+        self.vgRoundGlowLayer?.isHidden = true
         let glow: CAShapeLayer
         if let current = self.vgGlowLayer {
             glow = current
@@ -1350,6 +1464,27 @@ public final class AvatarNode: ASDisplayNode {
         glow.shadowRadius = radius
         glow.shadowOpacity = 0.8
         glow.shadowPath = path
+        if let row = self.glowVerticalBounds {
+            let mask: CAGradientLayer
+            if let current = self.vgGlowMask {
+                mask = current
+            } else {
+                mask = CAGradientLayer()
+                self.vgGlowMask = mask
+            }
+            mask.frame = glow.bounds
+            mask.colors = [UIColor.clear.cgColor, UIColor.black.cgColor, UIColor.black.cgColor, UIColor.clear.cgColor]
+            let height = glow.bounds.height
+            let lower = max(0.0, min(height, row.lowerBound + spread))
+            let upper = max(lower, min(height, row.upperBound + spread))
+            let fade = min(6.0, (upper - lower) * 0.5)
+            if height > 0.0 {
+                mask.locations = [NSNumber(value: Double(lower / height)), NSNumber(value: Double((lower + fade) / height)), NSNumber(value: Double((upper - fade) / height)), NSNumber(value: Double(upper / height))]
+            }
+            glow.mask = mask
+        } else {
+            glow.mask = nil
+        }
         CATransaction.commit()
     }
     private var storyIndicator: ComponentView<Empty>?
@@ -1437,6 +1572,8 @@ public final class AvatarNode: ASDisplayNode {
             self.updateStoryIndicator(transition: .immediate)
             self.vgUpdateGlow()
             self.vgGlowObserver = NotificationCenter.default.addObserver(forName: vgAvatarGlowChangedNotification, object: nil, queue: .main) { [weak self] _ in
+                // MARK: VGRAM — a new colour choice applies at once, also to avatars whose photo colour was cached
+                self?.contentNode.vgResetGlowCache()
                 self?.vgUpdateGlow()
             }
         }

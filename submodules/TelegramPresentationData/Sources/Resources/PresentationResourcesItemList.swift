@@ -359,7 +359,16 @@ public struct PresentationResourcesItemList {
         })
     }
     
+    // MARK: VGRAM — Interface glow on: the rows between a block's first and last get the glowing sides too
+    public static var vgItemGlowEnabled: Bool {
+        return UserDefaults.standard.bool(forKey: "vadogram.itemGlow")
+    }
+
     public static func cornersImage(_ theme: PresentationTheme, top: Bool, bottom: Bool, glass: Bool = false) -> UIImage? {
+        // MARK: VGram — glow along the edges of every settings block (Appearance → Interface glow)
+        if UserDefaults.standard.bool(forKey: "vadogram.itemGlow") {
+            return vgGlowCornersImage(theme, top: top, bottom: bottom, glass: glass)
+        }
         if !top && !bottom {
             return nil
         }
@@ -501,4 +510,87 @@ public struct PresentationResourcesItemList {
             return generateTintedImage(image: UIImage(bundleImageName: "Premium/Stars/Stats"), color: .white)?.withRenderingMode(.alwaysTemplate)
         })
     }
+}
+
+// MARK: VGram — the block corner mask with a soft glowing edge drawn inside it. The mask image already sits over
+// every grouped list item (settings, profiles, menus), so the glow follows each block's shape: corners on the first
+// and last rows, the sides on the rows between. Cached per look; switching it on applies as screens are redrawn.
+private var vgGlowCornersCache: [String: UIImage] = [:]
+
+private func vgItemGlowColor(_ theme: PresentationTheme) -> UIColor {
+    let value = UserDefaults.standard.string(forKey: "vadogram.itemGlowColor") ?? "theme"
+    if value.count == 6, let rgb = UInt32(value, radix: 16) {
+        return UIColor(rgb: rgb)
+    }
+    if value == "white" {
+        return theme.overallDarkAppearance ? .white : UIColor(white: 0.2, alpha: 1.0)
+    }
+    return theme.list.itemAccentColor
+}
+
+private func vgGlowCornersImage(_ theme: PresentationTheme, top: Bool, bottom: Bool, glass: Bool) -> UIImage? {
+    let color = vgItemGlowColor(theme)
+    let background = theme.list.blocksBackgroundColor
+    let key = "\(top)|\(bottom)|\(glass)|\(color.argb)|\(background.argb)"
+    if let image = vgGlowCornersCache[key] {
+        return image
+    }
+    let image = generateImage(CGSize(width: 56.0, height: 56.0), rotatedContext: { size, context in
+        let bounds = CGRect(origin: CGPoint(), size: size)
+        context.clear(bounds)
+        var corners: UIRectCorner = []
+        if top {
+            corners.insert(.topLeft)
+            corners.insert(.topRight)
+        }
+        if bottom {
+            corners.insert(.bottomLeft)
+            corners.insert(.bottomRight)
+        }
+        let cornerRadius: CGFloat = glass ? 26.0 : 11.0
+        let path = UIBezierPath(roundedRect: bounds, byRoundingCorners: corners, cornerRadii: CGSize(width: cornerRadius, height: cornerRadius))
+
+        // Outside the rounded shape: the list background, as in the stock mask.
+        if !corners.isEmpty {
+            context.setFillColor(background.cgColor)
+            context.fill(bounds)
+            context.setBlendMode(.clear)
+            context.addPath(path.cgPath)
+            context.fillPath()
+            context.setBlendMode(.normal)
+        }
+
+        // Inside: a thin bright edge with a soft glow falling inwards.
+        context.saveGState()
+        context.addPath(path.cgPath)
+        context.clip()
+        let edge = UIBezierPath()
+        if corners.isEmpty {
+            edge.move(to: CGPoint(x: 0.0, y: -10.0))
+            edge.addLine(to: CGPoint(x: 0.0, y: size.height + 10.0))
+            edge.move(to: CGPoint(x: size.width, y: -10.0))
+            edge.addLine(to: CGPoint(x: size.width, y: size.height + 10.0))
+        } else {
+            // The outline of the block, open at the edges that continue into the next row.
+            if !bottom {
+                let extended = CGRect(x: 0.0, y: 0.0, width: size.width, height: size.height + 20.0)
+                edge.append(UIBezierPath(roundedRect: extended, byRoundingCorners: corners, cornerRadii: CGSize(width: cornerRadius, height: cornerRadius)))
+            } else if !top {
+                let extended = CGRect(x: 0.0, y: -20.0, width: size.width, height: size.height + 20.0)
+                edge.append(UIBezierPath(roundedRect: extended, byRoundingCorners: corners, cornerRadii: CGSize(width: cornerRadius, height: cornerRadius)))
+            } else {
+                edge.append(path)
+            }
+        }
+        context.setShadow(offset: CGSize(), blur: 9.0, color: color.withAlphaComponent(0.9).cgColor)
+        context.setStrokeColor(color.withAlphaComponent(0.85).cgColor)
+        context.setLineWidth(2.0)
+        context.addPath(edge.cgPath)
+        context.strokePath()
+        context.restoreGState()
+    })?.stretchableImage(withLeftCapWidth: 28, topCapHeight: 28)
+    if let image {
+        vgGlowCornersCache[key] = image
+    }
+    return image
 }

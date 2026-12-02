@@ -328,7 +328,7 @@ private final class VideoMessageCameraScreenComponent: CombinedComponent {
                 return
             }
             let currentTimestamp = CACurrentMediaTime()
-            if let lastFlipTimestamp = self.lastFlipTimestamp, currentTimestamp - lastFlipTimestamp < 1.0 {
+            if let lastFlipTimestamp = self.lastFlipTimestamp, currentTimestamp - lastFlipTimestamp < 0.5 { // MARK: VGram — was 1 s
                 return
             }
             self.lastFlipTimestamp = currentTimestamp
@@ -903,6 +903,9 @@ public class VideoMessageCameraScreen: ViewController {
         private weak var controller: VideoMessageCameraScreen?
         private let context: AccountContext
         private let cameraImpl: CameraImpl
+        // MARK: VGram — 60 FPS for this camera session: with one camera, or with two when the phone runs both at 60
+        fileprivate var vgRecord60FPS: Bool = false
+        private let vgSwitchDisposable = MetaDisposable()
         fileprivate var camera: CameraProtocol?
         private var pinchStartTimestamp: Double?
         private let updateState: ActionSlot<CameraState>
@@ -1015,6 +1018,7 @@ public class VideoMessageCameraScreen: ViewController {
             self.previewContainerView.addSubview(self.previewContainerContentView)
                         
             let isDualCameraEnabled = cameraImpl.isDualCameraSupported(forRoundVideo: true)
+            let vgRecord60FPS = VadoGramSettings.roundVideo60FPS && (!isDualCameraEnabled || cameraImpl.isDualCamera60Supported())
             let isFrontPosition = UserDefaults.standard.bool(forKey: "vadogram.rememberRoundCamera") ? !UserDefaults.standard.bool(forKey: "vadogram.lastRoundRear") : !SGSimpleSettings.shared.startTelescopeWithRearCam // MARK: Swiftgram, VGram remember camera
             
             self.mainPreviewView = cameraImpl.makeCameraSimplePreviewView(frame: .zero, main: true, roundVideo: true)
@@ -1049,6 +1053,7 @@ public class VideoMessageCameraScreen: ViewController {
             self.previewState = nil
             
             super.init()
+            self.vgRecord60FPS = vgRecord60FPS
             
             self.backgroundColor = .clear
             
@@ -1088,6 +1093,7 @@ public class VideoMessageCameraScreen: ViewController {
         
         deinit {
             self.cameraStateDisposable?.dispose()
+            self.vgSwitchDisposable.dispose()
             self.idleTimerExtensionDisposable.dispose()
             self.backgroundView.removeFromSuperview()
         }
@@ -1157,7 +1163,7 @@ public class VideoMessageCameraScreen: ViewController {
                     photo: false,
                     metadata: false,
                     isRoundVideo: true,
-                    roundVideoProfile: RoundVideoRecordingProfile(recordAt60FPS: VadoGramSettings.roundVideo60FPS, maximumQuality: VadoGramSettings.roundVideoHighQuality)
+                    roundVideoProfile: RoundVideoRecordingProfile(recordAt60FPS: self.vgRecord60FPS, maximumQuality: VadoGramSettings.roundVideoHighQuality)
                 ),
                 previewView: self.mainPreviewView,
                 secondaryPreviewView: self.additionalPreviewView
@@ -1257,22 +1263,46 @@ public class VideoMessageCameraScreen: ViewController {
         
         private func animatePositionChange() {
             if let snapshotView = self.mainPreviewView.snapshotView(afterScreenUpdates: false) {
+                self.previewSnapshotView?.removeFromSuperview()
                 self.previewContainerContentView.insertSubview(snapshotView, belowSubview: self.progressView)
                 self.previewSnapshotView = snapshotView
+                // MARK: VGram — blur the last frame (it reads as a switch, not a freeze) and drop it as soon as the
+                // other camera sends its first frame, not after a fixed second
+                let blurView = UIVisualEffectView(effect: nil)
+                blurView.frame = snapshotView.bounds
+                blurView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+                snapshotView.addSubview(blurView)
+                UIView.animate(withDuration: 0.12, animations: {
+                    blurView.effect = UIBlurEffect(style: .dark)
+                })
                 
-                let action = { [weak self] in
-                    guard let self else {
+                var done = false
+                let action = { [weak self, weak snapshotView] in
+                    guard let self, !done else {
                         return
                     }
-                    UIView.animate(withDuration: 0.2, animations: {
-                        self.previewSnapshotView?.alpha = 0.0
-                    }, completion: { [weak self] _ in
-                        self?.previewSnapshotView?.removeFromSuperview()
-                        self?.previewSnapshotView = nil
+                    done = true
+                    self.vgSwitchDisposable.set(nil)
+                    UIView.animate(withDuration: 0.15, animations: {
+                        snapshotView?.alpha = 0.0
+                    }, completion: { [weak self, weak snapshotView] _ in
+                        snapshotView?.removeFromSuperview()
+                        if let self, self.previewSnapshotView === snapshotView {
+                            self.previewSnapshotView = nil
+                        }
                     })
                 }
                 
-                Queue.mainQueue().after(1.0) {
+                if let camera = self.camera {
+                    self.vgSwitchDisposable.set((camera.modeChange
+                    |> filter { $0 == Camera.ModeChange.none }
+                    |> take(1)
+                    |> delay(0.05, queue: Queue.mainQueue())
+                    |> deliverOnMainQueue).startStrict(next: { _ in
+                        action()
+                    }))
+                }
+                Queue.mainQueue().after(1.2) {
                     action()
                 }
                 
@@ -2151,7 +2181,7 @@ public class VideoMessageCameraScreen: ViewController {
                     outputDimensions = video.dimensions
                 } else {
                     resource = LocalFileVideoMediaResource(randomId: Int64.random(in: Int64.min ... Int64.max), paths: videoPaths, adjustments: resourceAdjustments)
-                    let exportConfiguration = recommendedVideoExportConfiguration(values: values, duration: duration, frameRate: VadoGramSettings.roundVideo60FPS ? 60.0 : 30.0)
+                    let exportConfiguration = recommendedVideoExportConfiguration(values: values, duration: duration, frameRate: self.node.vgRecord60FPS ? 60.0 : 30.0)
                     outputDimensions = PixelDimensions(
                         width: Int32(exportConfiguration.videoSettings[AVVideoWidthKey] as? Int ?? Int(video.dimensions.width)),
                         height: Int32(exportConfiguration.videoSettings[AVVideoHeightKey] as? Int ?? Int(video.dimensions.height))

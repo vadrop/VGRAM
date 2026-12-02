@@ -1008,6 +1008,33 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                 let _ = enqueueMessages(account: context.account, peerId: message.id.peerId, messages: [.forward(source: message.id, threadId: chatPresentationInterfaceState.chatLocation.threadId, grouping: .auto, attributes: [ForwardOptionsMessageAttribute(hideNames: true, hideCaptions: false)], correlationId: nil)]).startStandalone()
             })))
         }
+        // MARK: VGram — bookmarks (from AyuGram by mapix)
+        if messages.count == 1, VadoGramSettings.bookmarks, message.id.namespace == Namespaces.Message.Cloud {
+            let lang = chatPresentationInterfaceState.strings.baseLanguageCode
+            let isBookmarked = vgIsBookmarked(message.id)
+            let bookmarkText = message.text
+            actions.append(.action(ContextMenuActionItem(text: i18n(isBookmarked ? "VGram.Bookmark.Remove" : "VGram.Bookmark.Add", lang), icon: { theme in
+                generateTintedImage(image: UIImage(systemName: isBookmarked ? "bookmark.slash" : "bookmark"), color: theme.actionSheet.primaryTextColor)
+            }, action: { _, f in
+                f(.default)
+                vgToggleBookmark(messageId: message.id, text: bookmarkText)
+            })))
+        }
+        // MARK: VGram — message screenshot (from mad): one message, as it looks, to the share sheet
+        if messages.count == 1, VadoGramSettings.messageShot, let messageNode {
+            let lang = chatPresentationInterfaceState.strings.baseLanguageCode
+            let background = chatPresentationInterfaceState.theme.chatList.backgroundColor
+            actions.append(.action(ContextMenuActionItem(text: i18n("VGram.MessageShot", lang), icon: { theme in
+                generateTintedImage(image: UIImage(systemName: "camera.viewfinder"), color: theme.actionSheet.primaryTextColor)
+            }, action: { [weak messageNode] _, f in
+                f(.default)
+                Queue.mainQueue().after(0.45) {
+                    if let messageNode {
+                        vgShareMessageShot(view: messageNode.view, background: background)
+                    }
+                }
+            })))
+        }
         // MARK: VGram — change a message's text on this device only (idea from AorusGram)
         if messages.count == 1, VadoGramSettings.localEditMenu, message.id.namespace == Namespaces.Message.Cloud, !message.media.contains(where: { $0 is TelegramMediaAction }) {
             actions.append(.action(ContextMenuActionItem(text: i18n("VGram.EditLocally", chatPresentationInterfaceState.strings.baseLanguageCode), icon: { theme in
@@ -1021,6 +1048,41 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                     }
                 }), nil)
             })))
+            // MARK: VGram — swap the photo, video or round video on this device only
+            var vgReplaceKind: String?
+            for media in message.media {
+                if media is TelegramMediaImage {
+                    vgReplaceKind = "media"
+                } else if let file = media as? TelegramMediaFile {
+                    if file.isInstantVideo {
+                        vgReplaceKind = "round"
+                    } else if file.isVideo && !file.isAnimated {
+                        vgReplaceKind = "media"
+                    }
+                }
+            }
+            if let vgReplaceKind {
+                let lang = chatPresentationInterfaceState.strings.baseLanguageCode
+                let isRound = vgReplaceKind == "round"
+                actions.append(.action(ContextMenuActionItem(text: i18n(isRound ? "VGram.ReplaceRoundLocally" : "VGram.ReplaceMediaLocally", lang), icon: { theme in
+                    generateTintedImage(image: UIImage(systemName: "photo.on.rectangle.angled"), color: theme.actionSheet.primaryTextColor)
+                }, action: { _, f in
+                    f(.default)
+                    Queue.mainQueue().after(0.3) {
+                        vgPresentLocalMediaReplace(context: context, messageId: message.id, round: isRound, source: .library)
+                    }
+                })))
+                if isRound && vgCanRecordRound() {
+                    actions.append(.action(ContextMenuActionItem(text: i18n("VGram.RecordRoundLocally", lang), icon: { theme in
+                        generateTintedImage(image: UIImage(systemName: "video.circle"), color: theme.actionSheet.primaryTextColor)
+                    }, action: { _, f in
+                        f(.default)
+                        Queue.mainQueue().after(0.3) {
+                            vgPresentLocalMediaReplace(context: context, messageId: message.id, round: true, source: .camera)
+                        }
+                    })))
+                }
+            }
             if vgHasLocalEditOriginal(id: message.id) {
                 actions.append(.action(ContextMenuActionItem(text: i18n("VGram.EditLocally.Restore", chatPresentationInterfaceState.strings.baseLanguageCode), icon: { theme in
                     generateTintedImage(image: UIImage(systemName: "arrow.uturn.backward"), color: theme.actionSheet.primaryTextColor)
@@ -1725,25 +1787,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
         }
         sgActions.append(sgMakeMessageDetailsContextMenuAction(context: context, chatPresentationInterfaceState: chatPresentationInterfaceState, controllerInteraction: controllerInteraction, message: message))
         //
-        // MARK: VadoGram — chat lock: lock or unlock this chat with Face ID or the passcode
-        if messages.count == 1 {
-            let lockPeerId = message.id.peerId
-            let isLocked = VadoGramChatLock.isLocked(context: context, peerId: lockPeerId)
-            sgActions.append(.action(ContextMenuActionItem(text: i18n(isLocked ? "VadoGram.ChatLock.Unlock" : "VadoGram.ChatLock.Lock", chatPresentationInterfaceState.strings.baseLanguageCode), icon: { theme in
-                generateTintedImage(image: UIImage(systemName: isLocked ? "lock.open" : "lock"), color: theme.actionSheet.primaryTextColor)
-            }, action: { _, complete in
-                complete(.default)
-                if isLocked {
-                    VadoGramChatLock.authenticate(reason: i18n("VadoGram.ChatLock.Reason", chatPresentationInterfaceState.strings.baseLanguageCode), completion: { success in
-                        if success {
-                            VadoGramChatLock.setLocked(context: context, peerId: lockPeerId, locked: false)
-                        }
-                    })
-                } else {
-                    VadoGramChatLock.setLocked(context: context, peerId: lockPeerId, locked: true)
-                }
-            })))
-        }
+        // MARK: VGram — chat lock moved to the chat list menu (long press on the chat)
         // MARK: VadoGram — JS plugins (from AyuGram iOS by mapix): install a plugin file, plugin menu items
         if messages.count == 1, let file = message.media.first(where: { $0 is TelegramMediaFile }) as? TelegramMediaFile, ayuGramIsPluginFileName(file.fileName ?? "") {
             actions.append(.action(ContextMenuActionItem(text: i18n("Ayu.Plugins.InstallFromMessage", chatPresentationInterfaceState.strings.baseLanguageCode), icon: { theme in

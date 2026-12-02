@@ -48,3 +48,27 @@ public func vadoGramIcon(_ symbol: String, dark: Bool) -> UIImage? {
     vadoGramIconCache[key] = image
     return image
 }
+
+// MARK: VGram — a plain line icon in the text colour, no plate behind it (AorusGram-style menu)
+private var vadoGramPlainIconCache: [String: UIImage] = [:]
+
+public func vadoGramPlainIcon(_ symbol: String, color: UIColor) -> UIImage? {
+    let key = symbol + "|" + color.description
+    if let image = vadoGramPlainIconCache[key] {
+        return image
+    }
+    let configuration = UIImage.SymbolConfiguration(pointSize: 21.0, weight: .regular)
+    guard let glyph = UIImage(systemName: symbol, withConfiguration: configuration)?.withTintColor(color, renderingMode: .alwaysOriginal) else {
+        return nil
+    }
+    let size = CGSize(width: 30.0, height: 30.0)
+    let renderer = UIGraphicsImageRenderer(size: size)
+    let image = renderer.image { _ in
+        let glyphSize = glyph.size
+        let scale = min(1.0, min(size.width / glyphSize.width, size.height / glyphSize.height))
+        let drawSize = CGSize(width: glyphSize.width * scale, height: glyphSize.height * scale)
+        glyph.draw(in: CGRect(x: floor((size.width - drawSize.width) / 2.0), y: floor((size.height - drawSize.height) / 2.0), width: drawSize.width, height: drawSize.height))
+    }
+    vadoGramPlainIconCache[key] = image
+    return image
+}

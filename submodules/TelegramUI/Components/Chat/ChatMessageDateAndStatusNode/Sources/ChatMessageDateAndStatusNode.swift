@@ -637,33 +637,7 @@ public class ChatMessageDateAndStatusNode: ASDisplayNode {
             let dateFont = Font.regular(floor(arguments.presentationData.fontSize.baseDisplaySize * 11.0 / 17.0))
             // MARK: Swiftgram Mod — deleted-message marker: render the sentinel-wrapped
             // prefix in the configured color, the rest in the regular date color.
-            let dateAttributedString: NSAttributedString
-            if let start = updatedDateText.firstIndex(of: "\u{E000}"), let end = updatedDateText.firstIndex(of: "\u{E001}"), start < end {
-                let label = String(updatedDateText[updatedDateText.index(after: start)..<end])
-                var rest = String(updatedDateText[updatedDateText.index(after: end)...])
-                if rest.hasPrefix(" ") {
-                    rest = String(rest.dropFirst())
-                }
-                let markerColor: UIColor
-                switch SGSimpleSettings.shared.deletedBadgeColor {
-                case "red":
-                    markerColor = .systemRed
-                case "orange":
-                    markerColor = .systemOrange
-                case "green":
-                    markerColor = .systemGreen
-                case "gray":
-                    markerColor = .systemGray
-                default:
-                    markerColor = dateColor
-                }
-                let combined = NSMutableAttributedString()
-                combined.append(vgMarkedString(label + " ", font: dateFont, color: markerColor))
-                combined.append(vgMarkedString(rest, font: dateFont, color: dateColor))
-                dateAttributedString = combined
-            } else {
-                dateAttributedString = vgMarkedString(updatedDateText, font: dateFont, color: dateColor)
-            }
+            let dateAttributedString = vgMessageMarkedDateString(updatedDateText, font: dateFont, color: dateColor)
             let (date, dateApply) = dateLayout(TextNodeLayoutArguments(attributedString: dateAttributedString, backgroundColor: nil, maximumNumberOfLines: 1, truncationType: .middle, constrainedSize: arguments.constrainedSize, alignment: .natural, cutout: nil, insets: UIEdgeInsets()))
             
             let checkOffset = floor(arguments.presentationData.fontSize.baseDisplaySize * 6.0 / 17.0)
@@ -1651,6 +1625,37 @@ private func vgMarkIcon(_ symbol: String, pointSize: CGFloat) -> UIImage? {
     }.withRenderingMode(.alwaysTemplate)
     vgMarkIconCache[key] = image
     return image
+}
+
+/// MARK: VGRAM — the date line of a message with its deleted mark (between \u{E000} and \u{E001}) in the colour chosen
+/// for it, and the trash and pencil icons drawn. Used by the status in the bubble and by the time next to the author
+/// when chats have no bubbles.
+public func vgMessageMarkedDateString(_ text: String, font: UIFont, color: UIColor) -> NSAttributedString {
+    if let start = text.firstIndex(of: "\u{E000}"), let end = text.firstIndex(of: "\u{E001}"), start < end {
+        let label = String(text[text.index(after: start)..<end])
+        var rest = String(text[text.index(after: end)...])
+        if rest.hasPrefix(" ") {
+            rest = String(rest.dropFirst())
+        }
+        let markerColor: UIColor
+        switch SGSimpleSettings.shared.deletedBadgeColor {
+        case "red":
+            markerColor = .systemRed
+        case "orange":
+            markerColor = .systemOrange
+        case "green":
+            markerColor = .systemGreen
+        case "gray":
+            markerColor = .systemGray
+        default:
+            markerColor = color
+        }
+        let combined = NSMutableAttributedString()
+        combined.append(vgMarkedString(label + (rest.isEmpty ? "" : " "), font: font, color: markerColor))
+        combined.append(vgMarkedString(rest, font: font, color: color))
+        return combined
+    }
+    return vgMarkedString(text, font: font, color: color)
 }
 
 private func vgMarkedString(_ text: String, font: UIFont, color: UIColor) -> NSAttributedString {

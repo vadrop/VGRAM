@@ -976,7 +976,7 @@ extension ChatControllerImpl {
                             }
                         }
                         if let cachedUserData = peerView.cachedData as? CachedUserData {
-                            copyProtectionEnabled = cachedUserData.flags.contains(.copyProtectionEnabled) || cachedUserData.flags.contains(.myCopyProtectionEnabled)
+                            copyProtectionEnabled = !SGSimpleSettings.shared.ignoreProtectedContent && (cachedUserData.flags.contains(.copyProtectionEnabled) || cachedUserData.flags.contains(.myCopyProtectionEnabled)) // MARK: VGRAM — "forward anything" also lifts a private chat's copy ban
                             myCopyProtectionEnabled = cachedUserData.flags.contains(.myCopyProtectionEnabled)
                         } else {
                             copyProtectionEnabled = peer.isCopyProtectionEnabled
@@ -1874,7 +1874,9 @@ extension ChatControllerImpl {
                 if case let .customChatContents(customChatContents) = initialSubject {
                     switch customChatContents.kind {
                     case .hashTagSearch:
-                        break
+                        if let titled = customChatContents as? VGTitledChatContents {
+                            self.state.chatTitleContent = .custom(title: [ChatTitleContent.TitleTextItem(id: AnyHashable(0), content: .text(titled.vgTitle))], subtitle: titled.vgSubtitle, isEnabled: false)
+                        }
                     case let .quickReplyMessageInput(shortcut, shortcutType):
                         switch shortcutType {
                         case .generic:

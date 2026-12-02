@@ -92,3 +92,4 @@ submodules/TelegramApi/Tests/SwiftPMGenerated/
 /Telegram.app/
 build/accessibility/
 *.log
+third-party/libxray/LibXray.xcframework/

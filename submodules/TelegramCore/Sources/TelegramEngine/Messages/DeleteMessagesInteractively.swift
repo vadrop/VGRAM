@@ -1,3 +1,4 @@
+import SGSimpleSettings // MARK: VGram
 import Foundation
 import Postbox
 import SwiftSignalKit
@@ -162,7 +163,23 @@ func deleteMessagesInteractively(transaction: Transaction, stateManager: Account
             }
         }
     }
-    _internal_deleteMessages(transaction: transaction, mediaBox: postbox.mediaBox, ids: messageIds.map(\.messageId))
+    // MARK: VGram — a message you delete yourself is kept on this phone, marked "you deleted", and goes into the
+    // bin; Telegram still deletes it. Deleting a kept message again removes it for good.
+    var vgRemoveIds = messageIds.map(\.messageId)
+    if SGSimpleSettings.shared.keepDeletedMessages && ((UserDefaults.standard.object(forKey: "vadogram.keepOwnDeleted") as? Bool) ?? true) {
+        var kept: [MessageId] = []
+        for id in vgRemoveIds where id.namespace == Namespaces.Message.Cloud && (id.peerId.namespace == Namespaces.Peer.CloudUser || id.peerId.namespace == Namespaces.Peer.CloudGroup || id.peerId.namespace == Namespaces.Peer.CloudChannel) {
+            if let message = transaction.getMessage(id), !message.attributes.contains(where: { $0 is SGDeletedMessageAttribute }), !message.media.contains(where: { $0 is TelegramMediaAction }) {
+                kept.append(id)
+            }
+        }
+        if !kept.isEmpty {
+            sgMarkMessagesAsDeleted(transaction: transaction, ids: kept)
+            let keptSet = Set(kept)
+            vgRemoveIds = vgRemoveIds.filter { !keptSet.contains($0) }
+        }
+    }
+    _internal_deleteMessages(transaction: transaction, mediaBox: postbox.mediaBox, ids: vgRemoveIds)
     
     stateManager?.notifyDeletedMessages(messageIds: messageIds.map(\.messageId))
     

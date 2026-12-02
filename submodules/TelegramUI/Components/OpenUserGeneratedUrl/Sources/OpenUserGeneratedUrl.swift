@@ -108,18 +108,24 @@ public func openUserGeneratedUrl(
     // A login part hides the host the link opens (see `externalUrlWithLoginPart`).
     let loginPartUrl = externalUrlWithLoginPart(url)
 
+    var vgConfirmRequested = false
     if forceConcealed || loginPartUrl != nil {
         concealed = true
     } else if VadoGramSettings.confirmWebsiteLinks && vadoGramIsWebsiteLink(url) {
         // MARK: VadoGram — a website opened from a message shows its real address first (BananaGram Security)
         concealed = true
+        vgConfirmRequested = true
     } else if let parsedUrl = parseInternalUrl(sharedContext: context.sharedContext, context: context, query: url) {
         if case .proxy = parsedUrl {
             concealed = true
+        } else if UserDefaults.standard.bool(forKey: "vadogram.confirmTelegramLinks") {
+            // MARK: VGram — Telegram links (t.me, tg://) ask before opening too (from BananaGram)
+            concealed = true
+            vgConfirmRequested = true
         }
     }
 
-    let vgSkipsAlert = VadoGramSettings.disableHiddenLinkWarning && !forceConcealed && loginPartUrl == nil // MARK: VGram (from AyuGram by mapix)
+    let vgSkipsAlert = VadoGramSettings.disableHiddenLinkWarning && !forceConcealed && loginPartUrl == nil && !vgConfirmRequested // MARK: VGram (from AyuGram by mapix)
     if concealed && !skipConcealedAlert && !vgSkipsAlert {
         // For a login part the prompt shows the host the link really opens. The external-URL opener asks about such
         // a link as well, so accepting it here tells the opener it has been confirmed.

@@ -3,6 +3,7 @@ import SwiftSignalKit
 import TelegramCore
 import TelegramUIPreferences
 import AccountContext
+import SGSimpleSettings
 
 // MARK: Swiftgram
 public let maximumSwiftgramNumberOfAccounts = 500
@@ -41,13 +42,20 @@ public func activeAccountsAndPeers(context: AccountContext, includePrimary: Bool
             accounts.append(accountWithPeer(context))
         }
         
-        return combineLatest(accounts)
-        |> map { accounts -> ((AccountContext, EnginePeer)?, [(AccountContext, EnginePeer, Int32)]) in
+        return combineLatest(combineLatest(accounts), vgHiddenAccountIdsSignal())
+        |> map { accounts, vgHidden -> ((AccountContext, EnginePeer)?, [(AccountContext, EnginePeer, Int32)]) in
             var primaryRecord: (AccountContext, EnginePeer)?
             if let first = accounts.filter({ $0?.0.account.id == primary?.account.id }).first, let (account, peer, _) = first {
                 primaryRecord = (account, peer)
             }
-            let accountRecords: [(AccountContext, EnginePeer, Int32)] = (includePrimary ? accounts : accounts.filter({ $0?.0.account.id != primary?.account.id })).compactMap({ $0 })
+            // MARK: VGram — hidden accounts stay out of every list, unless it is the one that is open.
+            let visible = accounts.filter { record in
+                guard let record else {
+                    return false
+                }
+                return record.0.account.id == primary?.account.id || !vgHidden.contains(record.0.account.id.int64)
+            }
+            let accountRecords: [(AccountContext, EnginePeer, Int32)] = (includePrimary ? visible : visible.filter({ $0?.0.account.id != primary?.account.id })).compactMap({ $0 })
             return (primaryRecord, accountRecords)
         }
     }
@@ -65,5 +73,18 @@ public func getContextForUserId(context: AccountContext, userId: Int64) -> Signa
             return account.1
         }
         return nil
+    }
+}
+
+// MARK: VGram — the hidden account ids, updated when they change.
+public func vgHiddenAccountIdsSignal() -> Signal<Set<Int64>, NoError> {
+    return Signal { subscriber in
+        subscriber.putNext(VGHiddenAccounts.ids)
+        let observer = NotificationCenter.default.addObserver(forName: VGHiddenAccounts.changedNotification, object: nil, queue: nil, using: { _ in
+            subscriber.putNext(VGHiddenAccounts.ids)
+        })
+        return ActionDisposable {
+            NotificationCenter.default.removeObserver(observer)
+        }
     }
 }

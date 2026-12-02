@@ -82,8 +82,28 @@ func managedAutoremoveMessageOperations(network: Network, postbox: Postbox, isRe
                     Logger.shared.log("Autoremove", "Performing autoremove for \(entry.messageId), isRemove: \(isRemove)")
 
                     if let message = transaction.getMessage(entry.messageId) {
+                        let vgHasKeepableMedia = message.media.contains(where: { media in
+                            if media is TelegramMediaImage {
+                                return true
+                            }
+                            if let file = media as? TelegramMediaFile, file.isVideo || file.isInstantVideo || file.isVoice {
+                                return true
+                            }
+                            return false
+                        })
                         if message.id.peerId.namespace == Namespaces.Peer.SecretChat || isRemove {
                             _internal_deleteMessages(transaction: transaction, mediaBox: postbox.mediaBox, ids: [entry.messageId])
+                        } else if message.flags.contains(.Incoming), vgHasKeepableMedia, vgKeepExpiredMediaEnabled() {
+                            // MARK: VGram — the expired photo or video stays (the timer is taken off) and goes into the bin
+                            transaction.updateMessage(message.id, update: { currentMessage in
+                                var storeForwardInfo: StoreMessageForwardInfo?
+                                if let forwardInfo = currentMessage.forwardInfo {
+                                    storeForwardInfo = StoreMessageForwardInfo(authorId: forwardInfo.author?.id, sourceId: forwardInfo.source?.id, sourceMessageId: forwardInfo.sourceMessageId, date: forwardInfo.date, authorSignature: forwardInfo.authorSignature, psaType: forwardInfo.psaType, flags: forwardInfo.flags)
+                                }
+                                let updatedAttributes = currentMessage.attributes.filter { !($0 is AutoclearTimeoutMessageAttribute) }
+                                return .update(StoreMessage(id: currentMessage.id, customStableId: nil, globallyUniqueId: currentMessage.globallyUniqueId, groupingKey: currentMessage.groupingKey, threadId: currentMessage.threadId, timestamp: currentMessage.timestamp, flags: StoreMessageFlags(currentMessage.flags), tags: currentMessage.tags, globalTags: currentMessage.globalTags, localTags: currentMessage.localTags, forwardInfo: storeForwardInfo, authorId: currentMessage.author?.id, text: currentMessage.text, attributes: updatedAttributes, media: currentMessage.media))
+                            })
+                            vgAddExpiredMediaLogEntry(transaction: transaction, message: message, expiredDate: Int32(CFAbsoluteTimeGetCurrent() + NSTimeIntervalSince1970))
                         } else {
                             transaction.updateMessage(message.id, update: { currentMessage in
                                 var storeForwardInfo: StoreMessageForwardInfo?
@@ -183,6 +203,23 @@ func managedAutoexpireStoryOperations(network: Network, postbox: Postbox) -> Sig
                 }
                 
                 for (peerId, ids) in idsByPeerId {
+                    // MARK: VGram — someone else's story that expired is kept in their chat (only on this phone)
+                    // and goes into the "Deleted and edited" bin as "Expired: Story".
+                    if vgKeepExpiredStoriesEnabled(), peerId.namespace == Namespaces.Peer.CloudUser || peerId.namespace == Namespaces.Peer.CloudChannel, transaction.getPeer(peerId) != nil {
+                        for entry in transaction.getStoryItems(peerId: peerId) where ids.contains(entry.id) {
+                            guard case let .item(item)? = entry.value.get(Stories.StoredItem.self), !item.isMy, !item.isLiveStream, let media = item.media, media is TelegramMediaImage || media is TelegramMediaFile else {
+                                continue
+                            }
+                            let globallyUniqueId = Int64.random(in: Int64.min ... Int64.max)
+                            let header = Locale.preferredLanguages.first?.hasPrefix("ru") == true ? "Истёкшая история" : "Expired story"
+                            let text = item.text.isEmpty ? header : header + "\n" + item.text
+                            let storeMessage = StoreMessage(id: .Partial(peerId, Namespaces.Message.Local), customStableId: nil, globallyUniqueId: globallyUniqueId, groupingKey: nil, threadId: nil, timestamp: item.timestamp, flags: [.Incoming], tags: [], globalTags: [], localTags: [], forwardInfo: nil, authorId: item.authorId ?? peerId, text: text, attributes: [], media: [media])
+                            let added = transaction.addMessages([storeMessage], location: .Random)
+                            if let messageId = added[globallyUniqueId], let message = transaction.getMessage(messageId) {
+                                vgAddExpiredMediaLogEntry(transaction: transaction, message: message, expiredDate: timestamp, kind: "story")
+                            }
+                        }
+                    }
                     var items = transaction.getStoryItems(peerId: peerId)
                     items.removeAll(where: { ids.contains($0.id) })
                     transaction.setStoryItems(peerId: peerId, items: items)

@@ -302,6 +302,7 @@ objc_library(
         "//third-party/libyuv",
         "//third-party/td:TdBinding",
         "//third-party/wamr:wamr",
+        "//Swiftgram/VGCallAudio:GGCallAudio", # VGram: call recording tap (from Ghostgram)
     ],
     sdk_frameworks = [
         "Foundation",

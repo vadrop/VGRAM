@@ -545,8 +545,8 @@ public func makeChatMediaEditorGalleryController(context: AccountContext, parame
         presentSchedulePicker: parameters.presentSchedulePicker,
         gallery: gallery,
         // MARK: Swiftgram
-        sgCanShowTelescope: context.currentAppConfiguration.with { $0 }.sgWebSettings.global.canShowTelescope,
-        sgCanSendTelescope: context.currentAppConfiguration.with { $0 }.sgWebSettings.user.canSendTelescope,
+        sgCanShowTelescope: true, // MARK: VGRAM — "send as round" is always offered and works on this phone
+        sgCanSendTelescope: true,
         sgHasPaidMedia: { uniqueId in
             var items = selectionContext?.selectedItems() ?? []
             if let current = resolver.item(for: uniqueId) {

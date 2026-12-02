@@ -43,6 +43,7 @@ apple_resource_bundle(
 )
 
 sgdeps = [
+    "//Swiftgram/VGCallAudio:GGCallAudio", # VGram: call recording tap
     "//Swiftgram/SGAppGroupIdentifier:SGAppGroupIdentifier"
 ]
 

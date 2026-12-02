@@ -14,6 +14,8 @@ import AppBundle
 import LocalizedPeerData
 import TooltipUI
 import TelegramNotices
+import UndoUI
+import SaveToCameraRoll
 
 private func galleryMediaForMedia(media: Media) -> Media? {
     if let media = media as? TelegramMediaImage {
@@ -191,6 +193,11 @@ public final class SecretMediaPreviewController: ViewController {
         
         let backItem = UIBarButtonItem(backButtonAppearanceWithTitle: presentationData.strings.Common_Back, target: self, action: #selector(self.donePressed))
         self.navigationItem.leftBarButtonItem = backItem
+        // MARK: VGram — save or mark viewed from inside the opened view-once photo or video, not only from the chat menu
+        if VadoGramSettings.viewOnceActions {
+            let isRussian = self.presentationData.strings.baseLanguageCode == "ru"
+            self.navigationItem.rightBarButtonItem = UIBarButtonItem(title: isRussian ? "Сохранить" : "Save", style: .plain, target: self, action: #selector(self.vgActionsPressed))
+        }
         
         self.statusBar.statusBarStyle = .White
         
@@ -237,6 +244,55 @@ public final class SecretMediaPreviewController: ViewController {
             TempBox.shared.dispose(tempFile)
         }
         self.centralItemAttributesDisposable.dispose()
+    }
+    
+    @objc private func vgActionsPressed() {
+        guard let message = self.messageView?.message else {
+            return
+        }
+        let isRussian = self.presentationData.strings.baseLanguageCode == "ru"
+        var mediaReference: AnyMediaReference?
+        var isVideo = false
+        for media in message.media {
+            if let image = media as? TelegramMediaImage {
+                mediaReference = .message(message: MessageReference(message), media: image)
+                break
+            } else if let file = media as? TelegramMediaFile, file.isVideo {
+                mediaReference = .message(message: MessageReference(message), media: file)
+                isVideo = true
+                break
+            }
+        }
+        let presentationData = self.presentationData
+        let context = self.context
+        let sheet = ActionSheetController(presentationData: presentationData)
+        var items: [ActionSheetItem] = []
+        if let mediaReference {
+            let title = isVideo ? (isRussian ? "Сохранить видео" : "Save video") : (isRussian ? "Сохранить фото" : "Save photo")
+            items.append(ActionSheetButtonItem(title: title, color: .accent, action: { [weak sheet, weak self] in
+                sheet?.dismissAnimated()
+                let _ = (saveToCameraRoll(context: context, userLocation: .peer(message.id.peerId), mediaReference: mediaReference)
+                |> deliverOnMainQueue).startStandalone(completed: {
+                    self?.present(UndoOverlayController(presentationData: presentationData, content: .mediaSaved(text: isVideo ? presentationData.strings.Gallery_VideoSaved : presentationData.strings.Gallery_ImageSaved), elevatedLayout: false, animateInAsReplacement: false, action: { _ in return true }), in: .window(.root))
+                })
+            }))
+        }
+        if let consumable = message.attributes.first(where: { $0 is ConsumableContentMessageAttribute }) as? ConsumableContentMessageAttribute, !consumable.consumed {
+            items.append(ActionSheetButtonItem(title: isRussian ? "Отметить просмотренным" : "Mark as viewed", color: .accent, action: { [weak sheet] in
+                sheet?.dismissAnimated()
+                let _ = context.engine.messages.vgMarkMessageContentAsViewed(messageId: message.id).startStandalone()
+            }))
+        }
+        if items.isEmpty {
+            return
+        }
+        sheet.setItemGroups([
+            ActionSheetItemGroup(items: items),
+            ActionSheetItemGroup(items: [ActionSheetButtonItem(title: presentationData.strings.Common_Cancel, color: .accent, action: { [weak sheet] in
+                sheet?.dismissAnimated()
+            })])
+        ])
+        self.present(sheet, in: .window(.root))
     }
     
     @objc func donePressed() {

@@ -46,6 +46,13 @@ private final class DocumentPickerHostViewController: UIViewController {
     }
 }
 
+// MARK: VGRAM — the picker's delegate is weak, and it reports the pick (Open) only after the picker has left the
+// screen, sometimes well after (iOS 26, a file that has to come down from iCloud first). The host used to close as
+// soon as the picker disappeared, so it was often gone by then and Open did nothing. Now each host is kept alive
+// from the moment its picker is shown until the delegate reports (or a minute passes), letting touches through
+// while it waits.
+private var vgWaitingPickerHosts: [ObjectIdentifier: LegacyICloudFileController] = [:]
+
 private final class LegacyICloudFileController: LegacyController, UIDocumentPickerDelegate {
     let completion: ([URL]) -> Void
     private let pickerPresentation = DocumentPickerPresentation()
@@ -73,7 +80,14 @@ private final class LegacyICloudFileController: LegacyController, UIDocumentPick
     func bindHost(_ hostController: DocumentPickerHostViewController) {
         hostController.hostView.passesTouchesThrough = { [weak self] in
             // Hit-testing can also come from a hover; giving up on a lost picker is idempotent, so that is harmless.
-            guard let self, self.pickerPresentation.isLost else {
+            guard let self else {
+                return false
+            }
+            // Waiting for the pick after the picker closed: the invisible host must not take touches meanwhile.
+            if self.pickerPresentation.isWaitingForResult {
+                return true
+            }
+            guard self.pickerPresentation.isLost else {
                 return false
             }
             DispatchQueue.main.async { [weak self] in
@@ -105,6 +119,14 @@ private final class LegacyICloudFileController: LegacyController, UIDocumentPick
     
     func pickerDidDisappear() {
         self.pickerPresentation.pickerDidDisappear()
+        // The pick is still on its way: give it a minute, then close as cancelled.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 60.0, execute: { [weak self] in
+            self?.finish(urls: [])
+        })
+    }
+
+    func vgKeepAliveUntilFinished() {
+        vgWaitingPickerHosts[ObjectIdentifier(self)] = self
     }
     
     private func cancelIfPickerLost(reason: String) {
@@ -118,6 +140,7 @@ private final class LegacyICloudFileController: LegacyController, UIDocumentPick
         if self.pickerPresentation.finish() {
             self.completion(urls)
         }
+        vgWaitingPickerHosts.removeValue(forKey: ObjectIdentifier(self))
     }
     
     func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
@@ -172,8 +195,8 @@ public func legacyICloudFilePicker(theme: PresentationTheme, mode: LegacyICloudF
     }
     controller.forceDarkTheme = forceDarkTheme || theme.overallDarkAppearance
     controller.didDisappear = { [weak legacyController] in
+        // The host closes once the delegate reports (finish → completion → dismissImpl), not here.
         legacyController?.pickerDidDisappear()
-        dismissImpl?()
     }
     controller.delegate = legacyController
     if #available(iOSApplicationExtension 11.0, iOS 11.0, *), hasMultiselection {
@@ -185,6 +208,7 @@ public func legacyICloudFilePicker(theme: PresentationTheme, mode: LegacyICloudF
             if let window = legacyController.view.window {
                 controller.popoverPresentationController?.sourceView = window
                 controller.popoverPresentationController?.sourceRect = CGRect(origin: CGPoint(x: window.bounds.width / 2.0, y: window.bounds.size.height - 1.0), size: CGSize(width: 1.0, height: 1.0))
+                legacyController.vgKeepAliveUntilFinished()
                 window.rootViewController?.present(controller, animated: true)
                 legacyController.presentationCompleted = nil
                 legacyController.pickerPresentationRequested(controller)

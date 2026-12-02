@@ -828,6 +828,7 @@ public final class ChatTitleView: UIView, NavigationBarTitleView {
         self.button = HighlightTrackingButtonNode()
         
         super.init(frame: CGRect())
+        VGFlipToHide.track(self.layer, radius: 7.0) // MARK: VGRAM — hide by flipping: the chat's name and status
         
         self.isAccessibilityElement = true
         self.accessibilityTraits = .header

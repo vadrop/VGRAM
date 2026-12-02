@@ -3,6 +3,7 @@ import SGIAP
 import SGPayWall
 import SGProUI
 import SGSimpleSettings
+import SGSettingsUI // MARK: VGram — deleted-and-edited list and the assistant
 //
 import Foundation
 import UIKit
@@ -5435,6 +5436,14 @@ extension SharedAccountContextImpl {
         }
     }
     
+    public func makeVGActivityLogController(context: AccountContext) -> ViewController {
+        return vgActivityLogController(context: context)
+    }
+
+    public func makeVGAssistantController(context: AccountContext) -> ViewController {
+        return ayuGramAssistantController(context: context)
+    }
+
     public func makeSGProController(context: AccountContext) -> ViewController {
         let controller = sgProController(context: context)
         return controller

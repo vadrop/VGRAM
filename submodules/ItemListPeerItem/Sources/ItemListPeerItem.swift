@@ -909,6 +909,11 @@ public class ItemListPeerItemNode: ItemListRevealOptionsItemNode, ItemListItemNo
     
     override public func didLoad() {
         super.didLoad()
+        // MARK: VGRAM — hide by flipping: names, avatars and statuses blur with the mode
+        VGFlipToHide.track(self.avatarNode.layer, radius: 8.0)
+        VGFlipToHide.track(self.titleNode.layer, radius: 6.0)
+        VGFlipToHide.track(self.statusNode.layer, radius: 5.0)
+        VGFlipToHide.track(self.labelNode.textNode.layer, radius: 5.0)
         
         self.updateEnableGestures()
     }
@@ -1278,7 +1283,14 @@ public class ItemListPeerItemNode: ItemListRevealOptionsItemNode, ItemListItemNo
                 labelInset += 40.0
                 labelAttributedString = NSAttributedString(string: text, font: labelDisclosureFont, textColor: item.presentationData.theme.list.itemSecondaryTextColor)
             case let .badge(text):
-                labelAttributedString = NSAttributedString(string: text, font: badgeFont, textColor: item.presentationData.theme.list.itemCheckColors.foregroundColor)
+                // MARK: VGRAM — a light badge (the black-and-white theme's white accent) gets dark digits, so the count
+                // never turns into an empty white oval
+                var vgBadgeTextColor = item.presentationData.theme.list.itemCheckColors.foregroundColor
+                var vgRed: CGFloat = 0.0, vgGreen: CGFloat = 0.0, vgBlue: CGFloat = 0.0, vgAlpha: CGFloat = 0.0
+                if item.presentationData.theme.list.itemAccentColor.getRed(&vgRed, green: &vgGreen, blue: &vgBlue, alpha: &vgAlpha), 0.299 * vgRed + 0.587 * vgGreen + 0.114 * vgBlue > 0.72 {
+                    vgBadgeTextColor = .black
+                }
+                labelAttributedString = NSAttributedString(string: text, font: badgeFont, textColor: vgBadgeTextColor)
                 labelInset += 15.0
             }
             

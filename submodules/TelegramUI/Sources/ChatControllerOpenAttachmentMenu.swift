@@ -615,6 +615,7 @@ extension ChatControllerImpl {
                                 messages.append(.message(text: isLast ? text : "", attributes: isLast ? attributes : [], inlineStickers: [:], mediaReference: mediaReference, threadId: strongSelf.chatLocation.threadId, replyToMessageId: nil, replyToStoryId: nil, localGroupingKey: groupingKey, correlationId: nil, bubbleUpEmojiOrStickersets: []))
                             }
                             messages = self.transformEnqueueMessages(messages, silentPosting: silentPosting, scheduleTime: scheduleTime, repeatPeriod: nil, postpone: false)
+                            attachmentController?.dismiss(animated: true) // MARK: VGram — the menu always closes after a send
                             self.presentPaidMessageAlertIfNeeded(completion: { [weak self] postpone in
                                 self?.sendMessages(messages, media: true, postpone: postpone)
                             })
@@ -672,7 +673,7 @@ extension ChatControllerImpl {
                         }, presentFiles: { [weak self, weak attachmentController] in
                             attachmentController?.dismiss(animated: true)
                             self?.presentICloudFileGallery(documentTypes: ["public.mp3", "public.mpeg-4-audio", "public.aac-audio", "org.xiph.flac"])
-                        }, presentDocumentScanner: nil, send: { [weak self] mediaReferences, silentPosting, scheduleTime, caption in
+                        }, presentDocumentScanner: nil, send: { [weak self, weak attachmentController] mediaReferences, silentPosting, scheduleTime, caption in
                             guard let self else {
                                 return
                             }
@@ -701,6 +702,7 @@ extension ChatControllerImpl {
                                 messages.append(.message(text: isLast ? text : "", attributes: isLast ? attributes : [], inlineStickers: [:], mediaReference: mediaReference, threadId: strongSelf.chatLocation.threadId, replyToMessageId: nil, replyToStoryId: nil, localGroupingKey: groupingKey, correlationId: nil, bubbleUpEmojiOrStickersets: []))
                             }
                             messages = self.transformEnqueueMessages(messages, silentPosting: silentPosting, scheduleTime: scheduleTime, repeatPeriod: nil, postpone: false)
+                            attachmentController?.dismiss(animated: true) // MARK: VGram — the menu always closes after a send
                             self.presentPaidMessageAlertIfNeeded(completion: { [weak self] postpone in
                                 self?.sendMessages(messages, media: true, postpone: postpone)
                             })
@@ -1424,7 +1426,10 @@ extension ChatControllerImpl {
             let (accountPeer, limits, premiumLimits) = result
             let isPremium = accountPeer?.isPremium ?? false
 
-            strongSelf.present(legacyICloudFilePicker(theme: strongSelf.presentationData.theme, hasMultiselection: !editingMessage, documentTypes: documentTypes, completion: { [weak self] urls in
+            // MARK: VGRAM — the picker hands over copies of the files (import), not the originals in place: Open
+            // then always works, whatever the file's location, also in a sideloaded build without iCloud access.
+            strongSelf.present(legacyICloudFilePicker(theme: strongSelf.presentationData.theme, mode: .import, hasMultiselection: !editingMessage, documentTypes: documentTypes, completion: { [weak self] pickedUrls in
+                let urls = vgKeepPickedFiles(pickedUrls)
                 if let strongSelf = self, !urls.isEmpty {
                     var signals: [Signal<ICloudFileDescription?, NoError>] = []
                     for url in urls {
@@ -1737,6 +1742,7 @@ extension ChatControllerImpl {
             if let channel = peer as? TelegramChannel, channel.isRestrictedBySlowmode {
                 slowModeEnabled = true
             }
+            weak var vgFilePickerController: ViewController?
             let controller = fileMediaPickerController(
                 context: self.context,
                 updatedPresentationData: self.updatedPresentationData,
@@ -1772,8 +1778,17 @@ extension ChatControllerImpl {
                 getCaptionPanelView: { [weak self] in
                     return self?.getCaptionPanelView(isFile: true)
                 },
-                completion: completion
+                completion: { signals, silentPosting, scheduleTime, parameters in
+                    completion(signals, silentPosting, scheduleTime, parameters)
+                    // MARK: VGram — the file picker always closes once the files are handed over
+                    Queue.mainQueue().after(0.6, {
+                        if let controller = vgFilePickerController, controller.view.window != nil {
+                            controller.dismiss(animated: true)
+                        }
+                    })
+                }
             )
+            vgFilePickerController = controller
             self.chatDisplayNode.dismissInput()
             self.push(controller)
         })
@@ -2625,4 +2640,27 @@ extension ChatControllerImpl {
         controller.navigationPresentation = .modal
         self.push(controller)
     }
+}
+
+
+// MARK: VGRAM — files from the system picker are copied into the app's own folder: the picker's copies sit in a
+// temporary folder iOS may clear before the upload has read them.
+private func vgKeepPickedFiles(_ urls: [URL]) -> [URL] {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent("vg-picked-files", isDirectory: true).appendingPathComponent(UUID().uuidString, isDirectory: true)
+    try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    var result: [URL] = []
+    for url in urls {
+        let accessing = url.startAccessingSecurityScopedResource()
+        let destination = directory.appendingPathComponent(url.lastPathComponent)
+        do {
+            try FileManager.default.copyItem(at: url, to: destination)
+            result.append(destination)
+        } catch {
+            result.append(url)
+        }
+        if accessing {
+            url.stopAccessingSecurityScopedResource()
+        }
+    }
+    return result
 }

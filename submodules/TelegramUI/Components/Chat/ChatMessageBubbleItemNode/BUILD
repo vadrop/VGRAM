@@ -29,6 +29,7 @@ swift_library(
         "//submodules/TelegramUIPreferences",
         "//submodules/TextFormat",
         "//submodules/AccountContext",
+        "//submodules/UndoUI",
         "//submodules/TemporaryCachedPeerDataManager",
         "//submodules/LocalizedPeerData",
         "//submodules/ContextUI",

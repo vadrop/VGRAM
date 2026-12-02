@@ -408,6 +408,7 @@ public func drawPeerAvatarLetters(context: CGContext, size: CGSize, round: Bool 
     }
     
     let colorsArray: NSArray
+    var vgUsedColors: [UIColor] = AvatarNode.grayscaleColors // MARK: VGram — for the letter's colour
     if colorIndex == -1 {
         colorsArray = AvatarNode.grayscaleColors.map(\.cgColor) as NSArray
     } else {
@@ -421,7 +422,8 @@ public func drawPeerAvatarLetters(context: CGContext, size: CGSize, round: Bool 
                 break
             }
         }
-        colorsArray = AvatarNode.gradientColors[index].map(\.cgColor) as NSArray
+        vgUsedColors = vgAccentPlaceholderColors() ?? AvatarNode.gradientColors[index]
+        colorsArray = vgUsedColors.map(\.cgColor) as NSArray // MARK: VGram
     }
     
     var locations: [CGFloat] = [1.0, 0.0]
@@ -436,7 +438,8 @@ public func drawPeerAvatarLetters(context: CGContext, size: CGSize, round: Bool 
     context.setBlendMode(.normal)
     
     let string = letters.count == 0 ? "" : (letters[0] + (letters.count == 1 ? "" : letters[1]))
-    let attributedString = NSAttributedString(string: string, attributes: [NSAttributedString.Key.font: font, NSAttributedString.Key.foregroundColor: UIColor.white])
+    let vgLetterColor = vgPlaceholderLetterColor(vgUsedColors) // MARK: VGram
+    let attributedString = NSAttributedString(string: string, attributes: [NSAttributedString.Key.font: font, NSAttributedString.Key.foregroundColor: vgLetterColor])
     
     let line = CTLineCreateWithAttributedString(attributedString)
     let lineBounds = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
@@ -505,7 +508,7 @@ public func generateAvatarImage(size: CGSize, icon: UIImage?, iconScale: CGFloat
             if colorIndex == -1 {
                 colorsArray = AvatarNode.grayscaleColors.map(\.cgColor) as NSArray
             } else {
-                colorsArray = AvatarNode.gradientColors[colorIndex % AvatarNode.gradientColors.count].map(\.cgColor) as NSArray
+                colorsArray = (vgAccentPlaceholderColors() ?? AvatarNode.gradientColors[colorIndex % AvatarNode.gradientColors.count]).map(\.cgColor) as NSArray // MARK: VGram
             }
         }
                 

@@ -69,6 +69,11 @@ public enum ManagedAudioSessionType: Equatable {
 private func nativeCategoryForType(_ type: ManagedAudioSessionType, headphones: Bool, outputMode: AudioSessionOutputMode) -> AVAudioSession.Category {
     switch type {
     case .ambient:
+        // MARK: VGRAM — sound in silent mode (on by default): the ambient category is the one the ring/silent switch
+        // mutes, so videos, rounds and other media play as "playback" mixed with other apps instead
+        if (UserDefaults.standard.object(forKey: "vadogram.soundInSilentMode") as? Bool) ?? true {
+            return .playback
+        }
         return .ambient
     case .play:
         return .playback
@@ -567,6 +572,12 @@ public final class ManagedAudioSessionImpl: NSObject, ManagedAudioSession {
                 if let strongSelf = self {
                     if type == .began {
                         strongSelf.updateHolders(interruption: true)
+                    } else if type == .ended {
+                        // MARK: VGRAM — when a call gives the sound back, check once (not more than every 10 seconds)
+                        // whether the session was left in call mode; re-activating on every interruption could loop
+                        queue.after(0.5, {
+                            strongSelf.vgRestoreAfterCallIfNeeded()
+                        })
                     }
                 }
             }
@@ -1009,11 +1020,42 @@ public final class ManagedAudioSessionImpl: NSObject, ManagedAudioSession {
         }
     }
     
+    private var vgLastRestore: Double = 0.0
+
+    private func vgSessionLeftInCallMode(type: ManagedAudioSessionType) -> Bool {
+        switch type {
+        case .voiceCall, .videoCall, .record:
+            return false
+        default:
+            break
+        }
+        if CACurrentMediaTime() - self.vgLastRestore < 10.0 {
+            return false
+        }
+        let mode = AVAudioSession.sharedInstance().mode
+        return mode == .voiceChat || mode == .videoChat
+    }
+
+    private func vgRestoreAfterCallIfNeeded() {
+        guard let (currentType, outputMode) = self.currentTypeAndOutputMode, self.vgSessionLeftInCallMode(type: currentType) else {
+            return
+        }
+        self.setup(type: currentType, outputMode: outputMode, activateNow: true)
+    }
+
     private func setup(type: ManagedAudioSessionType, outputMode: AudioSessionOutputMode, activateNow: Bool) {
         self.deactivateTimer?.invalidate()
         self.deactivateTimer = nil
         
         let wasPlaybackActive = self.currentTypeAndOutputMode?.0.isPlay ?? false
+        
+        // MARK: VGRAM — after a call the system can leave the session in call mode (voice chat), and video or music then
+        // plays quietly. Only that case is fixed, and at most once every 10 seconds, so it can never turn into a loop.
+        if let current = self.currentTypeAndOutputMode, current == (type, outputMode), self.vgSessionLeftInCallMode(type: type) {
+            managedAudioSessionLog("ManagedAudioSession VGRAM: session left in call mode, setting it up again")
+            self.vgLastRestore = CACurrentMediaTime()
+            self.currentTypeAndOutputMode = nil
+        }
         
         if self.currentTypeAndOutputMode == nil || self.currentTypeAndOutputMode! != (type, outputMode) {
             self.currentTypeAndOutputMode = (type, outputMode)

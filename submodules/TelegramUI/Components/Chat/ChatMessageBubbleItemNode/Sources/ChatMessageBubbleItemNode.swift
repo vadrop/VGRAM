@@ -953,6 +953,9 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
     private var authorRank: CachedChannelAdminRank?
     
     private var tapRecognizer: TapLongTapOrDoubleTapGestureRecognizer?
+    private var vgTripleTapRecognizer: UITapGestureRecognizer?
+    private let vgTripleTapDelegate = VGTripleTapRecognizerDelegate()
+    private var vgPendingDoubleTap: DispatchWorkItem?
     
     private var replyRecognizer: ChatSwipeToReplyRecognizer?
     private var currentSwipeAction: ChatControllerInteractionSwipeAction?
@@ -1447,6 +1450,14 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
     override public func didLoad() {
         super.didLoad()
         
+        if vgTripleTapDeleteIsEnabled() {
+            let tripleTap = UITapGestureRecognizer(target: self, action: #selector(self.vgTripleTapGesture(_:)))
+            tripleTap.numberOfTapsRequired = 3
+            tripleTap.cancelsTouchesInView = false
+            tripleTap.delegate = self.vgTripleTapDelegate
+            self.view.addGestureRecognizer(tripleTap)
+            self.vgTripleTapRecognizer = tripleTap
+        }
         let recognizer = TapLongTapOrDoubleTapGestureRecognizer(target: self, action: #selector(self.tapLongTapOrDoubleTapGesture(_:)))
         recognizer.tapActionAtPoint = { [weak self] point in
             if let strongSelf = self {
@@ -3270,9 +3281,20 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
                     // baseline. It is just the time: who signed a post and when a message was edited are at the top of
                     // its context menu. A post keeps its view count after it: an eye and a short number.
                     let dateFont = Font.regular(chatMessageBubblelessHeaderTimeFontSize(baseDisplaySize: item.presentationData.fontSize.baseDisplaySize))
-                    let timeText = stringForMessageTimestampStatus(context: item.context, message: EngineMessage(firstMessage), dateTimeFormat: item.presentationData.dateTimeFormat, nameDisplayOrder: item.presentationData.nameDisplayOrder, strings: item.presentationData.strings, format: item.presentationData.isPreview ? .full : .regular, associatedData: item.associatedData, ignoreAuthor: true)
+                    var timeText = stringForMessageTimestampStatus(context: item.context, message: EngineMessage(firstMessage), dateTimeFormat: item.presentationData.dateTimeFormat, nameDisplayOrder: item.presentationData.nameDisplayOrder, strings: item.presentationData.strings, format: item.presentationData.isPreview ? .full : .regular, associatedData: item.associatedData, ignoreAuthor: true)
+                    // MARK: VGRAM — without bubbles an edited message keeps its edited mark next to the time too
+                    if let edited = firstMessage.attributes.first(where: { $0 is EditedMessageAttribute }) as? EditedMessageAttribute, !edited.isHidden {
+                        switch VadoGramSettings.editedMarkStyle {
+                        case 0:
+                            timeText = "\(item.presentationData.strings.Conversation_MessageEditedLabel) \(timeText)"
+                        case 1:
+                            timeText = "\u{E002} \(timeText)"
+                        default:
+                            timeText = "\u{E002} \(item.presentationData.strings.Conversation_MessageEditedLabel) \(timeText)"
+                        }
+                    }
                     let dateLayout = bubblelessHeaderDateLayout ?? TextNode.asyncLayout(nil)
-                    let dateSizeAndApply = dateLayout(TextNodeLayoutArguments(attributedString: NSAttributedString(string: timeText, font: dateFont, textColor: messageTheme.secondaryTextColor), backgroundColor: nil, maximumNumberOfLines: 1, truncationType: .end, constrainedSize: CGSize(width: max(0.0, maximumNodeWidth * 0.5), height: CGFloat.greatestFiniteMagnitude), alignment: .natural, cutout: nil, insets: UIEdgeInsets()))
+                    let dateSizeAndApply = dateLayout(TextNodeLayoutArguments(attributedString: vgMessageMarkedDateString(timeText, font: dateFont, color: messageTheme.secondaryTextColor) /* MARK: VGRAM — deleted mark and edited pencil stay next to the time */, backgroundColor: nil, maximumNumberOfLines: 1, truncationType: .end, constrainedSize: CGSize(width: max(0.0, maximumNodeWidth * 0.5), height: CGFloat.greatestFiniteMagnitude), alignment: .natural, cutout: nil, insets: UIEdgeInsets()))
                     var rankSpace: CGFloat = 0.0
                     if rankBadgeSizeAndApply.0.size.width > 0.0 {
                         bubblelessHeaderRankOffset = credibilityIconWidth + chatMessageBubblelessHeaderTimeSpacing + chatMessageBubblelessHeaderRankSpacing
@@ -4577,6 +4599,31 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
         strongSelf.backgroundNode.setType(type: backgroundType, highlighted: false, graphics: graphics, maskMode: strongSelf.backgroundMaskMode, hasWallpaper: hasWallpaper, transition: legacyTransition, backgroundNode: presentationContext.backgroundNode)
         strongSelf.backgroundWallpaperNode.setType(type: backgroundType, theme: item.presentationData.theme, essentialGraphics: graphics, maskMode: strongSelf.backgroundMaskMode, backgroundNode: presentationContext.backgroundNode)
         strongSelf.shadowNode.setType(type: backgroundType, hasWallpaper: hasWallpaper, graphics: graphics)
+
+        // MARK: VGram — no glass message bubbles (the user meant glass spheres for profile gifts); a bubble that was
+        // glass before is turned back into a normal one here
+        let isGlassBubble = strongSelf.backgroundNode.setGlass(tint: nil, isDark: item.presentationData.theme.theme.overallDarkAppearance, style: nil)
+        strongSelf.backgroundWallpaperNode.hidesContentForGlass = isGlassBubble
+        // MARK: VGram — bubble gradient and glow (Appearance → Bubbles), in the theme accent or a palette colour
+        let vgBubbleGradient = UserDefaults.standard.bool(forKey: "vadogram.bubbleGradient")
+        let vgBubbleGlow = UserDefaults.standard.bool(forKey: "vadogram.bubbleGlow")
+        let vgBubbleOutline = UserDefaults.standard.bool(forKey: "vadogram.bubbleOutline")
+        var vgBubbleAccent: UIColor?
+        var vgHasBubble = true
+        if case .none = backgroundType {
+            vgHasBubble = false
+        }
+        if (vgBubbleGradient || vgBubbleGlow || vgBubbleOutline) && vgHasBubble {
+            vgBubbleAccent = vgBubbleAccentColor(theme: item.presentationData.theme.theme)
+        }
+        strongSelf.backgroundNode.vgSetAccent(color: vgBubbleAccent, gradient: vgBubbleGradient, glow: vgBubbleGlow, outline: vgBubbleOutline)
+        // MARK: VGram — bubble opacity (Appearance → Bubble shape); the text and media stay solid
+        let vgBubbleOpacityValue = UserDefaults.standard.integer(forKey: "vadogram.bubbleOpacity")
+        let vgBubbleAlpha: CGFloat = (vgBubbleOpacityValue > 0 && vgBubbleOpacityValue < 100) ? CGFloat(vgBubbleOpacityValue) / 100.0 : 1.0
+        if strongSelf.backgroundNode.alpha != vgBubbleAlpha {
+            strongSelf.backgroundNode.alpha = vgBubbleAlpha
+            strongSelf.backgroundWallpaperNode.alpha = vgBubbleAlpha
+        }
         
         strongSelf.backgroundType = backgroundType
         
@@ -6773,6 +6820,32 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
         super.animateFrameTransition(progress, currentValue)
     }
     
+    // MARK: VGRAM — with triple-tap delete on, the double-tap action waits a moment so a third tap can replace it.
+    private func vgRunDoubleTap(_ action: @escaping () -> Void) {
+        self.vgPendingDoubleTap?.cancel()
+        guard self.vgTripleTapRecognizer != nil else {
+            action()
+            return
+        }
+        let work = DispatchWorkItem(block: action)
+        self.vgPendingDoubleTap = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.32, execute: work)
+    }
+
+    @objc private func vgTripleTapGesture(_ recognizer: UITapGestureRecognizer) {
+        guard recognizer.state == .ended, let item = self.item else {
+            return
+        }
+        self.vgPendingDoubleTap?.cancel()
+        self.vgPendingDoubleTap = nil
+        if item.message.id.namespace != Namespaces.Message.Cloud {
+            return
+        }
+        vgTripleTapDelete(context: item.context, messageId: item.message.id, forEveryone: !item.message.effectivelyIncoming(item.context.account.peerId), present: { controller in
+            item.controllerInteraction.presentController(controller, nil)
+        })
+    }
+
     @objc private func tapLongTapOrDoubleTapGesture(_ recognizer: TapLongTapOrDoubleTapGestureRecognizer) {
         switch recognizer.state {
         case .ended:
@@ -6788,7 +6861,7 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
                         f()
                     case let .openContextMenu(openContextMenu):
                         // MARK: Swiftgram
-                        sgHandleDoubleTapMessageAction(incoming: openContextMenu.tapMessage.effectivelyIncoming(item.context.account.peerId), message: openContextMenu.tapMessage, editAction: {
+                        self.vgRunDoubleTap { sgHandleDoubleTapMessageAction(incoming: openContextMenu.tapMessage.effectivelyIncoming(item.context.account.peerId), message: openContextMenu.tapMessage, editAction: {
                             item.controllerInteraction.sgStartMessageEdit(openContextMenu.tapMessage)
                         }, defaultAction: {
                             if canAddMessageReactions(message: EngineMessage(openContextMenu.tapMessage)) {
@@ -6796,20 +6869,20 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
                             } else {
                                 item.controllerInteraction.openMessageContextMenu(openContextMenu.tapMessage, openContextMenu.selectAll, self, openContextMenu.subFrame, nil, nil)
                             }
-                        })
+                        }) }
                         //
                     }
                 } else if case .tap = gesture {
                     item.controllerInteraction.clickThroughMessage(self.view, location)
                 } else if case .doubleTap = gesture {
                     // MARK: Swiftgram
-                    sgHandleDoubleTapMessageAction(incoming: item.message.effectivelyIncoming(item.context.account.peerId), message: item.message, editAction: {
+                    self.vgRunDoubleTap { sgHandleDoubleTapMessageAction(incoming: item.message.effectivelyIncoming(item.context.account.peerId), message: item.message, editAction: {
                         item.controllerInteraction.sgStartMessageEdit(item.message)
                     }, defaultAction: {
                         if canAddMessageReactions(message: EngineMessage(item.message)) {
                             item.controllerInteraction.updateMessageReaction(item.message, .default, false, nil)
                         }
-                    })
+                    }) }
                     //
                 }
             }
@@ -9471,4 +9544,50 @@ private func bubblelessPanePath(size: CGSize, radii: ChatMessageBubblelessCorner
     path.addArc(tangent1End: CGPoint(x: 0.0, y: 0.0), tangent2End: CGPoint(x: topLeft, y: 0.0), radius: topLeft)
     path.closeSubpath()
     return path
+}
+
+
+// MARK: VGram — glass bubble readability (ported from BananaGram)
+private func vgGlassRelativeLuminance(_ color: UIColor) -> CGFloat {
+    var r: CGFloat = 0.0, g: CGFloat = 0.0, b: CGFloat = 0.0, a: CGFloat = 0.0
+    if !color.getRed(&r, green: &g, blue: &b, alpha: &a) {
+        var white: CGFloat = 0.0
+        color.getWhite(&white, alpha: &a)
+        r = white
+        g = white
+        b = white
+    }
+    func channel(_ c: CGFloat) -> CGFloat {
+        return c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
+    }
+    return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b)
+}
+
+private func vgGlassBubbleReadableTintAlpha(tint: UIColor, textColor: UIColor, isDark: Bool, minimum: CGFloat) -> CGFloat {
+    var tr: CGFloat = 0.0, tg: CGFloat = 0.0, tb: CGFloat = 0.0, ta: CGFloat = 0.0
+    if !tint.getRed(&tr, green: &tg, blue: &tb, alpha: &ta) {
+        return minimum
+    }
+    let base: CGFloat = isDark ? 0.0 : 1.0
+    let textLuminance = vgGlassRelativeLuminance(textColor)
+    var alpha = max(0.0, min(1.0, minimum))
+    while alpha < 1.0 {
+        let blended = UIColor(red: tr * alpha + base * (1.0 - alpha), green: tg * alpha + base * (1.0 - alpha), blue: tb * alpha + base * (1.0 - alpha), alpha: 1.0)
+        let bubbleLuminance = vgGlassRelativeLuminance(blended)
+        let contrast = (max(textLuminance, bubbleLuminance) + 0.05) / (min(textLuminance, bubbleLuminance) + 0.05)
+        if contrast >= 4.5 {
+            return alpha
+        }
+        alpha = min(1.0, alpha + 0.05)
+    }
+    return 1.0
+}
+
+// MARK: VGram — colour for the bubble gradient and glow: the theme accent, or a hex colour picked in Appearance
+private func vgBubbleAccentColor(theme: PresentationTheme) -> UIColor {
+    let value = UserDefaults.standard.string(forKey: "vadogram.bubbleAccentColor") ?? "theme"
+    if value.count == 6, let rgb = UInt32(value, radix: 16) {
+        return UIColor(rgb: rgb)
+    }
+    return theme.list.itemAccentColor
 }

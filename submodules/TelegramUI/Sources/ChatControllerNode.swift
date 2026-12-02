@@ -220,6 +220,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
     let wrappingNode: SpaceWarpNode
     let contentContainerNode: ChatNodeContainer
     private var bananaSnowView: BananaSnowView? // MARK: VGram
+    private var vgLiveBackgroundTimer: SwiftSignalKit.Timer? // MARK: VGram — live chat background
     let contentDimNode: ASDisplayNode
     let backgroundNode: WallpaperBackgroundNode
     var historyNode: ChatHistoryListNodeImpl
@@ -1095,6 +1096,10 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
     }
     
     deinit {
+        if let vgFlipToHideObserver = self.vgFlipToHideObserver {
+            NotificationCenter.default.removeObserver(vgFlipToHideObserver)
+        }
+        self.vgLiveBackgroundTimer?.invalidate()
         self.interactiveEmojisDisposable?.dispose()
         self.openStickersDisposable?.dispose()
         self.displayVideoUnmuteTipDisposable?.dispose()
@@ -1291,6 +1296,57 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
         self.wrappingNode.update(size: layout.size, cornerRadius: layout.deviceMetrics.screenCornerRadius, transition: .immediate)
     }
     
+    // MARK: VGram — send animation (Appearance → Motion): a copy of the typed text flies up with a short trail, or
+    // dissolves, over the real send animation. Plain Core Animation, a few layers for under half a second.
+    private func vgPlaySendAnimation(textInputPanelNode: ChatTextInputPanelNode) {
+        let mode = UserDefaults.standard.string(forKey: "vadogram.sendAnimation") ?? "off"
+        guard mode == "fly" || mode == "dissolve", !UIAccessibility.isReduceMotionEnabled else {
+            return
+        }
+        guard !textInputPanelNode.inputTextState.isEmpty, let sourceView = textInputPanelNode.richTextInputNode?.asNode.view else {
+            return
+        }
+        let frame = sourceView.convert(sourceView.bounds, to: self.view)
+        let copies = mode == "fly" ? 4 : 1
+        for index in 0 ..< copies {
+            guard let snapshot = sourceView.snapshotView(afterScreenUpdates: false) else {
+                return
+            }
+            snapshot.frame = frame
+            snapshot.isUserInteractionEnabled = false
+            snapshot.alpha = index == 0 ? 1.0 : 0.35 / CGFloat(index)
+            self.view.addSubview(snapshot)
+            let delay = Double(index) * 0.04
+            if mode == "fly" {
+                UIView.animate(withDuration: 0.45, delay: delay, options: [.curveEaseIn], animations: {
+                    snapshot.transform = CGAffineTransform(translationX: frame.width * 0.15, y: -min(220.0, self.bounds.height * 0.3)).scaledBy(x: 0.55, y: 0.55)
+                    snapshot.alpha = 0.0
+                }, completion: { _ in
+                    snapshot.removeFromSuperview()
+                })
+            } else {
+                UIView.animate(withDuration: 0.4, delay: 0.0, options: [.curveEaseOut], animations: {
+                    snapshot.transform = CGAffineTransform(scaleX: 1.18, y: 1.18).translatedBy(x: 0.0, y: -12.0)
+                    snapshot.alpha = 0.0
+                }, completion: { _ in
+                    snapshot.removeFromSuperview()
+                })
+            }
+        }
+    }
+
+    // MARK: VGRAM — hide by flipping: the messages are blurred while the mode is on; the input and the buttons stay sharp
+    private var vgFlipToHideObserver: NSObjectProtocol?
+
+    private func vgUpdateFlipToHide() {
+        if self.vgFlipToHideObserver == nil {
+            self.vgFlipToHideObserver = NotificationCenter.default.addObserver(forName: VGFlipToHide.changedNotification, object: nil, queue: .main, using: { [weak self] _ in
+                self?.vgUpdateFlipToHide()
+            })
+        }
+        VGFlipToHide.apply(to: self.historyNode.layer, radius: 14.0)
+    }
+
     // MARK: VGram — BananaGram's snow over the wallpaper, behind the messages
     private func updateBananaSnow(size: CGSize) {
         guard case .standard(.default) = self.chatPresentationInterfaceState.mode else {
@@ -1301,11 +1357,35 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
             snowView = current
         } else {
             snowView = BananaSnowView()
+            snowView.vgPlace = "chat" // MARK: VGram — chats can be turned off on their own
             self.contentContainerNode.contentNode.view.insertSubview(snowView, aboveSubview: self.backgroundNode.view)
             self.bananaSnowView = snowView
         }
         snowView.frame = CGRect(origin: CGPoint(), size: size)
         snowView.update(isDark: self.backgroundNode.contentStats?.isDark ?? self.chatPresentationInterfaceState.theme.overallDarkAppearance)
+
+        // MARK: VGram — live chat background: a gradient wallpaper slowly shifts on its own, one step every
+        // few seconds (the same animation Telegram plays on send). Costs a short animation per step, nothing between.
+        if UserDefaults.standard.bool(forKey: "vadogram.liveBackground") && !UIAccessibility.isReduceMotionEnabled {
+            if self.vgLiveBackgroundTimer == nil {
+                let timer = SwiftSignalKit.Timer(timeout: 7.0, repeat: true, completion: { [weak self] in
+                    guard let self, self.view.window != nil, UIApplication.shared.applicationState == .active else {
+                        return
+                    }
+                    if !UserDefaults.standard.bool(forKey: "vadogram.liveBackground") {
+                        self.vgLiveBackgroundTimer?.invalidate()
+                        self.vgLiveBackgroundTimer = nil
+                        return
+                    }
+                    self.backgroundNode.animateEvent(transition: .animated(duration: 4.0, curve: .easeInOut), extendAnimation: false)
+                }, queue: Queue.mainQueue())
+                self.vgLiveBackgroundTimer = timer
+                timer.start()
+            }
+        } else if let timer = self.vgLiveBackgroundTimer {
+            timer.invalidate()
+            self.vgLiveBackgroundTimer = nil
+        }
     }
 
     func containerLayoutUpdated(_ layout: ContainerViewLayout, navigationBarHeight: CGFloat, transition protoTransition: ContainedViewLayoutTransition, listViewTransaction: (ListViewUpdateSizeAndInsets, CGFloat, Bool, @escaping () -> Void) -> Void, updateExtraNavigationBarBackgroundHeight: (CGFloat, CGFloat, ContainedViewLayoutTransition) -> Void) {
@@ -1319,6 +1399,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
         transition.updateFrame(node: self.wrappingNode, frame: CGRect(origin: CGPoint(x: -self.sideListOffset, y: 0.0), size: layout.size))
         self.wrappingNode.update(size: layout.size, cornerRadius: layout.deviceMetrics.screenCornerRadius, transition: ComponentTransition(transition))
         self.updateBananaSnow(size: layout.size) // MARK: VGram
+        self.vgUpdateFlipToHide() // MARK: VGRAM
         
         if let statusBar = self.statusBar {
             switch self.chatPresentationInterfaceState.mode {
@@ -5253,6 +5334,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
             return
         }
         self.historyNode.justSentTextMessage = true
+        self.vgPlaySendAnimation(textInputPanelNode: textInputPanelNode) // MARK: VGram
         
         if let richTextInputNode = textInputPanelNode.richTextInputNode, richTextInputNode.isInputFirstResponder {
             richTextInputNode.applyAutocorrection()

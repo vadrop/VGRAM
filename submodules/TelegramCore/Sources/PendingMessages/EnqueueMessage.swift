@@ -3,6 +3,7 @@ import Postbox
 internal import TelegramApi
 import SwiftSignalKit
 import Emoji
+import SGSimpleSettings
 
 public enum EnqueueMessageGrouping {
     case none
@@ -713,12 +714,70 @@ private func forwardedMessageToBeReuploaded(transaction: Transaction, id: Messag
     if let message = transaction.getMessage(id) {
         if message.id.namespace != Namespaces.Message.Cloud && !Namespaces.Message.allEphemeral.contains(message.id.namespace) {
             return message
+        } else if vgForwardsAsCopy(transaction: transaction, message: message) {
+            return message
         } else {
             return nil
         }
     } else {
         return nil
     }
+}
+
+// MARK: VGRAM — messages the server won't forward go out as copies: a kept deleted message (it no longer exists on the
+// server) and, with "forward anything" on, a message from a chat with copying turned off (channels, groups and
+// private chats, including one where you turned it off yourself).
+private func vgForwardsAsCopy(transaction: Transaction, message: Message) -> Bool {
+    if message.id.namespace != Namespaces.Message.Cloud {
+        return false
+    }
+    if message.attributes.contains(where: { $0 is SGDeletedMessageAttribute }) {
+        return true
+    }
+    guard SGSimpleSettings.shared.ignoreProtectedContent else {
+        return false
+    }
+    if message.flags.contains(.CopyProtected) {
+        return true
+    }
+    if let group = transaction.getPeer(message.id.peerId) as? TelegramGroup, group.flags.contains(.copyProtectionEnabled) {
+        return true
+    }
+    if let channel = transaction.getPeer(message.id.peerId) as? TelegramChannel, channel.flags.contains(.copyProtectionEnabled) {
+        return true
+    }
+    if let cachedUserData = transaction.getPeerCachedData(peerId: message.id.peerId) as? CachedUserData, cachedUserData.flags.contains(.copyProtectionEnabled) || cachedUserData.flags.contains(.myCopyProtectionEnabled) {
+        return true
+    }
+    return false
+}
+
+/// The copy of a kept deleted message carries who wrote it: their name in bold on the first line, the text quoted below.
+private func vgDeletedCopyText(transaction: Transaction, message: Message, text: String, attributes: [MessageAttribute], accountPeerId: PeerId) -> (String, [MessageAttribute]) {
+    guard message.attributes.contains(where: { $0 is SGDeletedMessageAttribute }), !text.isEmpty, let author = message.author, author.id != accountPeerId else {
+        return (text, attributes)
+    }
+    let name = author.debugDisplayTitle
+    if name.isEmpty {
+        return (text, attributes)
+    }
+    let prefix = name + ":\n"
+    let shift = (prefix as NSString).length
+    let textLength = (text as NSString).length
+    var entities: [MessageTextEntity] = [MessageTextEntity(range: 0 ..< shift - 1, type: .Bold)]
+    var rest: [MessageAttribute] = []
+    for attribute in attributes {
+        if let entitiesAttribute = attribute as? TextEntitiesMessageAttribute {
+            for entity in entitiesAttribute.entities {
+                entities.append(MessageTextEntity(range: (entity.range.lowerBound + shift) ..< (entity.range.upperBound + shift), type: entity.type))
+            }
+        } else {
+            rest.append(attribute)
+        }
+    }
+    entities.append(MessageTextEntity(range: shift ..< (shift + textLength), type: .BlockQuote(isCollapsed: false)))
+    rest.append(TextEntitiesMessageAttribute(entities: entities))
+    return (prefix + text, rest)
 }
 
 private func opportunisticallyTransformOutgoingMedia(network: Network, postbox: Postbox, transformOutgoingMessageMedia: TransformOutgoingMessageMedia, messages: [EnqueueMessage], userInteractive: Bool) -> Signal<[(Bool, EnqueueMessage)], NoError> {
@@ -761,8 +820,82 @@ private func opportunisticallyTransformOutgoingMedia(network: Network, postbox: 
 // MARK: VadoGram — word replacement and anti-caps (BananaGram) run first, on the text the user sent.
 public func enqueueMessages(account: Account, peerId: PeerId, messages: [EnqueueMessage]) -> Signal<[MessageId?], NoError> {
     return forkApplyOutgoingTextRules(account: account, peerId: peerId, messages: messages)
+    |> mapToSignal { messages -> Signal<[EnqueueMessage], NoError> in
+        return vgQuoteRepliesToDeletedMessages(account: account, messages: messages)
+    }
     |> mapToSignal { messages -> Signal<[MessageId?], NoError> in
         return vadoGramEnqueueMessages(account: account, peerId: peerId, messages: messages)
+    }
+}
+
+// MARK: VGram — a reply to a message the other side deleted (kept only on this phone) would arrive as a reply to
+// nothing. It is sent as a quote instead: the deleted message's author and text in a quote block, your text under it.
+private func vgQuoteRepliesToDeletedMessages(account: Account, messages: [EnqueueMessage]) -> Signal<[EnqueueMessage], NoError> {
+    let hasReply = messages.contains(where: { message in
+        if case let .message(_, _, _, _, _, replyToMessageId, _, _, _, _) = message, replyToMessageId != nil {
+            return true
+        }
+        return false
+    })
+    if !hasReply {
+        return .single(messages)
+    }
+    return account.postbox.transaction { transaction -> [EnqueueMessage] in
+        return messages.map { message -> EnqueueMessage in
+            guard case let .message(text, attributes, inlineStickers, mediaReference, threadId, replyToMessageId, replyToStoryId, localGroupingKey, correlationId, bubbleUpEmojiOrStickersets) = message, let replyToMessageId else {
+                return message
+            }
+            guard let replied = transaction.getMessage(replyToMessageId.messageId), replied.attributes.contains(where: { $0 is SGDeletedMessageAttribute }) else {
+                return message
+            }
+            var quotedText = replyToMessageId.quote?.text ?? replied.text
+            if quotedText.isEmpty {
+                for media in replied.media {
+                    if media is TelegramMediaImage {
+                        quotedText = "🖼"
+                    } else if let file = media as? TelegramMediaFile {
+                        if file.isSticker {
+                            quotedText = "🙂"
+                            for attribute in file.attributes {
+                                if case let .Sticker(displayText, _, _) = attribute, !displayText.isEmpty {
+                                    quotedText = displayText
+                                }
+                            }
+                        } else if file.isInstantVideo || file.isVideo {
+                            quotedText = "🎬"
+                        } else if file.isVoice || file.isMusic {
+                            quotedText = "🎤"
+                        } else {
+                            quotedText = "📎 " + (file.fileName ?? "")
+                        }
+                    }
+                }
+            }
+            if quotedText.count > 400 {
+                quotedText = String(quotedText.prefix(400)) + "…"
+            }
+            var quote = quotedText
+            if let author = replied.author {
+                quote = author.debugDisplayTitle + ":\n" + quotedText
+            }
+            if quote.isEmpty {
+                return message
+            }
+            let prefix = text.isEmpty ? quote : quote + "\n"
+            let prefixLength = (prefix as NSString).length
+            let quoteLength = (quote as NSString).length
+            var entities: [MessageTextEntity] = [MessageTextEntity(range: 0 ..< quoteLength, type: .BlockQuote(isCollapsed: false))]
+            for attribute in attributes {
+                if let attribute = attribute as? TextEntitiesMessageAttribute {
+                    for entity in attribute.entities {
+                        entities.append(MessageTextEntity(range: (entity.range.lowerBound + prefixLength) ..< (entity.range.upperBound + prefixLength), type: entity.type))
+                    }
+                }
+            }
+            var updatedAttributes = attributes.filter { !($0 is TextEntitiesMessageAttribute) }
+            updatedAttributes.append(TextEntitiesMessageAttribute(entities: entities))
+            return .message(text: prefix + text, attributes: updatedAttributes, inlineStickers: inlineStickers, mediaReference: mediaReference, threadId: threadId, replyToMessageId: nil, replyToStoryId: replyToStoryId, localGroupingKey: localGroupingKey, correlationId: correlationId, bubbleUpEmojiOrStickersets: bubbleUpEmojiOrStickersets)
+        }
     }
 }
 
@@ -978,6 +1111,11 @@ func enqueueMessages(transaction: Transaction, account: Account, peerId: PeerId,
                         if let media = sourceMessage.media.first {
                             mediaReference = .standalone(media: media)
                         }
+                    } else if sourceMessage.id.namespace == Namespaces.Message.Cloud {
+                        // MARK: VGRAM — a copy of a deleted or protected message keeps its photo, video, file or sticker
+                        if let media = sourceMessage.media.first(where: { $0 is TelegramMediaImage || $0 is TelegramMediaFile }) {
+                            mediaReference = .standalone(media: media)
+                        }
                     }
                     var text = sourceMessage.text
                     var hidesCaption = false
@@ -985,7 +1123,8 @@ func enqueueMessages(transaction: Transaction, account: Account, peerId: PeerId,
                         text = ""
                         hidesCaption = true
                     }
-                    updatedMessages.append((transformedMedia, .message(text: text, attributes: forwardCopyRequestedAttributes(sourceAttributes: sourceMessage.attributes, forwardAttributes: forwardAttributes, hidesCaption: hidesCaption), inlineStickers: [:], mediaReference: mediaReference, threadId: threadId, replyToMessageId: threadId.flatMap { EngineMessageReplySubject(messageId: MessageId(peerId: peerId, namespace: Namespaces.Message.Cloud, id: Int32(clamping: $0)), quote: nil, innerSubject: nil) }, replyToStoryId: nil, localGroupingKey: forwardGroupingKey(grouping: grouping, sourceGroupingKey: sourceMessage.groupingKey, generatedKeys: &localGroupingKeyBySourceKey), correlationId: nil, bubbleUpEmojiOrStickersets: [])))
+                    let (vgText, vgAttributes) = vgDeletedCopyText(transaction: transaction, message: sourceMessage, text: text, attributes: forwardCopyRequestedAttributes(sourceAttributes: sourceMessage.attributes, forwardAttributes: forwardAttributes, hidesCaption: hidesCaption), accountPeerId: account.peerId)
+                    updatedMessages.append((transformedMedia, .message(text: vgText, attributes: vgAttributes, inlineStickers: [:], mediaReference: mediaReference, threadId: threadId, replyToMessageId: threadId.flatMap { EngineMessageReplySubject(messageId: MessageId(peerId: peerId, namespace: Namespaces.Message.Cloud, id: Int32(clamping: $0)), quote: nil, innerSubject: nil) }, replyToStoryId: nil, localGroupingKey: forwardGroupingKey(grouping: grouping, sourceGroupingKey: sourceMessage.groupingKey, generatedKeys: &localGroupingKeyBySourceKey), correlationId: nil, bubbleUpEmojiOrStickersets: [])))
                     continue outer
                 }
         }

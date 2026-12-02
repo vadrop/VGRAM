@@ -163,7 +163,7 @@ public enum VadoGramSettings {
     }
 
     public static var prefetchAllMedia: Bool {
-        get { return bool("vadogram.prefetchAllMedia", false) }
+        get { return bool("vadogram.prefetchAllMedia", true) }
         set { set("vadogram.prefetchAllMedia", newValue) }
     }
 
@@ -357,6 +357,220 @@ public enum VadoGramSettings {
         set { set("vadogram.avatarGlow", newValue) }
     }
 
+    public static var glassBubbles: Bool {
+        get { return bool("vadogram.glassBubbles", false) }
+        set { set("vadogram.glassBubbles", newValue) }
+    }
+
+    public static var ghostSendDelay: Bool {
+        get { return bool("vadogram.ghostSendDelay", false) }
+        set { set("vadogram.ghostSendDelay", newValue) }
+    }
+
+    public static var dimAdPosts: Bool {
+        get { return bool("vadogram.dimAdPosts", false) }
+        set { set("vadogram.dimAdPosts", newValue) }
+    }
+
+    public static var confirmTelegramLinks: Bool {
+        get { return bool("vadogram.confirmTelegramLinks", false) }
+        set { set("vadogram.confirmTelegramLinks", newValue) }
+    }
+
+    public static var avatarGlowFromPhoto: Bool {
+        get { return bool("vadogram.avatarGlowFromPhoto", true) }
+        set { set("vadogram.avatarGlowFromPhoto", newValue) }
+    }
+
+    /// Seconds a ghost-mode message is scheduled ahead (VGram). AyuGram uses 12.
+    public static var ghostSendDelaySeconds: Int {
+        get {
+            let value = UserDefaults.standard.integer(forKey: "vadogram.ghostSendDelaySeconds")
+            return value > 0 ? value : 12
+        }
+        set { UserDefaults.standard.set(newValue, forKey: "vadogram.ghostSendDelaySeconds") }
+    }
+
+    public static var islandLabel: Bool {
+        get { return bool("vadogram.islandLabel", true) }
+        set { set("vadogram.islandLabel", newValue) }
+    }
+
+    public static var bubbleGradient: Bool {
+        get { return bool("vadogram.bubbleGradient", false) }
+        set { set("vadogram.bubbleGradient", newValue) }
+    }
+
+    public static var bubbleGlow: Bool {
+        get { return bool("vadogram.bubbleGlow", false) }
+        set { set("vadogram.bubbleGlow", newValue) }
+    }
+
+    public static var hideForeignAgentLabel: Bool {
+        get { return bool("vadogram.hideForeignAgentLabel", false) }
+        set { set("vadogram.hideForeignAgentLabel", newValue) }
+    }
+
+    public static var alwaysSilentSend: Bool {
+        get { return bool("vadogram.alwaysSilentSend", false) }
+        set { set("vadogram.alwaysSilentSend", newValue) }
+    }
+
+    public static var updateCheck: Bool {
+        get { return bool("vadogram.updateCheck", true) }
+        set { set("vadogram.updateCheck", newValue) }
+    }
+
+    public static var particlesChatList: Bool {
+        get { return bool("vadogram.particlesChatList", true) }
+        set { set("vadogram.particlesChatList", newValue) }
+    }
+
+    public static var particlesChats: Bool {
+        get { return bool("vadogram.particlesChats", true) }
+        set { set("vadogram.particlesChats", newValue) }
+    }
+
+    public static var activityButton: Bool {
+        get { return bool("vadogram.activityButton", true) }
+        set { set("vadogram.activityButton", newValue) }
+    }
+
+    public static var itemGlow: Bool {
+        get { return bool("vadogram.itemGlow", false) }
+        set { set("vadogram.itemGlow", newValue) }
+    }
+
+    public static var bubbleOutline: Bool {
+        get { return bool("vadogram.bubbleOutline", false) }
+        set { set("vadogram.bubbleOutline", newValue) }
+    }
+
+    public static var haptics: Bool {
+        get { return bool("vadogram.haptics", false) }
+        set { set("vadogram.haptics", newValue) }
+    }
+
+    public static var liveBackground: Bool {
+        get { return bool("vadogram.liveBackground", false) }
+        set { set("vadogram.liveBackground", newValue) }
+    }
+
+    public static var particlesTilt: Bool {
+        get { return bool("vadogram.particlesTilt", false) }
+        set { set("vadogram.particlesTilt", newValue) }
+    }
+
+    public static var messageShot: Bool {
+        get { return bool("vadogram.messageShot", true) }
+        set { set("vadogram.messageShot", newValue) }
+    }
+
+    public static var bookmarks: Bool {
+        get { return bool("vadogram.bookmarks", true) }
+        set { set("vadogram.bookmarks", newValue) }
+    }
+
+    public static var roundInstantSwitch: Bool {
+        get { return bool("vadogram.roundInstantSwitch", false) }
+        set { set("vadogram.roundInstantSwitch", newValue) }
+    }
+
+    public static var recordCalls: Bool {
+        get { return bool("vadogram.recordCalls", false) }
+        set { set("vadogram.recordCalls", newValue) }
+    }
+
+    public static var recordCallsOwnVoice: Bool {
+        get { return bool("vadogram.recordCallsOwnVoice", true) }
+        set { set("vadogram.recordCallsOwnVoice", newValue) }
+    }
+
+    public static var giftOrbits: Bool {
+        get { return bool("vadogram.giftOrbits", true) }
+        set { set("vadogram.giftOrbits", newValue) }
+    }
+
+    public static var notifyDeletedEdited: Bool {
+        get { return bool("vadogram.notifyDeletedEdited", true) }
+        set { set("vadogram.notifyDeletedEdited", newValue) }
+    }
+
+    public static var assistantButton: Bool {
+        get { return bool("vadogram.assistantButton", true) }
+        set { set("vadogram.assistantButton", newValue) }
+    }
+
+    public static var avatarAccentPlaceholder: Bool {
+        get { return bool("vadogram.avatarAccentPlaceholder", true) }
+        set { set("vadogram.avatarAccentPlaceholder", newValue) }
+    }
+
+    public static var ghostHideListened: Bool {
+        get { return bool("vadogram.ghostHideListened", false) }
+        set { set("vadogram.ghostHideListened", newValue) }
+    }
+
+    public static var keepExpiredMedia: Bool {
+        get { return bool("vadogram.keepExpiredMedia", true) }
+        set { set("vadogram.keepExpiredMedia", newValue) }
+    }
+
+    public static var keepOwnDeleted: Bool {
+        get { return bool("vadogram.keepOwnDeleted", true) }
+        set { set("vadogram.keepOwnDeleted", newValue) }
+    }
+
+    public static var keepExpiredStories: Bool {
+        get { return bool("vadogram.keepExpiredStories", true) }
+        set { set("vadogram.keepExpiredStories", newValue) }
+    }
+
+    public static var shakeToOpenMenu: Bool {
+        get { return bool("vadogram.shakeToOpenMenu", false) }
+        set { set("vadogram.shakeToOpenMenu", newValue) }
+    }
+
+    public static var pinBeyondLimit: Bool {
+        get { return bool("vadogram.pinBeyondLimit", true) }
+        set { set("vadogram.pinBeyondLimit", newValue) }
+    }
+
+    public static var recordVideoCalls: Bool {
+        get { return bool("vadogram.recordVideoCalls", true) }
+        set { set("vadogram.recordVideoCalls", newValue) }
+    }
+
+    public static var particlesEverywhere: Bool {
+        get { return bool("vadogram.particlesEverywhere", false) }
+        set { set("vadogram.particlesEverywhere", newValue) }
+    }
+
+    public static var showProfileActions: Bool {
+        get { return bool("vadogram.showProfileActions", false) }
+        set { set("vadogram.showProfileActions", newValue) }
+    }
+
+    public static var soundInSilentMode: Bool {
+        get { return bool("vadogram.soundInSilentMode", true) }
+        set { set("vadogram.soundInSilentMode", newValue) }
+    }
+
+    public static var flipToHide: Bool {
+        get { return bool("vadogram.flipToHide", false) }
+        set { set("vadogram.flipToHide", newValue) }
+    }
+
+    public static var tripleTapDelete: Bool {
+        get { return bool("vadogram.tripleTapDelete", false) }
+        set { set("vadogram.tripleTapDelete", newValue) }
+    }
+
+    public static var offlineDot: Bool {
+        get { return bool("vadogram.offlineDot", false) }
+        set { set("vadogram.offlineDot", newValue) }
+    }
+
     public static var viewOnceActions: Bool {
         get { return bool("vadogram.viewOnceActions", false) }
         set { set("vadogram.viewOnceActions", newValue) }
@@ -504,7 +718,7 @@ public enum VadoGramSettings {
 
     /// AI suggestions button in chats (AyuGram Copilot). Off by default.
     public static var chatCopilot: Bool {
-        get { return bool("vadogram.chatCopilot", false) }
+        get { return bool("vadogram.chatCopilot", true) }
         set { set("vadogram.chatCopilot", newValue) }
     }
 }
@@ -612,4 +826,79 @@ public enum AyuGramSecurity {
         }
         return (entitlements["com.apple.developer.usernotifications.communication"] as? Bool) == true
     }()
+}
+
+// MARK: VGram — hidden accounts. Stored as AccountRecordId raw values. A hidden account is left out of
+// every account list and the account switcher, and sends no banners while another account is open.
+// It opens from VGram → Приватность → Скрытые аккаунты, behind Face ID, Touch ID or the device passcode.
+public enum VGHiddenAccounts {
+    public static let key = "vadogram.hiddenAccounts"
+    public static let changedNotification = Notification.Name("vadogram.hiddenAccountsChanged")
+
+    public static var ids: Set<Int64> {
+        let values = (UserDefaults.standard.array(forKey: VGHiddenAccounts.key) as? [NSNumber]) ?? []
+        return Set(values.map { $0.int64Value })
+    }
+
+    public static func isHidden(_ accountId: Int64) -> Bool {
+        return VGHiddenAccounts.ids.contains(accountId)
+    }
+
+    public static func set(_ accountId: Int64, hidden: Bool) {
+        var ids = VGHiddenAccounts.ids
+        if hidden {
+            ids.insert(accountId)
+        } else {
+            ids.remove(accountId)
+        }
+        UserDefaults.standard.set(ids.sorted().map { NSNumber(value: $0) }, forKey: VGHiddenAccounts.key)
+        NotificationCenter.default.post(name: VGHiddenAccounts.changedNotification, object: nil)
+    }
+}
+
+// MARK: VGRAM — chats ghost mode leaves alone: read receipts, typing, "listened" and sending work as usual there,
+// and while such a chat is open you show online as you normally would (Telegram has one online status for
+// everyone, so it can't be shown to these people only). Stored as peer ids for all accounts.
+public enum VGGhostExceptions {
+    public static let changedNotification = Notification.Name("vadogram.ghostExceptionsChanged")
+    public static let openChatChangedNotification = Notification.Name("vadogram.ghostExceptionOpenChatChanged")
+    private static let key = "vadogram.ghostExceptions"
+    private static let lock = NSLock()
+    private static var openExceptedChats: [Int64: Int] = [:]
+
+    public static var peerIds: [Int64] {
+        return (UserDefaults.standard.array(forKey: key) as? [NSNumber] ?? []).map { $0.int64Value }
+    }
+
+    public static func contains(_ peerId: Int64) -> Bool {
+        return peerIds.contains(peerId)
+    }
+
+    public static func set(_ peerId: Int64, excepted: Bool) {
+        var values = peerIds.filter { $0 != peerId }
+        if excepted {
+            values.append(peerId)
+        }
+        UserDefaults.standard.set(values.map { NSNumber(value: $0) }, forKey: key)
+        NotificationCenter.default.post(name: changedNotification, object: nil)
+        NotificationCenter.default.post(name: openChatChangedNotification, object: nil)
+    }
+
+    /// A chat with this peer is on screen now (`open` true) or has left it (false).
+    public static func setChatOpen(_ peerId: Int64, open: Bool) {
+        lock.lock()
+        let count = (openExceptedChats[peerId] ?? 0) + (open ? 1 : -1)
+        openExceptedChats[peerId] = count > 0 ? count : nil
+        lock.unlock()
+        NotificationCenter.default.post(name: openChatChangedNotification, object: nil)
+    }
+
+    /// An excepted chat is on screen now, so online may be shown.
+    public static var isExceptedChatOpen: Bool {
+        lock.lock()
+        let open = Array(openExceptedChats.keys)
+        lock.unlock()
+        let excepted = Set(peerIds)
+        return open.contains(where: { excepted.contains($0) })
+    }
 }

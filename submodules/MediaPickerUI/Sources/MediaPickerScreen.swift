@@ -2012,7 +2012,12 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
         }
         
         fileprivate func send(fromGallery: Bool = false, asFile: Bool = false, silently: Bool, scheduleTime: Int32?, animated: Bool, parameters: ChatSendMessageActionSheetController.SendParameters?, completion: @escaping () -> Void) {
-            guard let controller = self.controller, !controller.completed else {
+            guard let controller = self.controller else {
+                return
+            }
+            guard !controller.completed else {
+                // MARK: VGram — a send already in progress: let the next tap through instead of leaving Send dead
+                controller.isDismissing = false
                 return
             }
             controller.dismissAllTooltips()
@@ -2064,6 +2069,7 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
                     signals = TGMediaAssetsController.pasteboardResultSignals(for: controller.interaction?.selectionState, editingContext: controller.interaction?.editingState, intent: asFile ? TGMediaAssetsControllerSendFileIntent : TGMediaAssetsControllerSendMediaIntent, currentItem: nil, descriptionGenerator: legacyAssetPickerItemGenerator())
                 }
                 guard let signals = signals else {
+                    controller.isDismissing = false // MARK: VGram — nothing to send: keep Send working
                     return
                 }
                 controller.completed = true

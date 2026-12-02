@@ -32,6 +32,8 @@ private struct RoundVideoCaptureFormatCandidate {
     let frameRateRanges: [ClosedRange<Double>]
     let supportsMultiCam: Bool
     let supportsStandardStabilization: Bool
+    // MARK: VGram — vertical field of view in degrees; a round is cut from the short side, so this is how wide it looks.
+    let verticalFieldOfView: Double
 }
 
 private func selectRoundVideoCaptureFormat(
@@ -54,6 +56,10 @@ private func selectRoundVideoCaptureFormat(
     return eligible.min { lhsIndex, rhsIndex in
         let lhs = candidates[lhsIndex]
         let rhs = candidates[rhsIndex]
+        // MARK: VGram — at 60 FPS take the widest picture first, so a 60 FPS round isn't zoomed in compared to 30 FPS.
+        if frameRate > 30.0, abs(lhs.verticalFieldOfView - rhs.verticalFieldOfView) > 1.0 {
+            return lhs.verticalFieldOfView > rhs.verticalFieldOfView
+        }
         if preferStabilization, lhs.supportsStandardStabilization != rhs.supportsStandardStabilization {
             return lhs.supportsStandardStabilization
         }
@@ -87,7 +93,8 @@ func roundVideoCaptureFormat(
     requiresMultiCam: Bool,
     mode: NeoCameraImpl.RoundVideoMode,
     maximumProfile: RoundVideoCaptureProfile = .high,
-    frameRate: Double = 30.0
+    frameRate: Double = 30.0,
+    allowFrameRateFallback: Bool = true
 ) -> AVCaptureDevice.Format? {
     let formats = device.formats
     let candidates = formats.map { format -> RoundVideoCaptureFormatCandidate in
@@ -104,7 +111,8 @@ func roundVideoCaptureFormat(
             isNV12: subtype == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange || subtype == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
             frameRateRanges: format.videoSupportedFrameRateRanges.map { $0.minFrameRate ... $0.maxFrameRate },
             supportsMultiCam: supportsMultiCam,
-            supportsStandardStabilization: format.isVideoStabilizationModeSupported(.standard)
+            supportsStandardStabilization: format.isVideoStabilizationModeSupported(.standard),
+            verticalFieldOfView: roundVideoVerticalFieldOfView(format: format, width: dimensions.width, height: dimensions.height)
         )
     }
     guard let index = selectRoundVideoCaptureFormat(
@@ -114,17 +122,42 @@ func roundVideoCaptureFormat(
         preferMediumProfile: device.position == .front,
         maximumProfile: mode == .vga ? .vga : maximumProfile,
         frameRate: frameRate
-    ) ?? selectRoundVideoCaptureFormat(
+    ) ?? (!allowFrameRateFallback ? nil : selectRoundVideoCaptureFormat(
         candidates,
         requiresMultiCam: requiresMultiCam,
         preferStabilization: mode != .vga && device.position == .back,
         preferMediumProfile: device.position == .front,
         maximumProfile: mode == .vga ? .vga : maximumProfile,
         frameRate: 30.0
-    ) else {
+    )) else {
         return nil
     }
     return formats[index]
+}
+
+private func roundVideoVerticalFieldOfView(format: AVCaptureDevice.Format, width: Int32, height: Int32) -> Double {
+    let horizontal = Double(format.videoFieldOfView)
+    guard horizontal.isFinite, horizontal > 0.0, width > 0, height > 0 else {
+        return 0.0
+    }
+    let shortSide = Double(min(width, height))
+    let longSide = Double(max(width, height))
+    let halfAngle = horizontal * Double.pi / 360.0
+    return atan(tan(halfAngle) * shortSide / longSide) * 360.0 / Double.pi
+}
+
+// MARK: VGram — whether both cameras can run together at 60 FPS (true MultiCam formats with 60 FPS on both sides).
+private func supportsDualCameraCapture60(mode: NeoCameraImpl.RoundVideoMode) -> Bool {
+    guard #available(iOS 13.0, *), AVCaptureMultiCamSession.isMultiCamSupported, !DeviceModel.current.isIpad, DeviceModel.current != .iPhoneXR else {
+        return false
+    }
+    let positions: [AVCaptureDevice.Position] = [.back, .front]
+    return positions.allSatisfy { position in
+        guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: position) else {
+            return false
+        }
+        return roundVideoCaptureFormat(for: device, requiresMultiCam: true, mode: mode, frameRate: 60.0, allowFrameRateFallback: false) != nil
+    }
 }
 
 private func supportsDualCameraCapture(forRoundVideo: Bool, mode: NeoCameraImpl.RoundVideoMode) -> Bool {
@@ -133,6 +166,13 @@ private func supportsDualCameraCapture(forRoundVideo: Bool, mode: NeoCameraImpl.
     }
     if forRoundVideo && DeviceModel.current == .iPhoneXR {
         return false
+    }
+    // MARK: VGram — 60 FPS rounds: most phones run two cameras together at 30 FPS at most. Two cameras stay on
+    // (instant switch) when the phone can do 60 FPS in both, or when the user chose instant switching over 60 FPS.
+    if forRoundVideo && ((UserDefaults.standard.object(forKey: "vadogram.roundVideo60FPS") as? Bool) ?? true) {
+        if !supportsDualCameraCapture60(mode: mode) && !UserDefaults.standard.bool(forKey: "vadogram.roundInstantSwitch") {
+            return false
+        }
     }
     let positions: [AVCaptureDevice.Position] = [.back, .front]
     return positions.allSatisfy { position in
@@ -169,6 +209,10 @@ public final class NeoCameraImpl: CameraImpl {
         return supportsDualCameraCapture(forRoundVideo: forRoundVideo, mode: self.roundVideoMode)
     }
 
+    public func isDualCamera60Supported() -> Bool {
+        return supportsDualCameraCapture60(mode: self.roundVideoMode)
+    }
+
     public func makeCamera(
         configuration: Camera.Configuration,
         previewView: CameraSimplePreviewView?,
@@ -198,7 +242,7 @@ public final class NeoCameraImpl: CameraImpl {
             configuration: configuration,
             previewView: cameraPreviewView,
             secondaryPreviewView: cameraSecondaryPreviewView,
-            useMultiCam: configuration.isDualEnabled && (!configuration.isRoundVideo || configuration.roundVideoProfile.frameRate <= 30.0) && self.isDualCameraSupported(forRoundVideo: configuration.isRoundVideo),
+            useMultiCam: configuration.isDualEnabled && (!configuration.isRoundVideo || configuration.roundVideoProfile.frameRate <= 30.0 || self.isDualCamera60Supported()) && self.isDualCameraSupported(forRoundVideo: configuration.isRoundVideo),
             roundVideoMode: self.roundVideoMode,
             log: self.log
         )
