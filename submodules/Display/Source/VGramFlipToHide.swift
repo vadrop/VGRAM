@@ -1,5 +1,6 @@
 import Foundation
 import UIKit
+import CoreMotion
 
 // MARK: VGRAM — "hide by flipping", as in bank apps. With the switch on, putting the phone face down and turning it
 // back blurs everything personal: names, avatars, phone numbers, usernames, message previews and messages, in the chat
@@ -36,36 +37,73 @@ public enum VGFlipToHide {
         apply(to: layer, radius: radius)
     }
 
-    private static var observer: NSObjectProtocol?
     private static var settingsObserver: NSObjectProtocol?
+    private static var activeObserver: NSObjectProtocol?
+    private static var backgroundObserver: NSObjectProtocol?
+    private static var motionManager: CMMotionManager?
     private static var wasFaceDown = false
+    private static var started = false
 
-    /// Starts watching the phone's orientation (main thread, once).
+    /// Starts watching for the phone being put face down (main thread, once). The screen-rotation lock hides
+    /// "face down" from the system's orientation events, so gravity is read directly, 4 times a second, and only while
+    /// the switch is on and VGRAM is on screen.
     public static func start() {
-        if observer != nil {
+        if started {
             return
         }
-        UIDevice.current.beginGeneratingDeviceOrientationNotifications()
-        observer = NotificationCenter.default.addObserver(forName: UIDevice.orientationDidChangeNotification, object: nil, queue: .main, using: { _ in
-            let orientation = UIDevice.current.orientation
-            guard isEnabled else {
-                wasFaceDown = false
+        started = true
+        settingsObserver = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main, using: { _ in
+            if !isEnabled && isActive {
                 isActive = false
+            }
+            updateMotion()
+        })
+        activeObserver = NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main, using: { _ in
+            updateMotion()
+        })
+        backgroundObserver = NotificationCenter.default.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main, using: { _ in
+            stopMotion()
+        })
+        updateMotion()
+    }
+
+    private static func stopMotion() {
+        if let manager = motionManager {
+            manager.stopDeviceMotionUpdates()
+            motionManager = nil
+        }
+        wasFaceDown = false
+    }
+
+    private static func updateMotion() {
+        let shouldRun = isEnabled && UIApplication.shared.applicationState != .background
+        if !shouldRun {
+            stopMotion()
+            return
+        }
+        if motionManager != nil {
+            return
+        }
+        let manager = CMMotionManager()
+        guard manager.isDeviceMotionAvailable else {
+            return
+        }
+        manager.deviceMotionUpdateInterval = 0.25
+        manager.startDeviceMotionUpdates(to: OperationQueue.main, withHandler: { motion, _ in
+            guard let motion else {
                 return
             }
-            if orientation == .faceDown {
+            // Screen facing the floor: gravity points out of the screen
+            let z = motion.gravity.z
+            if z > 0.8 {
                 wasFaceDown = true
-            } else if wasFaceDown && orientation != .unknown {
+            } else if wasFaceDown && z < -0.3 {
                 wasFaceDown = false
                 isActive = !isActive
                 UIImpactFeedbackGenerator(style: .medium).impactOccurred()
             }
         })
-        settingsObserver = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main, using: { _ in
-            if !isEnabled && isActive {
-                isActive = false
-            }
-        })
+        motionManager = manager
     }
 
     /// Blurs a layer while the mode is on, clears it otherwise.

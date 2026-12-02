@@ -275,14 +275,19 @@ public final class BananaSnowView: UIView {
                 guard manager.isDeviceMotionAvailable else {
                     return
                 }
-                manager.deviceMotionUpdateInterval = 1.0 / 30.0
+                // MARK: VGRAM — 15 readings a second is plenty for a gentle shift, and a still phone redraws nothing
+                manager.deviceMotionUpdateInterval = 1.0 / 15.0
                 manager.startDeviceMotionUpdates(to: OperationQueue.main, withHandler: { [weak self] motion, _ in
-                    guard let self, let motion else {
+                    guard let self, let motion, self.window != nil, !self.isHidden, self.alpha > 0.01 else {
                         return
                     }
                     let maxShift: CGFloat = 28.0
                     let x = max(-maxShift, min(maxShift, CGFloat(motion.gravity.x) * maxShift * 1.6))
                     let y = max(-maxShift, min(maxShift, CGFloat(motion.gravity.y + 0.6) * maxShift))
+                    let current = self.layer.sublayerTransform
+                    if abs(current.m41 - x) < 0.5 && abs(current.m42 - y) < 0.5 {
+                        return
+                    }
                     CATransaction.begin()
                     CATransaction.setDisableActions(true)
                     self.layer.sublayerTransform = CATransform3DMakeTranslation(x, y, 0.0)
