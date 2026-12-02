@@ -953,6 +953,9 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
     private var authorRank: CachedChannelAdminRank?
     
     private var tapRecognizer: TapLongTapOrDoubleTapGestureRecognizer?
+    private var vgTripleTapRecognizer: UITapGestureRecognizer?
+    private let vgTripleTapDelegate = VGTripleTapRecognizerDelegate()
+    private var vgPendingDoubleTap: DispatchWorkItem?
     
     private var replyRecognizer: ChatSwipeToReplyRecognizer?
     private var currentSwipeAction: ChatControllerInteractionSwipeAction?
@@ -1447,6 +1450,14 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
     override public func didLoad() {
         super.didLoad()
         
+        if vgTripleTapDeleteIsEnabled() {
+            let tripleTap = UITapGestureRecognizer(target: self, action: #selector(self.vgTripleTapGesture(_:)))
+            tripleTap.numberOfTapsRequired = 3
+            tripleTap.cancelsTouchesInView = false
+            tripleTap.delegate = self.vgTripleTapDelegate
+            self.view.addGestureRecognizer(tripleTap)
+            self.vgTripleTapRecognizer = tripleTap
+        }
         let recognizer = TapLongTapOrDoubleTapGestureRecognizer(target: self, action: #selector(self.tapLongTapOrDoubleTapGesture(_:)))
         recognizer.tapActionAtPoint = { [weak self] point in
             if let strongSelf = self {
@@ -6809,6 +6820,32 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
         super.animateFrameTransition(progress, currentValue)
     }
     
+    // MARK: VGRAM — with triple-tap delete on, the double-tap action waits a moment so a third tap can replace it.
+    private func vgRunDoubleTap(_ action: @escaping () -> Void) {
+        self.vgPendingDoubleTap?.cancel()
+        guard self.vgTripleTapRecognizer != nil else {
+            action()
+            return
+        }
+        let work = DispatchWorkItem(block: action)
+        self.vgPendingDoubleTap = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.32, execute: work)
+    }
+
+    @objc private func vgTripleTapGesture(_ recognizer: UITapGestureRecognizer) {
+        guard recognizer.state == .ended, let item = self.item else {
+            return
+        }
+        self.vgPendingDoubleTap?.cancel()
+        self.vgPendingDoubleTap = nil
+        if item.message.id.namespace != Namespaces.Message.Cloud {
+            return
+        }
+        vgTripleTapDelete(context: item.context, message: item.message, present: { controller in
+            item.controllerInteraction.presentController(controller, nil)
+        })
+    }
+
     @objc private func tapLongTapOrDoubleTapGesture(_ recognizer: TapLongTapOrDoubleTapGestureRecognizer) {
         switch recognizer.state {
         case .ended:
@@ -6824,7 +6861,7 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
                         f()
                     case let .openContextMenu(openContextMenu):
                         // MARK: Swiftgram
-                        sgHandleDoubleTapMessageAction(incoming: openContextMenu.tapMessage.effectivelyIncoming(item.context.account.peerId), message: openContextMenu.tapMessage, editAction: {
+                        self.vgRunDoubleTap { sgHandleDoubleTapMessageAction(incoming: openContextMenu.tapMessage.effectivelyIncoming(item.context.account.peerId), message: openContextMenu.tapMessage, editAction: {
                             item.controllerInteraction.sgStartMessageEdit(openContextMenu.tapMessage)
                         }, defaultAction: {
                             if canAddMessageReactions(message: EngineMessage(openContextMenu.tapMessage)) {
@@ -6832,20 +6869,20 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
                             } else {
                                 item.controllerInteraction.openMessageContextMenu(openContextMenu.tapMessage, openContextMenu.selectAll, self, openContextMenu.subFrame, nil, nil)
                             }
-                        })
+                        }) }
                         //
                     }
                 } else if case .tap = gesture {
                     item.controllerInteraction.clickThroughMessage(self.view, location)
                 } else if case .doubleTap = gesture {
                     // MARK: Swiftgram
-                    sgHandleDoubleTapMessageAction(incoming: item.message.effectivelyIncoming(item.context.account.peerId), message: item.message, editAction: {
+                    self.vgRunDoubleTap { sgHandleDoubleTapMessageAction(incoming: item.message.effectivelyIncoming(item.context.account.peerId), message: item.message, editAction: {
                         item.controllerInteraction.sgStartMessageEdit(item.message)
                     }, defaultAction: {
                         if canAddMessageReactions(message: EngineMessage(item.message)) {
                             item.controllerInteraction.updateMessageReaction(item.message, .default, false, nil)
                         }
-                    })
+                    }) }
                     //
                 }
             }

@@ -197,12 +197,11 @@ public enum SGItemListUIEntry<Section: SGItemListSection, BoolSetting: Hashable,
             return ItemListSectionHeaderItem(presentationData: presentationData, text: string, badge: badge, sectionId: self.section)
             
         case let .toggle(_, _, setting, value, text, enabled):
-            // MARK: VGRAM — an ON/OFF pill instead of a switch; a tap anywhere on the card toggles it
+            // MARK: VGRAM — the iOS switch (the user asked for the switches back instead of ON/OFF pills); bold title and
+            // the description stay inside the card
             let (title, description) = sgSplitRowText(text)
-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: title, text: description, value: value, type: .vgPill, enabled: enabled, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { value in
+            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: title, text: description, value: value, type: .regular, enabled: enabled, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { value in
                 arguments.setBoolValue(setting, value)
-            }, action: {
-                arguments.setBoolValue(setting, !value)
             })
         case let .notice(_, _, string):
             return ItemListTextItem(presentationData: presentationData, text: .markdown(string), sectionId: self.section)

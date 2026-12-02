@@ -6290,6 +6290,13 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                             f(.dismissWithoutContent)
                             self?.interfaceInteraction?.beginMessageSearch(.everything, "")
                         })))
+                        // MARK: VGRAM — "To the beginning": jump to the first message of the chat
+                        items.append(.action(ContextMenuActionItem(text: strongSelf.presentationData.strings.baseLanguageCode == "ru" ? "В начало" : "To the beginning", icon: { theme in
+                            return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/MoveUp"), color: theme.actionSheet.primaryTextColor)
+                        }, action: { _, f in
+                            f(.dismissWithoutContent)
+                            self?.scrollToStartOfHistory()
+                        })))
                                                 
                         return items
                     }

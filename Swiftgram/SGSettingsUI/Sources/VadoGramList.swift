@@ -92,11 +92,9 @@ private struct VadoGramListEntry: ItemListNodeEntry {
                 args.tap(id)
             })
         case let .toggle(id, title, value):
-            // MARK: VGRAM — ON/OFF pill, the whole row toggles it
-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: title, value: value, type: .vgPill, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { updated in
+            // MARK: VGRAM — the iOS switch
+            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: title, value: value, type: .regular, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { updated in
                 args.toggle(id, updated)
-            }, action: {
-                args.toggle(id, !value)
             })
         case let .footer(text):
             return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)

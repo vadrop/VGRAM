@@ -496,6 +496,13 @@ final class PeerInfoHeaderNode: ASDisplayNode {
     
     override func didLoad() {
         super.didLoad()
+        // MARK: VGRAM — hide by flipping: names, avatars and statuses blur with the mode
+        VGFlipToHide.track(self.avatarClippingNode.layer, radius: 10.0)
+        VGFlipToHide.track(self.avatarListNode.layer, radius: 10.0)
+        VGFlipToHide.track(self.titleNodeContainer.layer, radius: 7.0)
+        VGFlipToHide.track(self.subtitleNodeContainer.layer, radius: 6.0)
+        VGFlipToHide.track(self.usernameNodeContainer.layer, radius: 6.0)
+        VGFlipToHide.track(self.panelSubtitleNode.layer, radius: 6.0)
         
         let usernameGestureRecognizer = UILongPressGestureRecognizer(target: self, action: #selector(self.handleUsernameLongPress(_:)))
         self.usernameNodeRawContainer.view.addGestureRecognizer(usernameGestureRecognizer)

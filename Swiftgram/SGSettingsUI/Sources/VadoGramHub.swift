@@ -8,7 +8,16 @@ import AccountContext
 import TelegramPresentationData
 import SGStrings
 
+// MARK: VGRAM — every open VGRAM menu, so a shake can tell that you are inside the mod and close it
+let vgOpenHubControllers = NSHashTable<ViewController>.weakObjects()
+
 func vadoGramHubController(context: AccountContext) -> ViewController {
+    let controller = vadoGramHubListController(context: context)
+    vgOpenHubControllers.add(controller)
+    return controller
+}
+
+private func vadoGramHubListController(context: AccountContext) -> ViewController {
     return vadoGramListController(context: context, title: { _ in
         return "VGRAM"
     }, sections: { locale in

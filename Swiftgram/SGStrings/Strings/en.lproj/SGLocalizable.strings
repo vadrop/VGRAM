@@ -908,3 +908,6 @@
 "VGram.ParticlesEverywhere" = "Effects everywhere";
 "VGram.ShowProfileActions" = "Actions under the profile";
 "VGram.SoundInSilentMode" = "Sound in silent mode";
+"VGram.FlipToHide" = "Hide by flipping";
+"VGram.TripleTapDelete" = "Delete with a triple tap";
+"VGram.OfflineDot" = "Grey offline dot";

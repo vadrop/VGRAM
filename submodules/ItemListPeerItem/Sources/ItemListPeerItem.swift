@@ -909,6 +909,11 @@ public class ItemListPeerItemNode: ItemListRevealOptionsItemNode, ItemListItemNo
     
     override public func didLoad() {
         super.didLoad()
+        // MARK: VGRAM — hide by flipping: names, avatars and statuses blur with the mode
+        VGFlipToHide.track(self.avatarNode.layer, radius: 8.0)
+        VGFlipToHide.track(self.titleNode.layer, radius: 6.0)
+        VGFlipToHide.track(self.statusNode.layer, radius: 5.0)
+        VGFlipToHide.track(self.labelNode.textNode.layer, radius: 5.0)
         
         self.updateEnableGestures()
     }

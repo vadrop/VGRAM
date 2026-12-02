@@ -14,14 +14,8 @@ func vgIslandLabelEnabled() -> Bool {
 /// black letters over a dark one. A colour picked in the settings is kept for the letters; the plate then takes
 /// black or white, whichever stands out against those letters.
 func vgIslandLabelImage(darkText: Bool = false) -> UIImage? {
-    var text = (UserDefaults.standard.string(forKey: "vadogram.islandLabelText") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-    // A label saved as the old default "VGram" shows the name as it is written now.
-    if text.isEmpty || text == "VGram" {
-        text = "VGRAM"
-    }
-    if text.count > 24 {
-        text = String(text.prefix(24))
-    }
+    // MARK: VGRAM — the label always reads VGRAM; only its colour can be changed (the user's wish).
+    let text = "VGRAM"
     let screenIsLight = darkText
     var plate: UIColor = screenIsLight ? .black : .white
     var color: UIColor = screenIsLight ? .white : .black

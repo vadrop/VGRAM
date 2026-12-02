@@ -960,7 +960,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         self.attachmentButtonDisabledNode.addTarget(self, action: #selector(self.attachmentButtonPressed), forControlEvents: .touchUpInside)
         // MARK: Swiftgram
         let longPressGesture = UILongPressGestureRecognizer(target: self, action: #selector(self.attachmentButtonLongPressed(_:)))
-        longPressGesture.minimumPressDuration = 1.0
+        longPressGesture.minimumPressDuration = 0.45
         self.attachmentButton.addGestureRecognizer(longPressGesture)
         //
   
@@ -6380,6 +6380,92 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
     // MARK: Swiftgram
     @objc func attachmentButtonLongPressed(_ gesture: UILongPressGestureRecognizer) {
         guard gesture.state == .began else { return }
+        self.vgPresentQuickReplies()
+    }
+
+    // MARK: VGRAM — quick replies: holding the paperclip opens your saved message templates. A tap puts one into the
+    // input field at the cursor; the field's text can be saved as a new template; templates can be removed.
+    // Stored on this phone only (UserDefaults).
+    private static let vgQuickRepliesKey = "vadogram.quickReplies"
+
+    private var vgQuickReplies: [String] {
+        get { return UserDefaults.standard.stringArray(forKey: ChatTextInputPanelNode.vgQuickRepliesKey) ?? [] }
+        set { UserDefaults.standard.set(newValue, forKey: ChatTextInputPanelNode.vgQuickRepliesKey) }
+    }
+
+    private func vgPresentQuickReplies() {
+        guard let context = self.context, let interfaceInteraction = self.interfaceInteraction else {
+            return
+        }
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+        let isRu = presentationData.strings.baseLanguageCode == "ru"
+        let currentText = (self.presentationInterfaceState?.interfaceState.effectiveInputState.inputText.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let templates = self.vgQuickReplies
+        let actionSheet = ActionSheetController(presentationData: presentationData)
+        var items: [ActionSheetItem] = []
+        items.append(ActionSheetTextItem(title: templates.isEmpty ? (isRu ? "Шаблонов пока нет. Напиши текст в поле и сохрани его здесь." : "No templates yet. Type a text in the field and save it here.") : (isRu ? "Быстрые ответы" : "Quick replies")))
+        for template in templates {
+            let title = template.count > 60 ? String(template.prefix(60)) + "…" : template
+            items.append(ActionSheetButtonItem(title: title.replacingOccurrences(of: "\n", with: " "), action: { [weak self, weak actionSheet] in
+                actionSheet?.dismissAnimated()
+                self?.insertText(text: NSAttributedString(string: template))
+            }))
+        }
+        if !currentText.isEmpty && !templates.contains(currentText) {
+            items.append(ActionSheetButtonItem(title: isRu ? "Сохранить текст из поля как шаблон" : "Save the field's text as a template", action: { [weak self, weak actionSheet] in
+                actionSheet?.dismissAnimated()
+                guard let self else {
+                    return
+                }
+                var updated = self.vgQuickReplies
+                updated.insert(currentText, at: 0)
+                self.vgQuickReplies = updated
+            }))
+        }
+        if !templates.isEmpty {
+            items.append(ActionSheetButtonItem(title: isRu ? "Удалить шаблон…" : "Remove a template…", color: .destructive, action: { [weak self, weak actionSheet] in
+                actionSheet?.dismissAnimated()
+                self?.vgPresentQuickReplyRemoval()
+            }))
+        }
+        actionSheet.setItemGroups([
+            ActionSheetItemGroup(items: items),
+            ActionSheetItemGroup(items: [ActionSheetButtonItem(title: presentationData.strings.Common_Cancel, action: { [weak actionSheet] in
+                actionSheet?.dismissAnimated()
+            })])
+        ])
+        interfaceInteraction.presentController(actionSheet, nil)
+    }
+
+    private func vgPresentQuickReplyRemoval() {
+        guard let context = self.context, let interfaceInteraction = self.interfaceInteraction else {
+            return
+        }
+        let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+        let actionSheet = ActionSheetController(presentationData: presentationData)
+        var items: [ActionSheetItem] = []
+        for (index, template) in self.vgQuickReplies.enumerated() {
+            let title = template.count > 60 ? String(template.prefix(60)) + "…" : template
+            items.append(ActionSheetButtonItem(title: title.replacingOccurrences(of: "\n", with: " "), color: .destructive, action: { [weak self, weak actionSheet] in
+                actionSheet?.dismissAnimated()
+                guard let self else {
+                    return
+                }
+                var updated = self.vgQuickReplies
+                if index < updated.count {
+                    updated.remove(at: index)
+                }
+                self.vgQuickReplies = updated
+            }))
+        }
+        actionSheet.setItemGroups([
+            ActionSheetItemGroup(items: items),
+            ActionSheetItemGroup(items: [ActionSheetButtonItem(title: presentationData.strings.Common_Cancel, action: { [weak actionSheet] in
+                actionSheet?.dismissAnimated()
+            })])
+        ])
+        interfaceInteraction.presentController(actionSheet, nil)
     }
     //
     

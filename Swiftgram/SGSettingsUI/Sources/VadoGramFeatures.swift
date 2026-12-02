@@ -16,6 +16,8 @@ public func vadoGramStartFeatures(context: AccountContext) {
     // Notifications through Bark: keeps the Telegram web push subscription registered (off by default)
     VadoGramPushRelay.renew(context: context)
     vgStartLastOnlineTracking()
+    // MARK: VGRAM — face down and back blurs messages (a switch in the menu, off by default)
+    VGFlipToHide.start()
     // MARK: VGram — shake the phone to open the VGram menu (a switch in the menu, off by default)
     if let window = context.sharedContext.mainWindow {
         window.motionShake = { [weak context] in
@@ -30,11 +32,15 @@ public func vadoGramStartFeatures(context: AccountContext) {
             guard let navigationController = context.sharedContext.mainWindow?.viewController as? NavigationController else {
                 return
             }
-            if let top = navigationController.viewControllers.last, top.view.tag == vgHubViewTag {
+            // MARK: VGRAM — inside the mod (its menu or any of its pages) a shake closes it, back to where you were
+            let stack = navigationController.viewControllers
+            if let hubIndex = stack.firstIndex(where: { vgOpenHubControllers.contains($0 as? ViewController) }) {
+                if hubIndex > 0 {
+                    let _ = navigationController.popToViewController(stack[hubIndex - 1], animated: true)
+                }
                 return
             }
             let controller = vadoGramHubController(context: context)
-            controller.view.tag = vgHubViewTag
             navigationController.pushViewController(controller)
         }
     }
@@ -51,7 +57,6 @@ public func vadoGramStartFeatures(context: AccountContext) {
 
 private var vgPauseObserver: NSObjectProtocol?
 private var vgLastShakeOpen: CFAbsoluteTime = 0.0
-private let vgHubViewTag = 0x56474D
 private var vgLastOnlineObserver: NSObjectProtocol?
 
 // MARK: VGram — remembers when the app was last left, for "last seen" in your own profile (visible only to you)

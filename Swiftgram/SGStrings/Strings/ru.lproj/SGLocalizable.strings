@@ -902,3 +902,6 @@
 "VGram.ParticlesEverywhere" = "Эффекты везде";
 "VGram.ShowProfileActions" = "Блок действий под профилем";
 "VGram.SoundInSilentMode" = "Звук в беззвучном режиме";
+"VGram.FlipToHide" = "Скрытие переворотом";
+"VGram.TripleTapDelete" = "Удаление тройным касанием";
+"VGram.OfflineDot" = "Серая точка офлайна";

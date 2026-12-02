@@ -1556,6 +1556,30 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
     private var customAnimationInProgress: Bool = false
     
     private var onlineIsVoiceChat: Bool = false
+    // MARK: VGRAM — grey offline dot: people who aren't online get a grey dot where the green one would be
+    private var vgOfflineDot: Bool = false
+    private static var vgOfflineDotIcons: [ObjectIdentifier: UIImage] = [:]
+
+    private func vgDotIcon(_ icon: UIImage?, theme: PresentationTheme) -> UIImage? {
+        guard self.vgOfflineDot, let icon else {
+            return icon
+        }
+        if let cached = ChatListItemNode.vgOfflineDotIcons[ObjectIdentifier(icon)] {
+            return cached
+        }
+        let grey = theme.chatList.dateTextColor.withMultipliedAlpha(0.9)
+        let result = generateImage(icon.size, rotatedContext: { size, context in
+            let bounds = CGRect(origin: CGPoint(), size: size)
+            context.clear(bounds)
+            if let cgImage = icon.cgImage {
+                context.draw(cgImage, in: bounds)
+            }
+            context.setFillColor(grey.cgColor)
+            context.fillEllipse(in: bounds.insetBy(dx: 2.0, dy: 2.0))
+        }) ?? icon
+        ChatListItemNode.vgOfflineDotIcons[ObjectIdentifier(icon)] = result
+        return result
+    }
     private var currentOnline: Bool?
     
     /// State the row shows only as icons (pin, muted bell), read out after the title.
@@ -1956,13 +1980,16 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
             let avatarTapRecognizer = UITapGestureRecognizer(target: self, action: #selector(self.avatarStoryTapGesture(_:)))
             self.avatarTapRecognizer = avatarTapRecognizer
             self.avatarNode.view.addGestureRecognizer(avatarTapRecognizer)
+            // MARK: VGRAM — hide by flipping: the whole row (avatar, name, preview, date) blurs with the mode
+            VGFlipToHide.track(self.mainContentContainerNode.layer, radius: 7.0)
+            VGFlipToHide.track(self.avatarContainerNode.layer, radius: 9.0)
         }
     }
 
     deinit {
         self.cachedDataDisposable.dispose()
     }
-    
+
     override public func secondaryAction(at point: CGPoint) {
         guard let item = self.item else {
             return
@@ -2371,7 +2398,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
             }
             
             if let item = self.item, case .chatList = item.index {
-                self.onlineNode.setImage(PresentationResourcesChatList.recentStatusOnlineIcon(item.presentationData.theme, state: .highlighted, voiceChat: self.onlineIsVoiceChat), color: nil, transition: transition)
+                self.onlineNode.setImage(self.vgDotIcon(PresentationResourcesChatList.recentStatusOnlineIcon(item.presentationData.theme, state: .highlighted, voiceChat: self.onlineIsVoiceChat), theme: item.presentationData.theme), color: nil, transition: transition)
                 let baseColor = item.isPinned ? item.presentationData.theme.chatList.pinnedItemBackgroundColor : item.presentationData.theme.chatList.itemBackgroundColor
                 let highlightColor = self.highlightedBackgroundNode.backgroundColor ?? item.presentationData.theme.chatList.itemHighlightedBackgroundColor
                 self.starView?.setOutlineColor(highlightColor.mixedWith(baseColor, alpha: 1.0 - self.highlightedBackgroundNode.alpha), transition: transition)
@@ -2391,7 +2418,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                     onlineIcon = PresentationResourcesChatList.recentStatusOnlineIcon(item.presentationData.theme, state: .regular, voiceChat: self.onlineIsVoiceChat)
                     effectiveBackgroundColor = item.presentationData.theme.chatList.itemBackgroundColor
                 }
-                self.onlineNode.setImage(onlineIcon, color: nil, transition: transition)
+                self.onlineNode.setImage(self.vgDotIcon(onlineIcon, theme: item.presentationData.theme), color: nil, transition: transition)
                 self.starView?.setOutlineColor(effectiveBackgroundColor, transition: transition)
             }
         }
@@ -4135,6 +4162,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
             var online = false
             var animateOnline = false
             var onlineIsVoiceChat = false
+            var vgOffline = false
             
             var isPinned = false
             if case let .peer(peerData) = item.content, peerData.isSideListAllThreadsItem {
@@ -4164,6 +4192,9 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                             let relativeStatus = relativeUserPresenceStatus(updatedPresence, relativeTo: timestamp)
                             if case .online = relativeStatus {
                                 online = true
+                            } else if VadoGramSettings.offlineDot && peer.botInfo == nil {
+                                online = true
+                                vgOffline = true
                             }
                             animateOnline = true
                         } else if case let .channel(channel) = renderedPeer.peer, case .chatList = item.index {
@@ -4355,6 +4386,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                     strongSelf.cachedChatListQuoteSearchResult = chatListQuoteSearchResult
                     strongSelf.cachedCustomTextEntities = customTextEntities
                     strongSelf.onlineIsVoiceChat = onlineIsVoiceChat
+                    strongSelf.vgOfflineDot = vgOffline
                     
                     var animateOnline = animateOnline
                     if let currentOnline = strongSelf.currentOnline, currentOnline == online {
@@ -4747,7 +4779,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                         onlineIcon = PresentationResourcesChatList.recentStatusOnlineIcon(item.presentationData.theme, state: .regular, voiceChat: onlineIsVoiceChat)
                         effectiveBackgroundColor = item.presentationData.theme.chatList.itemBackgroundColor
                     }
-                    strongSelf.onlineNode.setImage(onlineIcon, color: item.presentationData.theme.list.itemCheckColors.foregroundColor, transition: .immediate)
+                    strongSelf.onlineNode.setImage(strongSelf.vgDotIcon(onlineIcon, theme: item.presentationData.theme), color: item.presentationData.theme.list.itemCheckColors.foregroundColor, transition: .immediate)
                     
                     if isSubscription, autoremoveTimeout == nil {
                         let starView: StarView
@@ -5772,7 +5804,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                     strongSelf.updateRevealOptionsHighlightedBackgroundFrame(strongSelf.highlightedBackgroundNode, frame: highlightedBackgroundFrame, aboveNodes: [strongSelf.separatorNode, strongSelf.backgroundNode])
                     
                     if let peerPresence = peerPresence {
-                        strongSelf.peerPresenceManager?.reset(presence: EnginePeer.Presence(status: peerPresence.status, lastActivity: 0), isOnline: online)
+                        strongSelf.peerPresenceManager?.reset(presence: EnginePeer.Presence(status: peerPresence.status, lastActivity: 0), isOnline: online && !vgOffline)
                     }
                     
                     strongSelf.updateLayout(size: CGSize(width: layout.contentSize.width, height: itemHeight), leftInset: params.leftInset, rightInset: params.rightInset)

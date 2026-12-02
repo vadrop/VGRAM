@@ -169,6 +169,9 @@ private enum SGBoolSetting: String {
     case vgConfirmUnpin
     case vgRoundFromGallery
     case vgViewOnceActions
+    case vgOfflineDot
+    case vgTripleTapDelete
+    case vgFlipToHide
     case vgSoundInSilentMode
     case vgShowProfileActions
     case vgParticlesEverywhere
@@ -570,6 +573,9 @@ private func SGControllerEntries(presentationData: PresentationData, callListSet
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgParticlesEverywhere, value: VadoGramSettings.particlesEverywhere, text: i18n("VGram.ParticlesEverywhere", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgShowProfileActions, value: VadoGramSettings.showProfileActions, text: i18n("VGram.ShowProfileActions", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgSoundInSilentMode, value: VadoGramSettings.soundInSilentMode, text: i18n("VGram.SoundInSilentMode", lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgFlipToHide, value: VadoGramSettings.flipToHide, text: i18n("VGram.FlipToHide", lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgTripleTapDelete, value: VadoGramSettings.tripleTapDelete, text: i18n("VGram.TripleTapDelete", lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgOfflineDot, value: VadoGramSettings.offlineDot, text: i18n("VGram.OfflineDot", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgCleanLinks, value: VadoGramSettings.cleanLinks, text: i18n("VGram.CleanLinks", lang), enabled: true))
     entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.CleanLinks.Notice", lang)))
     entries.append(.disclosure(id: id.count, section: .vgSending, link: .stopWords, text: i18n("VGram.StopWords", lang)))
@@ -579,7 +585,6 @@ private func SGControllerEntries(presentationData: PresentationData, callListSet
     entries.append(.disclosure(id: id.count, section: .vgSending, link: .vgApplyThemes, text: i18n("VGram.ApplyThemes", lang)))
     entries.append(.disclosure(id: id.count, section: .vgSending, link: .clearDeletedLog, text: i18n("DeletedLog.Clear", lang)))
     entries.append(.oneFromManySelector(id: id.count, section: .vgSending, settingName: .vgDeletedLogLimit, text: i18n("VGram.DeletedLogLimit", lang), value: vgDeletedLogLimitTitle(UserDefaults.standard.integer(forKey: "vadogram.deletedLogLimit"), lang), enabled: true))
-    entries.append(.disclosure(id: id.count, section: .vgSending, link: .islandLabelText, text: i18n("VGram.IslandLabel.Text", lang) + ": " + vgIslandLabelTextValue()))
     for (setting, key, fallback, titleKey) in vgParticleSelectors {
         let current = UserDefaults.standard.string(forKey: key).flatMap { $0.isEmpty ? nil : $0 } ?? (UserDefaults.standard.object(forKey: key) as? Double).map { vgParticleNumberString($0) } ?? fallback
         entries.append(.oneFromManySelector(id: id.count, section: .vgSending, settingName: setting, text: i18n(titleKey, lang), value: vgParticleOptionTitle(setting, current, lang), enabled: true))
@@ -1324,6 +1329,12 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
             VadoGramSettings.showProfileActions = value
         case .vgSoundInSilentMode:
             VadoGramSettings.soundInSilentMode = value
+        case .vgFlipToHide:
+            VadoGramSettings.flipToHide = value
+        case .vgTripleTapDelete:
+            VadoGramSettings.tripleTapDelete = value
+        case .vgOfflineDot:
+            VadoGramSettings.offlineDot = value
         case .vgCleanLinks:
             VadoGramSettings.cleanLinks = value
         case .vgHideViaBot:
@@ -2007,6 +2018,7 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
         ]
     case .privacy:
         return [
+            VGBlock([.bool(.vgFlipToHide)]),
             VGBlock([.bool(.vgShowProfileActions)]),
             VGBlock([.bool(.hidePhoneInSettings), .bool(.vgHideAllPhones)], footer: vgT("Режим стримера: скрывает номер телефона в Настройках и в чужих профилях.", "Streamer mode: hides phone numbers in Settings and in other profiles.")),
             VGBlock([.bool(.hideAccountInNotifications)]),
@@ -2051,7 +2063,7 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
         ]
     case .messageActions:
         return [
-            VGBlock([.bool(.vgDoubleTapCopy), .bool(.messageDoubleTapActionOutgoingEdit)]),
+            VGBlock([.bool(.vgDoubleTapCopy), .bool(.messageDoubleTapActionOutgoingEdit), .bool(.vgTripleTapDelete)]),
             VGBlock([.bool(.vgMessageIdMenu), .bool(.vgRevealSpoilers), .bool(.vgRepeatMenu)]),
             VGBlock([.bool(.quickTranslateButton)]),
             VGBlock([.bool(.contextShowSaveToCloud)]),
@@ -2103,7 +2115,7 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
             VGBlock([.bool(.vgHideBirthdays)]),
             VGBlock([.bool(.vgHideArchive)]),
             VGBlock([.bool(.vgDisableStoryCreation)]),
-            VGBlock([.bool(.vgHideFolderBadges), .bool(.vgHideListTyping)]),
+            VGBlock([.bool(.vgHideFolderBadges), .bool(.vgHideListTyping), .bool(.vgOfflineDot)]),
             VGBlock([.bool(.vgHideMentionBadges)]),
             VGBlock([.bool(.disableChatSwipeOptions), .bool(.disableDeleteChatSwipeOption)]),
             VGBlock([.bool(.vgHideSimilarChannels)])
@@ -2125,7 +2137,7 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
             VGBlock(vgT("Текст", "Text"), [.many(.vgChatTextSize), .many(.vgMenuTextSize), .many(.vgChatFont)]),
             VGBlock(vgT("Свечение интерфейса", "Interface glow"), [.bool(.vgItemGlow), .many(.vgItemGlowColor)]),
             VGBlock(vgT("Аватарки", "Avatars"), [.bool(.vgSquareAvatars), .bool(.vgAvatarAccentPlaceholder), .bool(.vgAvatarGlow), .many(.vgAvatarGlowColor)]),
-            VGBlock(vgT("Под Dynamic Island", "Under the Dynamic Island"), [.bool(.vgIslandLabel), .link(.islandLabelText), .many(.vgIslandLabelColor)]),
+            VGBlock(vgT("Под Dynamic Island", "Under the Dynamic Island"), [.bool(.vgIslandLabel), .many(.vgIslandLabelColor)]),
             VGBlock([.bool(.disableSnapDeletionEffect)]),
             VGBlock([.bool(.vgHideWallet)]),
             VGBlock([.link(.contentSettings)])
@@ -2207,8 +2219,9 @@ private let vgHubOnlyRows: Set<VGRow> = [.link(.contactDeveloper), .link(.vipnCo
 
 // MARK: VGram — short descriptions under settings that have none of their own (BananaGram layout)
 private let vgRowDescriptions: [VGRow: VGText] = [
+    .bool(.vgOfflineDot): vgT("В списке чатов у людей не в сети серая точка на аватарке, там где у тех, кто в сети, зелёная.", "In the chat list, people who are offline get a grey dot on the avatar where online people have a green one."),
+    .bool(.vgTripleTapDelete): vgT("Три быстрых касания по сообщению удаляют его: своё у всех, чужое у вас. Три секунды можно отменить.", "Three quick taps on a message delete it: yours for everyone, others' for you. You can undo for three seconds."),
     .many(.vgBubbleAccentColor): vgT("Цвет для градиента и свечения пузырей: под акцент темы или свой из палитры. Применяется к сообщениям, когда чат перерисуется.", "Colour for the bubble gradient and glow: the theme accent or your own from the palette. Applies to messages as the chat redraws."),
-    .link(.islandLabelText): vgT("Своя надпись вместо «VGRAM», до 24 символов.", "Your own text instead of \"VGRAM\", up to 24 characters."),
     .many(.vgIslandLabelColor): vgT("Цвет надписи под Dynamic Island.", "Colour of the label under the Dynamic Island."),
     .bool(.showDeletedBadge): vgT("Рядом со временем у сохранённого удалённого сообщения стоит пометка.", "Saved deleted messages get a mark next to their time."),
     .many(.vgEditedMarkStyle): vgT("Как помечать изменённые сообщения: текстом, значком карандаша или обоими.", "How edited messages are marked: text, a pencil icon or both."),
@@ -2291,6 +2304,7 @@ private let vgRowDescriptions: [VGRow: VGText] = [
     .bool(.vgParticlesEverywhere): vgT("Снег и другие эффекты идут на всех экранах VGRAM: в настройках, профилях, меню и везде, а не только в чатах и списке чатов.", "Snow and the other effects fall on every VGRAM screen: settings, profiles, menus and everywhere else, not only in chats and the chat list."),
     .bool(.vgShowProfileActions): vgT("Блок в Настройках под профилем: эмодзи-статус, цвет профиля, фото, имя пользователя и ID. Выключен, включи, чтобы вернуть.", "The block in Settings under your profile: emoji status, profile colour, photo, username and ID. Off, turn on to bring it back."),
     .bool(.vgSoundInSilentMode): vgT("Видео, кружки, голосовые и всё остальное в VGRAM играет со звуком, даже когда на айфоне включён беззвучный режим.", "Videos, round videos, voice messages and everything else in VGRAM play with sound even when the iPhone is set to silent."),
+    .bool(.vgFlipToHide): vgT("Положи телефон экраном вниз и переверни обратно: размоются имена, аватарки, номера, юзернеймы, превью и сообщения — в списке чатов, шапке чата, профилях, контактах, звонках и Настройках. Кнопки и поле ввода остаются чёткими. Ещё раз так же — всё снова видно.", "Put the phone face down and turn it back: names, avatars, numbers, usernames, previews and messages blur in the chat list, chat header, profiles, contacts, calls and Settings. Buttons and the input field stay sharp. Do it again to show everything."),
     .bool(.vgRecordVideoCalls): vgT("В видеозвонке запись идёт в видеофайл со звуком: собеседник на весь кадр, ты в маленьком окне в углу. Пока VGRAM свёрнут или экран заблокирован, iOS не даёт видео, и в эти минуты в записи чёрный кадр, а звук пишется дальше.", "In a video call the recording is a video file with sound: the other person fills the frame, you are in a small window in the corner. While VGRAM is in the background or the screen is locked, iOS gives no video, so those minutes are a black frame while the sound keeps recording."),
     .bool(.vgRecordCallsOwnVoice): vgT("Выключи, чтобы в записи был только собеседник.", "Turn off to record only the other person."),
     .bool(.vgRoundInstantSwitch): vgT("Обе камеры работают сразу, смена без паузы. Если телефон не тянет две камеры в 60 FPS, кружок пишется в 30 FPS.", "Both cameras run at once, switching with no pause. If the phone can't run two cameras at 60 FPS, the round records at 30 FPS."),
