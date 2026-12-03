@@ -169,6 +169,7 @@ private enum SGBoolSetting: String {
     case vgConfirmUnpin
     case vgRoundFromGallery
     case vgViewOnceActions
+    case vgBtRecordBuiltInMic
     case vgGiftsDance
     case vgMusicBeatHaptics
     case vgHiddenChatsEnabled
@@ -749,6 +750,7 @@ private func SGControllerEntries(presentationData: PresentationData, callListSet
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgHiddenChatsEnabled, value: VadoGramSettings.hiddenChatsEnabled, text: i18n("VGram.HiddenChatsEnabled", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgMusicBeatHaptics, value: VadoGramSettings.musicBeatHaptics, text: i18n("VGram.MusicBeatHaptics", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgGiftsDance, value: VadoGramSettings.giftsDance, text: i18n("VGram.GiftsDance", lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgBtRecordBuiltInMic, value: VadoGramSettings.btRecordBuiltInMic, text: i18n("VGram.BtRecordBuiltInMic", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgCleanLinks, value: VadoGramSettings.cleanLinks, text: i18n("VGram.CleanLinks", lang), enabled: true))
     entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.CleanLinks.Notice", lang)))
     entries.append(.disclosure(id: id.count, section: .vgSending, link: .stopWords, text: i18n("VGram.StopWords", lang)))
@@ -1611,6 +1613,8 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
             VadoGramSettings.musicBeatHaptics = value
         case .vgGiftsDance:
             VadoGramSettings.giftsDance = value
+        case .vgBtRecordBuiltInMic:
+            VadoGramSettings.btRecordBuiltInMic = value
         case .vgCleanLinks:
             VadoGramSettings.cleanLinks = value
         case .vgHideViaBot:
@@ -2506,7 +2510,7 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
     case .voiceAndRound:
         return [
             VGBlock(vgT("Кружки", "Round videos"), [.bool(.vgRoundVideo60FPS), .bool(.vgRoundVideoHighQuality), .bool(.vgLongRounds), .bool(.vgCamera60), .bool(.vgRoundInstantSwitch), .bool(.vgRoundTapFocus), .bool(.vgRoundFromGallery), .bool(.vgRoundCountdown), .bool(.vgRepeatRound), .bool(.startTelescopeWithRearCam), .bool(.vgRememberRoundCamera)]),
-            VGBlock(vgT("Голосовые", "Voice messages"), [.bool(.vgPreviewVoice), .bool(.vgStopAfterVoice), .link(.voiceChanger)]),
+            VGBlock(vgT("Голосовые", "Voice messages"), [.bool(.vgPreviewVoice), .bool(.vgStopAfterVoice), .bool(.vgBtRecordBuiltInMic), .link(.voiceChanger)]),
             VGBlock(vgT("Музыка", "Music"), [.bool(.vgLyrics), .bool(.vgMusicBeatHaptics), .bool(.vgMusicTab)])
         ]
     case .profile:
@@ -2661,6 +2665,7 @@ private let vgRowDescriptions: [VGRow: VGText] = [
     .link(.vgMenuEditor): vgT("Включай и выключай пункты в меню по удержанию сообщения, чата и вкладки «Чаты» и поднимай нужные выше.", "Turn items of the long-press menus (message, chat, Chats tab) on or off and lift the ones you need higher."),
     .bool(.vgHideAccountsBlock): vgT("На экране Настроек не видно других аккаунтов и строки «Добавить аккаунт». Переключаться можно долгим нажатием на «Настройки» внизу.", "The Settings screen doesn't show your other accounts or «Add account». Switch accounts by holding «Settings» at the bottom."),
     .bool(.vgVgramAfterProfile): vgT("Строка VGRAM в Настройках стоит не первой, а сразу под «Мой профиль».", "The VGRAM row in Settings sits right under «My Profile» instead of at the top."),
+    .bool(.vgBtRecordBuiltInMic): vgT("Когда подключены Bluetooth-наушники или колонка и играет музыка, голосовые и кружки записываются с микрофона телефона, а звук остаётся в наушниках. Иначе iOS переключает устройство в режим звонка, и на многих наушниках запись не начинается. Выключи, если хочешь записывать в микрофон наушников.", "With Bluetooth headphones or a speaker playing music, voice and round messages record from the phone's mic and the sound stays in the headphones. Otherwise iOS switches the device to call mode and on many headphones recording never starts. Turn off to record with the headphones' mic."),
     .bool(.vgGiftsDance): vgT("Пока играет музыка, подарки вокруг аватарки в профиле прыгают, покачиваются и кружатся в такт её громкости.", "While music plays, the gifts around the profile picture hop, sway and spin with its loudness."),
     .bool(.vgLyrics): vgT("В музыкальном плеере нажми на обложку или на кнопку с кавычками: откроются слова песни, которые подсвечиваются в такт, как в Apple Music. Нажатие на строку перематывает песню туда. Слова берутся из открытой библиотеки LRCLIB, туда уходит только название, исполнитель и длина песни. Если там текста нет, слова распознаются из самой песни на телефоне.", "In the music player tap the cover or the quote button: the song's words open and light up in time, like Apple Music. Tap a line to jump there. Words come from the open LRCLIB library; only the title, artist and length are sent there. If the words aren't there, they are recognised from the song itself on the phone."),
     .bool(.vgSubpages): vgT("Большой раздел меню открывается коротким списком групп, как в Leadgram: нажал на группу — видишь только её настройки. Выключено — всё на одном длинном экране.", "A big menu section opens as a short list of groups, like Leadgram: tap a group to see only its settings. Off: everything on one long screen."),

@@ -1085,13 +1085,21 @@ public final class ManagedAudioSessionImpl: NSObject, ManagedAudioSession {
                     options.insert(.allowBluetoothA2DP)
                     options.insert(.mixWithOthers)
                 case let .record(_, video, mixWithOthers):
-                    #if canImport(AlarmKit) //Xcode 26
-                    options.insert(.allowBluetoothHFP)
-                    #else
-                    options.insert(.allowBluetooth)
-                    #endif
-                    if video {
+                    // MARK: VGRAM — item 187: with Bluetooth headphones or a speaker playing music, asking for the
+                    // Bluetooth mic (HFP) makes iOS switch the device to call mode, and on many devices the recording
+                    // never starts. With the switch on, voice and round messages record from the phone's own mic and
+                    // the Bluetooth device stays in music mode.
+                    if VadoGramSettings.btRecordBuiltInMic {
                         options.insert(.allowBluetoothA2DP)
+                    } else {
+                        #if canImport(AlarmKit) //Xcode 26
+                        options.insert(.allowBluetoothHFP)
+                        #else
+                        options.insert(.allowBluetooth)
+                        #endif
+                        if video {
+                            options.insert(.allowBluetoothA2DP)
+                        }
                     }
                     if mixWithOthers {
                         options.insert(.mixWithOthers)
@@ -1303,7 +1311,11 @@ public final class ManagedAudioSessionImpl: NSObject, ManagedAudioSession {
                     try AVAudioSession.sharedInstance().overrideOutputAudioPort(.speaker)
                 case .voiceCall, .playWithPossiblePortOverride, .record(true, _, _):
                     try AVAudioSession.sharedInstance().overrideOutputAudioPort(.none)
-                    if ManagedAudioSessionImpl.respectsSystemRecordingInput, updatedType.isRecord {
+                    if updatedType.isRecord, VadoGramSettings.btRecordBuiltInMic, let builtIn = AVAudioSession.sharedInstance().availableInputs?.first(where: { $0.portType == .builtInMic }) {
+                        // MARK: VGRAM — item 187: the phone's mic for voice and round messages
+                        managedAudioSessionLog("ManagedAudioSession VGRAM recording with the built-in mic")
+                        let _ = try? AVAudioSession.sharedInstance().setPreferredInput(builtIn)
+                    } else if ManagedAudioSessionImpl.respectsSystemRecordingInput, updatedType.isRecord {
                         // Recording follows the system-wide microphone selection. Pinning a preferred
                         // input here would override the user's choice (Settings ▸ Sounds & Haptics ▸
                         // Input, or the Control Center input picker), so clear any preference this

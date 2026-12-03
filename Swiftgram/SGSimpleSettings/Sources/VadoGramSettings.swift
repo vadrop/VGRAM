@@ -833,6 +833,11 @@ public enum VadoGramSettings {
         set { set("vadogram.giftsDance", newValue) }
     }
 
+    public static var btRecordBuiltInMic: Bool {
+        get { return bool("vadogram.btRecordBuiltInMic", true) }
+        set { set("vadogram.btRecordBuiltInMic", newValue) }
+    }
+
     public static var viewOnceActions: Bool {
         get { return bool("vadogram.viewOnceActions", true) }
         set { set("vadogram.viewOnceActions", newValue) }

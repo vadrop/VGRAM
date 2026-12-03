@@ -983,3 +983,4 @@
 "VGram.HiddenChatsEnabled" = "Hidden chats";
 "VGram.MusicBeatHaptics" = "Vibration to the beat";
 "VGram.GiftsDance" = "Gifts dance to the music";
+"VGram.BtRecordBuiltInMic" = "Record with the phone's mic on Bluetooth";
