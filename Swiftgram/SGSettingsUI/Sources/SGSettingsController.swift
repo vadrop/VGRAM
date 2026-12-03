@@ -8,6 +8,7 @@ import SGItemListUI
 import Foundation
 import UIKit
 import Display
+import AsyncDisplayKit
 import SwiftSignalKit
 import TelegramCore
 import MtProtoKit
@@ -345,6 +346,7 @@ private enum SGOneFromManySetting: String {
     case vgIslandLabelColor
     case vgBubbleAccentColor
     case vgDeletedLogLimit
+    case vgLyricsModel // MARK: VGRAM — which model recognises song words (item 210)
     case vgSendAnimation
     case vgBubbleRadius
     case vgBubbleTails
@@ -753,7 +755,7 @@ private func SGControllerEntries(presentationData: PresentationData, callListSet
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgMusicBeatHaptics, value: VadoGramSettings.musicBeatHaptics, text: i18n("VGram.MusicBeatHaptics", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgGiftsDance, value: VadoGramSettings.giftsDance, text: i18n("VGram.GiftsDance", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgBtRecordBuiltInMic, value: VadoGramSettings.btRecordBuiltInMic, text: i18n("VGram.BtRecordBuiltInMic", lang), enabled: true))
-    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgWhisperSmall, value: VadoGramSettings.whisperSmall, text: i18n("VGram.WhisperSmall", lang), enabled: true))
+    entries.append(.oneFromManySelector(id: id.count, section: .vgSending, settingName: .vgLyricsModel, text: vgT("Модель для слов песен", "Lyrics recognition model").string(lang), value: vgLyricsModelTitle(UserDefaults.standard.string(forKey: "vadogram.lyricsModel") ?? (VadoGramSettings.whisperSmall ? "small" : "base"), lang, short: true), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgKeepDeletedChats, value: VadoGramSettings.keepDeletedChats, text: i18n("VGram.KeepDeletedChats", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgCleanLinks, value: VadoGramSettings.cleanLinks, text: i18n("VGram.CleanLinks", lang), enabled: true))
     entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.CleanLinks.Notice", lang)))
@@ -2013,6 +2015,16 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
                         }))
                     }
                 }
+            // MARK: VGRAM — which model recognises song words (item 210)
+            case .vgLyricsModel:
+                let lang = presentationData.strings.baseLanguageCode
+                let current = UserDefaults.standard.string(forKey: "vadogram.lyricsModel") ?? (VadoGramSettings.whisperSmall ? "small" : "base")
+                for value in ["tiny", "base", "small", "turbo", "apple"] {
+                    options.append(SGOneFromManyOption(title: vgLyricsModelTitle(value, lang, short: false), isSelected: current == value, action: {
+                        UserDefaults.standard.set(value, forKey: "vadogram.lyricsModel")
+                        simplePromise.set(true)
+                    }))
+                }
             // MARK: VGram — how many deleted messages the journal keeps
             case .vgDeletedLogLimit:
                 let lang = presentationData.strings.baseLanguageCode
@@ -2608,7 +2620,7 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
         return [
             VGBlock(vgT("Кружки", "Round videos"), [.bool(.vgRoundVideo60FPS), .bool(.vgRoundVideoHighQuality), .bool(.vgLongRounds), .bool(.vgCamera60), .bool(.vgRoundInstantSwitch), .bool(.vgRoundTapFocus), .bool(.vgRoundFromGallery), .bool(.vgRoundCountdown), .bool(.vgRepeatRound), .bool(.startTelescopeWithRearCam), .bool(.vgRememberRoundCamera)]),
             VGBlock(vgT("Голосовые", "Voice messages"), [.bool(.vgPreviewVoice), .bool(.vgStopAfterVoice), .bool(.vgBtRecordBuiltInMic), .link(.voiceChanger)]),
-            VGBlock(vgT("Музыка", "Music"), [.bool(.vgLyrics), .bool(.vgWhisperSmall), .bool(.vgMusicBeatHaptics), .bool(.vgMusicTab)])
+            VGBlock(vgT("Музыка", "Music"), [.bool(.vgLyrics), .many(.vgLyricsModel), .bool(.vgMusicBeatHaptics), .bool(.vgMusicTab)])
         ]
     case .profile:
         return [
@@ -2735,6 +2747,7 @@ private let vgRowDescriptions: [VGRow: VGText] = [
     .bool(.vgReactionGlow): vgT("Мягкое свечение цвета реакции вокруг её плашки под сообщением, у твоей реакции ярче. Видно в новых и заново открытых чатах.", "A soft glow of the reaction's colour round its pill under a message, brighter on yours. Shows in chats opened again."),
     .bool(.vgMemberJoinDates): vgT("В списке участников группы под именем видно, с какого дня человек в группе, вместо «был(а) в сети».", "In a group's member list, the day each person joined shows under their name instead of their last seen."),
     .bool(.vgMusicTab): vgT("Вкладка «Музыка» внизу, сразу после «Контактов»: твои плейлисты и песни из чатов. Включена сразу.", "The Music tab at the bottom, right after Contacts: your playlists and songs from chats. On from the start."),
+    .many(.vgLyricsModel): vgT("Чем распознавать слова песен, для которых нет готового текста, и по чему подстраивать готовый текст под голос. Всё работает на телефоне, песня никуда не отправляется. Модель Whisper скачивается один раз: Tiny — самая быстрая, но ошибается чаще; Base — быстрая; Small — точная; Large v3 Turbo — самая точная, но большая и медленная. «iPhone» — встроенное распознавание Apple, без скачивания, но песни слышит хуже.", "What recognises the words of songs without ready lyrics, and what found lyrics are matched to the voice with. All on the phone; the song is not sent anywhere. A Whisper model is downloaded once: Tiny is the fastest but errs more; Base is fast; Small is accurate; Large v3 Turbo is the most accurate but big and slow. \"iPhone\" is Apple's built-in recognition, no download, but it hears songs worse."),
     .bool(.vgWhisperSmall): vgT("Слова песен, которых нет ни в одной базе текстов, распознаёт нейросеть Whisper прямо на телефоне, песня никуда не отправляется. Включено: точная модель (≈190 МБ, скачивается один раз). Выключено: быстрая и лёгкая (≈60 МБ), но ошибается чаще.", "Words of songs that no lyrics library has are recognised by the Whisper neural network right on the phone; the song is not sent anywhere. On: the accurate model (≈190 MB, downloaded once). Off: the fast, light one (≈60 MB), with more mistakes."),
     .bool(.vgMusicBeatHaptics): vgT("Пока открыт плеер, телефон слегка вибрирует на сильных долях песни, а фон пульсирует в такт. Такт определяется на телефоне по самому файлу песни.", "While the player is open, the phone taps lightly on the song's strong beats and the background pulses with them. The beat is found on the phone from the song file itself."),
     .link(.vgResetSettings): vgT("Все переключатели VGRAM — как после установки. Заметки, плейлисты, закладки и журнал не трогаются.", "Every VGRAM switch back to how it came. Notes, playlists, bookmarks and the journal are not touched."),
@@ -3847,207 +3860,237 @@ private func vgBuildSearchIndex(context: AccountContext, lang: String) -> [VGSea
     return result
 }
 
-private final class VGSettingsSearchArguments {
-    let queryChanged: (String) -> Void
-    let openSetting: (Int) -> Void
-    let openTelegram: (Int) -> Void
-
-    init(queryChanged: @escaping (String) -> Void, openSetting: @escaping (Int) -> Void, openTelegram: @escaping (Int) -> Void) {
-        self.queryChanged = queryChanged
-        self.openSetting = openSetting
-        self.openTelegram = openTelegram
-    }
-}
-
-private enum VGSettingsSearchEntry: ItemListNodeEntry {
-    case input(Int, String, String)
-    case note(Int, Int32, String)
-    case header(Int, Int32, String)
-    case setting(Int, Int32, Int, String, String)
-    case telegram(Int, Int32, Int, String, String)
-
-    var section: ItemListSectionId {
-        switch self {
-        case .input:
-            return 0
-        case let .note(_, section, _), let .header(_, section, _), let .setting(_, section, _, _, _), let .telegram(_, section, _, _, _):
-            return section
-        }
-    }
-
-    var stableId: Int {
-        switch self {
-        case let .input(id, _, _), let .note(id, _, _), let .header(id, _, _), let .setting(id, _, _, _, _), let .telegram(id, _, _, _, _):
-            return id
-        }
-    }
-
-    static func <(lhs: VGSettingsSearchEntry, rhs: VGSettingsSearchEntry) -> Bool {
-        return lhs.stableId < rhs.stableId
-    }
-
-    static func ==(lhs: VGSettingsSearchEntry, rhs: VGSettingsSearchEntry) -> Bool {
-        switch (lhs, rhs) {
-        case let (.input(l1, l2, l3), .input(r1, r2, r3)):
-            return l1 == r1 && l2 == r2 && l3 == r3
-        case let (.note(l1, l2, l3), .note(r1, r2, r3)), let (.header(l1, l2, l3), .header(r1, r2, r3)):
-            return l1 == r1 && l2 == r2 && l3 == r3
-        case let (.setting(l1, l2, l3, l4, l5), .setting(r1, r2, r3, r4, r5)), let (.telegram(l1, l2, l3, l4, l5), .telegram(r1, r2, r3, r4, r5)):
-            return l1 == r1 && l2 == r2 && l3 == r3 && l4 == r4 && l5 == r5
-        default:
-            return false
-        }
-    }
-
-    func item(presentationData: ItemListPresentationData, arguments: Any) -> ListViewItem {
-        let arguments = arguments as! VGSettingsSearchArguments
-        switch self {
-        case let .input(_, text, placeholder):
-            return ItemListSingleLineInputItem(presentationData: presentationData, systemStyle: .glass, title: NSAttributedString(string: "🔍"), text: text, placeholder: placeholder, type: .regular(capitalization: false, autocorrection: false), returnKeyType: .done, spacing: 3.0, clearType: .always, selectAllOnFocus: false, secondaryStyle: false, sectionId: self.section, textUpdated: { value in
-                arguments.queryChanged(value)
-            }, action: {}, dismissKeyboardOnEnter: true)
-        case let .note(_, _, text):
-            return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
-        case let .header(_, _, text):
-            return ItemListSectionHeaderItem(presentationData: presentationData, text: text, sectionId: self.section)
-        case let .setting(_, _, index, title, crumb):
-            return ItemListDisclosureItem(presentationData: presentationData, title: title, label: crumb, labelStyle: .detailText, sectionId: self.section, style: .blocks, action: {
-                arguments.openSetting(index)
-            })
-        case let .telegram(_, _, index, title, crumb):
-            return ItemListDisclosureItem(presentationData: presentationData, title: title, label: crumb, labelStyle: .detailText, sectionId: self.section, style: .blocks, action: {
-                arguments.openTelegram(index)
-            })
-        }
-    }
-}
-
 public func vgSettingsSearchController(context: AccountContext) -> ViewController {
+    // MARK: VGRAM — the settings search is its own screen with a system search field (item 209): the field typed into
+    // updates the results itself, nothing depends on the list's input row (the old screen didn't react on phones)
     let lang = context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode
     let index = vgBuildSearchIndex(context: context, lang: lang)
-    let queryPromise = ValuePromise<String>("", ignoreRepeated: true)
-    var currentQuery = ""
-    let telegramItems = Promise<[VGTelegramSearchItem]>([])
-    if let provider = vgTelegramSettingsSearchProvider {
-        telegramItems.set(provider(context))
-    }
-    var currentTelegram: [VGTelegramSearchItem] = []
-    var pushImpl: ((ViewController) -> Void)?
-    var presentImpl: ((ViewController) -> Void)?
-    var navigationImpl: (() -> NavigationController?)?
-    let setQuery: (String) -> Void = { value in
-        currentQuery = value
-        queryPromise.set(value)
+    let telegramItems: Signal<[VGTelegramSearchItem], NoError> = vgTelegramSettingsSearchProvider?(context) ?? .single([])
+    return VGSettingsSearchScreen(context: context, index: index, telegramItems: telegramItems, lang: lang)
+}
+
+private final class VGSettingsSearchScreen: ViewController, UITableViewDataSource, UITableViewDelegate, UITextFieldDelegate {
+    private struct Row {
+        let title: String
+        let crumb: String
+        let open: () -> Void
     }
 
-    let arguments = VGSettingsSearchArguments(queryChanged: { value in
-        setQuery(value)
-    }, openSetting: { position in
-        guard position < index.count else {
-            return
-        }
-        let item = index[position]
-        // A setting that shares its group with others opens on the group's screen, a lone one on its section
-        let subBlock: Int? = item.blockSize > 1 ? item.blockIndex : nil
-        pushImpl?(sgSettingsPageController(context: context, page: item.page, subBlock: subBlock, focus: AnyHashable(item.key)))
-    }, openTelegram: { position in
-        guard position < currentTelegram.count else {
-            return
-        }
-        currentTelegram[position].open(context, navigationImpl?(), { controller in
-            pushImpl?(controller)
-        }, { controller in
-            presentImpl?(controller)
+    private let context: AccountContext
+    private let index: [VGSearchIndexItem]
+    private let lang: String
+    private var presentationData: PresentationData
+    private let field = UISearchTextField()
+    private let tableView = UITableView(frame: .zero, style: .insetGrouped)
+    private let hintLabel = UILabel()
+    private var telegram: [VGTelegramSearchItem] = []
+    private var telegramDisposable: Disposable?
+    private var sections: [(title: String, rows: [Row])] = []
+    private var query = ""
+
+    init(context: AccountContext, index: [VGSearchIndexItem], telegramItems: Signal<[VGTelegramSearchItem], NoError>, lang: String) {
+        self.context = context
+        self.index = index
+        self.lang = lang
+        self.presentationData = vadoGramMonochrome(context.sharedContext.currentPresentationData.with { $0 })
+        super.init(navigationBarPresentationData: NavigationBarPresentationData(presentationData: self.presentationData))
+        self.title = i18n("VGram.P.Search", lang)
+        self.statusBar.statusBarStyle = self.presentationData.theme.rootController.statusBarStyle.style
+        self.navigationItem.backBarButtonItem = UIBarButtonItem(title: self.presentationData.strings.Common_Back, style: .plain, target: nil, action: nil)
+        self.telegramDisposable = (telegramItems |> deliverOnMainQueue).start(next: { [weak self] items in
+            guard let self else {
+                return
+            }
+            self.telegram = items
+            self.update()
         })
-    })
+    }
 
-    let signal = combineLatest(queue: .mainQueue(), context.sharedContext.presentationData, queryPromise.get(), telegramItems.get())
-    |> map { presentationData, query, telegram -> (ItemListControllerState, (ItemListNodeState, Any)) in
-        let presentationData = vadoGramMonochrome(presentationData)
-        currentTelegram = telegram
-        let queryWords = vgSearchWords(query, lang: lang)
-        var entries: [VGSettingsSearchEntry] = []
-        var nextId = 0
-        var section: Int32 = 0
-        entries.append(.input(nextId, query, presentationData.strings.Common_Search))
-        nextId += 1
-        if queryWords.isEmpty {
-            entries.append(.note(nextId, 0, vgT("Напиши, что ищешь: например «призрак», «удалённые», «шрифт», «подарки», «музыка» или «аккаунт». Ищутся все настройки VGRAM и Telegram — по названию, пояснению и похожим словам. Нажми на найденное, и откроется нужный экран.", "Type what you are looking for: for example \"ghost\", \"deleted\", \"font\", \"gifts\", \"music\" or \"account\". All VGRAM and Telegram settings are searched by name, explanation and similar words. Tap a result to open its screen.").string(lang)))
-        } else {
+    required init(coder aDecoder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    deinit {
+        self.telegramDisposable?.dispose()
+    }
+
+    override func loadDisplayNode() {
+        self.displayNode = ASDisplayNode()
+        let theme = self.presentationData.theme
+        self.displayNode.backgroundColor = theme.list.blocksBackgroundColor
+        self.displayNodeDidLoad()
+        self.field.placeholder = self.presentationData.strings.Common_Search
+        self.field.textColor = theme.list.itemPrimaryTextColor
+        self.field.returnKeyType = .search
+        self.field.autocorrectionType = .no
+        self.field.autocapitalizationType = .none
+        self.field.clearButtonMode = .whileEditing
+        self.field.delegate = self
+        self.field.addTarget(self, action: #selector(self.textChanged), for: .editingChanged)
+        self.displayNode.view.addSubview(self.field)
+        self.tableView.backgroundColor = .clear
+        self.tableView.dataSource = self
+        self.tableView.delegate = self
+        self.tableView.keyboardDismissMode = .onDrag
+        self.tableView.register(UITableViewCell.self, forCellReuseIdentifier: "row")
+        self.displayNode.view.addSubview(self.tableView)
+        self.hintLabel.numberOfLines = 0
+        self.hintLabel.font = .systemFont(ofSize: 15.0)
+        self.hintLabel.textColor = theme.list.freeTextColor
+        self.hintLabel.textAlignment = .center
+        self.displayNode.view.addSubview(self.hintLabel)
+        self.update()
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        if (self.field.text ?? "").isEmpty {
+            self.field.becomeFirstResponder()
+        }
+    }
+
+    override func containerLayoutUpdated(_ layout: ContainerViewLayout, transition: ContainedViewLayoutTransition) {
+        super.containerLayoutUpdated(layout, transition: transition)
+        let top = self.navigationLayout(layout: layout).navigationFrame.maxY
+        let side = 16.0 + layout.safeInsets.left
+        self.field.frame = CGRect(x: side, y: top + 8.0, width: layout.size.width - side * 2.0, height: 38.0)
+        let listTop = top + 52.0
+        self.tableView.frame = CGRect(x: 0.0, y: listTop, width: layout.size.width, height: max(0.0, layout.size.height - listTop))
+        let bottom = max(layout.intrinsicInsets.bottom, layout.safeInsets.bottom, layout.inputHeight ?? 0.0)
+        self.tableView.contentInset = UIEdgeInsets(top: 0.0, left: 0.0, bottom: bottom + 16.0, right: 0.0)
+        self.hintLabel.frame = CGRect(x: 32.0, y: listTop + 24.0, width: layout.size.width - 64.0, height: 120.0)
+        self.hintLabel.sizeToFit()
+        self.hintLabel.frame = CGRect(x: 32.0, y: listTop + 24.0, width: layout.size.width - 64.0, height: self.hintLabel.frame.height)
+    }
+
+    @objc private func textChanged() {
+        self.query = self.field.text ?? ""
+        self.update()
+    }
+
+    func textFieldShouldReturn(_ textField: UITextField) -> Bool {
+        textField.resignFirstResponder()
+        return true
+    }
+
+    private func update() {
+        let lang = self.lang
+        let context = self.context
+        let queryWords = vgSearchWords(self.query, lang: lang)
+        var sections: [(title: String, rows: [Row])] = []
+        if !queryWords.isEmpty {
             // Settings found by their own words first; their group or section's words only when nothing else matched
-            var matched = index.enumerated().filter { vgSearchMatches($0.element.words, query: queryWords) || (queryWords.count > 1 && vgSearchMatches($0.element.words + $0.element.groupWords, query: queryWords)) }
+            var matched = self.index.filter { vgSearchMatches($0.words, query: queryWords) || (queryWords.count > 1 && vgSearchMatches($0.words + $0.groupWords, query: queryWords)) }
             if matched.isEmpty {
-                matched = index.enumerated().filter { vgSearchMatches($0.element.groupWords, query: queryWords) }
+                matched = self.index.filter { vgSearchMatches($0.groupWords, query: queryWords) }
             }
-            var lastPage: VadoGramSettingsPage?
-            for (position, item) in matched {
-                if item.page != lastPage {
-                    lastPage = item.page
-                    section += 1
-                    entries.append(.header(nextId, section, i18n(item.page.titleKey, lang).uppercased()))
-                    nextId += 1
+            for item in matched {
+                let pageTitle = i18n(item.page.titleKey, lang)
+                let row = Row(title: item.title, crumb: item.crumb, open: { [weak self] in
+                    // A setting that shares its group with others opens on the group's screen, a lone one on its section
+                    let subBlock: Int? = item.blockSize > 1 ? item.blockIndex : nil
+                    self?.push(sgSettingsPageController(context: context, page: item.page, subBlock: subBlock, focus: AnyHashable(item.key)))
+                })
+                if let last = sections.indices.last, sections[last].title == pageTitle {
+                    sections[last].rows.append(row)
+                } else {
+                    sections.append((pageTitle, [row]))
                 }
-                entries.append(.setting(nextId, section, position, item.title, item.crumb))
-                nextId += 1
             }
-            var telegramMatched = 0
-            for (position, item) in telegram.enumerated() {
+            var telegramRows: [Row] = []
+            for item in self.telegram {
                 guard vgSearchMatches(vgSearchWords(([item.title] + item.alternate + item.breadcrumbs).joined(separator: " "), lang: lang), query: queryWords) else {
                     continue
                 }
-                if telegramMatched == 0 {
-                    section += 1
-                    entries.append(.header(nextId, section, "TELEGRAM"))
-                    nextId += 1
-                }
-                entries.append(.telegram(nextId, section, position, item.title, item.breadcrumbs.joined(separator: " › ")))
-                nextId += 1
-                telegramMatched += 1
-                if telegramMatched >= 30 {
+                telegramRows.append(Row(title: item.title, crumb: item.breadcrumbs.joined(separator: " › "), open: { [weak self] in
+                    guard let self else {
+                        return
+                    }
+                    item.open(context, self.navigationController as? NavigationController, { [weak self] controller in
+                        self?.push(controller)
+                    }, { [weak self] controller in
+                        self?.present(controller, in: .window(.root))
+                    })
+                }))
+                if telegramRows.count >= 30 {
                     break
                 }
             }
-            if matched.isEmpty && telegramMatched == 0 {
-                entries.append(.note(nextId, 0, vgT("Ничего не нашлось. Попробуй другое слово, например короче: «удал», «приват», «звон».", "Nothing found. Try another word, or a shorter one: \"delet\", \"privac\", \"call\".").string(lang)))
+            if !telegramRows.isEmpty {
+                sections.append(("Telegram", telegramRows))
             }
         }
-        let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(i18n("VGram.P.Search", lang)), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
-        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks)
-        return (controllerState, (listState, arguments))
+        self.sections = sections
+        if queryWords.isEmpty {
+            self.hintLabel.text = vgT("Напиши, что ищешь: например «призрак», «удалённые», «шрифт», «подарки», «музыка» или «аккаунт».", "Type what you are looking for: for example \"ghost\", \"deleted\", \"font\", \"gifts\", \"music\" or \"account\".").string(lang)
+        } else if sections.isEmpty {
+            self.hintLabel.text = vgT("Ничего не нашлось. Попробуй другое слово или короче: «удал», «приват», «звон».", "Nothing found. Try another word, or a shorter one: \"delet\", \"privac\", \"call\".").string(lang)
+        } else {
+            self.hintLabel.text = nil
+        }
+        self.hintLabel.isHidden = self.hintLabel.text == nil
+        if self.isViewLoaded {
+            self.tableView.reloadData()
+            self.view.setNeedsLayout()
+        }
     }
 
-    let controller = ItemListController(context: context, state: signal)
-    pushImpl = { [weak controller] c in
-        (controller?.navigationController as? NavigationController)?.pushViewController(c)
+    private func push(_ controller: ViewController) {
+        self.field.resignFirstResponder()
+        (self.navigationController as? NavigationController)?.pushViewController(controller)
     }
-    presentImpl = { [weak controller] c in
-        controller?.present(c, in: .window(.root))
+
+    func numberOfSections(in tableView: UITableView) -> Int {
+        return self.sections.count
     }
-    navigationImpl = { [weak controller] in
-        return controller?.navigationController as? NavigationController
+
+    func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
+        return self.sections[section].rows.count
     }
-    // Backup for the field's own callback: the system's notice that the text changed
-    let observer = NotificationCenter.default.addObserver(forName: UITextField.textDidChangeNotification, object: nil, queue: .main, using: { [weak controller] notification in
-        guard let controller, let field = notification.object as? UITextField, controller.isViewLoaded, field.isDescendant(of: controller.view) else {
-            return
-        }
-        let value = field.text ?? ""
-        if value != currentQuery {
-            setQuery(value)
-        }
-    })
-    controller.didAppear = { [weak controller] firstTime in
-        guard firstTime, let controller else {
-            return
-        }
-        controller.forEachItemNode { itemNode in
-            if let itemNode = itemNode as? ItemListSingleLineInputItemNode {
-                itemNode.focus()
-            }
-        }
+
+    func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
+        return self.sections[section].title
     }
-    controller.didDisappear = { _ in
-        let _ = observer
+
+    func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let theme = self.presentationData.theme
+        let cell = tableView.dequeueReusableCell(withIdentifier: "row", for: indexPath)
+        let row = self.sections[indexPath.section].rows[indexPath.row]
+        var content = UIListContentConfiguration.subtitleCell()
+        content.text = row.title
+        content.secondaryText = row.crumb
+        content.textProperties.color = theme.list.itemPrimaryTextColor
+        content.secondaryTextProperties.color = theme.list.itemSecondaryTextColor
+        cell.contentConfiguration = content
+        cell.backgroundColor = theme.list.itemBlocksBackgroundColor
+        cell.accessoryType = .disclosureIndicator
+        let selected = UIView()
+        selected.backgroundColor = theme.list.itemHighlightedBackgroundColor
+        cell.selectedBackgroundView = selected
+        return cell
     }
-    return controller
+
+    func tableView(_ tableView: UITableView, willDisplayHeaderView view: UIView, forSection section: Int) {
+        (view as? UITableViewHeaderFooterView)?.textLabel?.textColor = self.presentationData.theme.list.sectionHeaderTextColor
+    }
+
+    func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        tableView.deselectRow(at: indexPath, animated: true)
+        self.sections[indexPath.section].rows[indexPath.row].open()
+    }
+}
+
+private func vgLyricsModelTitle(_ value: String, _ lang: String, short: Bool) -> String {
+    switch value {
+    case "tiny":
+        return short ? "Whisper Tiny" : vgT("Whisper Tiny — самая быстрая (≈31 МБ)", "Whisper Tiny — fastest (≈31 MB)").string(lang)
+    case "base":
+        return short ? "Whisper Base" : vgT("Whisper Base — быстрая (≈60 МБ)", "Whisper Base — fast (≈60 MB)").string(lang)
+    case "turbo":
+        return short ? "Whisper Turbo" : vgT("Whisper Large v3 Turbo — самая точная (≈570 МБ)", "Whisper Large v3 Turbo — most accurate (≈570 MB)").string(lang)
+    case "apple":
+        return short ? "iPhone" : vgT("Распознавание iPhone (Apple)", "iPhone recognition (Apple)").string(lang)
+    default:
+        return short ? "Whisper Small" : vgT("Whisper Small — точная (≈190 МБ)", "Whisper Small — accurate (≈190 MB)").string(lang)
+    }
 }

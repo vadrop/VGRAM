@@ -10,17 +10,44 @@ import VGWhisper
 enum VGWhisperModel {
     static let changed = Notification.Name("vadogram.whisperModelChanged")
 
-    /// The accurate model (small) by default; the fast one (base) when the setting is off.
-    static var useSmall: Bool {
-        return (UserDefaults.standard.object(forKey: "vadogram.whisperSmall") as? Bool) ?? true
+    /// MARK: VGRAM — which model hears the words (item 210): Whisper Tiny, Base, Small (default), Large v3 Turbo, or
+    /// the iPhone's own recognition. Before the choice existed, a switch picked Small or Base.
+    static var choice: String {
+        if let value = UserDefaults.standard.string(forKey: "vadogram.lyricsModel"), ["tiny", "base", "small", "turbo", "apple"].contains(value) {
+            return value
+        }
+        return ((UserDefaults.standard.object(forKey: "vadogram.whisperSmall") as? Bool) ?? true) ? "small" : "base"
+    }
+
+    /// The iPhone's own recognition instead of Whisper.
+    static var usesApple: Bool {
+        return choice == "apple"
     }
 
     static var fileName: String {
-        return useSmall ? "ggml-small-q5_1.bin" : "ggml-base-q5_1.bin"
+        switch choice {
+        case "tiny":
+            return "ggml-tiny-q5_1.bin"
+        case "base":
+            return "ggml-base-q5_1.bin"
+        case "turbo":
+            return "ggml-large-v3-turbo-q5_0.bin"
+        default:
+            return "ggml-small-q5_1.bin"
+        }
     }
 
     static var sizeText: String {
-        return useSmall ? "190" : "60"
+        switch choice {
+        case "tiny":
+            return "31"
+        case "base":
+            return "60"
+        case "turbo":
+            return "570"
+        default:
+            return "190"
+        }
     }
 
     static var remoteURL: URL {
@@ -346,8 +373,9 @@ private func vgAlignSimilarity(_ a: String, _ b: String) -> Double {
     return 1.0 - Double(previous[y.count]) / Double(max(x.count, y.count))
 }
 
-/// The lyrics with the times of the recognised words, or nil when too few words were heard to trust it.
-func vgAlignLyrics(_ lines: [VGLyricsLine], recognized: [VGLyricsLine]) -> [VGLyricsLine]? {
+/// The lyrics with the times of the recognised words (nil when too few words matched), and the share of the lyrics'
+/// words that were heard.
+func vgAlignLyrics(_ lines: [VGLyricsLine], recognized: [VGLyricsLine]) -> (lines: [VGLyricsLine]?, matched: Double) {
     // The lyrics' words, each knowing its line
     var lyricWords: [(line: Int, text: String, key: String)] = []
     var lineWords: [[String]] = []
@@ -372,7 +400,7 @@ func vgAlignLyrics(_ lines: [VGLyricsLine], recognized: [VGLyricsLine]) -> [VGLy
     }
     let n = lyricWords.count, m = heard.count
     if n < 4 || m < 4 || n * m > 2_500_000 {
-        return nil
+        return (nil, 0.0)
     }
     // Needleman–Wunsch: a matched pair scores by how alike the words are, a skipped word costs a little
     let gap = -0.35
@@ -421,8 +449,9 @@ func vgAlignLyrics(_ lines: [VGLyricsLine], recognized: [VGLyricsLine]) -> [VGLy
             j -= 1
         }
     }
-    if Double(matched) < Double(n) * 0.3 {
-        return nil
+    let fraction = Double(matched) / Double(n)
+    if fraction < 0.3 {
+        return (nil, fraction)
     }
     // Times only go forward: a match that jumps back is dropped
     var last = -1.0
@@ -439,7 +468,7 @@ func vgAlignLyrics(_ lines: [VGLyricsLine], recognized: [VGLyricsLine]) -> [VGLy
     // the last, the library's own line times moved by the nearest known shift
     let known = (0 ..< n).filter { times[$0] != nil }
     guard let firstKnown = known.first, let lastKnown = known.last else {
-        return nil
+        return (nil, fraction)
     }
     func libraryTime(_ k: Int) -> Double? {
         return lines[lyricWords[k].line].time
@@ -503,7 +532,7 @@ func vgAlignLyrics(_ lines: [VGLyricsLine], recognized: [VGLyricsLine]) -> [VGLy
         }
         result.append(VGLyricsLine(time: time, text: line.text, words: words))
     }
-    return result
+    return (result, fraction)
 }
 
 /// The words of the lyrics, to tell whether kept times belong to the same text.

@@ -1369,6 +1369,7 @@ public extension VadoGramSettings {
     ]
 
     static let vgAllChoiceKeys: [String] = [
+        "vadogram.lyricsModel",
         "vadogram.storyRingColor",
         "vadogram.itemGlowColor",
         "vadogram.islandLabelColor",
