@@ -2143,77 +2143,75 @@ private func vgWallpaperLabelTile(dark: Bool) -> UIImage {
     if let cached = vgWallpaperLabelTiles[dark] {
         return cached
     }
-    // MARK: VGRAM — the wallpaper reads like a newspaper page (item 162): a VGRAM masthead, headlines and dense
-    // columns of small print, all very faint. The tile repeats seamlessly across the chat.
+    // MARK: VGRAM — the wallpaper reads like a newspaper page (items 162, 197): dense print over the whole page, but
+    // every word on it is the name of the mod, VGRAM: a huge masthead, capital headlines of different sizes and
+    // columns of small print. The tile repeats seamlessly across the chat.
     let size = CGSize(width: 360.0, height: 430.0)
-    let ink = dark ? UIColor(white: 1.0, alpha: 0.075) : UIColor(white: 0.0, alpha: 0.065)
-    let faint = dark ? UIColor(white: 1.0, alpha: 0.05) : UIColor(white: 0.0, alpha: 0.045)
+    let ink = dark ? UIColor(white: 1.0, alpha: 0.1) : UIColor(white: 0.0, alpha: 0.085)
+    let faint = dark ? UIColor(white: 1.0, alpha: 0.065) : UIColor(white: 0.0, alpha: 0.055)
     func serif(_ size: CGFloat, bold: Bool) -> UIFont {
         let name = bold ? "TimesNewRomanPS-BoldMT" : "TimesNewRomanPSMT"
         return UIFont(name: name, size: size) ?? UIFont.systemFont(ofSize: size, weight: bold ? .heavy : .regular)
     }
-    let story = "VGRAM выходит новым выпуском. Удалённые сообщения остаются у вас, правки видны до и после, призрак скрывает онлайн и прочтения. Темы меняют цвет сразу, свечение аватарок мягко ложится на фон, подарки кружат по орбитам. Кружки снимаются в шестьдесят кадров, звонки можно записать, заметки живут рядом с чатами. Редакция VGRAM благодарит читателей и обещает новые функции в следующем номере. "
-    let longStory = String(repeating: story, count: 4)
+    func words(_ count: Int) -> String {
+        return Array(repeating: "VGRAM", count: count).joined(separator: " ")
+    }
     let format = UIGraphicsImageRendererFormat()
     format.opaque = false
     let page = UIGraphicsImageRenderer(size: size, format: format).image { context in
         let cg = context.cgContext
-        let margin: CGFloat = 14.0
+        let margin: CGFloat = 12.0
         let width = size.width - margin * 2.0
+        func centered(_ text: String, _ font: UIFont, _ color: UIColor, kern: CGFloat, y: CGFloat) -> CGFloat {
+            let string = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: color, .kern: kern])
+            let textSize = string.size()
+            string.draw(at: CGPoint(x: (size.width - textSize.width) / 2.0, y: y))
+            return textSize.height
+        }
         // Masthead
-        let masthead = NSAttributedString(string: "VGRAM", attributes: [.font: serif(54.0, bold: true), .foregroundColor: ink, .kern: 6.0])
-        let mastSize = masthead.size()
-        masthead.draw(at: CGPoint(x: (size.width - mastSize.width) / 2.0, y: 8.0))
-        var y = 8.0 + mastSize.height
+        var y: CGFloat = 4.0
+        y += centered("VGRAM", serif(64.0, bold: true), ink, kern: 8.0, y: y)
         cg.setFillColor(ink.cgColor)
         cg.fill(CGRect(x: margin, y: y, width: width, height: 1.5))
-        let dateline = NSAttributedString(string: "ЕЖЕДНЕВНАЯ ГАЗЕТА  ·  ВЫПУСК № 13  ·  ЦЕНА БЕСПЛАТНО", attributes: [.font: serif(7.5, bold: false), .foregroundColor: ink, .kern: 1.2])
-        let dateSize = dateline.size()
-        dateline.draw(at: CGPoint(x: (size.width - dateSize.width) / 2.0, y: y + 3.0))
-        y += 3.0 + dateSize.height + 3.0
+        y += 3.0
+        y += centered("VGRAM  ·  VGRAM  ·  VGRAM  ·  VGRAM  ·  VGRAM", serif(8.0, bold: true), ink, kern: 1.5, y: y)
+        y += 2.0
         cg.fill(CGRect(x: margin, y: y, width: width, height: 0.75))
-        y += 8.0
-        // Lead headline across the page
-        let headline = NSAttributedString(string: "VGRAM ПОКАЗАЛ, ЧТО УДАЛИЛИ", attributes: [.font: serif(21.0, bold: true), .foregroundColor: ink])
-        let headSize = headline.size()
-        headline.draw(at: CGPoint(x: (size.width - headSize.width) / 2.0, y: y))
-        y += headSize.height + 6.0
-        // Three columns of small print with sub-headlines
+        y += 6.0
+        // Capital headlines of different sizes across the page
+        y += centered("VGRAM VGRAM VGRAM", serif(28.0, bold: true), ink, kern: 1.0, y: y)
+        y += 2.0
+        y += centered("VGRAM VGRAM VGRAM VGRAM VGRAM", serif(15.0, bold: true), ink, kern: 0.5, y: y)
+        y += 6.0
+        // Three columns of small print with capital sub-headlines, all VGRAM
         let columns = 3
         let gap: CGFloat = 10.0
         let columnWidth = (width - gap * CGFloat(columns - 1)) / CGFloat(columns)
-        let subheads = ["Призрак в сети", "Темы VGRAM", "Подарки на орбите"]
         let paragraph = NSMutableParagraphStyle()
         paragraph.alignment = .justified
-        paragraph.hyphenationFactor = 1.0
         paragraph.lineSpacing = 0.5
+        let bodyTop = y
         for column in 0 ..< columns {
             let x = margin + CGFloat(column) * (columnWidth + gap)
-            var columnY = y
-            let sub = NSAttributedString(string: subheads[column], attributes: [.font: serif(10.5, bold: true), .foregroundColor: ink])
-            sub.draw(in: CGRect(x: x, y: columnY, width: columnWidth, height: 30.0))
-            columnY += sub.boundingRect(with: CGSize(width: columnWidth, height: 60.0), options: [.usesLineFragmentOrigin], context: nil).height + 3.0
-            let offset = longStory.index(longStory.startIndex, offsetBy: column * 97)
-            let body = NSAttributedString(string: String(longStory[offset...]), attributes: [.font: serif(6.5, bold: false), .foregroundColor: faint, .paragraphStyle: paragraph])
-            body.draw(with: CGRect(x: x, y: columnY, width: columnWidth, height: size.height - columnY - 6.0), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], context: nil)
+            var columnY = bodyTop
+            for block in 0 ..< 3 {
+                let headSize: CGFloat = block == 0 ? 13.0 : 10.0
+                let sub = NSAttributedString(string: block == 1 && column == 1 ? "VGRAM VGRAM" : "VGRAM", attributes: [.font: serif(headSize, bold: true), .foregroundColor: ink, .paragraphStyle: paragraph])
+                sub.draw(in: CGRect(x: x, y: columnY, width: columnWidth, height: 40.0))
+                columnY += sub.boundingRect(with: CGSize(width: columnWidth, height: 60.0), options: [.usesLineFragmentOrigin], context: nil).height + 2.0
+                let body = NSAttributedString(string: words(60), attributes: [.font: serif(6.5, bold: false), .foregroundColor: faint, .paragraphStyle: paragraph])
+                let bodyHeight: CGFloat = block == 2 ? max(0.0, size.height - columnY - 6.0) : 62.0
+                body.draw(with: CGRect(x: x, y: columnY, width: columnWidth, height: bodyHeight), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], context: nil)
+                columnY += bodyHeight + 4.0
+                if columnY > size.height - 20.0 {
+                    break
+                }
+            }
             if column < columns - 1 {
                 cg.setFillColor(faint.cgColor)
-                cg.fill(CGRect(x: x + columnWidth + gap / 2.0 - 0.25, y: y, width: 0.5, height: size.height - y - 6.0))
+                cg.fill(CGRect(x: x + columnWidth + gap / 2.0 - 0.25, y: bodyTop, width: 0.5, height: size.height - bodyTop - 6.0))
             }
         }
-        // A boxed "VGRAM" ad in the middle column, like a small notice
-        let boxRect = CGRect(x: margin + columnWidth + gap + 4.0, y: size.height - 92.0, width: columnWidth - 8.0, height: 60.0)
-        cg.setFillColor((dark ? UIColor.black : UIColor.white).withAlphaComponent(0.0).cgColor)
-        cg.clear(boxRect.insetBy(dx: -2.0, dy: -2.0))
-        cg.setStrokeColor(ink.cgColor)
-        cg.setLineWidth(1.0)
-        cg.stroke(boxRect)
-        let ad = NSAttributedString(string: "VGRAM", attributes: [.font: serif(20.0, bold: true), .foregroundColor: ink])
-        let adSize = ad.size()
-        ad.draw(at: CGPoint(x: boxRect.midX - adSize.width / 2.0, y: boxRect.midY - adSize.height / 2.0 - 5.0))
-        let adLine = NSAttributedString(string: "твой Telegram", attributes: [.font: serif(7.0, bold: false), .foregroundColor: ink])
-        let adLineSize = adLine.size()
-        adLine.draw(at: CGPoint(x: boxRect.midX - adLineSize.width / 2.0, y: boxRect.midY + adSize.height / 2.0 - 6.0))
     }
     // A pattern colour on a layer is drawn with the y axis pointing up, which showed the text upside down
     // (item 161): the tile is flipped once here so it reads normally on screen.

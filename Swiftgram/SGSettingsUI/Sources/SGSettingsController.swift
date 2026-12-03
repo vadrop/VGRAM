@@ -169,6 +169,7 @@ private enum SGBoolSetting: String {
     case vgConfirmUnpin
     case vgRoundFromGallery
     case vgViewOnceActions
+    case vgWhisperSmall
     case vgBtRecordBuiltInMic
     case vgGiftsDance
     case vgMusicBeatHaptics
@@ -751,6 +752,7 @@ private func SGControllerEntries(presentationData: PresentationData, callListSet
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgMusicBeatHaptics, value: VadoGramSettings.musicBeatHaptics, text: i18n("VGram.MusicBeatHaptics", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgGiftsDance, value: VadoGramSettings.giftsDance, text: i18n("VGram.GiftsDance", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgBtRecordBuiltInMic, value: VadoGramSettings.btRecordBuiltInMic, text: i18n("VGram.BtRecordBuiltInMic", lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgWhisperSmall, value: VadoGramSettings.whisperSmall, text: i18n("VGram.WhisperSmall", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgCleanLinks, value: VadoGramSettings.cleanLinks, text: i18n("VGram.CleanLinks", lang), enabled: true))
     entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.CleanLinks.Notice", lang)))
     entries.append(.disclosure(id: id.count, section: .vgSending, link: .stopWords, text: i18n("VGram.StopWords", lang)))
@@ -1620,6 +1622,8 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
             VadoGramSettings.giftsDance = value
         case .vgBtRecordBuiltInMic:
             VadoGramSettings.btRecordBuiltInMic = value
+        case .vgWhisperSmall:
+            VadoGramSettings.whisperSmall = value
         case .vgCleanLinks:
             VadoGramSettings.cleanLinks = value
         case .vgHideViaBot:
@@ -2554,7 +2558,7 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
         return [
             VGBlock(vgT("Кружки", "Round videos"), [.bool(.vgRoundVideo60FPS), .bool(.vgRoundVideoHighQuality), .bool(.vgLongRounds), .bool(.vgCamera60), .bool(.vgRoundInstantSwitch), .bool(.vgRoundTapFocus), .bool(.vgRoundFromGallery), .bool(.vgRoundCountdown), .bool(.vgRepeatRound), .bool(.startTelescopeWithRearCam), .bool(.vgRememberRoundCamera)]),
             VGBlock(vgT("Голосовые", "Voice messages"), [.bool(.vgPreviewVoice), .bool(.vgStopAfterVoice), .bool(.vgBtRecordBuiltInMic), .link(.voiceChanger)]),
-            VGBlock(vgT("Музыка", "Music"), [.bool(.vgLyrics), .bool(.vgMusicBeatHaptics), .bool(.vgMusicTab)])
+            VGBlock(vgT("Музыка", "Music"), [.bool(.vgLyrics), .bool(.vgWhisperSmall), .bool(.vgMusicBeatHaptics), .bool(.vgMusicTab)])
         ]
     case .profile:
         return [
@@ -2681,6 +2685,7 @@ private let vgRowDescriptions: [VGRow: VGText] = [
     .bool(.vgReactionGlow): vgT("Мягкое свечение цвета реакции вокруг её плашки под сообщением, у твоей реакции ярче. Видно в новых и заново открытых чатах.", "A soft glow of the reaction's colour round its pill under a message, brighter on yours. Shows in chats opened again."),
     .bool(.vgMemberJoinDates): vgT("В списке участников группы под именем видно, с какого дня человек в группе, вместо «был(а) в сети».", "In a group's member list, the day each person joined shows under their name instead of their last seen."),
     .bool(.vgMusicTab): vgT("Вкладка «Музыка» внизу, сразу после «Контактов»: твои плейлисты и песни из чатов. Включена сразу.", "The Music tab at the bottom, right after Contacts: your playlists and songs from chats. On from the start."),
+    .bool(.vgWhisperSmall): vgT("Слова песен, которых нет ни в одной базе текстов, распознаёт нейросеть Whisper прямо на телефоне, песня никуда не отправляется. Включено: точная модель (≈190 МБ, скачивается один раз). Выключено: быстрая и лёгкая (≈60 МБ), но ошибается чаще.", "Words of songs that no lyrics library has are recognised by the Whisper neural network right on the phone; the song is not sent anywhere. On: the accurate model (≈190 MB, downloaded once). Off: the fast, light one (≈60 MB), with more mistakes."),
     .bool(.vgMusicBeatHaptics): vgT("Пока открыт плеер, телефон слегка вибрирует на сильных долях песни, а фон пульсирует в такт. Такт определяется на телефоне по самому файлу песни.", "While the player is open, the phone taps lightly on the song's strong beats and the background pulses with them. The beat is found on the phone from the song file itself."),
     .link(.vgResetSettings): vgT("Все переключатели VGRAM — как после установки. Заметки, плейлисты, закладки и журнал не трогаются.", "Every VGRAM switch back to how it came. Notes, playlists, bookmarks and the journal are not touched."),
     .bool(.vgNoJsMiniApps): vgT("Защита от дыр в движке браузера на старых iOS. Большинство мини-приложений и ботов-игр без JavaScript не работают.", "Protection from browser engine holes on an old iOS. Most mini apps and bot games don't work without JavaScript."),

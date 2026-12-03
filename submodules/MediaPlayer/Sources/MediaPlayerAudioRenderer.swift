@@ -71,6 +71,33 @@ private func withPlayerRendererBuffer(_ id: Int32, _ f: (Atomic<AudioPlayerRende
     }
 }
 
+// MARK: VGRAM — karaoke (item 196): the singer is usually mixed in the middle of the stereo picture, so the middle
+// is taken out of the sound while it plays, and the bass (also in the middle) is put back with a low-pass filter.
+// Instruments panned to the sides stay. Works on the phone in real time, no extra files.
+public var vgKaraokeEnabled = false
+private var vgKaraokeLow: Float = 0.0
+
+private func vgKaraokeProcess(_ samples: UnsafeMutablePointer<Int16>, frames: Int) {
+    let strength: Float = 0.92
+    let coefficient: Float = 0.03 // about 200 Hz at 44.1 kHz
+    var low = vgKaraokeLow
+    var pointer = samples
+    for _ in 0 ..< frames {
+        let left = Float(pointer.pointee)
+        let right = Float(pointer.advanced(by: 1).pointee)
+        let mid = (left + right) * 0.5
+        low += coefficient * (mid - low)
+        let vocal = (mid - low) * strength
+        pointer.pointee = Int16(max(-32768.0, min(32767.0, left - vocal)))
+        pointer.advanced(by: 1).pointee = Int16(max(-32768.0, min(32767.0, right - vocal)))
+        pointer = pointer.advanced(by: 2)
+    }
+    if !low.isFinite {
+        low = 0.0
+    }
+    vgKaraokeLow = low
+}
+
 private let kOutputBus: UInt32 = 0
 private let kInputBus: UInt32 = 1
 
@@ -129,6 +156,10 @@ private func rendererInputProc(refCon: UnsafeMutableRawPointer, ioActionFlags: U
                                 let consumeCount = bufferDataSize - dataOffset
                                 
                                 let actualConsumedCount = rendererBuffer.dequeue(bufferData.advanced(by: dataOffset), count: consumeCount)
+                                
+                                if vgKaraokeEnabled && actualConsumedCount >= 4 {
+                                    vgKaraokeProcess(bufferData.advanced(by: dataOffset).assumingMemoryBound(to: Int16.self), frames: actualConsumedCount / 4)
+                                }
                                 
                                 var samplePtr = bufferData.advanced(by: dataOffset).assumingMemoryBound(to: Int16.self)
                                 for _ in 0 ..< actualConsumedCount / 4 {

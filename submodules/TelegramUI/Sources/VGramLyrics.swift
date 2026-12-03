@@ -15,6 +15,7 @@ import AVFoundation
 import CoreMedia
 import SGSimpleSettings
 import Speech
+import PeerMessagesMediaPlaylist
 
 struct VGLyricsWord: Codable {
     let text: String
@@ -381,7 +382,16 @@ final class VGPlayerViewController: UIViewController {
     private var lines: [VGLyricsLine] = []
     private var currentIndex: Int = -2
     private var lastWordProgress: Int = -1
-    private var lyricsMode = true
+    // MARK: VGRAM — the player opens on the cover (item 190); lyrics and the queue are modes of the same screen
+    private var lyricsMode = false
+    private var queueMode = false
+    private let queueTable = UITableView(frame: .zero, style: .plain)
+    private var queueItems: [EngineRawMessage] = []
+    private var queueDisposable: Disposable?
+    private var queueLoadedFor: String?
+    private var queueLoading = false
+    private var playlistLocation: PeerMessagesPlaylistLocation?
+    private var currentMessageId: EngineMessage.Id?
 
     private let progressSlider = UISlider()
     private let elapsedLabel = UILabel()
@@ -395,6 +405,7 @@ final class VGPlayerViewController: UIViewController {
     private let lyricsButton = UIButton(type: .system)
     private let routeButton = AVRoutePickerView()
     private let queueButton = UIButton(type: .system)
+    private let karaokeButton = UIButton(type: .system)
 
     private var stateDisposable: Disposable?
     private var artDisposable: Disposable?
@@ -425,6 +436,7 @@ final class VGPlayerViewController: UIViewController {
         self.artDisposable?.dispose()
         self.recognitionDisposable?.dispose()
         self.beatDisposable?.dispose()
+        self.queueDisposable?.dispose()
         self.displayLink?.invalidate()
     }
 
@@ -504,6 +516,16 @@ final class VGPlayerViewController: UIViewController {
         self.statusLabel.textAlignment = .left
         self.view.addSubview(self.statusLabel)
 
+        self.queueTable.backgroundColor = .clear
+        self.queueTable.separatorStyle = .none
+        self.queueTable.showsVerticalScrollIndicator = false
+        self.queueTable.rowHeight = 64.0
+        self.queueTable.dataSource = self
+        self.queueTable.delegate = self
+        self.queueTable.register(UITableViewCell.self, forCellReuseIdentifier: "q")
+        self.queueTable.isHidden = true
+        self.view.addSubview(self.queueTable)
+
         self.progressSlider.minimumTrackTintColor = UIColor(white: 1.0, alpha: 0.85)
         self.progressSlider.maximumTrackTintColor = UIColor(white: 1.0, alpha: 0.25)
         self.progressSlider.setThumbImage(self.thumbImage(side: 8.0), for: .normal)
@@ -551,6 +573,14 @@ final class VGPlayerViewController: UIViewController {
         self.view.addSubview(self.routeButton)
         self.view.addSubview(self.queueButton)
 
+        // MARK: VGRAM — karaoke: takes the singer's voice down while the lyrics run (item 196)
+        self.symbolButton(self.karaokeButton, "music.mic", size: 18.0)
+        self.karaokeButton.layer.cornerRadius = 20.0
+        self.karaokeButton.backgroundColor = UIColor(white: 1.0, alpha: 0.18)
+        self.karaokeButton.addTarget(self, action: #selector(self.karaokePressed), for: .touchUpInside)
+        self.view.addSubview(self.karaokeButton)
+        self.updateKaraokeButton()
+
         let pan = UIPanGestureRecognizer(target: self, action: #selector(self.panned(_:)))
         pan.delegate = self
         self.view.addGestureRecognizer(pan)
@@ -569,6 +599,24 @@ final class VGPlayerViewController: UIViewController {
                 return
             }
             self.status = state.status
+            let location = state.playlistLocation as? PeerMessagesPlaylistLocation
+            let messageId = (state.item as? MessageMediaPlaylistItem)?.message.id
+            let locationChanged = location?.playlistId != self.playlistLocation?.playlistId
+            self.playlistLocation = location
+            if messageId != self.currentMessageId {
+                self.currentMessageId = messageId
+                self.updateStar()
+                if self.queueMode {
+                    self.queueTable.reloadData()
+                    self.scrollQueueToCurrent(animated: true)
+                }
+            }
+            if locationChanged {
+                self.queueLoadedFor = nil
+                if self.queueMode {
+                    self.loadQueue()
+                }
+            }
             var title = ""
             var artist = ""
             var albumArt: SharedMediaPlaybackAlbumArt?
@@ -667,7 +715,7 @@ final class VGPlayerViewController: UIViewController {
 
         // Header with the small cover
         let headerY = self.grabber.frame.maxY + (landscape ? 10.0 : 22.0)
-        let showSmall = landscape ? false : self.lyricsMode
+        let showSmall = landscape ? false : (self.lyricsMode || self.queueMode)
         let coverTop = headerY
         if landscape {
             // Big cover on the left above the controls, title under it
@@ -703,7 +751,11 @@ final class VGPlayerViewController: UIViewController {
         }
         self.smallCover.isHidden = !showSmall
         self.bigCover.isHidden = !landscape && showSmall
-        self.lyricsScroll.isHidden = !(landscape || self.lyricsMode)
+        self.lyricsScroll.isHidden = self.queueMode || !(landscape || self.lyricsMode)
+        self.queueTable.frame = self.lyricsScroll.frame.width > 0.0 && self.lyricsScroll.frame.height > 0.0 ? self.lyricsScroll.frame : CGRect(x: 0.0, y: headerY, width: bounds.width, height: 0.0)
+        self.queueTable.isHidden = !self.queueMode
+        self.karaokeButton.frame = CGRect(x: contentLeft + contentWidth - 40.0, y: progressY - 52.0, width: 40.0, height: 40.0)
+        self.karaokeButton.isHidden = !(self.lyricsMode || landscape) || self.queueMode || self.lines.isEmpty
         self.statusLabel.frame = CGRect(x: self.lyricsScroll.frame.minX + side, y: self.lyricsScroll.frame.minY + 20.0, width: max(0.0, self.lyricsScroll.frame.width - side * 2.0), height: 60.0)
         self.statusLabel.isHidden = self.lyricsScroll.isHidden || self.statusLabel.text == nil
         self.layoutLines()
@@ -912,7 +964,7 @@ final class VGPlayerViewController: UIViewController {
         }
         if title.isEmpty {
             // A voice message or a file without a title: only the words of the recording itself
-            self.vgRecognize(title: title, artist: artist, key: key)
+            self.vgRecognize(title: title, artist: artist, key: key, useCache: useSaved)
             return
         }
         self.statusLabel.text = self.ru ? "Ищу текст песни…" : "Looking for the lyrics…"
@@ -923,7 +975,7 @@ final class VGPlayerViewController: UIViewController {
             }
             if lines.isEmpty, self.currentFileReference != nil {
                 // Nothing in the library: the words come from the song itself
-                self.vgRecognize(title: title, artist: artist, key: key)
+                self.vgRecognize(title: title, artist: artist, key: key, useCache: useSaved)
                 return
             }
             if let fileId = self.currentFileId {
@@ -933,23 +985,120 @@ final class VGPlayerViewController: UIViewController {
         })
     }
 
-    private func vgRecognize(title: String, artist: String, key: String) {
+    private func vgRecognize(title: String, artist: String, key: String, useCache: Bool = true) {
+        guard let fileReference = self.currentFileReference else {
+            self.showLyrics([])
+            return
+        }
+        // MARK: VGRAM — a song is recognised once; the words are kept on the phone (item 193)
+        if useCache, let fileId = self.currentFileId, let cached = VGRecognizedLyricsCache.load(fileId: fileId), !cached.isEmpty {
+            self.markRecognized(artist: artist)
+            self.showLyrics(cached)
+            return
+        }
+        let ru = self.ru
+        let startWhisper: () -> Void = { [weak self] in
+            guard let self, self.loadedKey == key else {
+                return
+            }
+            self.statusLabel.text = ru ? "Распознаю слова песни нейросетью Whisper…" : "Recognising the words with Whisper…"
+            self.view.setNeedsLayout()
+            let fileHolder = MetaDisposable()
+            let holder = MetaDisposable()
+            self.recognitionDisposable?.dispose()
+            self.recognitionDisposable = ActionDisposable {
+                fileHolder.dispose()
+                holder.dispose()
+            }
+            fileHolder.set(vgSongFilePath(context: self.context, fileReference: fileReference, completion: { [weak self] songPath in
+                guard let self, self.loadedKey == key else {
+                    return
+                }
+                holder.set(vgWhisperRecognizeLyrics(path: songPath, title: title, artist: artist, partial: { [weak self] lines in
+                    guard let self, self.loadedKey == key else {
+                        return
+                    }
+                    self.markRecognized(artist: artist)
+                    self.lines = lines
+                    self.statusLabel.text = nil
+                    self.rebuildLines()
+                    self.view.setNeedsLayout()
+                }, progress: { [weak self] value in
+                    guard let self, self.loadedKey == key else {
+                        return
+                    }
+                    let percent = Int(value * 100.0)
+                    if self.lines.isEmpty {
+                        self.statusLabel.text = (ru ? "Распознаю слова песни нейросетью Whisper… " : "Recognising the words with Whisper… ") + "\(percent)%"
+                        self.view.setNeedsLayout()
+                    } else if percent < 100 {
+                        self.artistLabel.text = (artist.isEmpty ? "" : artist + " · ") + (ru ? "распознаю \(percent)%" : "recognising \(percent)%")
+                    }
+                }, completion: { [weak self] lines in
+                    guard let self, self.loadedKey == key else {
+                        return
+                    }
+                    guard let lines else {
+                        // Whisper could not run here: Apple's recognition as a fallback
+                        self.vgAppleRecognize(title: title, artist: artist, key: key)
+                        return
+                    }
+                    if !lines.isEmpty {
+                        self.markRecognized(artist: artist)
+                        if let fileId = self.currentFileId {
+                            VGRecognizedLyricsCache.save(lines, fileId: fileId)
+                            VGDownloads.saveLyrics(lines, fileId: fileId, self.accountId)
+                        }
+                    }
+                    self.showLyrics(lines)
+                }))
+            }))
+        }
+        if VGWhisperModel.isReady {
+            startWhisper()
+            return
+        }
+        self.statusLabel.text = ru ? "Скачиваю нейросеть для распознавания слов (≈\(VGWhisperModel.sizeText) МБ, один раз)…" : "Downloading the recognition model (≈\(VGWhisperModel.sizeText) MB, once)…"
+        self.view.setNeedsLayout()
+        VGWhisperModel.download(progress: { [weak self] fraction in
+            guard let self, self.loadedKey == key else {
+                return
+            }
+            self.statusLabel.text = (ru ? "Скачиваю нейросеть для распознавания слов (≈\(VGWhisperModel.sizeText) МБ, один раз)… " : "Downloading the recognition model (≈\(VGWhisperModel.sizeText) MB, once)… ") + "\(Int(fraction * 100.0))%"
+            self.view.setNeedsLayout()
+        }, completion: { [weak self] ok in
+            guard let self, self.loadedKey == key else {
+                return
+            }
+            if ok {
+                startWhisper()
+            } else {
+                self.vgAppleRecognize(title: title, artist: artist, key: key)
+            }
+        })
+    }
+
+    private func markRecognized(artist: String) {
+        self.recognizedLyrics = true
+        self.artistLabel.text = artist.isEmpty ? (self.ru ? "текст распознан автоматически" : "lyrics recognised automatically") : artist + (self.ru ? " · текст распознан" : " · lyrics recognised")
+    }
+
+    /// Apple's speech recognition, only when Whisper can't run.
+    private func vgAppleRecognize(title: String, artist: String, key: String) {
         guard let fileReference = self.currentFileReference else {
             self.showLyrics([])
             return
         }
         self.statusLabel.text = title.isEmpty ? (self.ru ? "Распознаю слова записи…" : "Recognising the words of the recording…") : (self.ru ? "Текста нет в базе. Распознаю слова из песни…" : "No lyrics in the library. Recognising the words from the song…")
         self.view.setNeedsLayout()
+        self.recognitionDisposable?.dispose()
         self.recognitionDisposable = vgRecognizeLyrics(context: self.context, fileReference: fileReference, title: title, artist: artist, completion: { [weak self] recognized in
             guard let self, self.loadedKey == key else {
                 return
             }
             self.recognizedLyrics = !recognized.isEmpty
             if !recognized.isEmpty {
-                self.artistLabel.text = artist.isEmpty ? (self.ru ? "текст распознан автоматически" : "lyrics recognised automatically") : artist + (self.ru ? " · текст распознан" : " · lyrics recognised")
-                if let fileId = self.currentFileId {
-                    VGDownloads.saveLyrics(recognized, fileId: fileId, self.accountId)
-                }
+                self.markRecognized(artist: artist)
             }
             self.showLyrics(recognized)
         })
@@ -987,7 +1136,7 @@ final class VGPlayerViewController: UIViewController {
             label.numberOfLines = 0
             label.font = self.isSynced ? font : .systemFont(ofSize: 22.0, weight: .bold)
             label.text = line.text
-            label.textColor = UIColor(white: 1.0, alpha: self.isSynced ? 0.35 : 0.9)
+            label.textColor = UIColor(white: 1.0, alpha: self.isSynced ? 0.6 : 0.9)
             label.tag = index
             label.isUserInteractionEnabled = self.isSynced
             label.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(self.lineTapped(_:))))
@@ -1052,17 +1201,20 @@ final class VGPlayerViewController: UIViewController {
             if previous >= 0, previous < self.lineLabels.count {
                 self.lineLabels[previous].attributedText = nil
                 self.lineLabels[previous].text = self.lines[previous].text
+                self.lineLabels[previous].layer.shadowOpacity = 0.0
             }
             UIView.animate(withDuration: 0.45, delay: 0.0, options: [.curveEaseOut, .allowUserInteraction], animations: {
                 for (i, label) in self.lineLabels.enumerated() {
                     let distance = abs(i - index)
-                    label.alpha = i == index ? 1.0 : (distance == 1 ? 0.55 : 0.4)
+                    // Every line stays readable like in Apple Music: the sung one bright, the rest dimmer
+                    label.alpha = (index < 0 || i == index) ? 1.0 : (distance == 1 ? 0.8 : 0.65)
                     label.textColor = UIColor(white: 1.0, alpha: i == index ? 1.0 : 0.6)
                     label.transform = i == index ? CGAffineTransform(scaleX: 1.03, y: 1.03) : .identity
                 }
             })
             for (i, label) in self.lineLabels.enumerated() {
-                vgSetBlur(label.layer, radius: i == index ? 0.0 : min(6.0, CGFloat(abs(i - index)) * 2.0))
+                let distance = abs(i - index)
+                vgSetBlur(label.layer, radius: (index < 0 || distance == 0) ? 0.0 : (distance == 1 ? 0.8 : (distance <= 3 ? 1.6 : 2.4)))
             }
             if index >= 0, index < self.lineLabels.count, CACurrentMediaTime() - self.userScrolledAt > 3.0, !self.lyricsScroll.isTracking, !self.lyricsScroll.isDecelerating {
                 let label = self.lineLabels[index]
@@ -1072,41 +1224,65 @@ final class VGPlayerViewController: UIViewController {
                 })
             }
         }
-        // The sung word lights up: real word timings when the lyrics have them, otherwise spread over the line
+        // MARK: VGRAM — the sung word fills from left to right with a soft edge and a light glow, like Apple Music
+        // (item 194): real word timings when the lyrics have them, otherwise spread over the line
         if index >= 0, index < self.lines.count, let lineStart = self.lines[index].time {
             let line = self.lines[index]
             let lineEnd = index + 1 < self.lines.count ? (self.lines[index + 1].time ?? lineStart + 4.0) : lineStart + 5.0
             let words = line.words.isEmpty ? [VGLyricsWord(text: line.text, time: lineStart)] : line.words
-            var sung = 0
+            let span = max(0.3, (lineEnd - lineStart) * 0.9)
+            var starts: [Double] = []
             if words.contains(where: { $0.time != nil && $0.time != lineStart }) {
-                for (i, word) in words.enumerated() {
-                    if let wordTime = word.time, wordTime <= time + 0.05 {
-                        sung = i + 1
-                    } else if word.time == nil, i > 0, sung == i {
-                        sung = i + 1
-                    }
+                var last = lineStart
+                for word in words {
+                    let value = max(last, word.time ?? last)
+                    starts.append(value)
+                    last = value
                 }
             } else {
-                let total = words.reduce(0) { $0 + $1.text.count + 1 }
-                let span = max(0.3, (lineEnd - lineStart) * 0.85)
-                let progress = max(0.0, min(1.0, (time - lineStart) / span))
+                let total = Double(max(1, words.reduce(0) { $0 + $1.text.count + 1 }))
                 var acc = 0
                 for word in words {
-                    if Double(acc) / Double(max(1, total)) <= progress {
-                        sung += 1
-                    }
+                    starts.append(lineStart + span * Double(acc) / total)
                     acc += word.text.count + 1
                 }
             }
-            if sung != self.lastWordProgress {
-                self.lastWordProgress = sung
+            // How far the fill has gone, in letters of the line (fractional, for the soft edge)
+            var filled: Double = 0.0
+            var glow: Double = 0.0
+            for (i, word) in words.enumerated() {
+                let letters = word.text.count + (i == 0 ? 0 : 1)
+                let wordStart = starts[i]
+                let wordEnd = i + 1 < starts.count ? max(wordStart + 0.15, starts[i + 1]) : max(wordStart + 0.3, lineStart + span)
+                let duration = min(wordEnd - wordStart, 2.5)
+                let progress = max(0.0, min(1.0, (time - wordStart) / max(0.12, duration)))
+                filled += Double(letters) * progress
+                if progress > 0.0 && progress < 1.0 && duration > 0.9 {
+                    // A long held word glows a bit while it is sung
+                    glow = max(glow, sin(progress * Double.pi))
+                }
+            }
+            let key = Int(filled * 3.0) * 10 + Int(glow * 9.0)
+            if key != self.lastWordProgress {
+                self.lastWordProgress = key
                 let label = self.lineLabels[index]
                 let text = NSMutableAttributedString()
+                var position = 0
+                let edge = 2.5
                 for (i, word) in words.enumerated() {
-                    let color = UIColor(white: 1.0, alpha: i < sung ? 1.0 : 0.45)
-                    text.append(NSAttributedString(string: (i == 0 ? "" : " ") + word.text, attributes: [.font: label.font as Any, .foregroundColor: color]))
+                    let piece = (i == 0 ? "" : " ") + word.text
+                    for character in piece {
+                        let lit = max(0.0, min(1.0, (filled - Double(position)) / edge + 0.5))
+                        let alpha = 0.45 + 0.55 * lit
+                        text.append(NSAttributedString(string: String(character), attributes: [.font: label.font as Any, .foregroundColor: UIColor(white: 1.0, alpha: CGFloat(alpha))]))
+                        position += 1
+                    }
                 }
                 label.attributedText = text
+                label.layer.shadowColor = UIColor.white.cgColor
+                label.layer.shadowOffset = .zero
+                label.layer.shadowRadius = 8.0
+                label.layer.shadowOpacity = Float(0.15 + 0.45 * glow)
             }
         }
     }
@@ -1121,6 +1297,8 @@ final class VGPlayerViewController: UIViewController {
 
     private func updateLyricsMode(animated: Bool) {
         self.lyricsButton.backgroundColor = self.lyricsMode ? UIColor(white: 1.0, alpha: 0.25) : .clear
+        self.queueButton.backgroundColor = self.queueMode ? UIColor(white: 1.0, alpha: 0.25) : .clear
+        self.queueButton.layer.cornerRadius = 18.0
         if animated {
             UIView.animate(withDuration: 0.35, animations: {
                 self.view.setNeedsLayout()
@@ -1146,19 +1324,30 @@ final class VGPlayerViewController: UIViewController {
 
     private func updateStar() {
         let favorites = UserDefaults.standard.stringArray(forKey: "vadogram.favoriteSongs") ?? []
-        let on = !self.favoriteKey.isEmpty && favorites.contains(self.favoriteKey)
+        var on = !self.favoriteKey.isEmpty && favorites.contains(self.favoriteKey)
+        if let messageId = self.currentMessageId {
+            on = vgFavoriteSongContains(accountId: self.accountId, messageId: messageId)
+        }
         self.symbolButton(self.starButton, on ? "star.fill" : "star", size: 20.0)
     }
 
+    // MARK: VGRAM — the star puts the song into the «Избранное» playlist (item 192)
     @objc private func starPressed() {
-        guard !self.favoriteKey.isEmpty else {
-            return
-        }
         var favorites = UserDefaults.standard.stringArray(forKey: "vadogram.favoriteSongs") ?? []
-        if let index = favorites.firstIndex(of: self.favoriteKey) {
-            favorites.remove(at: index)
+        if let messageId = self.currentMessageId {
+            let on = vgFavoriteSongToggle(accountId: self.accountId, messageId: messageId)
+            if !on, let index = favorites.firstIndex(of: self.favoriteKey) {
+                favorites.remove(at: index)
+            }
         } else {
-            favorites.append(self.favoriteKey)
+            guard !self.favoriteKey.isEmpty else {
+                return
+            }
+            if let index = favorites.firstIndex(of: self.favoriteKey) {
+                favorites.remove(at: index)
+            } else {
+                favorites.append(self.favoriteKey)
+            }
         }
         UserDefaults.standard.set(favorites, forKey: "vadogram.favoriteSongs")
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -1200,15 +1389,170 @@ final class VGPlayerViewController: UIViewController {
 
     @objc private func lyricsPressed() {
         self.lyricsMode = !self.lyricsMode
+        self.queueMode = false
         self.updateLyricsMode(animated: true)
+        DispatchQueue.main.async {
+            self.layoutLines()
+        }
     }
 
+    // MARK: VGRAM — the queue opens inside the player, like Apple Music (item 191)
     @objc private func queuePressed() {
-        // The queue is Telegram's own player list under this screen
-        self.dismiss(animated: true)
+        self.queueMode = !self.queueMode
+        if self.queueMode {
+            self.lyricsMode = false
+            self.loadQueue()
+            self.queueTable.reloadData()
+        }
+        self.updateLyricsMode(animated: true)
+        if self.queueMode {
+            DispatchQueue.main.async {
+                self.scrollQueueToCurrent(animated: false)
+            }
+        }
+    }
+
+    private func loadQueue() {
+        guard let location = self.playlistLocation else {
+            self.queueItems = []
+            self.queueTable.reloadData()
+            return
+        }
+        let key = "\(location.playlistId)"
+        if self.queueLoadedFor == key, !self.queueItems.isEmpty {
+            return
+        }
+        self.queueLoadedFor = key
+        self.queueDisposable?.dispose()
+        let context = self.context
+        var signal: Signal<[EngineRawMessage], NoError> = .single([])
+        switch location.effectiveLocation(context: context) {
+        case let .custom(messages, _, _, _, _):
+            signal = messages
+            |> take(1)
+            |> map { $0.0 }
+        case let .messages(chatLocation, _, _):
+            var peerId: EnginePeer.Id?
+            var threadId: Int64?
+            switch chatLocation {
+            case let .peer(id):
+                peerId = id
+            case let .replyThread(message):
+                peerId = message.peerId
+                threadId = message.threadId
+            case .customChatContents:
+                break
+            }
+            if let peerId {
+                signal = context.engine.messages.searchMessages(location: .peer(peerId: peerId, fromId: nil, tags: .music, reactions: nil, threadId: threadId, minDate: nil, maxDate: nil), query: "", state: nil, limit: 300)
+                |> map { result, _ -> [EngineRawMessage] in
+                    return result.messages
+                }
+            }
+        case let .singleMessage(id):
+            signal = context.engine.messages.getMessagesLoadIfNecessary([id])
+            |> map { result -> [EngineRawMessage] in
+                if case let .result(messages) = result {
+                    return messages
+                }
+                return []
+            }
+            |> `catch` { _ -> Signal<[EngineRawMessage], NoError> in
+                return .single([])
+            }
+        default:
+            break
+        }
+        self.queueLoading = true
+        self.queueDisposable = (signal
+        |> deliverOnMainQueue).start(next: { [weak self] messages in
+            guard let self else {
+                return
+            }
+            self.queueLoading = false
+            var items = messages.filter { message in
+                return message.media.contains(where: { $0 is TelegramMediaFile })
+            }
+            if let current = self.currentMessageId, !items.contains(where: { $0.id == current }) {
+                items = []
+            }
+            self.queueItems = items
+            self.queueTable.reloadData()
+            self.scrollQueueToCurrent(animated: false)
+        })
+    }
+
+    private func scrollQueueToCurrent(animated: Bool) {
+        guard let current = self.currentMessageId, let index = self.queueItems.firstIndex(where: { $0.id == current }), index < self.queueTable.numberOfRows(inSection: 0) else {
+            return
+        }
+        self.queueTable.scrollToRow(at: IndexPath(row: index, section: 0), at: .top, animated: animated)
+    }
+
+    fileprivate func queueTitle(_ message: EngineRawMessage) -> (String, String) {
+        for media in message.media {
+            if let file = media as? TelegramMediaFile {
+                for attribute in file.attributes {
+                    if case let .Audio(_, _, title, performer, _) = attribute {
+                        let name = (title?.isEmpty == false ? title! : (file.fileName ?? "—"))
+                        return (name, performer ?? "")
+                    }
+                }
+                return (file.fileName ?? "—", "")
+            }
+        }
+        return (message.text, "")
+    }
+
+    fileprivate var queueCurrentId: EngineMessage.Id? {
+        return self.currentMessageId
+    }
+
+    fileprivate var queueHeaderText: String {
+        return self.ru ? "Очередь" : "Playing next"
+    }
+
+    fileprivate var queueHeaderEmptyText: String {
+        if self.queueLoading {
+            return self.ru ? "Загружаю очередь…" : "Loading the queue…"
+        }
+        return self.ru ? "Очередь пуста: играет одна песня" : "The queue is empty: one song is playing"
+    }
+
+    fileprivate func playQueueItem(_ index: Int) {
+        guard index < self.queueItems.count, let location = self.playlistLocation else {
+            return
+        }
+        let message = self.queueItems[index]
+        if message.id == self.currentMessageId {
+            return
+        }
+        let newLocation: PeerMessagesPlaylistLocation
+        switch location {
+        case let .messages(chatLocation, tagMask, _):
+            newLocation = .messages(chatLocation: chatLocation, tagMask: tagMask, at: message.id)
+        default:
+            newLocation = .custom(messages: .single((self.queueItems, Int32(self.queueItems.count), false)), canReorder: false, at: message.id, loadMore: nil, hidePanel: false)
+        }
+        VGDownloads.restoreIfNeeded(context: self.context, messageIds: ["\(message.id.peerId.toInt64()):\(message.id.namespace):\(message.id.id)"])
+        self.context.sharedContext.mediaManager.setPlaylist((self.context, PeerMessagesMediaPlaylist(context: self.context, location: newLocation, chatLocationContextHolder: nil)), type: .music, control: .playback(.play))
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    }
+
+    @objc private func karaokePressed() {
+        vgKaraokeEnabled = !vgKaraokeEnabled
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        self.updateKaraokeButton()
+    }
+
+    private func updateKaraokeButton() {
+        let on = vgKaraokeEnabled
+        self.karaokeButton.backgroundColor = UIColor(white: 1.0, alpha: on ? 0.9 : 0.18)
+        self.karaokeButton.tintColor = on ? UIColor(white: 0.1, alpha: 1.0) : .white
     }
 
     @objc private func closePressed() {
+        vgKaraokeEnabled = false
         let closeAll = self.closeAll
         self.dismiss(animated: true, completion: {
             closeAll?()
@@ -1273,11 +1617,66 @@ extension VGPlayerViewController: UIScrollViewDelegate, UIGestureRecognizerDeleg
         if !self.lyricsScroll.isHidden, self.lyricsScroll.frame.contains(location) {
             return false
         }
+        if !self.queueTable.isHidden, self.queueTable.frame.contains(location) {
+            return false
+        }
         if self.progressSlider.frame.insetBy(dx: 0.0, dy: -12.0).contains(location) || self.volumeView.frame.insetBy(dx: 0.0, dy: -12.0).contains(location) {
             return false
         }
         let velocity = pan.velocity(in: self.view)
         return velocity.y > abs(velocity.x)
+    }
+}
+
+extension VGPlayerViewController: UITableViewDataSource, UITableViewDelegate {
+    func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
+        return self.queueItems.count
+    }
+
+    func tableView(_ tableView: UITableView, viewForHeaderInSection section: Int) -> UIView? {
+        let container = UIView()
+        let label = UILabel()
+        label.font = .systemFont(ofSize: 20.0, weight: .bold)
+        label.textColor = .white
+        label.text = self.queueItems.isEmpty ? (self.queueHeaderEmptyText) : (self.queueHeaderText)
+        label.numberOfLines = 0
+        label.frame = CGRect(x: 24.0, y: 6.0, width: tableView.bounds.width - 48.0, height: self.queueItems.isEmpty ? 60.0 : 28.0)
+        container.addSubview(label)
+        return container
+    }
+
+    func tableView(_ tableView: UITableView, heightForHeaderInSection section: Int) -> CGFloat {
+        return self.queueItems.isEmpty ? 76.0 : 40.0
+    }
+
+    func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let cell = tableView.dequeueReusableCell(withIdentifier: "q", for: indexPath)
+        let message = self.queueItems[indexPath.row]
+        let (title, artist) = self.queueTitle(message)
+        let isCurrent = message.id == self.queueCurrentId
+        var content = UIListContentConfiguration.subtitleCell()
+        content.text = title
+        content.secondaryText = artist.isEmpty ? nil : artist
+        content.textProperties.color = .white
+        content.textProperties.font = .systemFont(ofSize: 16.0, weight: isCurrent ? .bold : .medium)
+        content.textProperties.numberOfLines = 1
+        content.secondaryTextProperties.color = UIColor(white: 1.0, alpha: 0.6)
+        content.secondaryTextProperties.font = .systemFont(ofSize: 14.0)
+        content.image = UIImage(systemName: isCurrent ? "speaker.wave.2.fill" : "music.note")
+        content.imageProperties.tintColor = isCurrent ? .white : UIColor(white: 1.0, alpha: 0.5)
+        content.imageProperties.reservedLayoutSize = CGSize(width: 28.0, height: 28.0)
+        content.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 8.0, leading: 24.0, bottom: 8.0, trailing: 24.0)
+        cell.contentConfiguration = content
+        cell.backgroundColor = isCurrent ? UIColor(white: 1.0, alpha: 0.12) : .clear
+        let selected = UIView()
+        selected.backgroundColor = UIColor(white: 1.0, alpha: 0.18)
+        cell.selectedBackgroundView = selected
+        return cell
+    }
+
+    func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        tableView.deselectRow(at: indexPath, animated: true)
+        self.playQueueItem(indexPath.row)
     }
 }
 

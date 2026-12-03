@@ -838,6 +838,11 @@ public enum VadoGramSettings {
         set { set("vadogram.btRecordBuiltInMic", newValue) }
     }
 
+    public static var whisperSmall: Bool {
+        get { return bool("vadogram.whisperSmall", true) }
+        set { set("vadogram.whisperSmall", newValue) }
+    }
+
     public static var viewOnceActions: Bool {
         get { return bool("vadogram.viewOnceActions", true) }
         set { set("vadogram.viewOnceActions", newValue) }

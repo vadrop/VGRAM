@@ -19,6 +19,40 @@ import UndoUI
 private struct VGPlaylist: Codable, Equatable {
     var name: String
     var ids: [String]
+    // MARK: VGRAM — «Избранное» is always first and can't be deleted (item 192)
+    var favorites: Bool? = nil
+
+    var isFavorites: Bool {
+        return self.favorites == true
+    }
+
+    func displayName(ru: Bool) -> String {
+        return self.isFavorites ? (ru ? "Избранное" : "Favorites") : self.name
+    }
+}
+
+/// Whether the song is in «Избранное».
+func vgFavoriteSongContains(accountId: Int64, messageId: EngineMessage.Id) -> Bool {
+    return VGPlaylistStore.load(accountId).first?.ids.contains(VGPlaylistStore.idString(messageId)) ?? false
+}
+
+/// Puts the song into «Избранное» or takes it out; returns whether it is there now.
+@discardableResult
+func vgFavoriteSongToggle(accountId: Int64, messageId: EngineMessage.Id) -> Bool {
+    var list = VGPlaylistStore.load(accountId)
+    let id = VGPlaylistStore.idString(messageId)
+    guard !list.isEmpty else {
+        return false
+    }
+    if let index = list[0].ids.firstIndex(of: id) {
+        list[0].ids.remove(at: index)
+        VGPlaylistStore.save(list, accountId)
+        return false
+    } else {
+        list[0].ids.insert(id, at: 0)
+        VGPlaylistStore.save(list, accountId)
+        return true
+    }
 }
 
 private enum VGPlaylistStore {
@@ -29,8 +63,18 @@ private enum VGPlaylistStore {
     }
 
     static func load(_ accountId: Int64) -> [VGPlaylist] {
-        guard let data = UserDefaults.standard.data(forKey: key(accountId)), let list = try? JSONDecoder().decode([VGPlaylist].self, from: data) else {
-            return []
+        var list: [VGPlaylist] = []
+        if let data = UserDefaults.standard.data(forKey: key(accountId)), let decoded = try? JSONDecoder().decode([VGPlaylist].self, from: data) {
+            list = decoded
+        }
+        // «Избранное» is always there, first in the list
+        if let index = list.firstIndex(where: { $0.isFavorites }) {
+            if index != 0 {
+                let favorites = list.remove(at: index)
+                list.insert(favorites, at: 0)
+            }
+        } else {
+            list.insert(VGPlaylist(name: "Избранное", ids: [], favorites: true), at: 0)
         }
         return list
     }
@@ -201,7 +245,7 @@ private enum VGMusicEntry: ItemListNodeEntry {
         case let .header(_, text):
             return ItemListSectionHeaderItem(presentationData: presentationData, text: text, sectionId: self.section)
         case let .playlist(index, name, count):
-            return ItemListDisclosureItem(presentationData: presentationData, icon: UIImage(systemName: "music.note.list")?.withTintColor(presentationData.theme.list.itemAccentColor, renderingMode: .alwaysOriginal), title: name, label: count, sectionId: self.section, style: .blocks, action: {
+            return ItemListDisclosureItem(presentationData: presentationData, icon: UIImage(systemName: index == 0 ? "star.fill" : "music.note.list")?.withTintColor(presentationData.theme.list.itemAccentColor, renderingMode: .alwaysOriginal), title: name, label: count, sectionId: self.section, style: .blocks, action: {
                 arguments.openPlaylist(index)
             })
         case let .newPlaylist(text):
@@ -330,7 +374,7 @@ private func vgMusicController(context: AccountContext, playlistIndex: Int?, que
         let sheet = ActionSheetController(presentationData: presentationData)
         var items: [ActionSheetItem] = [ActionSheetTextItem(title: ru ? "Добавить в плейлист" : "Add to playlist")]
         for (index, playlist) in VGPlaylistStore.load(accountId).enumerated() {
-            items.append(ActionSheetButtonItem(title: playlist.name, action: { [weak sheet] in
+            items.append(ActionSheetButtonItem(title: playlist.displayName(ru: ru), action: { [weak sheet] in
                 sheet?.dismissAnimated()
                 var list = VGPlaylistStore.load(accountId)
                 let id = VGPlaylistStore.idString(message.id)
@@ -436,7 +480,7 @@ private func vgMusicController(context: AccountContext, playlistIndex: Int?, que
             return
         }
         var list = VGPlaylistStore.load(accountId)
-        if playlistIndex < list.count {
+        if playlistIndex < list.count, !list[playlistIndex].isFavorites {
             list.remove(at: playlistIndex)
             VGPlaylistStore.save(list, accountId)
         }
@@ -500,7 +544,7 @@ private func vgMusicController(context: AccountContext, playlistIndex: Int?, que
             entries.append(.downloaded(ru ? "Загружено" : "Downloaded", "\(VGDownloads.load(accountId).count)"))
             entries.append(.header(0, ru ? "ПЛЕЙЛИСТЫ" : "PLAYLISTS"))
             for (index, playlist) in playlists.enumerated() {
-                entries.append(.playlist(index, playlist.name, "\(playlist.ids.count)"))
+                entries.append(.playlist(index, playlist.displayName(ru: ru), "\(playlist.ids.count)"))
             }
             entries.append(.newPlaylist(ru ? "Новый плейлист" : "New playlist"))
         }
@@ -531,14 +575,14 @@ private func vgMusicController(context: AccountContext, playlistIndex: Int?, que
         } else {
         entries.append(.info(2, tracks.isEmpty ? (ru ? "Песен пока нет. Песни из любых чатов добавляются в плейлист через нажатие на песню." : "No songs yet. Tap a song to add it to a playlist.") : (ru ? "Нажми на песню, чтобы играть её (следующие пойдут по порядку), скачать, сменить обложку или добавить в плейлист. ✓ — песня скачана." : "Tap a song to play it (the next ones follow in order), download it, change its cover or add it to a playlist. ✓ — downloaded.")))
         }
-        if playlistIndex != nil {
+        if let playlistIndex, !(playlists[safe: playlistIndex]?.isFavorites ?? false) {
             entries.append(.removePlaylist(ru ? "Удалить плейлист" : "Delete playlist"))
         }
         let title: String
         if downloaded {
             title = ru ? "Загружено" : "Downloaded"
         } else if let playlistIndex {
-            title = playlists[safe: playlistIndex]?.name ?? (ru ? "Плейлист" : "Playlist")
+            title = playlists[safe: playlistIndex]?.displayName(ru: ru) ?? (ru ? "Плейлист" : "Playlist")
         } else if !query.isEmpty {
             title = query
         } else {
@@ -598,7 +642,7 @@ func vgPresentAddToPlaylist(context: AccountContext, messageId: EngineMessage.Id
     let sheet = ActionSheetController(presentationData: presentationData)
     var items: [ActionSheetItem] = [ActionSheetTextItem(title: ru ? "Добавить в плейлист" : "Add to playlist")]
     for (index, playlist) in VGPlaylistStore.load(accountId).enumerated() {
-        items.append(ActionSheetButtonItem(title: playlist.name + (playlist.ids.contains(id) ? " ✓" : ""), action: { [weak sheet] in
+        items.append(ActionSheetButtonItem(title: playlist.displayName(ru: ru) + (playlist.ids.contains(id) ? " ✓" : ""), action: { [weak sheet] in
             sheet?.dismissAnimated()
             var list = VGPlaylistStore.load(accountId)
             if index < list.count, !list[index].ids.contains(id) {

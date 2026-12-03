@@ -978,3 +978,4 @@
 "VGram.MusicBeatHaptics" = "Вибрация в такт музыке";
 "VGram.GiftsDance" = "Подарки танцуют под музыку";
 "VGram.BtRecordBuiltInMic" = "Запись при Bluetooth через микрофон телефона";
+"VGram.WhisperSmall" = "Точное распознавание слов песен";

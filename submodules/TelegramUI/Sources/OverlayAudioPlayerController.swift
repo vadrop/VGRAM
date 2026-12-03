@@ -249,23 +249,37 @@ final class OverlayAudioPlayerControllerImpl: ViewController, OverlayAudioPlayer
         super.loadView()
     }
     
+    // MARK: VGRAM — music opens straight in the Apple Music style player (items 166, 190): Telegram's own sheet stays
+    // invisible under it, so it never flashes first; the queue lives inside the new player, and closing it closes
+    // this screen too
+    private var vgOpensOwnPlayer: Bool {
+        if case .music = self.type, vgLyricsEnabled() {
+            return true
+        }
+        return false
+    }
+
+    override public func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        if self.vgOpensOwnPlayer, !self.animatedIn {
+            self.displayNode.alpha = 0.0
+            self.displayNode.isUserInteractionEnabled = false
+        }
+    }
+
     override public func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         
         if !self.animatedIn {
             self.animatedIn = true
-            self.controllerNode.animateIn()
-            // MARK: VGRAM — music opens straight in the Apple Music style player (item 166); its queue button and a
-            // swipe show Telegram's own list under it, and closing it closes this screen too
-            if case .music = self.type, vgLyricsEnabled() {
-                Queue.mainQueue().after(0.3, { [weak self] in
-                    guard let self else {
-                        return
-                    }
-                    vgPresentLyrics(context: self.context, closeAll: { [weak self] in
-                        self?.dismiss()
-                    })
+            if self.vgOpensOwnPlayer {
+                self.displayNode.alpha = 0.0
+                self.displayNode.isUserInteractionEnabled = false
+                vgPresentLyrics(context: self.context, closeAll: { [weak self] in
+                    self?.dismiss()
                 })
+            } else {
+                self.controllerNode.animateIn()
             }
         }
     }
