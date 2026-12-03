@@ -843,6 +843,11 @@ public enum VadoGramSettings {
         set { set("vadogram.whisperSmall", newValue) }
     }
 
+    public static var keepDeletedChats: Bool {
+        get { return bool("vadogram.keepDeletedChats", true) }
+        set { set("vadogram.keepDeletedChats", newValue) }
+    }
+
     public static var viewOnceActions: Bool {
         get { return bool("vadogram.viewOnceActions", true) }
         set { set("vadogram.viewOnceActions", newValue) }
@@ -1172,5 +1177,263 @@ public enum VGGhostExceptions {
         lock.unlock()
         let excepted = Set(peerIds)
         return open.contains(where: { excepted.contains($0) })
+    }
+}
+
+// MARK: VGRAM — "Сбросить настройки" turns everything off (item 203): every VGRAM and Swiftgram switch becomes off,
+// styles, colours and numbers go back to how they were after install. Notes, playlists, bookmarks, hidden chats
+// and the journal are data and stay.
+public extension VadoGramSettings {
+    static let vgAllSwitchKeys: [String] = [
+        "vadogram.activityButton",
+        "vadogram.allowScreenshots",
+        "vadogram.alwaysOnline",
+        "vadogram.alwaysSilentSend",
+        "vadogram.assistantButton",
+        "vadogram.avatarAccentPlaceholder",
+        "vadogram.avatarGlow",
+        "vadogram.avatarGlowFromPhoto",
+        "vadogram.bananaSnow",
+        "vadogram.beatBubbles",
+        "vadogram.bookmarks",
+        "vadogram.bookmarksButton",
+        "vadogram.btRecordBuiltInMic",
+        "vadogram.bubbleGlow",
+        "vadogram.bubbleGradient",
+        "vadogram.bubbleOutline",
+        "vadogram.bubbleTails",
+        "vadogram.callRecordingsButton",
+        "vadogram.callbackData",
+        "vadogram.camera60",
+        "vadogram.chatCopilot",
+        "vadogram.cleanDeleteMenu",
+        "vadogram.cleanLinks",
+        "vadogram.commaAfterMention",
+        "vadogram.confirmGifs",
+        "vadogram.confirmJoin",
+        "vadogram.confirmReactionsNotJoined",
+        "vadogram.confirmStickers",
+        "vadogram.confirmTelegramLinks",
+        "vadogram.confirmUnpin",
+        "vadogram.dimAdPosts",
+        "vadogram.dimDeleted",
+        "vadogram.disableCallRating",
+        "vadogram.disableHiddenLinkWarning",
+        "vadogram.disableProfileMusicAutoplay",
+        "vadogram.disableStoryCreation",
+        "vadogram.doubleTapCopy",
+        "vadogram.exactCounters",
+        "vadogram.exactLastSeen",
+        "vadogram.feedButton",
+        "vadogram.feedIncludeChats",
+        "vadogram.folderAfterJoin",
+        "vadogram.forwardCounter",
+        "vadogram.forwardDate",
+        "vadogram.forwardSenderLink",
+        "vadogram.fpsMeter",
+        "vadogram.ghostButton",
+        "vadogram.ghostHideListened",
+        "vadogram.ghostHideRecording",
+        "vadogram.ghostHideTyping",
+        "vadogram.ghostHideUploading",
+        "vadogram.ghostSendDelay",
+        "vadogram.ghostSilentSend",
+        "vadogram.giftOrbits",
+        "vadogram.giftsDance",
+        "vadogram.glassBubbles",
+        "vadogram.haptics",
+        "vadogram.hashtagSearchInChat",
+        "vadogram.hiddenChatsEnabled",
+        "vadogram.hideAccountsBlock",
+        "vadogram.hideAllPhones",
+        "vadogram.hideAppBadge",
+        "vadogram.hideArchive",
+        "vadogram.hideBirthdays",
+        "vadogram.hideBusinessBotPanel",
+        "vadogram.hideChannelReactions",
+        "vadogram.hideChatListSearch",
+        "vadogram.hideCommentButton",
+        "vadogram.hideConnectingTitle",
+        "vadogram.hideContactBar",
+        "vadogram.hideEmojiStatuses",
+        "vadogram.hideFolderBadges",
+        "vadogram.hideForeignAgentLabel",
+        "vadogram.hideGiftButton",
+        "vadogram.hideGreetingSticker",
+        "vadogram.hideHeaderTyping",
+        "vadogram.hideListTyping",
+        "vadogram.hideMentionBadges",
+        "vadogram.hideModButton",
+        "vadogram.hideOnScreenRecording",
+        "vadogram.hideOnlineDots",
+        "vadogram.hidePaidReactions",
+        "vadogram.hidePaymentRows",
+        "vadogram.hidePinBar",
+        "vadogram.hideProxySponsor",
+        "vadogram.hideReplyEmoji",
+        "vadogram.hideSecretScreenshots",
+        "vadogram.hideServiceMessages",
+        "vadogram.hideShareButton",
+        "vadogram.hideSimilarChannels",
+        "vadogram.hideStickerTime",
+        "vadogram.hideTelegramAI",
+        "vadogram.hideVerification",
+        "vadogram.hideViaBot",
+        "vadogram.hideViews",
+        "vadogram.hideWallet",
+        "vadogram.ignoreChatWallpapers",
+        "vadogram.islandLabel",
+        "vadogram.itemGlow",
+        "vadogram.keepDeletedBots",
+        "vadogram.keepDeletedChannels",
+        "vadogram.keepDeletedChats",
+        "vadogram.keepDeletedGroups",
+        "vadogram.keepDeletedPrivate",
+        "vadogram.keepExpiredMedia",
+        "vadogram.keepExpiredStories",
+        "vadogram.keepOwnDeleted",
+        "vadogram.keepRemovedChats",
+        "vadogram.liveBackground",
+        "vadogram.localEditMenu",
+        "vadogram.longRounds",
+        "vadogram.lyrics",
+        "vadogram.mediaInfoMenu",
+        "vadogram.memberJoinDates",
+        "vadogram.messageIdMenu",
+        "vadogram.messageShot",
+        "vadogram.musicBeatHaptics",
+        "vadogram.musicMenu",
+        "vadogram.musicTab",
+        "vadogram.noJsMiniApps",
+        "vadogram.noLinkPreviews",
+        "vadogram.noSwipeReply",
+        "vadogram.notesButton",
+        "vadogram.notesMenu",
+        "vadogram.notifyDeletedEdited",
+        "vadogram.offlineAfterSending",
+        "vadogram.offlineDot",
+        "vadogram.particlesChatList",
+        "vadogram.particlesChats",
+        "vadogram.particlesEverywhere",
+        "vadogram.particlesTilt",
+        "vadogram.pauseMediaInBackground",
+        "vadogram.pinBeyondLimit",
+        "vadogram.plainReplies",
+        "vadogram.prefetchAllMedia",
+        "vadogram.previewVoiceBeforeSending",
+        "vadogram.reactionGlow",
+        "vadogram.readOnSend",
+        "vadogram.recordCalls",
+        "vadogram.recordCallsOwnVoice",
+        "vadogram.recordVideoCalls",
+        "vadogram.rememberRoundCamera",
+        "vadogram.repeatMessageMenu",
+        "vadogram.repeatRound",
+        "vadogram.restoreDeletedGifts",
+        "vadogram.revealSpoilers",
+        "vadogram.roundCountdown",
+        "vadogram.roundFromGallery",
+        "vadogram.roundInstantSwitch",
+        "vadogram.roundTapFocus",
+        "vadogram.roundVideo60FPS",
+        "vadogram.roundVideoHighQuality",
+        "vadogram.rowIcons",
+        "vadogram.saveStickerMenu",
+        "vadogram.security.blockPhoneSharing",
+        "vadogram.security.blockQrLogin",
+        "vadogram.security.confirmWebsiteLinks",
+        "vadogram.security.guardLoginCodes",
+        "vadogram.security.warnMiniApps",
+        "vadogram.shakeToOpenMenu",
+        "vadogram.showOwnLastSeen",
+        "vadogram.showProfileActions",
+        "vadogram.soundInSilentMode",
+        "vadogram.spendingLock",
+        "vadogram.squareAvatars",
+        "vadogram.staticAvatars",
+        "vadogram.stayOnLast",
+        "vadogram.stopAfterVoice",
+        "vadogram.subpages",
+        "vadogram.text.antiCaps",
+        "vadogram.tripleTapDelete",
+        "vadogram.unsendByDefault",
+        "vadogram.updateCheck",
+        "vadogram.vgramAfterProfile",
+        "vadogram.videoMaxQuality",
+        "vadogram.viewOnceActions",
+        "vadogram.vkStyle",
+        "vadogram.voice.enabled",
+        "vadogram.wallpaperLabel",
+        "vadogram.warnSupportImpersonators",
+        "vadogram.whisperSmall",
+    ]
+
+    static let vgAllChoiceKeys: [String] = [
+        "vadogram.storyRingColor",
+        "vadogram.itemGlowColor",
+        "vadogram.islandLabelColor",
+        "vadogram.giftStyle",
+        "vadogram.giftShell",
+        "vadogram.bubbleAccentColor",
+        "vadogram.avatarGlowColor",
+        "vadogram.sendAnimation",
+        "vadogram.profileEffect",
+        "vadogram.gradientTheme",
+        "vadogram.islandLabelText",
+        "vadogram.editedMarkStyle",
+        "vadogram.deletedMarkStyle",
+        "vadogram.voice.reverb",
+        "vadogram.voice.preset",
+        "vadogram.voice.pitch",
+        "vadogram.voice.echo",
+        "vadogram.defaultTextStyle",
+        "vadogram.bubbleOpacity",
+        "vadogram.appFont",
+        "vadogram.deletedLogLimit",
+        "vadogram.beatBubblesStrength",
+        "vadogram.musicBot",
+    ]
+
+    static func turnEverythingOff() {
+        let defaults = UserDefaults.standard
+        for key in vgAllSwitchKeys {
+            defaults.set(false, forKey: key)
+        }
+        for key in vgAllChoiceKeys {
+            defaults.removeObject(forKey: key)
+        }
+        // Other VGRAM switches stored as yes/no and numeric settings
+        let bookkeeping: Set<String> = ["vadogram.updateLatestBuild", "vadogram.updateLastCheck", "vadogram.serverOwnPresenceUntil", "vadogram.lastOnlineAt", "vadogram.activitySeenAt", "vadogram.activityLastAt", "vadogram.musicAllCollapsed", "vadogram.notes.showCompleted"]
+        for (key, value) in defaults.dictionaryRepresentation() where key.hasPrefix("vadogram.") && !bookkeeping.contains(key) {
+            if let number = value as? NSNumber {
+                if CFGetTypeID(number) == CFBooleanGetTypeID() {
+                    defaults.set(false, forKey: key)
+                } else if !key.contains(".lists.") {
+                    defaults.removeObject(forKey: key)
+                }
+            }
+        }
+        // Swiftgram's own switches: off; its other settings back to their defaults
+        let group = UserDefaults(suiteName: APP_GROUP_IDENTIFIER)
+        var all = SGSimpleSettings.defaultValues
+        for (key, value) in SGSimpleSettings.groupDefaultValues {
+            all[key] = value
+        }
+        for (key, value) in all {
+            if value is Bool {
+                defaults.set(false, forKey: key)
+                if SGSimpleSettings.groupDefaultValues[key] != nil {
+                    group?.set(false, forKey: key)
+                }
+            } else if value is String || value is Int || value is Int32 || value is Int64 || value is Double {
+                defaults.removeObject(forKey: key)
+                if SGSimpleSettings.groupDefaultValues[key] != nil {
+                    group?.removeObject(forKey: key)
+                }
+            }
+        }
+        defaults.synchronize()
+        group?.synchronize()
+        NotificationCenter.default.post(name: UserDefaults.didChangeNotification, object: nil)
     }
 }

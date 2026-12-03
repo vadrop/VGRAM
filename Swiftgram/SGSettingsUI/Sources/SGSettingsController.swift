@@ -169,6 +169,7 @@ private enum SGBoolSetting: String {
     case vgConfirmUnpin
     case vgRoundFromGallery
     case vgViewOnceActions
+    case vgKeepDeletedChats
     case vgWhisperSmall
     case vgBtRecordBuiltInMic
     case vgGiftsDance
@@ -753,6 +754,7 @@ private func SGControllerEntries(presentationData: PresentationData, callListSet
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgGiftsDance, value: VadoGramSettings.giftsDance, text: i18n("VGram.GiftsDance", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgBtRecordBuiltInMic, value: VadoGramSettings.btRecordBuiltInMic, text: i18n("VGram.BtRecordBuiltInMic", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgWhisperSmall, value: VadoGramSettings.whisperSmall, text: i18n("VGram.WhisperSmall", lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgKeepDeletedChats, value: VadoGramSettings.keepDeletedChats, text: i18n("VGram.KeepDeletedChats", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgCleanLinks, value: VadoGramSettings.cleanLinks, text: i18n("VGram.CleanLinks", lang), enabled: true))
     entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.CleanLinks.Notice", lang)))
     entries.append(.disclosure(id: id.count, section: .vgSending, link: .stopWords, text: i18n("VGram.StopWords", lang)))
@@ -1672,6 +1674,8 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
             VadoGramSettings.btRecordBuiltInMic = value
         case .vgWhisperSmall:
             VadoGramSettings.whisperSmall = value
+        case .vgKeepDeletedChats:
+            VadoGramSettings.keepDeletedChats = value
         case .vgCleanLinks:
             VadoGramSettings.cleanLinks = value
         case .vgHideViaBot:
@@ -2232,17 +2236,12 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
             case .vgResetSettings:
                 let presentationData = context.sharedContext.currentPresentationData.with { $0 }
                 let ru = presentationData.strings.baseLanguageCode.hasPrefix("ru")
-                presentControllerImpl?(textAlertController(context: context, title: nil, text: ru ? "Вернуть все переключатели и значения VGRAM как после установки? Заметки, плейлисты, закладки, журнал и твои цвета останутся." : "Put every VGRAM switch and value back as after install? Notes, playlists, bookmarks, the journal and your colours stay.", actions: [
+                presentControllerImpl?(textAlertController(context: context, title: ru ? "Выключить все настройки?" : "Turn every setting off?", text: ru ? "Все переключатели VGRAM и Swiftgram станут выключены, стили, цвета и числа вернутся к исходным. Заметки, плейлисты, закладки, скрытые чаты и журнал останутся. После сброса нужен перезапуск." : "Every VGRAM and Swiftgram switch will be off; styles, colours and numbers go back to the start. Notes, playlists, bookmarks, hidden chats and the journal stay. A restart is needed afterwards.", actions: [
                     TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {}),
-                    TextAlertAction(type: .destructiveAction, title: ru ? "Сбросить" : "Reset", action: {
-                        // Switches and numbers are settings; text, lists and data (notes, playlists, colours) are kept.
-                        let defaults = UserDefaults.standard
-                        for (key, value) in defaults.dictionaryRepresentation() where key.hasPrefix("vadogram.") {
-                            if value is NSNumber {
-                                defaults.removeObject(forKey: key)
-                            }
-                        }
-                        NotificationCenter.default.post(name: UserDefaults.didChangeNotification, object: nil)
+                    TextAlertAction(type: .destructiveAction, title: ru ? "Выключить всё" : "Turn all off", action: {
+                        // MARK: VGRAM — everything off, not only part of it (item 203)
+                        VadoGramSettings.turnEverythingOff()
+                        askForRestart?()
                     })
                 ]), nil)
             case .vgOpenSessions:
@@ -2545,7 +2544,7 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
         // MARK: VGRAM — groups by meaning (item 165): everything about keeping deleted messages together, and so on
         return [
             VGBlock(vgT("Сохранять удалённое", "Keep deleted"), [.bool(.keepDeletedMessages), .bool(.saveEditHistory), .bool(.vgNotifyDeletedEdited), .bool(.vgKeepOwnDeleted), .bool(.vgKeepRemovedChats), .bool(.vgKeepExpiredMedia), .bool(.vgKeepExpiredStories), .bool(.vgViewOnceActions), .bool(.vgPrefetchAllMedia)]),
-            VGBlock(vgT("Где сохранять удалённое", "Where to keep deleted"), [.bool(.vgKeepDeletedPrivate), .bool(.vgKeepDeletedGroups), .bool(.vgKeepDeletedChannels), .bool(.vgKeepDeletedBots)]),
+            VGBlock(vgT("Где сохранять удалённое", "Where to keep deleted"), [.bool(.vgKeepDeletedPrivate), .bool(.vgKeepDeletedGroups), .bool(.vgKeepDeletedChannels), .bool(.vgKeepDeletedBots), .bool(.vgKeepDeletedChats)]),
             VGBlock(vgT("Журнал удалённых", "Deleted log"), [.link(.deletedMessagesLog), .many(.vgDeletedLogLimit), .link(.clearDeletedLog)]),
             VGBlock(vgT("Метки удалённого и изменённого", "Deleted and edited marks"), [.bool(.showDeletedBadge), .many(.deletedBadgeText), .many(.deletedBadgeColor), .many(.vgDeletedMarkStyle), .bool(.vgDimDeleted), .many(.vgEditedMarkStyle)]),
             VGBlock(vgT("Обход защиты", "Bypass protection"), [.bool(.ignoreProtectedContent), .bool(.bypassIOSRestrictions)]),
@@ -2743,6 +2742,7 @@ private let vgRowDescriptions: [VGRow: VGText] = [
     .bool(.vgFpsMeter): vgT("Маленький счётчик кадров в углу экрана: видно, где приложение тормозит.", "A small frame counter in the screen corner: you can see where the app lags."),
     .link(.ghostExceptions): vgT("Чаты, где режим призрака не работает: там прочтение, «печатает» и отправка как обычно.", "Chats ghost mode leaves alone: reading, typing and sending work as usual there."),
     .bool(.vgGhostHideListened): vgT("Голосовые и кружки играют у тебя, а у собеседника остаются непрослушанными.", "Voice and round messages play for you and stay unlistened for the sender."),
+    .bool(.vgKeepDeletedChats): vgT("Когда ты сам удаляешь или очищаешь чат целиком, выходишь из группы или канала, вся переписка (до 3000 последних сообщений) сначала попадает в журнал «Удалённые».", "When you delete or clear a whole chat yourself, or leave a group or channel, its messages (up to the last 3000) go into the Deleted journal first."),
     .bool(.vgKeepDeletedPrivate): vgT("Удалённое собеседником в личных и секретных чатах остаётся у тебя.", "What the other person deletes in private and secret chats stays with you."),
     .bool(.vgKeepDeletedGroups): vgT("Удалённое в группах остаётся у тебя. Выключи, если группы большие и журнал быстро растёт.", "What is deleted in groups stays with you. Turn it off if your groups are big and the journal grows fast."),
     .bool(.vgKeepDeletedChannels): vgT("Удалённые посты каналов остаются у тебя.", "Deleted channel posts stay with you."),

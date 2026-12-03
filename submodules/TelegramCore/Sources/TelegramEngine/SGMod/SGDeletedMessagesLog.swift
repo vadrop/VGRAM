@@ -1,4 +1,5 @@
 import Foundation
+import SGSimpleSettings // MARK: VGRAM
 import Postbox
 import SwiftSignalKit
 
@@ -410,4 +411,51 @@ func vgPostReadEvent(peerId: PeerId, title: String) {
     DispatchQueue.main.async {
         NotificationCenter.default.post(name: vgActivityEventNotification, object: nil, userInfo: info)
     }
+}
+
+// MARK: VGRAM — when a whole chat is deleted or cleared by you, or you leave a group or channel, its messages go
+// into the «Удалённые» journal first (item 202, a switch in the settings). Up to the last 3000 messages of the chat.
+func vgLogWholeChatBeforeRemoval(transaction: Transaction, peerId: PeerId, threadId: Int64? = nil, minTimestamp: Int32? = nil, maxTimestamp: Int32? = nil) {
+    guard SGSimpleSettings.shared.keepDeletedMessages, (UserDefaults.standard.object(forKey: "vadogram.keepDeletedChats") as? Bool) ?? true else {
+        return
+    }
+    guard peerId.namespace == Namespaces.Peer.CloudUser || peerId.namespace == Namespaces.Peer.CloudGroup || peerId.namespace == Namespaces.Peer.CloudChannel else {
+        return
+    }
+    var messages: [Message] = []
+    transaction.withAllMessages(peerId: peerId, namespace: Namespaces.Message.Cloud, { message in
+        if let threadId, message.threadId != threadId {
+            return true
+        }
+        if let minTimestamp, message.timestamp < minTimestamp {
+            return true
+        }
+        if let maxTimestamp, message.timestamp > maxTimestamp {
+            return true
+        }
+        if message.media.contains(where: { $0 is TelegramMediaAction }) || message.attributes.contains(where: { $0 is SGDeletedMessageAttribute }) {
+            return true
+        }
+        messages.append(message)
+        return true
+    })
+    if messages.isEmpty {
+        return
+    }
+    messages.sort(by: { $0.timestamp < $1.timestamp })
+    let deletedDate = Int32(CFAbsoluteTimeGetCurrent() + NSTimeIntervalSince1970)
+    for message in messages.suffix(3000) {
+        let entry = SGDeletedMessageLogEntry(
+            messageId: message.id,
+            authorId: message.author?.id,
+            text: String(message.text.prefix(sgDeletedMessagesLogMaxTextLength)),
+            mediaKind: sgDeletedMessageMediaKind(message),
+            date: message.timestamp,
+            deletedDate: deletedDate
+        )
+        if let contents = CodableEntry(entry) {
+            transaction.addOrMoveToFirstPositionOrderedItemListItem(collectionId: sgDeletedMessagesLogCollectionId, item: OrderedItemListEntry(id: sgDeletedMessagesLogItemId(message.id), contents: contents), removeTailIfCountExceeds: sgDeletedMessagesLogMaxCount())
+        }
+    }
+    vgNoteActivity()
 }

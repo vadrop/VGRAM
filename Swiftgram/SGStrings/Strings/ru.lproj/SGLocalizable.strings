@@ -979,3 +979,4 @@
 "VGram.GiftsDance" = "Подарки танцуют под музыку";
 "VGram.BtRecordBuiltInMic" = "Запись при Bluetooth через микрофон телефона";
 "VGram.WhisperSmall" = "Точное распознавание слов песен";
+"VGram.KeepDeletedChats" = "Сохранять чат при удалении целиком";

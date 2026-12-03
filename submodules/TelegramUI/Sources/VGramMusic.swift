@@ -1005,7 +1005,7 @@ final class VGMusicLibraryController: ViewController, UICollectionViewDataSource
         return self.context.account.peerId.toInt64()
     }
 
-    private func push(_ controller: ViewController) {
+    private func vgPush(_ controller: ViewController) {
         (self.navigationController as? NavigationController)?.pushViewController(controller)
     }
 
@@ -1025,7 +1025,7 @@ final class VGMusicLibraryController: ViewController, UICollectionViewDataSource
                 guard let self else {
                     return
                 }
-                self.push(vgMusicController(context: self.context, playlistIndex: nil, playlistsOnly: true))
+                self.vgPush(vgMusicController(context: self.context, playlistIndex: nil, playlistsOnly: true))
             }),
             Row(icon: "music.mic", title: ru ? "Артисты" : "Artists", action: { [weak self] in
                 self?.openArtists()
@@ -1034,13 +1034,13 @@ final class VGMusicLibraryController: ViewController, UICollectionViewDataSource
                 guard let self else {
                     return
                 }
-                self.push(vgMusicController(context: self.context, playlistIndex: nil, allSongs: true))
+                self.vgPush(vgMusicController(context: self.context, playlistIndex: nil, allSongs: true))
             }),
             Row(icon: "arrow.down.circle", title: ru ? "Загружено" : "Downloaded", action: { [weak self] in
                 guard let self else {
                     return
                 }
-                self.push(vgMusicController(context: self.context, playlistIndex: nil, downloaded: true))
+                self.vgPush(vgMusicController(context: self.context, playlistIndex: nil, downloaded: true))
             })
         ]
 
@@ -1281,7 +1281,7 @@ final class VGMusicLibraryController: ViewController, UICollectionViewDataSource
             self.rows[indexPath.item].action()
         case .playlists:
             if indexPath.item < self.playlists.count {
-                self.push(vgMusicController(context: self.context, playlistIndex: indexPath.item))
+                self.vgPush(vgMusicController(context: self.context, playlistIndex: indexPath.item))
             } else {
                 self.newPlaylist()
             }
@@ -1323,7 +1323,7 @@ final class VGMusicLibraryController: ViewController, UICollectionViewDataSource
                     guard let text = value?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else {
                         return
                     }
-                    self?.push(vgMusicController(context: context, playlistIndex: nil, query: text))
+                    self?.vgPush(vgMusicController(context: context, playlistIndex: nil, query: text))
                 }))
             }),
             ActionSheetButtonItem(title: ru ? "Найти через бота музыки" : "Find with a music bot", action: { [weak self, weak sheet] in
@@ -1334,7 +1334,7 @@ final class VGMusicLibraryController: ViewController, UICollectionViewDataSource
                 vgBotMusicSearch(context: context, present: { [weak self] c in
                     self?.presentController(c)
                 }, push: { [weak self] c in
-                    self?.push(c)
+                    self?.vgPush(c)
                 }, play: { [weak self] message, queue in
                     vgPlayTrack(context: context, message: message, queue: queue, navigationController: self?.navigationController as? NavigationController, present: { [weak self] c in
                         self?.presentController(c)
@@ -1393,7 +1393,7 @@ final class VGMusicLibraryController: ViewController, UICollectionViewDataSource
             for artist in artists.prefix(60) {
                 items.append(ActionSheetButtonItem(title: "\(artist) · \(counts[artist] ?? 0)", action: { [weak self, weak sheet] in
                     sheet?.dismissAnimated()
-                    self?.push(vgMusicController(context: context, playlistIndex: nil, query: artist))
+                    self?.vgPush(vgMusicController(context: context, playlistIndex: nil, query: artist))
                 }))
             }
             sheet.setItemGroups([ActionSheetItemGroup(items: items), ActionSheetItemGroup(items: [ActionSheetButtonItem(title: self.presentationData.strings.Common_Cancel, action: { [weak sheet] in

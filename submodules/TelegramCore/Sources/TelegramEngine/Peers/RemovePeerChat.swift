@@ -63,6 +63,8 @@ func _internal_removePeerChat(account: Account, transaction: Transaction, mediaB
         transaction.updatePeerChatListInclusion(peerId, inclusion: .notIncluded)
         transaction.removeOrderedItemListItem(collectionId: Namespaces.OrderedItemList.RecentlySearchedPeerIds, itemId: RecentPeerItemId(peerId).rawValue)
     } else {
+        // MARK: VGRAM — the chat's messages go into the «Удалённые» journal before the chat goes (item 202)
+        vgLogWholeChatBeforeRemoval(transaction: transaction, peerId: peerId)
         cloudChatAddRemoveChatOperation(transaction: transaction, peerId: peerId, reportChatSpam: reportChatSpam, deleteGloballyIfPossible: deleteGloballyIfPossible)
         if peerId.namespace == Namespaces.Peer.CloudUser  {
             transaction.updatePeerChatListInclusion(peerId, inclusion: .notIncluded)
