@@ -103,7 +103,7 @@ final class VGLyricsViewController: UIViewController {
     private var lines: [VGLyricsLine] = []
     private var currentIndex: Int = -1
     private var stateDisposable: Disposable?
-    private var timer: Timer?
+    private var timer: Foundation.Timer?
     private var status: MediaPlayerStatus?
     private var loadedKey: String?
     private let ru: Bool
@@ -170,7 +170,7 @@ final class VGLyricsViewController: UIViewController {
                 self.load(title: title, artist: artist, duration: state.status.duration)
             }
         })
-        self.timer = Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true, block: { [weak self] _ in
+        self.timer = Foundation.Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true, block: { [weak self] _ in
             self?.tick()
         })
     }
