@@ -1082,7 +1082,7 @@ extension PresentationThemeChatList: Codable {
         try values.encode(self.pinnedArchiveAvatarColor, forKey: .pinnedArchiveAvatar)
         try values.encode(self.unpinnedArchiveAvatarColor, forKey: .unpinnedArchiveAvatar)
         try encodeColor(&values, self.onlineDotColor, .onlineDot)
-        try values.encode(self.storyUnseenColors, forKey: .storyUnseen)
+        try values.encode(self.vgThemeStoryUnseenColors, forKey: .storyUnseen)
         try values.encode(self.storyUnseenPrivateColors, forKey: .storyUnseenPrivate)
         try values.encode(self.storySeenColors, forKey: .storySeen)
     }

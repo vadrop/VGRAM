@@ -934,3 +934,14 @@
 "VGram.MenuEditor" = "Long-press menus";
 "VGram.BookmarksButton" = "Bookmarks button in the header";
 "VGram.CallRecordingsButton" = "Call recordings button in the header";
+"VGram.MusicMenu" = "Music with playlists";
+"VGram.HideOnlineDots" = "No online dots in the chat list";
+"VGram.HideAppBadge" = "No number on the app icon";
+"VGram.HideHeaderTyping" = "Hide typing in the chat header";
+"VGram.NotesMenu" = "To notes in the message menu";
+"VGram.MarkStyle.3" = "Hide";
+"VGram.HideViews" = "Hide view counts on posts";
+
+"VGram.GiftStyle" = "Gift style";
+"VGram.StoryRingColor" = "Story ring colour";
+"VGram.HideModButton" = "Hide the VGRAM button";

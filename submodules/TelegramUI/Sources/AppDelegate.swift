@@ -2182,7 +2182,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                     //UIApplication.shared.applicationIconBadgeNumber = 1
                 }
             }
-            UIApplication.shared.applicationIconBadgeNumber = Int(count)
+            UIApplication.shared.applicationIconBadgeNumber = VadoGramSettings.hideAppBadge ? 0 : Int(count) // MARK: VGRAM — no number on the icon (option)
         }))
     }
 

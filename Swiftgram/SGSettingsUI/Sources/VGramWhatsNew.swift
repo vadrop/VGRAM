@@ -5,12 +5,20 @@ import AccountContext
 import PresentationDataUtils
 import SGStrings
 import TelegramPresentationData
+import SGSimpleSettings
 
 // MARK: VGRAM — "What's new": after VGRAM is updated, the first launch of the new build shows what changed in it, once.
 // A fresh install shows nothing; opening the same build again shows nothing.
 private let vgWhatsNewBuildKey = "vadogram.whatsNew.lastBuild"
 
 func vgShowWhatsNewIfNeeded(context: AccountContext) {
+    // MARK: VGRAM — the "like VK" switch was removed at the user's word; its tab bar change is undone once
+    // MARK: VGRAM — the send animation was removed at the user's word (it did not work for him)
+    UserDefaults.standard.removeObject(forKey: "vadogram.sendAnimation")
+    if VadoGramSettings.vkStyle {
+        VadoGramSettings.vkStyle = false
+        SGSimpleSettings.shared.showTabNames = true
+    }
     let build = (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? ""
     if build.isEmpty {
         return

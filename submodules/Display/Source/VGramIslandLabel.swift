@@ -5,8 +5,9 @@ import UIKit
 // colour can be changed in VGram settings, or the label turned off.
 public let vgIslandLabelChangedNotification = Notification.Name("vadogram.islandLabelChanged")
 
+// MARK: VGRAM — always on: the user asked that the label can only be changed, never turned off
 func vgIslandLabelEnabled() -> Bool {
-    return (UserDefaults.standard.object(forKey: "vadogram.islandLabel") as? Bool) ?? true
+    return true
 }
 
 /// `darkText`: the screen under the label is light (dark status bar). MARK: VGRAM — the label sits on its own plate

@@ -11,6 +11,7 @@ import TelegramCore
 import TelegramPresentationData
 import UIKit
 import ItemListPeerItem
+import PromptUI
 
 // MARK: VGram — "Deleted and edited", opened from the button in the chat list header: chats where messages were
 // deleted or edited, like the chat list, newest first, and chats where many messages vanished at once (someone
@@ -464,7 +465,16 @@ public func vgActivityLogController(context: AccountContext) -> ViewController {
         let ru = presentationData.strings.baseLanguageCode.hasPrefix("ru")
         otherContexts = []
         let entries = vgActivityLogEntries(presentationData: presentationData, deleted: deleted, edited: edited, clearedExpanded: clearedExpanded, seen: seen)
-        let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(ru ? "Удалённые и изменённые" : "Deleted and edited"), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
+        // MARK: VGRAM — search the journal by text
+        let searchButton = ItemListNavigationButton(content: .icon(.search), style: .regular, enabled: true, action: {
+            presentControllerImpl?(promptController(context: context, text: ru ? "Что искать в удалённых и изменённых" : "Search deleted and edited", value: nil, characterLimit: 100, apply: { value in
+                guard let query = value?.trimmingCharacters(in: .whitespacesAndNewlines), !query.isEmpty else {
+                    return
+                }
+                navigationControllerImpl?()?.pushViewController(vgActivitySearchController(context: context, query: query, deleted: deleted, edited: edited))
+            }))
+        })
+        let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(ru ? "Удалённые и изменённые" : "Deleted and edited"), leftNavigationButton: nil, rightNavigationButton: searchButton, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
         let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks)
         return (controllerState, (listState, arguments))
     }
@@ -473,6 +483,63 @@ public func vgActivityLogController(context: AccountContext) -> ViewController {
     presentControllerImpl = { [weak controller] c in
         controller?.present(c, in: .window(.root), with: nil)
     }
+    navigationControllerImpl = { [weak controller] in
+        return controller?.navigationController as? NavigationController
+    }
+    return controller
+}
+
+
+// MARK: VGRAM — journal search results: every deleted or edited message whose text holds the query
+private func vgActivitySearchController(context: AccountContext, query: String, deleted: [SGDeletedMessageLogItem], edited: [VGEditLogItem]) -> ViewController {
+    var navigationControllerImpl: (() -> NavigationController?)?
+    let arguments = VGActivityLogArguments(context: context, open: { chat, messageId in
+        guard let chat, let navigationController = navigationControllerImpl?() else {
+            return
+        }
+        var subject: ChatControllerSubject?
+        if let messageId {
+            subject = .message(id: .id(messageId), highlight: ChatControllerSubject.MessageHighlight(quote: nil), timecode: nil, setupReply: false)
+        }
+        context.sharedContext.navigateToChatController(NavigateToChatControllerParams(navigationController: navigationController, context: context, chatLocation: .peer(chat), subject: subject, keepStack: .always))
+    }, openTrashChat: { _, _, _ in }, clear: {})
+    let folded = query.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+    func matches(_ text: String) -> Bool {
+        return text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).contains(folded)
+    }
+    let signal = context.sharedContext.presentationData
+    |> map { presentationData -> (ItemListControllerState, (ItemListNodeState, Any)) in
+        let ru = presentationData.strings.baseLanguageCode.hasPrefix("ru")
+        let formatter = DateFormatter()
+        formatter.dateStyle = .short
+        formatter.timeStyle = .short
+        func title(_ chat: EnginePeer?) -> String {
+            return chat?.displayTitle(strings: presentationData.strings, displayOrder: presentationData.nameDisplayOrder) ?? ""
+        }
+        var rows: [(Int32, VGActivityLogEntry)] = []
+        for item in deleted where matches(item.entry.text) {
+            let label = (ru ? "Удалено · " : "Deleted · ") + title(item.chat) + " · " + formatter.string(from: Date(timeIntervalSince1970: Double(item.entry.deletedDate)))
+            rows.append((item.entry.deletedDate, .row(index: 0, id: .deleted(item.entry.messageId), chat: item.chat, messageId: item.entry.messageId, label: label, text: item.entry.text)))
+        }
+        for item in edited where matches(item.entry.oldText) || matches(item.entry.newText) {
+            let label = (ru ? "Изменено · " : "Edited · ") + title(item.chat) + " · " + formatter.string(from: Date(timeIntervalSince1970: Double(item.entry.date)))
+            rows.append((item.entry.date, .row(index: 0, id: .edited(item.entry.messageId, item.entry.date), chat: item.chat, messageId: item.entry.messageId, label: label, text: item.entry.oldText + " → " + item.entry.newText)))
+        }
+        rows.sort(by: { $0.0 > $1.0 })
+        var entries: [VGActivityLogEntry] = [.listHeader((ru ? "НАЙДЕНО: " : "FOUND: ") + "\(rows.count)")]
+        for (index, row) in rows.prefix(500).enumerated() {
+            if case let .row(_, id, chat, messageId, label, text) = row.1 {
+                entries.append(.row(index: index, id: id, chat: chat, messageId: messageId, label: label, text: text))
+            }
+        }
+        if rows.isEmpty {
+            entries.append(.empty(ru ? "Ничего не нашлось." : "Nothing found."))
+        }
+        let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(query), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
+        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks)
+        return (controllerState, (listState, arguments))
+    }
+    let controller = ItemListController(context: context, state: signal)
     navigationControllerImpl = { [weak controller] in
         return controller?.navigationController as? NavigationController
     }

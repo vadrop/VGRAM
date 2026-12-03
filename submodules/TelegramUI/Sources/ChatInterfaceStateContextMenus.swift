@@ -1132,6 +1132,27 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                 })
             })))
         }
+        // MARK: VGRAM — a song goes into a playlist, any text into the notes
+        if messages.count == 1, message.media.contains(where: { ($0 as? TelegramMediaFile)?.isMusic == true }) {
+            actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.baseLanguageCode.hasPrefix("ru") ? "В плейлист" : "Add to playlist", icon: { theme in
+                generateTintedImage(image: UIImage(systemName: "music.note.list"), color: theme.actionSheet.primaryTextColor)
+            }, action: { _, f in
+                f(.default)
+                vgPresentAddToPlaylist(context: context, messageId: message.id, present: { c in
+                    controllerInteraction.presentController(c, nil)
+                })
+            })))
+        }
+        if messages.count == 1, !message.text.isEmpty, VadoGramSettings.notesMenu {
+            actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.baseLanguageCode.hasPrefix("ru") ? "В заметки" : "To notes", icon: { theme in
+                generateTintedImage(image: UIImage(systemName: "note.text.badge.plus"), color: theme.actionSheet.primaryTextColor)
+            }, action: { _, f in
+                f(.default)
+                vgAddNoteFromMessage(text: message.text)
+                let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+                controllerInteraction.presentControllerInCurrent(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: presentationData.strings.baseLanguageCode.hasPrefix("ru") ? "Добавлено в заметки" : "Added to notes", timeout: 2.0, customUndoText: nil), elevatedLayout: false, animateInAsReplacement: false, action: { _ in return true }), nil)
+            })))
+        }
         // MARK: VGram — copy the message ID
         if messages.count == 1, VadoGramSettings.messageIdMenu, message.id.namespace == Namespaces.Message.Cloud {
             actions.append(.action(ContextMenuActionItem(text: i18n("VGram.CopyMessageId", chatPresentationInterfaceState.strings.baseLanguageCode) + " \(message.id.id)", icon: { theme in

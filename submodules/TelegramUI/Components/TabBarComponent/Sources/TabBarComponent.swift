@@ -1480,15 +1480,6 @@ private final class ItemComponent: Component {
                             }
                         }
                         iconTransition.setFrame(view: imageIconView, frame: iconFrame)
-                        // MARK: VGRAM — «Как в ВК»: a soft glow around the icon of the open tab
-                        if UserDefaults.standard.bool(forKey: "vadogram.vkStyle") && component.isSelected {
-                            imageIconView.layer.shadowColor = component.theme.rootController.tabBar.selectedTextColor.cgColor
-                            imageIconView.layer.shadowRadius = 9.0
-                            imageIconView.layer.shadowOpacity = 0.85
-                            imageIconView.layer.shadowOffset = .zero
-                        } else {
-                            imageIconView.layer.shadowOpacity = 0.0
-                        }
                     }
                 }
             case let .customItem(customItem):

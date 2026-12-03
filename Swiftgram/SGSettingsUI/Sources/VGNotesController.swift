@@ -127,12 +127,13 @@ private enum VGNotesEntry: ItemListNodeEntry {
     case addNote(String)
     case info(String)
     case removeSection(String)
+    case export(String)
 
     var section: ItemListSectionId {
         switch self {
         case .section, .note:
             return 0
-        case .addSection, .addNote:
+        case .addSection, .addNote, .export:
             return 1
         case .info:
             return 2
@@ -147,6 +148,8 @@ private enum VGNotesEntry: ItemListNodeEntry {
             return 10 + index
         case .addSection, .addNote:
             return 1
+        case .export:
+            return 4
         case .info:
             return 2
         case .removeSection:
@@ -167,7 +170,7 @@ private enum VGNotesEntry: ItemListNodeEntry {
             return li == ri && ln == rn && ll == rl
         case let (.note(li, ln, ll), .note(ri, rn, rl)):
             return li == ri && ln == rn && ll == rl
-        case let (.addSection(l), .addSection(r)), let (.addNote(l), .addNote(r)), let (.info(l), .info(r)), let (.removeSection(l), .removeSection(r)):
+        case let (.addSection(l), .addSection(r)), let (.addNote(l), .addNote(r)), let (.info(l), .info(r)), let (.removeSection(l), .removeSection(r)), let (.export(l), .export(r)):
             return l == r
         default:
             return false
@@ -206,6 +209,10 @@ private enum VGNotesEntry: ItemListNodeEntry {
         case let .removeSection(text):
             return ItemListActionItem(presentationData: presentationData, title: text, kind: .destructive, alignment: .natural, sectionId: self.section, style: .blocks, action: {
                 arguments.removeSection()
+            })
+        case let .export(text):
+            return ItemListActionItem(presentationData: presentationData, title: text, kind: .generic, alignment: .natural, sectionId: self.section, style: .blocks, action: {
+                vgShareAllNotes(ru: presentationData.strings.baseLanguageCode == "ru")
             })
         }
     }
@@ -495,6 +502,9 @@ public func vgNotesController(context: AccountContext) -> ViewController {
             entries.append(.section(index: VGNotesStore.sections.count, name: vgNotesCompletedSectionId, label: "\(doneCount)"))
         }
         entries.append(.addSection(ru ? "Новый раздел" : "New section"))
+        if !notes.isEmpty {
+            entries.append(.export(ru ? "Поделиться всеми заметками" : "Share all notes"))
+        }
         entries.append(.info(ru ? "Выполненные заметки собираются в «Завершено». Свои разделы с заметками. У заметки может быть срок: VGRAM напомнит уведомлением. Всё хранится только на этом телефоне." : "Your own sections with notes. A note can have a due date: VGRAM reminds you with a notification. Everything stays on this phone."))
         let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(ru ? "Заметки" : "Notes"), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
         let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks)
@@ -509,4 +519,53 @@ public func vgNotesController(context: AccountContext) -> ViewController {
         (controller?.navigationController as? NavigationController)?.pushViewController(c)
     }
     return controller
+}
+
+
+// MARK: VGRAM — every note as plain text, grouped by section, handed to the share sheet (nothing is sent by itself)
+private func vgShareAllNotes(ru: Bool) {
+    let notes = VGNotesStore.notes
+    var lines: [String] = []
+    for section in VGNotesStore.sections {
+        let inSection = notes.filter { $0.section == section && !$0.done }
+        if inSection.isEmpty {
+            continue
+        }
+        lines.append(section.uppercased())
+        for note in inSection {
+            lines.append("☐ " + note.text)
+        }
+        lines.append("")
+    }
+    let done = notes.filter { $0.done }
+    if !done.isEmpty {
+        lines.append(ru ? "ЗАВЕРШЕНО" : "COMPLETED")
+        for note in done {
+            lines.append("☑ " + note.text)
+        }
+    }
+    let text = lines.joined(separator: "\n")
+    let keyWindow = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap { $0.windows }.first(where: { $0.isKeyWindow })
+    guard var host = keyWindow?.rootViewController else {
+        return
+    }
+    while let presented = host.presentedViewController {
+        host = presented
+    }
+    let activity = UIActivityViewController(activityItems: [text], applicationActivities: nil)
+    if let popover = activity.popoverPresentationController {
+        popover.sourceView = host.view
+        popover.sourceRect = CGRect(x: host.view.bounds.midX, y: host.view.bounds.midY, width: 1.0, height: 1.0)
+    }
+    host.present(activity, animated: true)
+}
+
+// MARK: VGRAM — "To notes" in the message menu: the message text becomes a new note in the first section
+public func vgAddNoteFromMessage(text: String) {
+    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    if trimmed.isEmpty {
+        return
+    }
+    let section = VGNotesStore.sections.first ?? VGNotesStore.defaultSection
+    VGNotesStore.save(VGNote(id: UUID().uuidString, section: section, text: String(trimmed.prefix(4000)), due: nil, done: false, created: Date().timeIntervalSince1970))
 }

@@ -169,6 +169,10 @@ func sgPeerInfoSettingsItems(context: AccountContext, paymentsEnabled: Bool, pre
 
     var items: [PeerInfoScreenItem] = []
     // MARK: VGram — no "Swiftgram Pro" row: it's Swiftgram's paid service on its own servers, not part of VGram
+    // MARK: VGram — the row can be hidden; the mod then opens only with a shake (item 135)
+    if VadoGramSettings.hideModButton {
+        return items
+    }
     items.append(PeerInfoScreenDisclosureItem(id: 1, label: swiftgramLabel, text: "VGRAM", icon: PresentationResourcesSettings.swiftgram, action: {
         interaction.openSettings(.swiftgram)
     }))

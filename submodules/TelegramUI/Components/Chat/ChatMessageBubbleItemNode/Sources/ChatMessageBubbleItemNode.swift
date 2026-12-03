@@ -3285,6 +3285,8 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
                     // MARK: VGRAM — without bubbles an edited message keeps its edited mark next to the time too
                     if let edited = firstMessage.attributes.first(where: { $0 is EditedMessageAttribute }) as? EditedMessageAttribute, !edited.isHidden {
                         switch VadoGramSettings.editedMarkStyle {
+                        case 3:
+                            break
                         case 0:
                             timeText = "\(item.presentationData.strings.Conversation_MessageEditedLabel) \(timeText)"
                         case 1:

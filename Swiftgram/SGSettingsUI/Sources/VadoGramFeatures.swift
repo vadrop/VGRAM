@@ -23,7 +23,7 @@ public func vadoGramStartFeatures(context: AccountContext) {
     // MARK: VGram — shake the phone to open the VGram menu (a switch in the menu, off by default)
     if let window = context.sharedContext.mainWindow {
         window.motionShake = { [weak context] in
-            guard VadoGramSettings.shakeToOpenMenu, let context, UIApplication.shared.applicationState == .active else {
+            guard VadoGramSettings.shakeToOpenMenu || VadoGramSettings.hideModButton, let context, UIApplication.shared.applicationState == .active else {
                 return
             }
             let now = CFAbsoluteTimeGetCurrent()

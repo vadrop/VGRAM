@@ -4190,7 +4190,9 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                             let updatedPresence = EnginePeer.Presence(status: presence.status, lastActivity: 0)
                             let timestamp = Int32(CFAbsoluteTimeGetCurrent() + NSTimeIntervalSince1970)
                             let relativeStatus = relativeUserPresenceStatus(updatedPresence, relativeTo: timestamp)
-                            if case .online = relativeStatus {
+                            if VadoGramSettings.hideOnlineDots {
+                                // MARK: VGRAM — no online dots in the chat list (option)
+                            } else if case .online = relativeStatus {
                                 online = true
                             } else if VadoGramSettings.offlineDot && peer.botInfo == nil {
                                 online = true

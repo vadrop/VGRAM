@@ -611,7 +611,11 @@ public final class PresentationThemeChatList {
     public let pinnedArchiveAvatarColor: PresentationThemeArchiveAvatarColors
     public let unpinnedArchiveAvatarColor: PresentationThemeArchiveAvatarColors
     public let onlineDotColor: UIColor
-    public let storyUnseenColors: PresentationThemeGradientColors
+    // MARK: VGram — the story ring colours can be replaced in VGRAM settings (item 134)
+    public let vgThemeStoryUnseenColors: PresentationThemeGradientColors
+    public var storyUnseenColors: PresentationThemeGradientColors {
+        return vgStoryRingOverride(accent: self.unreadBadgeActiveBackgroundColor) ?? self.vgThemeStoryUnseenColors
+    }
     public let storyUnseenPrivateColors: PresentationThemeGradientColors
     public let storySeenColors: PresentationThemeGradientColors
     
@@ -690,7 +694,7 @@ public final class PresentationThemeChatList {
         self.pinnedArchiveAvatarColor = pinnedArchiveAvatarColor
         self.unpinnedArchiveAvatarColor = unpinnedArchiveAvatarColor
         self.onlineDotColor = onlineDotColor
-        self.storyUnseenColors = storyUnseenColors
+        self.vgThemeStoryUnseenColors = storyUnseenColors
         self.storyUnseenPrivateColors = storyUnseenPrivateColors
         self.storySeenColors = storySeenColors
     }
@@ -771,7 +775,7 @@ public final class PresentationThemeChatList {
             pinnedArchiveAvatarColor: pinnedArchiveAvatarColor ?? self.pinnedArchiveAvatarColor,
             unpinnedArchiveAvatarColor: unpinnedArchiveAvatarColor ?? self.unpinnedArchiveAvatarColor,
             onlineDotColor: onlineDotColor ?? self.onlineDotColor,
-            storyUnseenColors: storyUnseenColors ?? self.storyUnseenColors,
+            storyUnseenColors: storyUnseenColors ?? self.vgThemeStoryUnseenColors,
             storyUnseenPrivateColors: storyUnseenPrivateColors ?? self.storyUnseenPrivateColors,
             storySeenColors: storySeenColors ?? self.storySeenColors
         )
@@ -1674,4 +1678,39 @@ public final class PresentationTheme: Equatable {
             return self
         }
     }
+}
+
+
+// MARK: VGram — story ring colour: "" theme default, "accent", a preset gradient, or "rrggbb"
+public let vgStoryRingPresets: [String: (UInt32, UInt32)] = [
+    "insta": (0xFEC053, 0xD62976),
+    "gold": (0xF7D774, 0xC9971C),
+    "fire": (0xFF9500, 0xFF2D55),
+    "neon": (0x00F5D4, 0x9B5DE5),
+    "ocean": (0x30D5C8, 0x007AFF),
+    "mono": (0xA1A1A6, 0x48484A)
+]
+
+public func vgStoryRingOverride(accent: UIColor) -> PresentationThemeGradientColors? {
+    guard let value = UserDefaults.standard.string(forKey: "vadogram.storyRingColor"), !value.isEmpty, value != "default" else {
+        return nil
+    }
+    if let preset = vgStoryRingPresets[value] {
+        return PresentationThemeGradientColors(topColor: UIColor(rgb: preset.0), bottomColor: UIColor(rgb: preset.1))
+    }
+    let base: UIColor
+    if value == "accent" {
+        base = accent
+    } else if let rgb = UInt32(value, radix: 16) {
+        base = UIColor(rgb: rgb)
+    } else {
+        return nil
+    }
+    // One colour becomes a soft two-tone ring: a lighter top, the colour itself at the bottom.
+    var h: CGFloat = 0.0, sat: CGFloat = 0.0, b: CGFloat = 0.0, a: CGFloat = 1.0
+    if base.getHue(&h, saturation: &sat, brightness: &b, alpha: &a) {
+        let top = UIColor(hue: (h + 0.04).truncatingRemainder(dividingBy: 1.0), saturation: sat * 0.8, brightness: min(1.0, b * 1.15 + 0.05), alpha: 1.0)
+        return PresentationThemeGradientColors(topColor: top, bottomColor: base)
+    }
+    return PresentationThemeGradientColors(topColor: base, bottomColor: base)
 }

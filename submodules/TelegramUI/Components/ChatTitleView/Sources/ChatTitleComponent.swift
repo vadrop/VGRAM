@@ -968,6 +968,10 @@ public final class ChatTitleComponent: Component {
             default:
                 inputActivitiesAllowed = false
             }
+            // MARK: VGRAM — the header keeps showing the status instead of "typing…" (option)
+            if UserDefaults.standard.bool(forKey: "vadogram.hideHeaderTyping") {
+                inputActivitiesAllowed = false
+            }
             
             let subtitleFont = Font.regular(12.0)
             var state: ChatTitleActivityNodeState = .none

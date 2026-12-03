@@ -928,3 +928,14 @@
 "VGram.MenuEditor" = "Меню по удержанию";
 "VGram.BookmarksButton" = "Кнопка «Закладки» в шапке";
 "VGram.CallRecordingsButton" = "Кнопка «Записи звонков» в шапке";
+"VGram.MusicMenu" = "«Музыка» с плейлистами";
+"VGram.HideOnlineDots" = "Без точек «в сети» в списке чатов";
+"VGram.HideAppBadge" = "Без цифры на значке приложения";
+"VGram.HideHeaderTyping" = "Не показывать «печатает» в шапке чата";
+"VGram.NotesMenu" = "«В заметки» в меню сообщения";
+"VGram.MarkStyle.3" = "Не показывать";
+"VGram.HideViews" = "Скрыть просмотры у постов";
+
+"VGram.GiftStyle" = "Стиль подарков";
+"VGram.StoryRingColor" = "Цвет колечек историй";
+"VGram.HideModButton" = "Спрятать кнопку VGRAM";

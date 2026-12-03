@@ -303,7 +303,7 @@ public class ChatMessageDateAndStatusNode: ASDisplayNode {
             self.context = context
             self.presentationData = presentationData
             self.edited = edited
-            self.impressionCount = impressionCount == 0 ? nil : impressionCount
+            self.impressionCount = (impressionCount == 0 || UserDefaults.standard.bool(forKey: "vadogram.hideViews")) ? nil : impressionCount // MARK: VGRAM — hide view counts (option)
             self.dateText = dateText
             self.type = type
             self.layoutInput = layoutInput
@@ -616,6 +616,8 @@ public class ChatMessageDateAndStatusNode: ASDisplayNode {
                 } else {
                     // MARK: VGram — text, a pencil icon (\u{E002}) or both, as chosen in the settings
                     switch VadoGramSettings.editedMarkStyle {
+                    case 3:
+                        break // MARK: VGRAM — no edited mark at all (option)
                     case 0:
                         updatedDateText = "\(arguments.presentationData.strings.Conversation_MessageEditedLabel) \(updatedDateText)"
                     case 1:

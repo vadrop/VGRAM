@@ -126,6 +126,11 @@ public final class PeerInfoGiftsCoverComponent: Component {
         private var vgDragId: AnyHashable?
         private var vgDragOffset = CGPoint()
         private var vgPanRecognizer: UIPanGestureRecognizer?
+        // MARK: VGram — gift style (item 133): how the gifts move, where the avatar is, threads and star lines
+        private var vgStyle = "bubbles"
+        private var vgAvatarCenter = CGPoint()
+        private var vgAvatarRadius: CGFloat = 50.0
+        private let vgLinesLayer = CAShapeLayer()
 
         private var currentSize: CGSize?
         private var component: PeerInfoGiftsCoverComponent?
@@ -150,6 +155,10 @@ public final class PeerInfoGiftsCoverComponent: Component {
             self.clipsToBounds = true
             
             self.layer.addSublayer(self.trackingLayer)
+            self.vgLinesLayer.fillColor = nil
+            self.vgLinesLayer.lineWidth = 1.0
+            self.vgLinesLayer.lineCap = .round
+            self.layer.addSublayer(self.vgLinesLayer)
             
             self.trackingLayer.didEnterHierarchy = { [weak self] in
                 guard let self else {
@@ -277,6 +286,9 @@ public final class PeerInfoGiftsCoverComponent: Component {
                 link.invalidate()
                 self.vgDisplayLink = nil
             }
+            if !needed {
+                self.vgLinesLayer.path = nil
+            }
         }
 
         fileprivate func vgStep(_ link: CADisplayLink) {
@@ -286,20 +298,143 @@ public final class PeerInfoGiftsCoverComponent: Component {
             dt = max(1.0 / 240.0, min(1.0 / 30.0, dt))
             let t = CGFloat(CACurrentMediaTime())
             let bodies = self.vgBodies.filter { $0.value.isActive }
+            let style = self.vgStyle
+            let viewSize = self.bounds.size
+            let center = self.vgAvatarCenter
+            let count = CGFloat(max(1, bodies.count))
+            var depths: [ObjectIdentifier: (CGFloat, CGFloat, CGFloat)] = [:]
             for (_, body) in bodies {
+                if style == "bubbles" {
+                    if !body.isDragging {
+                        // Each bubble drifts slowly around its own place and is pulled back to it by a soft spring.
+                        let target = CGPoint(x: body.home.x + 5.0 * sin(t * 0.6 + body.phase), y: body.home.y + 6.0 * cos(t * 0.47 + body.phase * 1.3))
+                        let k: CGFloat = 22.0
+                        let damping: CGFloat = 4.6
+                        body.velocity.x += ((target.x - body.position.x) * k - body.velocity.x * damping) * CGFloat(dt)
+                        body.velocity.y += ((target.y - body.position.y) * k - body.velocity.y * damping) * CGFloat(dt)
+                        body.position.x += body.velocity.x * CGFloat(dt)
+                        body.position.y += body.velocity.y * CGFloat(dt)
+                        body.spin += (-body.angle * 7.0 - body.spin * 1.6) * CGFloat(dt)
+                    }
+                    body.angle += body.spin * CGFloat(dt)
+                    continue
+                }
+                // MARK: VGram — the other gift styles: each gives a moving target, a spring follows it
+                var target = body.home
+                var scale: CGFloat = 1.0
+                var alpha: CGFloat = 1.0
+                var z: CGFloat = 0.0
+                switch style {
+                case "carousel":
+                    // A round dance on a tilted ring: nearer gifts are bigger, brighter and in front.
+                    let rx = max(90.0, min(viewSize.width / 2.0 - 34.0, self.vgAvatarRadius + 96.0))
+                    let ry = rx * 0.3
+                    let a = t * 0.32 + CGFloat(body.order) / count * 2.0 * .pi
+                    target = CGPoint(x: center.x + rx * cos(a), y: center.y - 8.0 + ry * sin(a))
+                    let near = (sin(a) + 1.0) / 2.0
+                    scale = 0.74 + 0.36 * near
+                    alpha = 0.55 + 0.45 * near
+                    z = near
+                case "garland":
+                    // Ornaments on threads from the top edge, each swinging at the pace of its own length.
+                    let length = max(36.0, body.home.y + 4.0)
+                    let omega = 1.25 * sqrt(130.0 / length)
+                    let theta = 0.17 * sin(t * omega + body.phase)
+                    target = CGPoint(x: body.home.x + length * sin(theta), y: -4.0 + length * cos(theta))
+                case "constellation":
+                    // Stars: a tiny drift in place and a twinkle.
+                    target = CGPoint(x: body.home.x + 2.5 * sin(t * 0.5 + body.phase), y: body.home.y + 2.5 * cos(t * 0.43 + body.phase))
+                    let twinkle = sin(t * 2.1 + body.phase * 3.0)
+                    scale = 1.0 + 0.06 * twinkle
+                    alpha = 0.82 + 0.18 * twinkle
+                case "rise":
+                    // Bubbles in soda: up from the bottom, wobbling, then again from below.
+                    let span = viewSize.height + 120.0
+                    let speed = 16.0 + 14.0 / max(0.6, body.sizeFactor)
+                    let travel = (t * speed + body.phase * 97.0).truncatingRemainder(dividingBy: span)
+                    let y = viewSize.height + 60.0 - travel
+                    target = CGPoint(x: body.home.x + 14.0 * sin(t * 0.8 + body.phase), y: y)
+                    alpha = max(0.0, min(1.0, min(y + 40.0, viewSize.height + 40.0 - y) / 70.0))
+                case "heartbeat":
+                    // Out from the avatar and back, lub-dub, all together.
+                    let p = (t / 1.15).truncatingRemainder(dividingBy: 1.0)
+                    let a = (p - 0.08) / 0.05
+                    let b = (p - 0.27) / 0.06
+                    let beat = exp(-a * a) + 0.6 * exp(-b * b)
+                    target = CGPoint(x: center.x + (body.home.x - center.x) * (1.0 + 0.13 * beat), y: center.y + (body.home.y - center.y) * (1.0 + 0.13 * beat))
+                    scale = 1.0 + 0.08 * beat
+                default:
+                    break
+                }
                 if !body.isDragging {
-                    // Each bubble drifts slowly around its own place and is pulled back to it by a soft spring.
-                    let target = CGPoint(x: body.home.x + 5.0 * sin(t * 0.6 + body.phase), y: body.home.y + 6.0 * cos(t * 0.47 + body.phase * 1.3))
-                    let k: CGFloat = 22.0
-                    let damping: CGFloat = 4.6
-                    body.velocity.x += ((target.x - body.position.x) * k - body.velocity.x * damping) * CGFloat(dt)
-                    body.velocity.y += ((target.y - body.position.y) * k - body.velocity.y * damping) * CGFloat(dt)
-                    body.position.x += body.velocity.x * CGFloat(dt)
-                    body.position.y += body.velocity.y * CGFloat(dt)
+                    let dx = target.x - body.position.x
+                    let dy = target.y - body.position.y
+                    if style == "rise" && abs(dy) > viewSize.height * 0.5 {
+                        // Wrapped round to the bottom: jump there instead of flying across.
+                        body.position = target
+                        body.velocity = CGPoint()
+                    } else {
+                        let k: CGFloat = 60.0
+                        let damping: CGFloat = 11.0
+                        body.velocity.x += (dx * k - body.velocity.x * damping) * CGFloat(dt)
+                        body.velocity.y += (dy * k - body.velocity.y * damping) * CGFloat(dt)
+                        body.position.x += body.velocity.x * CGFloat(dt)
+                        body.position.y += body.velocity.y * CGFloat(dt)
+                    }
                     body.spin += (-body.angle * 7.0 - body.spin * 1.6) * CGFloat(dt)
                 }
                 body.angle += body.spin * CGFloat(dt)
+                depths[ObjectIdentifier(body)] = (scale, alpha, z)
             }
+            if style != "bubbles" {
+                // Threads for the ornaments, dotted lines between the stars.
+                let ordered = bodies.values.sorted(by: { $0.order < $1.order })
+                if style == "garland" {
+                    let path = CGMutablePath()
+                    for body in ordered {
+                        let anchorX = body.home.x
+                        let dx = body.position.x - anchorX
+                        let dy = body.position.y + 4.0
+                        let length = max(1.0, sqrt(dx * dx + dy * dy))
+                        let topOffset = body.radius * 0.85
+                        path.move(to: CGPoint(x: anchorX, y: -4.0))
+                        path.addLine(to: CGPoint(x: body.position.x - dx / length * topOffset, y: body.position.y - dy / length * topOffset))
+                    }
+                    self.vgLinesLayer.strokeColor = UIColor(white: 1.0, alpha: 0.5).cgColor
+                    self.vgLinesLayer.lineDashPattern = nil
+                    self.vgLinesLayer.path = path
+                } else if style == "constellation", ordered.count > 1 {
+                    let path = CGMutablePath()
+                    for i in 0 ..< ordered.count {
+                        let next = (i + 1) % ordered.count
+                        if next == 0 && ordered.count < 3 {
+                            break
+                        }
+                        path.move(to: ordered[i].position)
+                        path.addLine(to: ordered[next].position)
+                    }
+                    self.vgLinesLayer.strokeColor = UIColor(white: 1.0, alpha: 0.32).cgColor
+                    self.vgLinesLayer.lineDashPattern = [2.0, 4.0]
+                    self.vgLinesLayer.path = path
+                } else {
+                    self.vgLinesLayer.path = nil
+                }
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                for (id, body) in bodies {
+                    if let layer = self.iconLayers[id], let depth = depths[ObjectIdentifier(body)] {
+                        layer.position = body.position
+                        layer.updateRotation(body.baseAngle + body.angle, transition: .immediate)
+                        let s = body.sizeFactor * depth.0
+                        layer.transform = CATransform3DMakeScale(s, s, 1.0)
+                        layer.opacity = Float(depth.1)
+                        layer.zPosition = depth.2
+                    }
+                }
+                CATransaction.commit()
+                return
+            }
+            self.vgLinesLayer.path = nil
             // Bubbles push each other apart instead of passing through.
             let list = Array(bodies.values)
             if list.count > 1 {
@@ -554,6 +689,9 @@ public final class PeerInfoGiftsCoverComponent: Component {
                 })
             }
                                                                           
+            self.vgStyle = UserDefaults.standard.string(forKey: "vadogram.giftStyle") ?? "bubbles"
+            self.vgAvatarCenter = component.avatarCenter
+            self.vgAvatarRadius = component.avatarSize.width / 2.0
             var validIds = Set<AnyHashable>()
             var index = 0
             for gift in self.gifts.prefix(12) {
@@ -622,6 +760,7 @@ public final class PeerInfoGiftsCoverComponent: Component {
                         self.vgBodies[id] = body
                     }
                     let scale = body.sizeFactor * (1.0 - itemScaleFraction)
+                    body.order = index
                     body.home = absolutePosition
                     body.radius = iconSize.width * 0.75 * body.sizeFactor
                     body.baseAngle = effectiveAngle
@@ -632,6 +771,10 @@ public final class PeerInfoGiftsCoverComponent: Component {
                         body.isPlaced = true
                     }
                     body.isActive = isActive
+                    if !isActive {
+                        self.vgLinesLayer.path = nil
+                        iconLayer.zPosition = 0.0
+                    }
                     if !isActive || self.vgDisplayLink == nil {
                         iconTransition.setPosition(layer: iconLayer, position: body.position)
                         iconLayer.updateRotation(effectiveAngle + body.angle, transition: iconTransition)
@@ -1316,6 +1459,7 @@ private final class VGBubbleBody {
     var spin: CGFloat = 0.0
     var radius: CGFloat = 24.0
     var isDragging = false
+    var order = 0
     var isPlaced = false
     var isActive = false
 

@@ -6536,41 +6536,6 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController 
                 f(.dismissWithoutContent)
                 vgSetGhostMode(!vgGhostOn)
             })))
-            // MARK: VGRAM — «Как в ВК»: Saved Messages, Archive and the unread feed right from the Chats tab
-            if UserDefaults.standard.bool(forKey: "vadogram.vkStyle") {
-                items.append(.separator)
-                if let accountPeer {
-                    items.append(.action(ContextMenuActionItem(text: strongSelf.presentationData.strings.DialogList_SavedMessages, icon: { theme in
-                        return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Fave"), color: theme.contextMenu.primaryColor)
-                    }, action: { _, f in
-                        f(.dismissWithoutContent)
-                        guard let strongSelf = self, let navigationController = strongSelf.navigationController as? NavigationController else {
-                            return
-                        }
-                        strongSelf.context.sharedContext.navigateToChatController(NavigateToChatControllerParams(navigationController: navigationController, context: strongSelf.context, chatLocation: .peer(accountPeer)))
-                    })))
-                }
-                items.append(.action(ContextMenuActionItem(text: vgIsRussian ? "Архив" : "Archive", icon: { theme in
-                    return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Archive"), color: theme.contextMenu.primaryColor)
-                }, action: { _, f in
-                    f(.dismissWithoutContent)
-                    guard let strongSelf = self, let navigationController = strongSelf.navigationController as? NavigationController else {
-                        return
-                    }
-                    let chatListController = ChatListControllerImpl(context: strongSelf.context, location: .chatList(groupId: .archive), controlsHistoryPreload: false, enableDebugActions: false)
-                    chatListController.navigationPresentation = .master
-                    navigationController.pushViewController(chatListController)
-                })))
-                items.append(.action(ContextMenuActionItem(text: vgIsRussian ? "Непрочитанные" : "Unread", icon: { theme in
-                    return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/MarkAsUnread"), color: theme.contextMenu.primaryColor)
-                }, action: { _, f in
-                    f(.dismissWithoutContent)
-                    guard let strongSelf = self, let navigationController = strongSelf.navigationController as? NavigationController else {
-                        return
-                    }
-                    strongSelf.context.sharedContext.vgOpenFeed(context: strongSelf.context, navigationController: navigationController)
-                })))
-            }
             items.append(.separator)
             items.append(.action(ContextMenuActionItem(text: hasFolders ? strongSelf.presentationData.strings.ChatList_EditFolders : strongSelf.presentationData.strings.ChatList_AddFolder, icon: { theme in
                 return generateTintedImage(image: UIImage(bundleImageName: hasFolders ? "Chat/Context Menu/EditFolder" : "Chat/Context Menu/Add"), color: theme.contextMenu.primaryColor)
@@ -7087,6 +7052,7 @@ private final class ChatListLocationContext {
     var feedButton: NavigationBarComponent.Button? // MARK: VGRAM — feed of unread posts
     var bookmarksButton: NavigationBarComponent.Button? // MARK: VGRAM — bookmarks
     var callRecordingsButton: NavigationBarComponent.Button? // MARK: VGRAM — call recordings
+    var vgMenuButton: NavigationBarComponent.Button? // MARK: VGRAM — the "three lines" menu with the extra buttons
     var assistantButton: NavigationBarComponent.Button? // MARK: VGram — AI assistant
     
     var rightButtons: [NavigationBarComponent.Button] {
@@ -7098,6 +7064,10 @@ private final class ChatListLocationContext {
         //
         if let rightButton = self.rightButton {
             result.append(rightButton)
+        }
+        // MARK: VGRAM — order on screen: [ghost, stories] [≡] [new chat]; the list is outermost first
+        if let vgMenuButton = self.vgMenuButton {
+            result.append(vgMenuButton)
         }
         if let storyButton = self.storyButton {
             result.append(storyButton)
@@ -7567,6 +7537,7 @@ private final class ChatListLocationContext {
                 self.feedButton = nil
                 self.bookmarksButton = nil
                 self.callRecordingsButton = nil
+                self.vgMenuButton = nil
                 self.assistantButton = nil
                 self.proxyButton = nil
             }
@@ -7590,6 +7561,7 @@ private final class ChatListLocationContext {
                 self.feedButton = nil
                 self.bookmarksButton = nil
                 self.callRecordingsButton = nil
+                self.vgMenuButton = nil
                 self.assistantButton = nil
                 self.proxyButton = nil
             }
@@ -7805,6 +7777,92 @@ private final class ChatListLocationContext {
                     )
                 } else {
                     self.callRecordingsButton = nil
+                }
+                // MARK: VGRAM — the extra buttons (feed, notes, journal, bookmarks, call recordings, assistant) live in one
+                // "three lines" menu of their own, so the header keeps ghost mode and stories together and stays short
+                // (the user's layout). Each still shows only when its switch is on.
+                do {
+                    let isRussian = presentationData.strings.baseLanguageCode == "ru"
+                    var menuEntries: [(title: String, symbol: String, button: NavigationBarComponent.Button)] = []
+                    if let button = self.activityButton {
+                        menuEntries.append((title: (isRussian ? "Удалённые и изменённые" : "Deleted and edited") + (vgActivityHasUnseen() ? " •" : ""), symbol: "clock.arrow.circlepath", button: button))
+                    }
+                    if let button = self.notesButton {
+                        menuEntries.append((title: isRussian ? "Заметки" : "Notes", symbol: "note.text", button: button))
+                    }
+                    if let button = self.bookmarksButton {
+                        menuEntries.append((title: isRussian ? "Закладки" : "Bookmarks", symbol: "bookmark", button: button))
+                    }
+                    if let button = self.feedButton {
+                        menuEntries.append((title: isRussian ? "Лента" : "Feed", symbol: "newspaper", button: button))
+                    }
+                    if case .chatList(.root) = self.location, VadoGramSettings.musicMenu {
+                        let musicButton = NavigationBarComponent.Button(id: "vgMusic", content: .image(vgSymbolButtonIcon("music.note.list")), action: { [weak self] _ in
+                            guard let self, let parentController = self.parentController else {
+                                return
+                            }
+                            let controller = parentController.context.sharedContext.makeVGMusicController(context: parentController.context)
+                            (parentController.navigationController as? NavigationController)?.pushViewController(controller)
+                        })
+                        menuEntries.append((title: isRussian ? "Музыка" : "Music", symbol: "music.note.list", button: musicButton))
+                    }
+                    if let button = self.callRecordingsButton {
+                        menuEntries.append((title: isRussian ? "Записи звонков" : "Call recordings", symbol: "waveform.circle", button: button))
+                    }
+                    if let button = self.assistantButton {
+                        menuEntries.append((title: isRussian ? "Ассистент" : "Assistant", symbol: "sparkles", button: button))
+                    }
+                    // MARK: VGRAM — quick actions at the end of the menu: read everything, and the mod's own menu
+                    if !menuEntries.isEmpty, case .chatList(.root) = self.location {
+                        let readAllButton = NavigationBarComponent.Button(id: "vgReadAll", content: .image(vgSymbolButtonIcon("checkmark.circle")), action: { [weak self] _ in
+                            guard let self, let parentController = self.parentController else {
+                                return
+                            }
+                            let presentationData = parentController.context.sharedContext.currentPresentationData.with { $0 }
+                            let ru = presentationData.strings.baseLanguageCode == "ru"
+                            let context = parentController.context
+                            parentController.present(textAlertController(context: context, title: nil, text: ru ? "Отметить прочитанными все чаты? Собеседники увидят, что сообщения прочитаны." : "Mark every chat as read? The senders will see that their messages were read.", actions: [
+                                TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {}),
+                                TextAlertAction(type: .defaultAction, title: ru ? "Прочитать всё" : "Read all", action: {
+                                    let _ = context.engine.messages.markAllChatsAsRead().start()
+                                })
+                            ]), in: .window(.root))
+                        })
+                        menuEntries.append((title: isRussian ? "Прочитать всё" : "Read all", symbol: "checkmark.circle", button: readAllButton))
+                        let settingsEntryButton = NavigationBarComponent.Button(id: "vgSettings", content: .image(vgSymbolButtonIcon("gearshape")), action: { [weak self] _ in
+                            guard let self, let parentController = self.parentController else {
+                                return
+                            }
+                            let controller = parentController.context.sharedContext.makeVGSettingsController(context: parentController.context)
+                            (parentController.navigationController as? NavigationController)?.pushViewController(controller)
+                        })
+                        if !VadoGramSettings.hideModButton {
+                            menuEntries.append((title: "VGRAM", symbol: "gearshape", button: settingsEntryButton))
+                        }
+                    }
+                    self.activityButton = nil
+                    self.notesButton = nil
+                    self.bookmarksButton = nil
+                    self.feedButton = nil
+                    self.callRecordingsButton = nil
+                    self.assistantButton = nil
+                    if menuEntries.isEmpty {
+                        self.vgMenuButton = nil
+                    } else {
+                        let entries = menuEntries
+                        self.vgMenuButton = NavigationBarComponent.Button(id: vgActivityHasUnseen() ? "vgMenuNew" : "vgMenu",
+                            content: .image(vgSymbolButtonIcon("line.3.horizontal")),
+                            requiresOwnSection: true,
+                            action: { [weak self] sourceView in
+                                guard let self, let parentController = self.parentController else {
+                                    return
+                                }
+                                parentController.vgOpenHeaderMenu(sourceView: sourceView, entries: entries.map { entry in
+                                    return (entry.title, entry.symbol, { entry.button.action(sourceView) })
+                                })
+                            }
+                        )
+                    }
                 }
                 
                 // MARK: Swiftgram
@@ -8257,5 +8315,24 @@ private func vgEffectiveNetworkState(_ state: AccountNetworkState) -> AccountNet
         return .online(proxy: proxy)
     default:
         return state
+    }
+}
+
+
+// MARK: VGRAM — the "three lines" header menu
+extension ChatListControllerImpl {
+    func vgOpenHeaderMenu(sourceView: UIView, entries: [(String, String, () -> Void)]) {
+        let presentationData = self.presentationData
+        let items: [ContextMenuItem] = entries.map { entry in
+            let (title, symbol, run) = entry
+            return .action(ContextMenuActionItem(text: title, icon: { theme in
+                return generateTintedImage(image: UIImage(systemName: symbol), color: theme.contextMenu.primaryColor)
+            }, action: { _, f in
+                f(.default)
+                run()
+            }))
+        }
+        let contextController = makeContextController(presentationData: presentationData, source: .reference(HeaderContextReferenceContentSource(controller: self, sourceView: self.headerMenuSourceView(sourceView))), items: .single(ContextController.Items(content: .list(items))), gesture: nil)
+        self.presentInGlobalOverlay(contextController)
     }
 }

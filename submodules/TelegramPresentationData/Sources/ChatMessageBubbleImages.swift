@@ -185,7 +185,12 @@ public func messageBubbleImage(maxCornerRadius: CGFloat, minCornerRadius: CGFloa
         topLeftRadius = maxCornerRadius
         topRightRadius = maxCornerRadius
         bottomLeftRadius = maxCornerRadius
-        bottomRightRadius = maxCornerRadius
+        // MARK: VGram — tails turned off (item 132): a soft square corner on the sender's side instead of the tail
+        if (UserDefaults.standard.object(forKey: "vadogram.bubbleTails") as? Bool) == false {
+            bottomRightRadius = min(maxCornerRadius, 5.0)
+        } else {
+            bottomRightRadius = maxCornerRadius
+        }
         drawTail = false
     }
     // `tail: false` (bubble mode off) keeps the neighbor corner shapes and the tail's reserved column, and draws no tail.

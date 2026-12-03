@@ -5456,6 +5456,14 @@ extension SharedAccountContextImpl {
         return vgCallRecordingsController(context: context)
     }
 
+    public func makeVGMusicController(context: AccountContext) -> ViewController {
+        return vgMusicRootController(context: context)
+    }
+
+    public func makeVGSettingsController(context: AccountContext) -> ViewController {
+        return sgSettingsController(context: context)
+    }
+
     public func makeVGAssistantController(context: AccountContext) -> ViewController {
         return ayuGramAssistantController(context: context)
     }

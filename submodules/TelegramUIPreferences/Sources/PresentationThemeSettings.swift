@@ -738,7 +738,7 @@ public struct PresentationThemeSettings: Codable {
     // colour at the top down to white (light mode) or black (dark mode). The phone's light or dark mode picks which.
     public static let vgGradientColors: [UInt32] = [0xffff5a52, 0xffff9500, 0xffffcc00, 0xff56c447, 0xff30d5c8, 0xff2ebfd1, 0xff4a9ff3, 0xff007aff, 0xff5856d6, 0xff9f6cf1, 0xffaf52de, 0xffff5294, 0xffff2d55, 0xffa2845e, 0xff8e8e93]
 
-    private static func vgMix(_ a: UInt32, _ b: UInt32, _ t: Double) -> UInt32 {
+    public static func vgMix(_ a: UInt32, _ b: UInt32, _ t: Double) -> UInt32 {
         func channel(_ value: UInt32, _ shift: UInt32) -> Double {
             return Double((value >> shift) & 0xff)
         }
@@ -750,30 +750,44 @@ public struct PresentationThemeSettings: Codable {
         return result
     }
 
+    /// The four colours of a VGRAM theme's wallpaper, light or dark (also drawn on the theme cards).
+    public static func vgThemePreviewColors(_ color: UInt32, dark: Bool) -> [UInt32] {
+        if dark {
+            return [vgMix(color, 0xff000000, 0.35), vgMix(color, 0xff000000, 0.7), vgMix(color, 0xff000000, 0.5), vgMix(color, 0xff000000, 0.85)]
+        }
+        return [vgMix(color, 0xffffffff, 0.45), vgMix(color, 0xffffffff, 0.75), vgMix(color, 0xffffffff, 0.6), vgMix(color, 0xffffffff, 0.9)]
+    }
+
     public func withVGramGradientTheme(color: UInt32?) -> PresentationThemeSettings {
         guard let color else {
             return self.withVGramDefaultThemes()
         }
+        // MARK: VGRAM — a livelier look: a four-colour mesh wallpaper in shades of the colour and a two-tone bubble
         let light = PresentationThemeAccentColor(
             index: 9100,
             baseColor: .preset,
-            accentColor: color,
-            bubbleColors: [PresentationThemeSettings.vgMix(color, 0xffffffff, 0.55)],
-            wallpaper: .gradient(TelegramWallpaper.Gradient(id: nil, colors: [PresentationThemeSettings.vgMix(color, 0xffffffff, 0.35), 0xffffffff], settings: WallpaperSettings(rotation: 0)))
+            accentColor: PresentationThemeSettings.vgMix(color, 0xff000000, 0.1),
+            bubbleColors: [PresentationThemeSettings.vgMix(color, 0xffffffff, 0.15), PresentationThemeSettings.vgMix(color, 0xffffffff, 0.4)],
+            wallpaper: .gradient(TelegramWallpaper.Gradient(id: nil, colors: PresentationThemeSettings.vgThemePreviewColors(color, dark: false), settings: WallpaperSettings(rotation: 0)))
         )
         let dark = PresentationThemeAccentColor(
             index: 9101,
             baseColor: .preset,
             accentColor: PresentationThemeSettings.vgMix(color, 0xffffffff, 0.15),
-            bubbleColors: [PresentationThemeSettings.vgMix(color, 0xff000000, 0.45)],
-            wallpaper: .gradient(TelegramWallpaper.Gradient(id: nil, colors: [PresentationThemeSettings.vgMix(color, 0xff000000, 0.45), 0xff000000], settings: WallpaperSettings(rotation: 0)))
+            bubbleColors: [PresentationThemeSettings.vgMix(color, 0xff000000, 0.3), PresentationThemeSettings.vgMix(color, 0xff000000, 0.5)],
+            wallpaper: .gradient(TelegramWallpaper.Gradient(id: nil, colors: PresentationThemeSettings.vgThemePreviewColors(color, dark: true), settings: WallpaperSettings(rotation: 0)))
         )
         var accents = self.themeSpecificAccentColors
         accents[PresentationThemeReference.builtin(.day).index] = light
         accents[PresentationThemeReference.builtin(.night).index] = dark
+        // Also when bubbles are turned off (that mode draws the Neutral themes)
+        accents[PresentationThemeReference.builtin(.neutral).index] = light
+        accents[PresentationThemeReference.builtin(.neutralNight).index] = dark
         var wallpapers = self.themeSpecificChatWallpapers
         wallpapers.removeValue(forKey: PresentationThemeReference.builtin(.day).index)
         wallpapers.removeValue(forKey: PresentationThemeReference.builtin(.night).index)
+        wallpapers.removeValue(forKey: PresentationThemeReference.builtin(.neutral).index)
+        wallpapers.removeValue(forKey: PresentationThemeReference.builtin(.neutralNight).index)
         return PresentationThemeSettings(theme: .builtin(.day), themePreferredBaseTheme: self.themePreferredBaseTheme, themeSpecificAccentColors: accents, themeSpecificChatWallpapers: wallpapers, useSystemFont: self.useSystemFont, fontSize: self.fontSize, listsFontSize: self.listsFontSize, chatBubbleSettings: self.chatBubbleSettings, automaticThemeSwitchSetting: AutomaticThemeSwitchSetting(force: false, trigger: .system, theme: .builtin(.night)), largeEmoji: self.largeEmoji, reduceMotion: self.reduceMotion)
     }
 
@@ -781,6 +795,8 @@ public struct PresentationThemeSettings: Codable {
         var accents = self.themeSpecificAccentColors
         accents[PresentationThemeReference.builtin(.day).index] = PresentationThemeSettings.vgLightAccent
         accents[PresentationThemeReference.builtin(.night).index] = PresentationThemeSettings.vgDarkAccent
+        accents.removeValue(forKey: PresentationThemeReference.builtin(.neutral).index)
+        accents.removeValue(forKey: PresentationThemeReference.builtin(.neutralNight).index)
         var wallpapers = self.themeSpecificChatWallpapers
         wallpapers.removeValue(forKey: PresentationThemeReference.builtin(.day).index)
         wallpapers.removeValue(forKey: PresentationThemeReference.builtin(.night).index)

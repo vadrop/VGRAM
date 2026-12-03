@@ -661,6 +661,41 @@ public enum VadoGramSettings {
         set { set("vadogram.callRecordingsButton", newValue) }
     }
 
+    public static var musicMenu: Bool {
+        get { return bool("vadogram.musicMenu", true) }
+        set { set("vadogram.musicMenu", newValue) }
+    }
+
+    public static var hideOnlineDots: Bool {
+        get { return bool("vadogram.hideOnlineDots", false) }
+        set { set("vadogram.hideOnlineDots", newValue) }
+    }
+
+    public static var hideAppBadge: Bool {
+        get { return bool("vadogram.hideAppBadge", false) }
+        set { set("vadogram.hideAppBadge", newValue) }
+    }
+
+    public static var hideHeaderTyping: Bool {
+        get { return bool("vadogram.hideHeaderTyping", false) }
+        set { set("vadogram.hideHeaderTyping", newValue) }
+    }
+
+    public static var notesMenu: Bool {
+        get { return bool("vadogram.notesMenu", false) }
+        set { set("vadogram.notesMenu", newValue) }
+    }
+
+    public static var hideViews: Bool {
+        get { return bool("vadogram.hideViews", false) }
+        set { set("vadogram.hideViews", newValue) }
+    }
+
+    public static var hideModButton: Bool {
+        get { return bool("vadogram.hideModButton", false) }
+        set { set("vadogram.hideModButton", newValue) }
+    }
+
     public static var viewOnceActions: Bool {
         get { return bool("vadogram.viewOnceActions", true) }
         set { set("vadogram.viewOnceActions", newValue) }
