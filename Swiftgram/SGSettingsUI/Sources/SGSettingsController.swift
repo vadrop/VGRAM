@@ -1330,8 +1330,10 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
             VadoGramSettings.keepRemovedChats = value
         case .vgAllowScreenshots:
             VadoGramSettings.allowScreenshots = value
+            askForRestart?() // MARK: VGRAM — applies after a restart (item 199)
         case .vgGhostButton:
             VadoGramSettings.ghostButton = value
+            askForRestart?() // MARK: VGRAM — applies after a restart (item 199)
         case .vgRoundFromGallery:
             VadoGramSettings.roundFromGallery = value
         case .vgViewOnceActions:
@@ -1340,8 +1342,10 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
             VadoGramSettings.hideProxySponsor = value
         case .vgHideArchive:
             VadoGramSettings.hideArchive = value
+            askForRestart?() // MARK: VGRAM — applies after a restart (item 199)
         case .vgHideFolderBadges:
             VadoGramSettings.hideFolderBadges = value
+            askForRestart?() // MARK: VGRAM — applies after a restart (item 199)
         case .vgHideServiceMessages:
             VadoGramSettings.hideServiceMessages = value
         case .vgDoubleTapCopy:
@@ -1350,18 +1354,21 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
             VadoGramSettings.hideConnectingTitle = value
         case .vgHideEmojiStatuses:
             VadoGramSettings.hideEmojiStatuses = value
+            askForRestart?() // MARK: VGRAM — applies after a restart (item 199)
         case .vgHideTelegramAI:
             VadoGramSettings.hideTelegramAI = value
         case .vgHideShareButton:
             VadoGramSettings.hideShareButton = value
         case .vgPrefetchAllMedia:
             VadoGramSettings.prefetchAllMedia = value
+            askForRestart?() // MARK: VGRAM — applies after a restart (item 199)
         case .vgHashtagInChat:
             VadoGramSettings.hashtagSearchInChat = value
         case .vgLocalEdit:
             VadoGramSettings.localEditMenu = value
         case .vgSquareAvatars:
             VadoGramSettings.squareAvatars = value
+            askForRestart?() // MARK: VGRAM — applies after a restart (item 199)
         case .vgMediaInfoMenu:
             VadoGramSettings.mediaInfoMenu = value
         case .vgHidePinBar:
@@ -1372,6 +1379,7 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
             VadoGramSettings.ignoreChatWallpapers = value
         case .vgHideWallet:
             VadoGramSettings.hideWallet = value
+            askForRestart?() // MARK: VGRAM — applies after a restart (item 199)
         case .vgHideListTyping:
             VadoGramSettings.hideListTyping = value
         case .vgHideAllPhones:
@@ -1388,6 +1396,7 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
             VadoGramSettings.hideBusinessBotPanel = value
         case .vgStaticAvatars:
             VadoGramSettings.staticAvatars = value
+            askForRestart?() // MARK: VGRAM — applies after a restart (item 199)
         case .vgRememberRoundCamera:
             VadoGramSettings.rememberRoundCamera = value
         case .vgHideStickerTime:
@@ -1406,6 +1415,7 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
             VadoGramSettings.noLinkPreviews = value
         case .vgHideVerification:
             VadoGramSettings.hideVerification = value
+            askForRestart?() // MARK: VGRAM — applies after a restart (item 199)
         case .vgPlainReplies:
             VadoGramSettings.plainReplies = value
         case .vgGhostHideTyping:
@@ -1422,6 +1432,7 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
             VadoGramSettings.ghostSilentSend = value
         case .vgBananaSnow:
             VadoGramSettings.bananaSnow = value
+            askForRestart?() // MARK: VGRAM — applies after a restart (item 199)
             BananaSnowSettings.enabled = value
         case .vgDisableStoryCreation:
             VadoGramSettings.disableStoryCreation = value
@@ -1429,13 +1440,16 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
             VadoGramSettings.forwardCounter = value
         case .vgHideChatListSearch:
             VadoGramSettings.hideChatListSearch = value
+            askForRestart?() // MARK: VGRAM — applies after a restart (item 199)
         case .vgHideReplyEmoji:
             VadoGramSettings.hideReplyEmoji = value
         case .vgAvatarGlow:
             VadoGramSettings.avatarGlow = value
+            askForRestart?() // MARK: VGRAM — applies after a restart (item 199)
             NotificationCenter.default.post(name: Notification.Name("vadogram.avatarGlowChanged"), object: nil)
         case .vgGlassBubbles:
             VadoGramSettings.glassBubbles = value
+            askForRestart?() // MARK: VGRAM — applies after a restart (item 199)
         case .vgGhostSendDelay:
             VadoGramSettings.ghostSendDelay = value
         case .vgDimAdPosts:
@@ -1444,40 +1458,52 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
             VadoGramSettings.confirmTelegramLinks = value
         case .vgAvatarGlowFromPhoto:
             VadoGramSettings.avatarGlowFromPhoto = value
+            askForRestart?() // MARK: VGRAM — applies after a restart (item 199)
             NotificationCenter.default.post(name: Notification.Name("vadogram.avatarGlowChanged"), object: nil)
         case .vgIslandLabel:
             VadoGramSettings.islandLabel = value
+            askForRestart?() // MARK: VGRAM — applies after a restart (item 199)
             NotificationCenter.default.post(name: Notification.Name("vadogram.islandLabelChanged"), object: nil)
         case .vgBubbleGradient:
             VadoGramSettings.bubbleGradient = value
+            askForRestart?() // MARK: VGRAM — applies after a restart (item 199)
         case .vgBubbleGlow:
             VadoGramSettings.bubbleGlow = value
+            askForRestart?() // MARK: VGRAM — applies after a restart (item 199)
         case .vgHideForeignAgentLabel:
             VadoGramSettings.hideForeignAgentLabel = value
         case .vgAlwaysSilentSend:
             VadoGramSettings.alwaysSilentSend = value
         case .vgUpdateCheck:
             VadoGramSettings.updateCheck = value
+            askForRestart?() // MARK: VGRAM — applies after a restart (item 199)
             vgRefreshUpdateSuggestion()
         case .vgParticlesChatList:
             VadoGramSettings.particlesChatList = value
+            askForRestart?() // MARK: VGRAM — applies after a restart (item 199)
             NotificationCenter.default.post(name: BananaSnowSettings.didChangeNotification, object: nil)
         case .vgParticlesChats:
             VadoGramSettings.particlesChats = value
+            askForRestart?() // MARK: VGRAM — applies after a restart (item 199)
             NotificationCenter.default.post(name: BananaSnowSettings.didChangeNotification, object: nil)
         case .vgActivityButton:
             VadoGramSettings.activityButton = value
+            askForRestart?() // MARK: VGRAM — applies after a restart (item 199)
             vadoGramNotifySettingsChanged()
         case .vgItemGlow:
             VadoGramSettings.itemGlow = value
+            askForRestart?() // MARK: VGRAM — applies after a restart (item 199)
         case .vgBubbleOutline:
             VadoGramSettings.bubbleOutline = value
+            askForRestart?() // MARK: VGRAM — applies after a restart (item 199)
         case .vgHaptics:
             VadoGramSettings.haptics = value
         case .vgLiveBackground:
             VadoGramSettings.liveBackground = value
+            askForRestart?() // MARK: VGRAM — applies after a restart (item 199)
         case .vgParticlesTilt:
             VadoGramSettings.particlesTilt = value
+            askForRestart?() // MARK: VGRAM — applies after a restart (item 199)
             NotificationCenter.default.post(name: BananaSnowSettings.didChangeNotification, object: nil)
         case .vgMessageShot:
             VadoGramSettings.messageShot = value
@@ -1495,8 +1521,10 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
             VadoGramSettings.notifyDeletedEdited = value
         case .vgAssistantButton:
             VadoGramSettings.assistantButton = value
+            askForRestart?() // MARK: VGRAM — applies after a restart (item 199)
         case .vgAvatarAccentPlaceholder:
             VadoGramSettings.avatarAccentPlaceholder = value
+            askForRestart?() // MARK: VGRAM — applies after a restart (item 199)
         case .vgGhostHideListened:
             VadoGramSettings.ghostHideListened = value
         case .vgKeepExpiredMedia:
@@ -1507,12 +1535,14 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
             VadoGramSettings.keepExpiredStories = value
         case .vgShakeToOpenMenu:
             VadoGramSettings.shakeToOpenMenu = value
+            askForRestart?() // MARK: VGRAM — applies after a restart (item 199)
         case .vgPinBeyondLimit:
             VadoGramSettings.pinBeyondLimit = value
         case .vgRecordVideoCalls:
             VadoGramSettings.recordVideoCalls = value
         case .vgParticlesEverywhere:
             VadoGramSettings.particlesEverywhere = value
+            askForRestart?() // MARK: VGRAM — applies after a restart (item 199)
             NotificationCenter.default.post(name: BananaSnowSettings.didChangeNotification, object: nil)
         case .vgShowProfileActions:
             VadoGramSettings.showProfileActions = value
@@ -1522,10 +1552,12 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
             VadoGramSettings.tripleTapDelete = value
         case .vgOfflineDot:
             VadoGramSettings.offlineDot = value
+            askForRestart?() // MARK: VGRAM — applies after a restart (item 199)
         case .vgCamera60:
             VadoGramSettings.camera60 = value
         case .vgNotesButton:
             VadoGramSettings.notesButton = value
+            askForRestart?() // MARK: VGRAM — applies after a restart (item 199)
         case .vgForwardSenderLink:
             VadoGramSettings.forwardSenderLink = value
         case .vgLongRounds:
@@ -1534,6 +1566,7 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
             VadoGramSettings.repeatRound = value
         case .vgFeedButton:
             VadoGramSettings.feedButton = value
+            askForRestart?() // MARK: VGRAM — applies after a restart (item 199)
         case .vgFeedIncludeChats:
             VadoGramSettings.feedIncludeChats = value
         case .vgStayOnLast:
@@ -1542,26 +1575,35 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
             VadoGramSettings.hideChannelReactions = value
         case .vgRowIcons:
             VadoGramSettings.rowIcons = value
+            askForRestart?() // MARK: VGRAM — applies after a restart (item 199)
         case .vgLyrics:
             VadoGramSettings.lyrics = value
         case .vgSubpages:
             VadoGramSettings.subpages = value
+            askForRestart?() // MARK: VGRAM — applies after a restart (item 199)
         case .vgBeatBubbles:
             VadoGramSettings.beatBubbles = value
         case .vgHideAccountsBlock:
             VadoGramSettings.hideAccountsBlock = value
+            askForRestart?() // MARK: VGRAM — applies after a restart (item 199)
         case .vgVgramAfterProfile:
             VadoGramSettings.vgramAfterProfile = value
+            askForRestart?() // MARK: VGRAM — applies after a restart (item 199)
         case .vgBookmarksButton:
             VadoGramSettings.bookmarksButton = value
+            askForRestart?() // MARK: VGRAM — applies after a restart (item 199)
         case .vgCallRecordingsButton:
             VadoGramSettings.callRecordingsButton = value
+            askForRestart?() // MARK: VGRAM — applies after a restart (item 199)
         case .vgMusicMenu:
             VadoGramSettings.musicMenu = value
+            askForRestart?() // MARK: VGRAM — applies after a restart (item 199)
         case .vgHideOnlineDots:
             VadoGramSettings.hideOnlineDots = value
+            askForRestart?() // MARK: VGRAM — applies after a restart (item 199)
         case .vgHideAppBadge:
             VadoGramSettings.hideAppBadge = value
+            askForRestart?() // MARK: VGRAM — applies after a restart (item 199)
         case .vgHideHeaderTyping:
             VadoGramSettings.hideHeaderTyping = value
         case .vgNotesMenu:
@@ -1570,14 +1612,17 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
             VadoGramSettings.hideViews = value
         case .vgHideModButton:
             VadoGramSettings.hideModButton = value
+            askForRestart?() // MARK: VGRAM — applies after a restart (item 199)
         case .vgFpsMeter:
             VadoGramSettings.fpsMeter = value
+            askForRestart?() // MARK: VGRAM — applies after a restart (item 199)
         case .vgNoJsMiniApps:
             VadoGramSettings.noJsMiniApps = value
         case .vgHideCommentButton:
             VadoGramSettings.hideCommentButton = value
         case .vgMusicTab:
             VadoGramSettings.musicTab = value
+            askForRestart?() // MARK: VGRAM — applies after a restart (item 199)
         case .vgVideoMaxQuality:
             VadoGramSettings.videoMaxQuality = value
         case .vgCallbackData:
@@ -1594,10 +1639,12 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
             VadoGramSettings.unsendByDefault = value
         case .vgHidePaymentRows:
             VadoGramSettings.hidePaymentRows = value
+            askForRestart?() // MARK: VGRAM — applies after a restart (item 199)
         case .vgHideContactBar:
             VadoGramSettings.hideContactBar = value
         case .vgWallpaperLabel:
             VadoGramSettings.wallpaperLabel = value
+            askForRestart?() // MARK: VGRAM — applies after a restart (item 199)
         case .vgKeepDeletedPrivate:
             VadoGramSettings.keepDeletedPrivate = value
         case .vgKeepDeletedGroups:
@@ -1614,6 +1661,7 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
             VadoGramSettings.memberJoinDates = value
         case .vgReactionGlow:
             VadoGramSettings.reactionGlow = value
+            askForRestart?() // MARK: VGRAM — applies after a restart (item 199)
         case .vgHiddenChatsEnabled:
             VadoGramSettings.hiddenChatsEnabled = value
         case .vgMusicBeatHaptics:
@@ -1638,6 +1686,7 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
             VadoGramSettings.hideSimilarChannels = value
         case .vgPauseMedia:
             VadoGramSettings.pauseMediaInBackground = value
+            askForRestart?() // MARK: VGRAM — applies after a restart (item 199)
         case .vgRoundVideo60FPS:
             VadoGramSettings.roundVideo60FPS = value
         case .vgRoundVideoHighQuality:
@@ -1680,10 +1729,12 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
             VadoGramSettings.confirmWebsiteLinks = value
         case .vgHideOnScreenRecording:
             VadoGramSettings.hideOnScreenRecording = value
+            askForRestart?() // MARK: VGRAM — applies after a restart (item 199)
         case .vgPreviewVoice:
             VadoGramSettings.previewVoiceBeforeSending = value
         case .vgAlwaysOnline:
             VadoGramSettings.alwaysOnline = value
+            askForRestart?() // MARK: VGRAM — applies after a restart (item 199)
         case .ghostModeAll:
             SGSimpleSettings.shared.ghostReadReceipts = value
             SGSimpleSettings.shared.ghostTyping = value
