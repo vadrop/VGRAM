@@ -30,6 +30,12 @@ func vgShowWhatsNewIfNeeded(context: AccountContext) {
     guard let previous, previous != build else {
         return
     }
+    vgPresentWhatsNew(context: context, delay: 1.5)
+}
+
+/// The "What's new in this version" card; also opened from the VGRAM menu (item 138).
+func vgPresentWhatsNew(context: AccountContext, delay: Double = 0.0) {
+    let build = (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? ""
     let presentationData = context.sharedContext.currentPresentationData.with { $0 }
     let lang = presentationData.strings.baseLanguageCode
     let text = i18n("VGram.WhatsNew.Text", lang)
@@ -38,7 +44,7 @@ func vgShowWhatsNewIfNeeded(context: AccountContext) {
     }
     let version = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? ""
     let title = (lang == "ru" ? "Что нового в VGRAM " : "What's new in VGRAM ") + version + " (" + build + ")"
-    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+    DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
         // A compact card that scrolls, with an OK button always in view (the old alert grew past the screen).
         let keyWindow = UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }

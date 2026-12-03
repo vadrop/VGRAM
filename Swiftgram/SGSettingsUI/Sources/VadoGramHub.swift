@@ -62,6 +62,7 @@ private func vadoGramHubListController(context: AccountContext) -> ViewControlle
             ]),
             VadoGramListSection([
                 .header(i18n("VadoGram.Hub.Links", locale)),
+                .richLink(id: "whatsNew", icon: "sparkles.rectangle.stack", title: i18n("VGram.WhatsNew.Button", locale), subtitle: ""),
                 .richLink(id: "channel", icon: "megaphone", title: i18n("VadoGram.Hub.Channel", locale), subtitle: "@VGRAM_iOS"),
                 .richLink(id: "chat", icon: "bubble.left", title: i18n("VadoGram.Hub.Chat", locale), subtitle: i18n("VGram.Hub.Sub.chat", locale)),
                 .richLink(id: "contact", icon: "paperplane", title: i18n("VadoGram.ContactDeveloper", locale), subtitle: "@vadr0p"),
@@ -104,6 +105,8 @@ private func vadoGramHubListController(context: AccountContext) -> ViewControlle
             return
         }
         switch id {
+        case "whatsNew":
+            vgPresentWhatsNew(context: context)
         case "vipnConnect", "vipnTrial":
             openTelegram(vadoGramViPNBotURL)
         case "vipnChannel":

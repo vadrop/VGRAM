@@ -911,7 +911,7 @@
 "VGram.FlipToHide" = "Hide by flipping";
 "VGram.TripleTapDelete" = "Delete with a triple tap";
 "VGram.OfflineDot" = "Grey offline dot";
-"VGram.WhatsNew.Text" = "• Long-press menu editor: hide items, lift the ones you need\n• VGRAM menu like Leadgram: coloured icons and sections split into groups\n• «VK-style interface» (Appearance)\n• Feed: every unread channel post (newspaper button)\n• Notes with sections, due dates and reminders\n• Synced lyrics: tap the cover in the player\n• Bubbles move to the music\n• Gradient themes in 15 colours\n• 6 effects around the profile avatar\n• Long rounds: every minute goes out by itself\n• Notification when your messages are read (chat avatar menu)\n• Edit locally: any message into a photo, video, round or text\n• Bubble tails turn off on your own messages too\n• Wiped chats folded in the journal; clear it per chat or message\n• Repeat round and play next as separate switches\n• Chat export, other accounts in the journal, link to hidden senders on forward\n• 60 FPS camera, effects in theme colour, Read all, hide accounts block";
+"VGram.WhatsNew.Text" = "• Hide by flipping redone: hides chat messages too, dots follow text lines and avatar shapes, no lag\n• Header: ghost with stories, three-lines menu (journal, notes, bookmarks, feed, music, call recordings), new chat\n• Music: all songs from chats, playlists, shuffle, Add to playlist in the song menu\n• Notes with checkmarks and a Completed folder, notes export\n• Deleted log per account, unseen counter, search\n• Edit locally gathered into one item\n• Ghost mode: all in one section, automatic send delay, the input clears at once, comments and topics stay unread\n• Themes: preview cards, own colour, also without bubbles\n• Profile gifts: 6 styles (bubbles, carousel, ornaments, constellation, rising, heartbeat)\n• Story ring colour: theme accent, gradients or your own\n• Soft square bubble corner instead of the tail\n• Hide the VGRAM button and open the mod with a shake\n• Open a chat export (.txt or JSON) right in VGRAM\n• Settings without gaps, short rows with More, sliders in percent\n• Hide: online dots, app badge, typing in the header, views, the edited mark\n• Removed: VK style and the send animation";
 "VGram.Camera60" = "Camera at 60 FPS everywhere";
 "VGram.NotesButton" = "Notes button in the chat list";
 "VGram.ForwardSenderLink" = "Link to the sender when forwarding";
@@ -945,3 +945,4 @@
 "VGram.GiftStyle" = "Gift style";
 "VGram.StoryRingColor" = "Story ring colour";
 "VGram.HideModButton" = "Hide the VGRAM button";
+"VGram.WhatsNew.Button" = "What's new in this version?";
