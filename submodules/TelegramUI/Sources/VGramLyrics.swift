@@ -465,6 +465,7 @@ final class VGPlayerViewController: UIViewController {
     private let routeButton = AVRoutePickerView()
     private let queueButton = UIButton(type: .system)
     private let karaokeButton = UIButton(type: .system)
+    private let hapticsButton = UIButton(type: .system)
 
     private var stateDisposable: Disposable?
     private var artDisposable: Disposable?
@@ -640,6 +641,13 @@ final class VGPlayerViewController: UIViewController {
         self.view.addSubview(self.karaokeButton)
         self.updateKaraokeButton()
 
+        // MARK: VGRAM — vibration to the beat switched right in the player, like Music Haptics (item 201)
+        self.hapticsButton.titleLabel?.font = .systemFont(ofSize: 13.0, weight: .semibold)
+        self.hapticsButton.layer.cornerRadius = 6.0
+        self.hapticsButton.addTarget(self, action: #selector(self.hapticsPressed), for: .touchUpInside)
+        self.view.addSubview(self.hapticsButton)
+        self.updateHapticsButton()
+
         let pan = UIPanGestureRecognizer(target: self, action: #selector(self.panned(_:)))
         pan.delegate = self
         self.view.addGestureRecognizer(pan)
@@ -771,6 +779,9 @@ final class VGPlayerViewController: UIViewController {
         self.progressSlider.frame = CGRect(x: contentLeft, y: progressY, width: contentWidth, height: 24.0)
         self.elapsedLabel.frame = CGRect(x: contentLeft, y: progressY + 24.0, width: 80.0, height: 16.0)
         self.remainingLabel.frame = CGRect(x: contentLeft + contentWidth - 80.0, y: progressY + 24.0, width: 80.0, height: 16.0)
+        let hapticsSize = self.hapticsButton.sizeThatFits(CGSize(width: contentWidth - 170.0, height: 26.0))
+        let hapticsWidth = min(contentWidth - 170.0, hapticsSize.width + 18.0)
+        self.hapticsButton.frame = CGRect(x: contentLeft + (contentWidth - hapticsWidth) / 2.0, y: progressY + 20.0, width: hapticsWidth, height: 24.0)
 
         // Header with the small cover
         let headerY = self.grabber.frame.maxY + (landscape ? 10.0 : 22.0)
@@ -1596,6 +1607,28 @@ final class VGPlayerViewController: UIViewController {
         VGDownloads.restoreIfNeeded(context: self.context, messageIds: ["\(message.id.peerId.toInt64()):\(message.id.namespace):\(message.id.id)"])
         self.context.sharedContext.mediaManager.setPlaylist((self.context, PeerMessagesMediaPlaylist(context: self.context, location: newLocation, chatLocationContextHolder: nil)), type: .music, control: .playback(.play))
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    }
+
+    @objc private func hapticsPressed() {
+        VadoGramSettings.musicBeatHaptics = !VadoGramSettings.musicBeatHaptics
+        if VadoGramSettings.musicBeatHaptics {
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            if let key = self.loadedKey {
+                self.loadBeats(fileReference: self.currentFileReference, key: key)
+            }
+        }
+        self.updateHapticsButton()
+        self.view.setNeedsLayout()
+    }
+
+    private func updateHapticsButton() {
+        let on = VadoGramSettings.musicBeatHaptics
+        let title = self.ru ? (on ? "Вибрация в такт" : "Вибрация выкл.") : (on ? "Music Haptics" : "Haptics Off")
+        self.hapticsButton.setTitle(" " + title, for: .normal)
+        self.hapticsButton.setImage(UIImage(systemName: on ? "iphone.radiowaves.left.and.right" : "iphone.slash", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11.0, weight: .semibold)), for: .normal)
+        self.hapticsButton.tintColor = UIColor(white: 1.0, alpha: on ? 0.95 : 0.55)
+        self.hapticsButton.setTitleColor(UIColor(white: 1.0, alpha: on ? 0.95 : 0.55), for: .normal)
+        self.hapticsButton.backgroundColor = UIColor(white: 1.0, alpha: on ? 0.2 : 0.08)
     }
 
     @objc private func karaokePressed() {
