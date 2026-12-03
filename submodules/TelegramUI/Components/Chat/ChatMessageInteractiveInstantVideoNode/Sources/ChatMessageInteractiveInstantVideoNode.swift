@@ -62,6 +62,9 @@ public enum ChatMessageInteractiveInstantVideoNodeStatusType {
     case bubble
 }
 
+// MARK: VGRAM — rounds already played with sound in this session (item 205)
+private var vgPlayedRoundVideos = Set<EngineMessage.Id>()
+
 public class ChatMessageInteractiveInstantVideoNode: ASDisplayNode {
     /// Whether the time is hidden because the round video has no bubble, so that it comes back with bubbles.
     private var hidesDateWithoutBubbles = false
@@ -129,6 +132,12 @@ public class ChatMessageInteractiveInstantVideoNode: ASDisplayNode {
     private var playerStatus: MediaPlayerStatus? {
         didSet {
             if self.playerStatus != oldValue {
+                // MARK: VGRAM — a round played to the end with sound doesn't start again silently (item 205): it
+                // stays on its picture until it is played again
+                if oldValue != nil && self.playerStatus == nil, let item = self.item {
+                    vgPlayedRoundVideos.insert(item.message.id)
+                }
+                self.videoNode?.canAttachContent = self.shouldAcquireVideoContext
                 self.updateStatus(animator: nil)
             }
         }
@@ -142,6 +151,8 @@ public class ChatMessageInteractiveInstantVideoNode: ASDisplayNode {
     private var shouldAcquireVideoContext: Bool {
         if let item = self.item, item.associatedData.isStandalone {
             return true
+        } else if let item = self.item, self.playerStatus == nil, vgPlayedRoundVideos.contains(item.message.id) {
+            return false
         } else if self.visibility && self.trackingIsInHierarchy && !self.canAttachContent {
             return true
         } else {
