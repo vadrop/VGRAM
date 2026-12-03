@@ -181,7 +181,7 @@ func vgBotMusicSearch(context: AccountContext, present: @escaping (ViewControlle
         }))
     }
     let askBot: () -> Void = {
-        present(promptController(context: context, text: ru ? "Юзернейм inline-бота поиска музыки (того, что ищет песни через @имя_бота в любом чате)" : "Username of an inline music search bot (one that finds songs via @botname in any chat)", value: UserDefaults.standard.string(forKey: vgMusicBotKey), characterLimit: 64, apply: { value in
+        present(promptController(context: context, text: ru ? "Юзернейм inline-бота поиска музыки (того, что ищет песни через @имя_бота в любом чате)" : "Username of an inline music search bot (one that finds songs via @botname in any chat)", value: vgMusicSearchBot(), characterLimit: 64, apply: { value in
             let bot = (value ?? "").trimmingCharacters(in: CharacterSet(charactersIn: "@ \n"))
             guard !bot.isEmpty else {
                 return
@@ -190,7 +190,7 @@ func vgBotMusicSearch(context: AccountContext, present: @escaping (ViewControlle
             askQuery(bot)
         }))
     }
-    if let bot = UserDefaults.standard.string(forKey: vgMusicBotKey), !bot.isEmpty {
+    if let bot = vgMusicSearchBot() {
         let sheet = ActionSheetController(presentationData: presentationData)
         sheet.setItemGroups([ActionSheetItemGroup(items: [
             ActionSheetTextItem(title: ru ? "Поиск через @\(bot)" : "Search with @\(bot)"),
@@ -214,8 +214,12 @@ func vgBotMusicSearch(context: AccountContext, present: @escaping (ViewControlle
 // MARK: VGRAM — the music bot as part of the search screen (item 227): the bot is chosen once, its results show
 // right under the field as you type, and a song that isn't found is searched again by just changing the words
 
+/// The bot everyone starts with; it can be changed or switched off in the search settings.
+let vgDefaultMusicSearchBot = "Buddy_musicbot"
+
 func vgMusicSearchBot() -> String? {
-    let bot = (UserDefaults.standard.string(forKey: vgMusicBotKey) ?? "").trimmingCharacters(in: CharacterSet(charactersIn: "@ \n"))
+    // Never chosen: the default bot. An empty value means the user switched the bot off.
+    let bot = (UserDefaults.standard.string(forKey: vgMusicBotKey) ?? vgDefaultMusicSearchBot).trimmingCharacters(in: CharacterSet(charactersIn: "@ \n"))
     return bot.isEmpty ? nil : bot
 }
 

@@ -2273,7 +2273,7 @@ private final class VGSongsScreen: VGLibraryListScreen, UITextFieldDelegate {
         if vgMusicSearchBot() != nil {
             items.append(ActionSheetButtonItem(title: ru ? "Искать только в моей музыке" : "Search only my music", color: .destructive, action: { [weak self, weak sheet] in
                 sheet?.dismissAnimated()
-                UserDefaults.standard.removeObject(forKey: "vadogram.musicBot")
+                UserDefaults.standard.set("", forKey: "vadogram.musicBot")
                 self?.searchBot(force: true)
                 self?.updateEmptyState()
             }))
