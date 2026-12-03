@@ -176,7 +176,7 @@ private func vgWhisperIsHallucination(_ text: String) -> Bool {
 
 /// Recognises the song with Whisper. `partial` gets the lines found so far, `progress` 0...1; `completion` gets
 /// all lines, or nil when Whisper could not run (no model, out of memory), so the caller can fall back.
-func vgWhisperRecognizeLyrics(path: String, title: String, artist: String, partial: @escaping ([VGLyricsLine]) -> Void, progress: @escaping (Double) -> Void, completion: @escaping ([VGLyricsLine]?) -> Void) -> Disposable {
+func vgWhisperRecognizeLyrics(path: String, title: String, artist: String, lyricsPrompt: String? = nil, partial: @escaping ([VGLyricsLine]) -> Void, progress: @escaping (Double) -> Void, completion: @escaping ([VGLyricsLine]?) -> Void) -> Disposable {
     let cancelled = Atomic<Bool>(value: false)
     let engineBox = Atomic<VGWhisper?>(value: nil)
     let modelPath = VGWhisperModel.path.path
@@ -200,6 +200,10 @@ func vgWhisperRecognizeLyrics(path: String, title: String, artist: String, parti
         var prompt: String?
         if !title.isEmpty {
             prompt = artist.isEmpty ? title + "." : artist + " — " + title + "."
+        }
+        // MARK: VGRAM — when the lyrics are known, they lead Whisper to the right words (item 206)
+        if let lyricsPrompt, !lyricsPrompt.isEmpty {
+            prompt = String(lyricsPrompt.prefix(400))
         }
         var lines: [VGLyricsLine] = []
         var lastText = ""
@@ -292,5 +296,224 @@ enum VGRecognizedLyricsCache {
 
     static func remove(fileId: Int64) {
         try? FileManager.default.removeItem(at: folder.appendingPathComponent("\(fileId).whisper.json"))
+        try? FileManager.default.removeItem(at: folder.appendingPathComponent("\(fileId).aligned.json"))
     }
+
+    // MARK: VGRAM — the found lyrics with the times they are sung at (item 206), kept per song file
+    static func loadAligned(fileId: Int64, textKey: Int) -> [VGLyricsLine]? {
+        guard let data = try? Data(contentsOf: folder.appendingPathComponent("\(fileId).aligned.json")), let lines = try? JSONDecoder().decode([VGLyricsLine].self, from: data) else {
+            return nil
+        }
+        return vgLyricsTextKey(lines) == textKey ? lines : nil
+    }
+
+    static func saveAligned(_ lines: [VGLyricsLine], fileId: Int64) {
+        guard !lines.isEmpty, let data = try? JSONEncoder().encode(lines) else {
+            return
+        }
+        try? data.write(to: folder.appendingPathComponent("\(fileId).aligned.json"), options: .atomic)
+    }
+}
+
+// MARK: VGRAM — the found lyrics follow the voice (item 206): the song is heard by Whisper, its words are matched to
+// the lyrics' words, and every line and word takes the time it is actually sung at. Lines of a library often start a
+// little early or late, or come from another version of the song; only the words' own times fix that.
+private func vgAlignNormalize(_ text: String) -> String {
+    let lowered = text.lowercased().replacingOccurrences(of: "ё", with: "е")
+    return String(String.UnicodeScalarView(lowered.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }))
+}
+
+private func vgAlignSimilarity(_ a: String, _ b: String) -> Double {
+    if a == b {
+        return 1.0
+    }
+    if a.isEmpty || b.isEmpty {
+        return 0.0
+    }
+    let x = Array(a), y = Array(b)
+    if abs(x.count - y.count) > max(x.count, y.count) / 2 + 1 {
+        return 0.0
+    }
+    var previous = Array(0 ... y.count)
+    var current = [Int](repeating: 0, count: y.count + 1)
+    for i in 1 ... x.count {
+        current[0] = i
+        for j in 1 ... y.count {
+            current[j] = min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + (x[i - 1] == y[j - 1] ? 0 : 1))
+        }
+        swap(&previous, &current)
+    }
+    return 1.0 - Double(previous[y.count]) / Double(max(x.count, y.count))
+}
+
+/// The lyrics with the times of the recognised words, or nil when too few words were heard to trust it.
+func vgAlignLyrics(_ lines: [VGLyricsLine], recognized: [VGLyricsLine]) -> [VGLyricsLine]? {
+    // The lyrics' words, each knowing its line
+    var lyricWords: [(line: Int, text: String, key: String)] = []
+    var lineWords: [[String]] = []
+    for (index, line) in lines.enumerated() {
+        let words = line.text.split(separator: " ").map(String.init)
+        lineWords.append(words)
+        for word in words {
+            let key = vgAlignNormalize(word)
+            if !key.isEmpty {
+                lyricWords.append((index, word, key))
+            }
+        }
+    }
+    var heard: [(key: String, time: Double)] = []
+    for line in recognized {
+        for word in line.words {
+            let key = vgAlignNormalize(word.text)
+            if !key.isEmpty, let time = word.time {
+                heard.append((key, time))
+            }
+        }
+    }
+    let n = lyricWords.count, m = heard.count
+    if n < 4 || m < 4 || n * m > 2_500_000 {
+        return nil
+    }
+    // Needleman–Wunsch: a matched pair scores by how alike the words are, a skipped word costs a little
+    let gap = -0.35
+    var score = [[Double]](repeating: [Double](repeating: 0.0, count: m + 1), count: n + 1)
+    var move = [[UInt8]](repeating: [UInt8](repeating: 0, count: m + 1), count: n + 1)
+    for i in 1 ... n {
+        score[i][0] = Double(i) * gap
+        move[i][0] = 1
+    }
+    for j in 1 ... m {
+        score[0][j] = Double(j) * gap
+        move[0][j] = 2
+    }
+    for i in 1 ... n {
+        for j in 1 ... m {
+            let similarity = vgAlignSimilarity(lyricWords[i - 1].key, heard[j - 1].key)
+            let diagonal = score[i - 1][j - 1] + (similarity >= 0.6 ? 1.0 + similarity : -0.6)
+            let up = score[i - 1][j] + gap
+            let left = score[i][j - 1] + gap
+            if diagonal >= up && diagonal >= left {
+                score[i][j] = diagonal
+                move[i][j] = 0
+            } else if up >= left {
+                score[i][j] = up
+                move[i][j] = 1
+            } else {
+                score[i][j] = left
+                move[i][j] = 2
+            }
+        }
+    }
+    var times = [Double?](repeating: nil, count: n)
+    var i = n, j = m
+    var matched = 0
+    while i > 0 || j > 0 {
+        if i > 0 && j > 0 && move[i][j] == 0 {
+            if vgAlignSimilarity(lyricWords[i - 1].key, heard[j - 1].key) >= 0.6 {
+                times[i - 1] = heard[j - 1].time
+                matched += 1
+            }
+            i -= 1
+            j -= 1
+        } else if i > 0 && (j == 0 || move[i][j] == 1) {
+            i -= 1
+        } else {
+            j -= 1
+        }
+    }
+    if Double(matched) < Double(n) * 0.3 {
+        return nil
+    }
+    // Times only go forward: a match that jumps back is dropped
+    var last = -1.0
+    for k in 0 ..< n {
+        if let time = times[k] {
+            if time < last {
+                times[k] = nil
+            } else {
+                last = time
+            }
+        }
+    }
+    // The words in between take times spread evenly between the matched ones around them; before the first and after
+    // the last, the library's own line times moved by the nearest known shift
+    let known = (0 ..< n).filter { times[$0] != nil }
+    guard let firstKnown = known.first, let lastKnown = known.last else {
+        return nil
+    }
+    func libraryTime(_ k: Int) -> Double? {
+        return lines[lyricWords[k].line].time
+    }
+    let headShift = libraryTime(firstKnown).map { times[firstKnown]! - $0 } ?? 0.0
+    let tailShift = libraryTime(lastKnown).map { times[lastKnown]! - $0 } ?? 0.0
+    for k in 0 ..< n where times[k] == nil {
+        if k < firstKnown {
+            times[k] = libraryTime(k).map { $0 + headShift } ?? max(0.0, times[firstKnown]! - Double(firstKnown - k) * 0.35)
+        } else if k > lastKnown {
+            times[k] = libraryTime(k).map { $0 + tailShift } ?? times[lastKnown]! + Double(k - lastKnown) * 0.35
+        } else {
+            let before = known.last(where: { $0 < k }) ?? firstKnown
+            let after = known.first(where: { $0 > k }) ?? lastKnown
+            let t0 = times[before]!, t1 = times[after]!
+            times[k] = t0 + (t1 - t0) * Double(k - before) / Double(max(1, after - before))
+        }
+    }
+    // Back into lines: a line starts with its first word, a line without words between its neighbours
+    var result: [VGLyricsLine] = []
+    var cursor = 0
+    var lineTimes = [Double?](repeating: nil, count: lines.count)
+    var lineWordTimes: [[Double?]] = lineWords.map { [Double?](repeating: nil, count: $0.count) }
+    for (index, words) in lineWords.enumerated() {
+        for (w, word) in words.enumerated() {
+            if !vgAlignNormalize(word).isEmpty, cursor < n {
+                lineWordTimes[index][w] = times[cursor]
+                if lineTimes[index] == nil {
+                    lineTimes[index] = times[cursor]
+                }
+                cursor += 1
+            }
+        }
+    }
+    for index in 0 ..< lines.count where lineTimes[index] == nil {
+        let before = (0 ..< index).last(where: { lineTimes[$0] != nil }).flatMap { lineTimes[$0] }
+        let after = ((index + 1) ..< lines.count).first(where: { lineTimes[$0] != nil }).flatMap { lineTimes[$0] }
+        if let before, let after {
+            lineTimes[index] = (before + after) / 2.0
+        } else if let before {
+            lineTimes[index] = before + 1.0
+        } else if let after {
+            lineTimes[index] = max(0.0, after - 1.0)
+        } else {
+            lineTimes[index] = 0.0
+        }
+    }
+    var lastLineTime = 0.0
+    for (index, line) in lines.enumerated() {
+        let time = max(lastLineTime, lineTimes[index] ?? lastLineTime)
+        lastLineTime = time
+        var words: [VGLyricsWord] = []
+        var lastWord = time
+        for (w, word) in lineWords[index].enumerated() {
+            let wordTime = max(lastWord, lineWordTimes[index][w] ?? lastWord)
+            lastWord = wordTime
+            words.append(VGLyricsWord(text: word, time: wordTime))
+        }
+        if words.isEmpty {
+            words = [VGLyricsWord(text: line.text, time: time)]
+        }
+        result.append(VGLyricsLine(time: time, text: line.text, words: words))
+    }
+    return result
+}
+
+/// The words of the lyrics, to tell whether kept times belong to the same text.
+func vgLyricsTextKey(_ lines: [VGLyricsLine]) -> Int {
+    var hash = 5381
+    for line in lines {
+        for scalar in line.text.unicodeScalars {
+            hash = (hash &* 33) &+ Int(scalar.value)
+        }
+        hash = (hash &* 33) &+ 10
+    }
+    return hash
 }

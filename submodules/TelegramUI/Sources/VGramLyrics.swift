@@ -142,7 +142,7 @@ func vgFetchLyrics(title: String, artist: String, duration: Double, completion: 
             completion([])
             return
         }
-        vgFetchLyricsOnce(title: attempts[index].0, artist: attempts[index].1, duration: index == 0 ? duration : 0.0, completion: { lines in
+        vgFetchLyricsOnce(title: attempts[index].0, artist: attempts[index].1, duration: duration, completion: { lines in
             if !lines.isEmpty {
                 completion(lines)
             } else {
@@ -186,17 +186,27 @@ private func vgFetchLyricsOnce(title: String, artist: String, duration: Double, 
         }
         request("/api/search", items, { result in
             var best: [VGLyricsLine] = []
+            // MARK: VGRAM — of several versions, the synced one closest in length to the file (item 206): another
+            // version (a radio edit, a longer intro) runs early or late all the way through
+            var bestSynced: [VGLyricsLine] = []
+            var bestDifference = Double.greatestFiniteMagnitude
             if let list = result as? [[String: Any]] {
                 for object in list {
                     let lines = vgParseLyrics(synced: object["syncedLyrics"] as? String, plain: object["plainLyrics"] as? String)
                     if lines.first?.time != nil {
-                        best = lines
-                        break
-                    }
-                    if best.isEmpty {
+                        let length = (object["duration"] as? NSNumber)?.doubleValue ?? 0.0
+                        let difference = (duration > 1.0 && length > 1.0) ? abs(length - duration) : 1000.0
+                        if bestSynced.isEmpty || difference < bestDifference {
+                            bestSynced = lines
+                            bestDifference = difference
+                        }
+                    } else if best.isEmpty {
                         best = lines
                     }
                 }
+            }
+            if !bestSynced.isEmpty {
+                best = bestSynced
             }
             DispatchQueue.main.async { completion(best) }
         })
@@ -472,6 +482,8 @@ final class VGPlayerViewController: UIViewController {
     private var displayLink: CADisplayLink?
     private var status: MediaPlayerStatus?
     private var loadedKey: String?
+    private var outputLatency: Double = 0.0
+    private var outputLatencyCheckedAt: Double = 0.0
     private var currentFileReference: FileMediaReference?
     private var recognitionDisposable: Disposable?
     private var recognizedLyrics = false
@@ -1030,6 +1042,7 @@ final class VGPlayerViewController: UIViewController {
         // MARK: VGRAM — lyrics kept with a download come first, so they show without the network
         if useSaved, let fileId = self.currentFileId, let saved = VGDownloads.lyrics(fileId: fileId, self.accountId), !saved.isEmpty {
             self.showLyrics(saved)
+            self.vgAlignToVoice(saved, title: title, artist: artist, key: key)
             return
         }
         if title.isEmpty {
@@ -1052,7 +1065,92 @@ final class VGPlayerViewController: UIViewController {
                 VGDownloads.saveLyrics(lines, fileId: fileId, self.accountId)
             }
             self.showLyrics(lines)
+            self.vgAlignToVoice(lines, title: title, artist: artist, key: key)
         })
+    }
+
+    // MARK: VGRAM — the found lyrics follow the voice (item 206): Whisper hears the song once, the lyrics' words are
+    // matched to what it heard, and each line and word gets the time it is really sung at. Kept per song afterwards.
+    private func vgAlignToVoice(_ lines: [VGLyricsLine], title: String, artist: String, key: String) {
+        guard let fileReference = self.currentFileReference, let fileId = self.currentFileId, !self.recognizedLyrics else {
+            return
+        }
+        let source = lines.first?.time == nil ? lines.filter { !$0.text.trimmingCharacters(in: .whitespaces).isEmpty } : lines
+        if source.count < 2 {
+            return
+        }
+        // Already followed the voice (kept with a download, or earlier)
+        if source.contains(where: { line in line.words.count > 1 && line.words.contains(where: { $0.time != nil && $0.time != line.time }) }) {
+            return
+        }
+        let textKey = vgLyricsTextKey(source)
+        if let aligned = VGRecognizedLyricsCache.loadAligned(fileId: fileId, textKey: textKey) {
+            self.applyAlignedLyrics(aligned)
+            return
+        }
+        let ru = self.ru
+        let accountId = self.accountId
+        let originalArtist = self.artistLabel.text
+        let prompt = source.prefix(12).map { $0.text }.filter { $0 != "♪" }.joined(separator: " ")
+        let fileHolder = MetaDisposable()
+        let holder = MetaDisposable()
+        self.recognitionDisposable?.dispose()
+        self.recognitionDisposable = ActionDisposable {
+            fileHolder.dispose()
+            holder.dispose()
+        }
+        let run: () -> Void = { [weak self] in
+            guard let self, self.loadedKey == key else {
+                return
+            }
+            fileHolder.set(vgSongFilePath(context: self.context, fileReference: fileReference, completion: { [weak self] songPath in
+                guard let self, self.loadedKey == key else {
+                    return
+                }
+                holder.set(vgWhisperRecognizeLyrics(path: songPath, title: title, artist: artist, lyricsPrompt: prompt, partial: { _ in
+                }, progress: { [weak self] value in
+                    guard let self, self.loadedKey == key else {
+                        return
+                    }
+                    let percent = Int(value * 100.0)
+                    if percent < 100 {
+                        self.artistLabel.text = (artist.isEmpty ? "" : artist + " · ") + (ru ? "подстраиваю текст под голос \(percent)%" : "matching the words to the voice \(percent)%")
+                    }
+                }, completion: { [weak self] heard in
+                    guard let self, self.loadedKey == key else {
+                        return
+                    }
+                    self.artistLabel.text = originalArtist
+                    guard let heard, let aligned = vgAlignLyrics(source, recognized: heard) else {
+                        return
+                    }
+                    VGRecognizedLyricsCache.saveAligned(aligned, fileId: fileId)
+                    VGDownloads.saveLyrics(aligned, fileId: fileId, accountId)
+                    self.applyAlignedLyrics(aligned)
+                }))
+            }))
+        }
+        if VGWhisperModel.isReady {
+            run()
+        } else {
+            VGWhisperModel.download(progress: { _ in }, completion: { ok in
+                if ok {
+                    run()
+                }
+            })
+        }
+    }
+
+    private func applyAlignedLyrics(_ aligned: [VGLyricsLine]) {
+        let sameText = self.isSynced && self.lines.count == aligned.count && zip(self.lines, aligned).allSatisfy { $0.text == $1.text }
+        if sameText {
+            // The labels stay; only the times change
+            self.lines = aligned
+            self.currentIndex = -2
+            self.lastWordProgress = -1
+        } else {
+            self.showLyrics(aligned)
+        }
     }
 
     private func vgRecognize(title: String, artist: String, key: String, useCache: Bool = true) {
@@ -1235,8 +1333,15 @@ final class VGPlayerViewController: UIViewController {
         guard let status = self.status else {
             return nil
         }
+        // MARK: VGRAM — what is heard comes out later than it is played by the output's own delay (a lot with
+        // Bluetooth headphones), so the words wait for it (item 206)
+        let now = CACurrentMediaTime()
+        if now - self.outputLatencyCheckedAt > 2.0 {
+            self.outputLatencyCheckedAt = now
+            self.outputLatency = min(0.5, max(0.0, AVAudioSession.sharedInstance().outputLatency))
+        }
         if case .playing = status.status {
-            return status.timestamp + (CACurrentMediaTime() - status.generationTimestamp) * status.baseRate
+            return status.timestamp + (now - status.generationTimestamp) * status.baseRate - self.outputLatency
         }
         return status.timestamp
     }
