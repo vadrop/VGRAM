@@ -752,7 +752,8 @@ public class ItemListSwitchItemNode: ListViewItemNode, ItemListItemNode {
                         componentView.view?.removeFromSuperview()
                     }
                     
-                    transition.updateFrame(node: strongSelf.highlightedBackgroundNode, frame: CGRect(origin: CGPoint(x: 0.0, y: -UIScreenPixel), size: CGSize(width: params.width, height: layoutSize.height + UIScreenPixel + UIScreenPixel)))
+                    // MARK: VGRAM — the pressed-row highlight covers this row only (not the gap under it or the next row), item 139
+                    transition.updateFrame(node: strongSelf.highlightedBackgroundNode, frame: CGRect(origin: CGPoint(x: 0.0, y: -UIScreenPixel), size: CGSize(width: params.width, height: contentSize.height + UIScreenPixel + UIScreenPixel)))
                 }
             })
         }
