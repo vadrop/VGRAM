@@ -94,7 +94,66 @@ private func vgParseLyrics(synced: String?, plain: String?) -> [VGLyricsLine] {
     return []
 }
 
+/// The title without what lyrics libraries don't have: "(Official Video)", "[prod. …]", "feat. …", quotes.
+private func vgCleanSongTitle(_ text: String) -> String {
+    var result = text
+    for (open, close) in [("(", ")"), ("[", "]"), ("{", "}")] {
+        while let start = result.range(of: open), let end = result.range(of: close, range: start.upperBound ..< result.endIndex) {
+            result.removeSubrange(start.lowerBound ..< end.upperBound)
+        }
+    }
+    for marker in [" feat.", " ft.", " feat ", " ft ", " при уч.", " | "] {
+        if let range = result.range(of: marker, options: .caseInsensitive) {
+            result = String(result[..<range.lowerBound])
+        }
+    }
+    result = result.replacingOccurrences(of: "\"", with: "").replacingOccurrences(of: "«", with: "").replacingOccurrences(of: "»", with: "")
+    return result.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "-–—_.")))
+}
+
+// MARK: VGRAM — more tries before the words are recognised (item 193): the exact title, then a cleaned one, then
+// "Artist - Title" written in the title itself (common for files sent in chats)
 func vgFetchLyrics(title: String, artist: String, duration: Double, completion: @escaping ([VGLyricsLine]) -> Void) {
+    var attempts: [(String, String)] = [(title, artist)]
+    func add(_ t: String, _ a: String) {
+        let t = t.trimmingCharacters(in: .whitespaces)
+        let a = a.trimmingCharacters(in: .whitespaces)
+        if !t.isEmpty && !attempts.contains(where: { $0.0.lowercased() == t.lowercased() && $0.1.lowercased() == a.lowercased() }) {
+            attempts.append((t, a))
+        }
+    }
+    let cleanTitle = vgCleanSongTitle(title)
+    let cleanArtist = vgCleanSongTitle(artist)
+    add(cleanTitle, cleanArtist)
+    for separator in [" - ", " – ", " — "] {
+        if let range = title.range(of: separator) {
+            let left = vgCleanSongTitle(String(title[..<range.lowerBound]))
+            let right = vgCleanSongTitle(String(title[range.upperBound...]))
+            add(right, left)
+            if !cleanArtist.isEmpty {
+                add(right, cleanArtist)
+            }
+            break
+        }
+    }
+    add(cleanTitle, "")
+    func next(_ index: Int) {
+        guard index < attempts.count else {
+            completion([])
+            return
+        }
+        vgFetchLyricsOnce(title: attempts[index].0, artist: attempts[index].1, duration: index == 0 ? duration : 0.0, completion: { lines in
+            if !lines.isEmpty {
+                completion(lines)
+            } else {
+                next(index + 1)
+            }
+        })
+    }
+    next(0)
+}
+
+private func vgFetchLyricsOnce(title: String, artist: String, duration: Double, completion: @escaping ([VGLyricsLine]) -> Void) {
     func request(_ path: String, _ items: [URLQueryItem], _ handler: @escaping (Any?) -> Void) {
         var components = URLComponents(string: "https://lrclib.net" + path)
         components?.queryItems = items
