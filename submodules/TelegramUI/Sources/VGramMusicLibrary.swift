@@ -211,6 +211,119 @@ func vgBotMusicSearch(context: AccountContext, present: @escaping (ViewControlle
     }
 }
 
+// MARK: VGRAM — the music bot as part of the search screen (item 227): the bot is chosen once, its results show
+// right under the field as you type, and a song that isn't found is searched again by just changing the words
+
+func vgMusicSearchBot() -> String? {
+    let bot = (UserDefaults.standard.string(forKey: vgMusicBotKey) ?? "").trimmingCharacters(in: CharacterSet(charactersIn: "@ \n"))
+    return bot.isEmpty ? nil : bot
+}
+
+/// Asks for the bot's username; `completion` gets the new name, or nil when nothing was changed.
+func vgAskMusicSearchBot(context: AccountContext, present: @escaping (ViewController) -> Void, completion: @escaping (String?) -> Void) {
+    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+    let ru = presentationData.strings.baseLanguageCode.hasPrefix("ru")
+    present(promptController(context: context, text: ru ? "Бот поиска музыки: юзернейм inline-бота, который ищет песни через @имя_бота в любом чате" : "Music search bot: the username of an inline bot that finds songs via @botname in any chat", value: vgMusicSearchBot(), characterLimit: 64, apply: { value in
+        let bot = (value ?? "").trimmingCharacters(in: CharacterSet(charactersIn: "@ \n"))
+        guard !bot.isEmpty else {
+            completion(nil)
+            return
+        }
+        UserDefaults.standard.set(bot, forKey: vgMusicBotKey)
+        completion(bot)
+    }))
+}
+
+enum VGBotSearchResult {
+    case results([ChatContextResult], EnginePeer.Id)
+    case message(String)
+}
+
+/// One request to the bot: only audio comes back.
+func vgBotSearch(context: AccountContext, bot: String, query: String, ru: Bool) -> Signal<VGBotSearchResult, NoError> {
+    let savedId = context.account.peerId
+    return context.engine.peers.resolvePeerByName(name: bot, referrer: nil)
+    |> mapToSignal { result -> Signal<VGBotSearchResult, NoError> in
+        guard case let .result(peer) = result else {
+            return .complete()
+        }
+        guard let peer, case let .user(user) = peer, user.botInfo?.inlinePlaceholder != nil else {
+            return .single(.message(ru ? "@\(bot) не найден или не умеет искать. Смени бота в настройках поиска." : "@\(bot) wasn't found or can't search. Change the bot in the search settings."))
+        }
+        return context.engine.messages.requestChatContextResults(botId: peer.id, peerId: savedId, query: query, offset: "")
+        |> map { value -> VGBotSearchResult in
+            let results = (value?.results.results ?? []).filter { result in
+                if case let .internalReference(reference) = result, let file = reference.file {
+                    return file.isMusic || file.isVoice || file.mimeType.hasPrefix("audio/")
+                }
+                if case let .externalReference(reference) = result {
+                    return reference.type == "audio" || reference.type == "voice"
+                }
+                return false
+            }
+            if results.isEmpty {
+                return .message(ru ? "Ничего не нашлось. Напиши по-другому." : "Nothing found. Try other words.")
+            }
+            return .results(results, peer.id)
+        }
+        |> `catch` { _ -> Signal<VGBotSearchResult, NoError> in
+            return .single(.message(ru ? "Бот не ответил. Попробуй ещё раз." : "The bot didn't answer. Try again."))
+        }
+    }
+}
+
+/// Title and artist of one result, from the file itself where it has them.
+func vgBotResultTitle(_ result: ChatContextResult, ru: Bool) -> (String, String) {
+    var title = result.title ?? ""
+    var subtitle = result.description ?? ""
+    if case let .internalReference(reference) = result, let file = reference.file {
+        for attribute in file.attributes {
+            if case let .Audio(_, _, titleValue, performer, _) = attribute {
+                if let titleValue, !titleValue.isEmpty {
+                    title = titleValue
+                }
+                if let performer, !performer.isEmpty {
+                    subtitle = performer
+                }
+            }
+        }
+    }
+    return (title.isEmpty ? (ru ? "Без названия" : "Untitled") : title, subtitle)
+}
+
+/// Saves the song to Saved Messages (without "via @bot") and plays it at once.
+func vgPlayBotResult(context: AccountContext, botId: EnginePeer.Id, result: ChatContextResult, present: @escaping (ViewController) -> Void, play: @escaping (EngineRawMessage, [EngineRawMessage]) -> Void) {
+    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+    let ru = presentationData.strings.baseLanguageCode.hasPrefix("ru")
+    let savedId = context.account.peerId
+    guard let message = context.engine.messages.outgoingMessageWithChatContextResult(to: savedId, threadId: nil, botId: botId, result: result, replyToMessageId: nil, replyToStoryId: nil, hideVia: true, silentPosting: true, scheduleTime: nil, sendPaidMessageStars: nil, postpone: false, correlationId: nil) else {
+        return
+    }
+    present(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: ru ? "Сохраняю в Избранное и включаю…" : "Saving to Saved Messages and playing…", timeout: 2.0, customUndoText: nil), action: { _ in return false }))
+    let _ = (enqueueMessages(account: context.account, peerId: savedId, messages: [message])
+    |> mapToSignal { ids -> Signal<[EngineRawMessage], NoError> in
+        let messageIds = ids.compactMap { $0 }
+        if messageIds.isEmpty {
+            return .single([])
+        }
+        return context.engine.messages.getMessagesLoadIfNecessary(messageIds, strategy: .local)
+        |> map { result -> [EngineRawMessage] in
+            if case let .result(messages) = result {
+                return messages
+            }
+            return []
+        }
+        |> `catch` { _ -> Signal<[EngineRawMessage], NoError> in
+            return .single([])
+        }
+    }
+    |> deliverOnMainQueue).startStandalone(next: { messages in
+        if let first = messages.first {
+            play(first, [first])
+        }
+    })
+}
+
 private final class VGBotResultsArguments {
     let open: (Int) -> Void
     init(open: @escaping (Int) -> Void) {

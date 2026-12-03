@@ -1877,6 +1877,10 @@ private class VGLibraryListScreen: ViewController, UITableViewDataSource, UITabl
         return 1
     }
 
+    func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
+        return nil
+    }
+
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
         return 0
     }
@@ -1946,6 +1950,13 @@ private final class VGSongsScreen: VGLibraryListScreen, UITextFieldDelegate {
     private let moreButton = UIButton(type: .system)
     private var searchField: UITextField?
     private var query = ""
+    // The music bot's answer for the current words (item 227)
+    private var botResults: [ChatContextResult] = []
+    private var botPeerId: EnginePeer.Id?
+    private var botStatus: String?
+    private var botQuery = ""
+    private var botDisposable: Disposable?
+    private var botTimer: Timer?
 
     init(context: AccountContext, kind: Kind) {
         self.kind = kind
@@ -1972,6 +1983,8 @@ private final class VGSongsScreen: VGLibraryListScreen, UITextFieldDelegate {
     deinit {
         self.disposable?.dispose()
         self.downloadsDisposable?.dispose()
+        self.botDisposable?.dispose()
+        self.botTimer?.invalidate()
     }
 
     private var playlistIndex: Int? {
@@ -2052,10 +2065,18 @@ private final class VGSongsScreen: VGLibraryListScreen, UITextFieldDelegate {
             field.autocorrectionType = .no
             field.delegate = self
             field.addTarget(self, action: #selector(self.queryChanged), for: .editingChanged)
-            field.frame = CGRect(x: 16.0, y: y, width: width - 32.0, height: 38.0)
+            field.frame = CGRect(x: 16.0, y: y, width: width - 32.0 - 44.0, height: 38.0)
             field.autoresizingMask = [.flexibleWidth]
             header.addSubview(field)
             self.searchField = field
+            // The search settings: which music bot looks for songs that aren't in any chat yet
+            let settings = UIButton(type: .system)
+            settings.setImage(UIImage(systemName: "slider.horizontal.3", withConfiguration: UIImage.SymbolConfiguration(pointSize: 18.0, weight: .medium)), for: .normal)
+            settings.tintColor = vgLibraryAccent
+            settings.frame = CGRect(x: width - 16.0 - 40.0, y: y - 1.0, width: 40.0, height: 40.0)
+            settings.autoresizingMask = [.flexibleLeftMargin]
+            settings.addTarget(self, action: #selector(self.searchSettingsPressed), for: .touchUpInside)
+            header.addSubview(settings)
             y += 50.0
         } else {
             self.buttons.setup(ru: self.ru, theme: theme)
@@ -2180,7 +2201,7 @@ private final class VGSongsScreen: VGLibraryListScreen, UITextFieldDelegate {
         case .playlist:
             self.tableView.backgroundView = vgEmptyStateView(icon: "music.note.list", title: ru ? "Плейлист пуст" : "Empty Playlist", theme: theme)
         case .search:
-            if self.query.trimmingCharacters(in: .whitespaces).isEmpty {
+            if self.query.trimmingCharacters(in: .whitespaces).isEmpty || vgMusicSearchBot() != nil {
                 self.tableView.backgroundView = nil
             } else {
                 self.tableView.backgroundView = vgEmptyStateView(icon: "magnifyingglass", title: ru ? "Ничего не найдено" : "No Results", theme: theme)
@@ -2193,11 +2214,93 @@ private final class VGSongsScreen: VGLibraryListScreen, UITextFieldDelegate {
     @objc private func queryChanged() {
         self.query = self.searchField?.text ?? ""
         self.applyFilter()
+        // The bot is asked once typing pauses, so every letter doesn't send a request
+        self.botTimer?.invalidate()
+        self.botTimer = Timer.scheduledTimer(withTimeInterval: 0.6, repeats: false, block: { [weak self] _ in
+            self?.searchBot()
+        })
     }
 
     func textFieldShouldReturn(_ textField: UITextField) -> Bool {
         textField.resignFirstResponder()
+        self.botTimer?.invalidate()
+        self.searchBot()
         return true
+    }
+
+    private func searchBot(force: Bool = false) {
+        let query = self.query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard force || query != self.botQuery else {
+            return
+        }
+        self.botQuery = query
+        self.botDisposable?.dispose()
+        self.botResults = []
+        self.botPeerId = nil
+        guard !query.isEmpty, let bot = vgMusicSearchBot() else {
+            self.botStatus = nil
+            self.tableView.reloadData()
+            return
+        }
+        self.botStatus = self.ru ? "Ищу через @\(bot)…" : "Searching with @\(bot)…"
+        self.tableView.reloadData()
+        self.botDisposable = (vgBotSearch(context: self.context, bot: bot, query: query, ru: self.ru)
+        |> deliverOnMainQueue).start(next: { [weak self] result in
+            guard let self, self.botQuery == query else {
+                return
+            }
+            switch result {
+            case let .results(results, peerId):
+                self.botResults = results
+                self.botPeerId = peerId
+                self.botStatus = nil
+            case let .message(text):
+                self.botStatus = text
+            }
+            self.updateEmptyState()
+            self.tableView.reloadData()
+        })
+    }
+
+    @objc private func searchSettingsPressed() {
+        let ru = self.ru
+        let sheet = ActionSheetController(presentationData: self.presentationData)
+        var items: [ActionSheetItem] = [ActionSheetTextItem(title: vgMusicSearchBot().flatMap { ru ? "Песни, которых нет в чатах, ищет @\($0)" : "Songs that aren't in your chats are found by @\($0)" } ?? (ru ? "Бот поиска музыки не выбран" : "No music search bot chosen"))]
+        items.append(ActionSheetButtonItem(title: vgMusicSearchBot() == nil ? (ru ? "Выбрать бота" : "Choose a bot") : (ru ? "Сменить бота" : "Change the bot"), action: { [weak self, weak sheet] in
+            sheet?.dismissAnimated()
+            self?.chooseBot()
+        }))
+        if vgMusicSearchBot() != nil {
+            items.append(ActionSheetButtonItem(title: ru ? "Искать только в моей музыке" : "Search only my music", color: .destructive, action: { [weak self, weak sheet] in
+                sheet?.dismissAnimated()
+                UserDefaults.standard.removeObject(forKey: "vadogram.musicBot")
+                self?.searchBot(force: true)
+                self?.updateEmptyState()
+            }))
+        }
+        sheet.setItemGroups([ActionSheetItemGroup(items: items), ActionSheetItemGroup(items: [ActionSheetButtonItem(title: self.presentationData.strings.Common_Cancel, action: { [weak sheet] in
+            sheet?.dismissAnimated()
+        })])])
+        self.searchField?.resignFirstResponder()
+        self.presentController(sheet)
+    }
+
+    private func chooseBot() {
+        vgAskMusicSearchBot(context: self.context, present: { [weak self] c in
+            self?.presentController(c)
+        }, completion: { [weak self] bot in
+            guard let self, bot != nil else {
+                return
+            }
+            self.searchBot(force: true)
+            self.updateEmptyState()
+            self.searchField?.becomeFirstResponder()
+        })
+    }
+
+    /// What the bot section shows: a line (choose a bot, searching, nothing found) or the songs.
+    private var botRowsAreStatus: Bool {
+        return vgMusicSearchBot() == nil || self.botStatus != nil
     }
 
     private func play(from index: Int, shuffled: Bool) {
@@ -2292,22 +2395,65 @@ private final class VGSongsScreen: VGLibraryListScreen, UITextFieldDelegate {
 
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
         if section == 1 {
-            // The music bot: songs that are in no chat yet
-            return self.query.trimmingCharacters(in: .whitespaces).isEmpty && !self.allSongs.isEmpty ? 0 : 1
+            // The music bot: songs that are in no chat yet, right under the field (item 227)
+            if self.query.trimmingCharacters(in: .whitespaces).isEmpty {
+                return 0
+            }
+            return self.botRowsAreStatus ? 1 : self.botResults.count
         }
         return self.songs.count
     }
 
+    override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
+        guard self.isSearch, !self.query.trimmingCharacters(in: .whitespaces).isEmpty else {
+            return nil
+        }
+        if section == 0 {
+            return self.songs.isEmpty ? nil : (self.ru ? "Моя музыка" : "My Music")
+        }
+        if let bot = vgMusicSearchBot() {
+            return self.ru ? "Найдено через @\(bot)" : "Found with @\(bot)"
+        }
+        return self.ru ? "Поиск песен в Telegram" : "Songs on Telegram"
+    }
+
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        if indexPath.section == 1 {
+        if indexPath.section == 1 && self.botRowsAreStatus {
             let cell = tableView.dequeueReusableCell(withIdentifier: "action", for: indexPath)
             cell.backgroundColor = .clear
             var content = cell.defaultContentConfiguration()
-            content.text = self.ru ? "Найти через бота музыки" : "Find with a music bot"
-            content.textProperties.color = vgLibraryAccent
-            content.image = UIImage(systemName: "sparkle.magnifyingglass")
-            content.imageProperties.tintColor = vgLibraryAccent
+            if vgMusicSearchBot() == nil {
+                content.text = self.ru ? "Выбрать бота поиска музыки" : "Choose a music search bot"
+                content.secondaryText = self.ru ? "Один раз, потом ищет прямо здесь" : "Once, then it searches right here"
+                content.textProperties.color = vgLibraryAccent
+                content.image = UIImage(systemName: "sparkle.magnifyingglass")
+                content.imageProperties.tintColor = vgLibraryAccent
+            } else {
+                content.text = self.botStatus
+                content.textProperties.color = self.presentationData.theme.list.itemSecondaryTextColor
+                content.image = UIImage(systemName: "magnifyingglass")
+                content.imageProperties.tintColor = self.presentationData.theme.list.itemSecondaryTextColor
+            }
+            content.secondaryTextProperties.color = self.presentationData.theme.list.itemSecondaryTextColor
             cell.contentConfiguration = content
+            return cell
+        }
+        if indexPath.section == 1 {
+            // A song the bot found: it is saved to Saved Messages and plays at a tap
+            let cell = tableView.dequeueReusableCell(withIdentifier: "song", for: indexPath) as! VGSongCell
+            self.styleCell(cell)
+            cell.round = false
+            cell.coverSize = 48.0
+            cell.showsMore = false
+            cell.disposable?.dispose()
+            cell.token = ""
+            cell.cover.image = nil
+            cell.mark.image = nil
+            cell.glyph.image = UIImage(systemName: "music.note", withConfiguration: UIImage.SymbolConfiguration(pointSize: 19.0, weight: .regular))
+            let (title, artist) = vgBotResultTitle(self.botResults[indexPath.row], ru: self.ru)
+            cell.titleLabel.text = title
+            cell.artistLabel.text = artist
+            cell.setNeedsLayout()
             return cell
         }
         let cell = tableView.dequeueReusableCell(withIdentifier: "song", for: indexPath) as! VGSongCell
@@ -2335,11 +2481,17 @@ private final class VGSongsScreen: VGLibraryListScreen, UITextFieldDelegate {
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
         if indexPath.section == 1 {
+            if vgMusicSearchBot() == nil {
+                self.chooseBot()
+                return
+            }
+            guard !self.botRowsAreStatus, indexPath.row < self.botResults.count, let botId = self.botPeerId else {
+                return
+            }
+            self.searchField?.resignFirstResponder()
             let context = self.context
-            vgBotMusicSearch(context: context, present: { [weak self] c in
+            vgPlayBotResult(context: context, botId: botId, result: self.botResults[indexPath.row], present: { [weak self] c in
                 self?.presentController(c)
-            }, push: { [weak self] c in
-                self?.vgPush(c)
             }, play: { [weak self] message, queue in
                 vgPlayTrack(context: context, message: message, queue: queue, navigationController: self?.navigationController as? NavigationController, present: { [weak self] c in
                     self?.presentController(c)
