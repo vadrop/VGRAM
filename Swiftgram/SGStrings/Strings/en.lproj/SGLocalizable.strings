@@ -740,7 +740,7 @@
 "VGram.P.MessageSending" = "Input and sending";
 "VGram.P.MessageActions" = "Message actions";
 "VGram.P.Calls" = "Calls and audio";
-"VGram.P.VoiceAndRound" = "Voice and round videos";
+"VGram.P.VoiceAndRound" = "Voice, round videos and music";
 "VGram.P.Profile" = "Profile and effects";
 "VGram.P.Network" = "Network";
 "VGram.P.ChatList" = "Chat list and folders";
@@ -978,3 +978,7 @@
 "VGram.ConfirmReactionsNotJoined" = "Ask before reacting in channels you haven't joined";
 "VGram.ConnectionCheck" = "Check the connection";
 "VGram.CleanDeleteMenu" = "«Delete without a trace» in the message menu";
+"VGram.MemberJoinDates" = "Members' join dates";
+"VGram.ReactionGlow" = "Reaction glow";
+"VGram.HiddenChatsEnabled" = "Hidden chats";
+"VGram.MusicBeatHaptics" = "Vibration to the beat";

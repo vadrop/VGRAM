@@ -411,6 +411,26 @@ func chatContextMenuItems(context: AccountContext, peerId: EnginePeer.Id, promoI
                             })))
                         }
 
+                        // MARK: VGRAM — hide the chat (item 168): out of every list and folder, its notifications muted;
+                        // it opens from ≡ → Chats → Hidden chats after Face ID or the passcode
+                        if peerId != context.account.peerId, VadoGramSettings.hiddenChatsEnabled, case .chatList = source {
+                            let ru = strings.baseLanguageCode.hasPrefix("ru")
+                            items.append(.action(ContextMenuActionItem(text: ru ? "Скрыть чат" : "Hide chat", icon: { theme in generateTintedImage(image: UIImage(systemName: "eye.slash"), color: theme.contextMenu.primaryColor) }, action: { [weak chatListController] _, f in
+                                f(.default)
+                                let accountPeerId = context.account.peerId.toInt64()
+                                VadoGramSettings.setChatHidden(accountPeerId: accountPeerId, peerId: peerId.toInt64(), hidden: true)
+                                if !isMuted {
+                                    var muted = Set((UserDefaults.standard.array(forKey: "vadogram.hiddenChatsMuted.\(accountPeerId)") as? [NSNumber] ?? []).map { $0.int64Value })
+                                    muted.insert(peerId.toInt64())
+                                    UserDefaults.standard.set(muted.map { NSNumber(value: $0) }, forKey: "vadogram.hiddenChatsMuted.\(accountPeerId)")
+                                    let _ = context.engine.peers.updatePeerMuteSetting(peerId: peerId, threadId: nil, muteInterval: Int32.max).start()
+                                }
+                                chatListController?.vgHideChatNow(peerId: peerId)
+                                let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+                                chatListController?.present(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: ru ? "Чат скрыт. Он в меню ≡ → Чаты → Скрытые чаты." : "Chat hidden. Find it in ≡ → Chats → Hidden chats.", timeout: 3.5, customUndoText: nil), elevatedLayout: false, action: { _ in return false }), in: .current)
+                            })))
+                        }
+
                         // MARK: VGram — in ghost mode, send the read receipt for this one chat on purpose (from AyuGram)
                         if !isCommunity, SGSimpleSettings.shared.ghostReadReceipts, peerId.namespace != Namespaces.Peer.SecretChat {
                             items.append(.action(ContextMenuActionItem(text: i18n("VGram.SendReadReceipt", strings.baseLanguageCode), icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/MarkAsRead"), color: theme.contextMenu.primaryColor) }, action: { _, f in

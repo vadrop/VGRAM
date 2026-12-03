@@ -7,10 +7,59 @@ import SwiftSignalKit
 import TelegramCore
 import AccountContext
 import UniversalMediaPlayer
+import Display
+import PhotoResources
+import MediaPlayer
+import AVKit
+import AVFoundation
+import CoreMedia
+import SGSimpleSettings
+import Speech
 
-private struct VGLyricsLine {
+struct VGLyricsWord: Codable {
+    let text: String
+    let time: Double?
+}
+
+struct VGLyricsLine: Codable {
     let time: Double?
     let text: String
+    // MARK: VGRAM — word timings from enhanced LRC (<mm:ss.xx> before a word), when the lyrics have them
+    let words: [VGLyricsWord]
+}
+
+private func vgParseTimestamp(_ tag: Substring) -> Double? {
+    let parts = tag.split(separator: ":")
+    if parts.count == 2, let minutes = Double(parts[0]), let seconds = Double(parts[1]) {
+        return minutes * 60.0 + seconds
+    }
+    return nil
+}
+
+private func vgParseWords(_ text: String) -> (plain: String, words: [VGLyricsWord]) {
+    var words: [VGLyricsWord] = []
+    var plain = ""
+    var rest = Substring(text)
+    var pendingTime: Double?
+    while !rest.isEmpty {
+        if rest.hasPrefix("<"), let close = rest.firstIndex(of: ">"), let time = vgParseTimestamp(rest[rest.index(after: rest.startIndex) ..< close]) {
+            pendingTime = time
+            rest = rest[rest.index(after: close)...]
+            continue
+        }
+        var chunkEnd = rest.endIndex
+        if let next = rest.dropFirst().firstIndex(of: "<") {
+            chunkEnd = next
+        }
+        let chunk = String(rest[..<chunkEnd])
+        rest = rest[chunkEnd...]
+        plain += chunk
+        for piece in chunk.split(separator: " ", omittingEmptySubsequences: true) {
+            words.append(VGLyricsWord(text: String(piece), time: pendingTime))
+            pendingTime = nil
+        }
+    }
+    return (plain.trimmingCharacters(in: .whitespaces), words)
 }
 
 private func vgParseLyrics(synced: String?, plain: String?) -> [VGLyricsLine] {
@@ -20,16 +69,15 @@ private func vgParseLyrics(synced: String?, plain: String?) -> [VGLyricsLine] {
             var rest = Substring(raw)
             var times: [Double] = []
             while rest.hasPrefix("["), let close = rest.firstIndex(of: "]") {
-                let tag = rest[rest.index(after: rest.startIndex) ..< close]
-                let parts = tag.split(separator: ":")
-                if parts.count == 2, let minutes = Double(parts[0]), let seconds = Double(parts[1]) {
-                    times.append(minutes * 60.0 + seconds)
+                if let time = vgParseTimestamp(rest[rest.index(after: rest.startIndex) ..< close]) {
+                    times.append(time)
                 }
                 rest = rest[rest.index(after: close)...]
             }
-            let text = rest.trimmingCharacters(in: .whitespaces)
+            let parsed = vgParseWords(String(rest).trimmingCharacters(in: .whitespaces))
             for time in times {
-                lines.append(VGLyricsLine(time: time, text: text.isEmpty ? "♪" : text))
+                let empty = parsed.plain.isEmpty
+                lines.append(VGLyricsLine(time: time, text: empty ? "♪" : parsed.plain, words: empty ? [VGLyricsWord(text: "♪", time: time)] : parsed.words))
             }
         }
         lines.sort(by: { ($0.time ?? 0.0) < ($1.time ?? 0.0) })
@@ -38,12 +86,14 @@ private func vgParseLyrics(synced: String?, plain: String?) -> [VGLyricsLine] {
         }
     }
     if let plain, !plain.isEmpty {
-        return plain.components(separatedBy: .newlines).map { VGLyricsLine(time: nil, text: $0) }
+        return plain.components(separatedBy: .newlines).map { text in
+            return VGLyricsLine(time: nil, text: text, words: text.split(separator: " ").map { VGLyricsWord(text: String($0), time: nil) })
+        }
     }
     return []
 }
 
-private func vgFetchLyrics(title: String, artist: String, duration: Double, completion: @escaping ([VGLyricsLine]) -> Void) {
+func vgFetchLyrics(title: String, artist: String, duration: Double, completion: @escaping ([VGLyricsLine]) -> Void) {
     func request(_ path: String, _ items: [URLQueryItem], _ handler: @escaping (Any?) -> Void) {
         var components = URLComponents(string: "https://lrclib.net" + path)
         components?.queryItems = items
@@ -93,26 +143,277 @@ private func vgFetchLyrics(title: String, artist: String, duration: Double, comp
     })
 }
 
-final class VGLyricsViewController: UIViewController {
+// MARK: VGRAM — the song's file on the phone (downloaded first when needed), for the beat and the recognised words
+func vgSongFilePath(context: AccountContext, fileReference: FileMediaReference, completion: @escaping (String) -> Void) -> Disposable {
+    let file = fileReference.media
+    let fetch = freeMediaFileInteractiveFetched(account: context.account, userLocation: .other, fileReference: fileReference).start()
+    let data = (context.engine.resources.data(resource: EngineMediaResource(file.resource))
+    |> filter { $0.isComplete }
+    |> take(1)
+    |> deliverOnMainQueue).start(next: { data in
+        var ext = (file.fileName as NSString?)?.pathExtension.lowercased() ?? ""
+        if ext.isEmpty {
+            ext = file.mimeType.contains("mpeg") ? "mp3" : "m4a"
+        }
+        let path = NSTemporaryDirectory() + "vgsong-\(file.fileId.id).\(ext)"
+        if !FileManager.default.fileExists(atPath: path) {
+            let _ = try? FileManager.default.copyItem(atPath: data.path, toPath: path)
+        }
+        completion(path)
+    })
+    return ActionDisposable {
+        fetch.dispose()
+        data.dispose()
+    }
+}
+
+// MARK: VGRAM — words from the song itself when no lyrics are found (item 172): the track is transcribed with
+// Apple's speech recognition (on the phone when the language allows it), and every word keeps its time, so the
+// sung word lights up as with real synced lyrics. Sung words with music are harder than speech, so the result is
+// marked as recognised automatically.
+private func vgRecognizeLyrics(context: AccountContext, fileReference: FileMediaReference, title: String, artist: String, completion: @escaping ([VGLyricsLine]) -> Void) -> Disposable {
+    var finished = false
+    let finish: ([VGLyricsLine]) -> Void = { lines in
+        DispatchQueue.main.async {
+            if !finished {
+                finished = true
+                completion(lines)
+            }
+        }
+    }
+    var task: SFSpeechRecognitionTask?
+    let fileDisposable = vgSongFilePath(context: context, fileReference: fileReference, completion: { songPath in
+        SFSpeechRecognizer.requestAuthorization { status in
+            DispatchQueue.main.async {
+                guard status == .authorized else {
+                    finish([])
+                    return
+                }
+                let sample = title + " " + artist
+                let cyrillic = sample.unicodeScalars.contains(where: { (0x0400 ... 0x04FF).contains($0.value) })
+                let localeId = cyrillic ? "ru-RU" : (Locale.current.identifier.hasPrefix("ru") && sample.trimmingCharacters(in: .whitespaces).isEmpty ? "ru-RU" : "en-US")
+                guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: localeId)), recognizer.isAvailable else {
+                    finish([])
+                    return
+                }
+                let request = SFSpeechURLRecognitionRequest(url: URL(fileURLWithPath: songPath))
+                request.shouldReportPartialResults = false
+                request.taskHint = .dictation
+                if recognizer.supportsOnDeviceRecognition {
+                    request.requiresOnDeviceRecognition = true
+                }
+                if #available(iOS 16.0, *) {
+                    request.addsPunctuation = true
+                }
+                task = recognizer.recognitionTask(with: request, resultHandler: { result, error in
+                    if let result, result.isFinal {
+                        var lines: [VGLyricsLine] = []
+                        var words: [VGLyricsWord] = []
+                        var lineStart: Double = 0.0
+                        var lastEnd: Double = 0.0
+                        func flush() {
+                            if !words.isEmpty {
+                                let text = words.map { $0.text }.joined(separator: " ")
+                                lines.append(VGLyricsLine(time: lineStart, text: text, words: words))
+                                words = []
+                            }
+                        }
+                        for segment in result.bestTranscription.segments {
+                            let start = segment.timestamp
+                            if !words.isEmpty && (start - lastEnd > 0.8 || words.count >= 7) {
+                                flush()
+                            }
+                            if words.isEmpty {
+                                lineStart = start
+                            }
+                            words.append(VGLyricsWord(text: segment.substring, time: start))
+                            lastEnd = start + segment.duration
+                        }
+                        flush()
+                        finish(lines)
+                    } else if error != nil {
+                        finish([])
+                    }
+                })
+            }
+        }
+    })
+    return ActionDisposable {
+        fileDisposable.dispose()
+        task?.cancel()
+    }
+}
+
+struct VGBeat: Codable {
+    let time: Double
+    let strength: Double
+}
+
+/// The song's strong beats (item 175), found on the phone: the audio is decoded once, the bass is kept with a simple
+/// low-pass filter, and a beat is where the bass energy jumps well above its last second. Beats closer than a quarter
+/// of a second are merged.
+func vgDetectBeats(path: String) -> [VGBeat] {
+    let asset = AVURLAsset(url: URL(fileURLWithPath: path))
+    guard let track = asset.tracks(withMediaType: .audio).first, let reader = try? AVAssetReader(asset: asset) else {
+        return []
+    }
+    let sampleRate: Double = 11025.0
+    let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
+        AVFormatIDKey: kAudioFormatLinearPCM,
+        AVSampleRateKey: sampleRate,
+        AVNumberOfChannelsKey: 1,
+        AVLinearPCMBitDepthKey: 16,
+        AVLinearPCMIsFloatKey: false,
+        AVLinearPCMIsBigEndianKey: false,
+        AVLinearPCMIsNonInterleaved: false
+    ])
+    guard reader.canAdd(output) else {
+        return []
+    }
+    reader.add(output)
+    guard reader.startReading() else {
+        return []
+    }
+    let window = 256
+    var energies: [Double] = []
+    var filtered: Double = 0.0
+    var accumulator: Double = 0.0
+    var count = 0
+    while let buffer = output.copyNextSampleBuffer() {
+        guard let block = CMSampleBufferGetDataBuffer(buffer) else {
+            continue
+        }
+        let length = CMBlockBufferGetDataLength(block)
+        var bytes = [Int16](repeating: 0, count: length / 2)
+        let _ = bytes.withUnsafeMutableBytes { pointer in
+            CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: length, destination: pointer.baseAddress!)
+        }
+        for sample in bytes {
+            filtered += 0.06 * (Double(sample) / 32768.0 - filtered)
+            accumulator += filtered * filtered
+            count += 1
+            if count == window {
+                energies.append(accumulator / Double(window))
+                accumulator = 0.0
+                count = 0
+            }
+        }
+        if energies.count > 60 * 60 * 43 {
+            break
+        }
+    }
+    let frame = Double(window) / sampleRate
+    let history = Int(1.0 / frame)
+    var beats: [VGBeat] = []
+    var lastBeat = -1.0
+    var runningSum = 0.0
+    let peak = max(energies.max() ?? 0.0, 1e-9)
+    for (i, energy) in energies.enumerated() {
+        runningSum += energy
+        if i >= history {
+            runningSum -= energies[i - history]
+        }
+        guard i >= history / 2 else {
+            continue
+        }
+        let average = runningSum / Double(min(i + 1, history))
+        let time = Double(i) * frame
+        if energy > average * 1.45, energy > peak * 0.04, time - lastBeat > 0.25 {
+            let previous = i > 0 ? energies[i - 1] : 0.0
+            if energy >= previous {
+                beats.append(VGBeat(time: time, strength: min(1.0, energy / max(average * 3.0, 1e-9))))
+                lastBeat = time
+            }
+        }
+    }
+    return beats
+}
+
+func vgVivid(_ color: UIColor, brightness minBrightness: CGFloat = 0.42) -> UIColor {
+    var hue: CGFloat = 0.0
+    var saturation: CGFloat = 0.0
+    var brightness: CGFloat = 0.0
+    var alpha: CGFloat = 0.0
+    guard color.getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha) else {
+        return color
+    }
+    return UIColor(hue: hue, saturation: min(1.0, saturation * 1.25 + 0.08), brightness: min(0.82, max(minBrightness, brightness)), alpha: 1.0)
+}
+
+/// Four colours of a cover (its corners), made a little brighter, for the living background.
+func vgCoverPalette(_ image: UIImage) -> [UIColor] {
+    let rects = [CGRect(x: 0.0, y: 0.0, width: 0.5, height: 0.5), CGRect(x: 0.5, y: 0.0, width: 0.5, height: 0.5), CGRect(x: 0.0, y: 0.5, width: 0.5, height: 0.5), CGRect(x: 0.5, y: 0.5, width: 0.5, height: 0.5)]
+    return rects.compactMap { vgAverageColor(image, rect: $0) }.map { vgVivid($0) }
+}
+
+// MARK: VGRAM — the music player made like Apple Music (items 166, 167): a blurred background from the cover's
+// colours, a small cover with the title and artist, big synced lyrics where the sung word lights up and the list
+// follows the song by itself (a manual scroll pauses that for a few seconds), the progress bar with times, big
+// transport buttons, the volume and a bottom row with lyrics, AirPlay and the queue. Works upright and sideways
+// (sideways: cover and controls on the left, lyrics on the right). The lyrics load by themselves for every song.
+final class VGPlayerViewController: UIViewController {
     private let context: AccountContext
-    private let scrollView = UIScrollView()
+    var closeAll: (() -> Void)?
+
+    private let backgroundImageView = UIImageView()
+    private let backgroundBlur = UIVisualEffectView(effect: UIBlurEffect(style: .dark))
+    private let tintLayer = CAGradientLayer()
+    // The living background like Apple Music: big soft colour spots from the cover drift slowly and pulse to the beat
+    private let blobsView = UIView()
+    private var blobLayers: [CAGradientLayer] = []
+    private var beats: [VGBeat] = []
+    private var beatsKey: String?
+    private var beatDisposable: Disposable?
+    private var lastHapticTime: Double = -1.0
+    private var haptic: UIImpactFeedbackGenerator?
+    private let grabber = UIView()
+
+    private let smallCover = UIImageView()
+    private let bigCover = UIImageView()
     private let titleLabel = UILabel()
     private let artistLabel = UILabel()
+    private let starButton = UIButton(type: .system)
+    private let moreButton = UIButton(type: .system)
+
+    private let lyricsScroll = UIScrollView()
     private let statusLabel = UILabel()
-    private var labels: [UILabel] = []
+    private var lineLabels: [UILabel] = []
     private var lines: [VGLyricsLine] = []
-    private var currentIndex: Int = -1
+    private var currentIndex: Int = -2
+    private var lastWordProgress: Int = -1
+    private var lyricsMode = true
+
+    private let progressSlider = UISlider()
+    private let elapsedLabel = UILabel()
+    private let remainingLabel = UILabel()
+    private let previousButton = UIButton(type: .system)
+    private let playButton = UIButton(type: .system)
+    private let nextButton = UIButton(type: .system)
+    private let volumeView = MPVolumeView()
+    private let volumeLow = UIImageView()
+    private let volumeHigh = UIImageView()
+    private let lyricsButton = UIButton(type: .system)
+    private let routeButton = AVRoutePickerView()
+    private let queueButton = UIButton(type: .system)
+
     private var stateDisposable: Disposable?
-    private var timer: Foundation.Timer?
+    private var artDisposable: Disposable?
+    private var displayLink: CADisplayLink?
     private var status: MediaPlayerStatus?
     private var loadedKey: String?
+    private var currentFileReference: FileMediaReference?
+    private var recognitionDisposable: Disposable?
+    private var recognizedLyrics = false
+    private var isScrubbing = false
+    private var userScrolledAt: Double = 0.0
     private let ru: Bool
 
     init(context: AccountContext) {
         self.context = context
         self.ru = context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode.hasPrefix("ru")
         super.init(nibName: nil, bundle: nil)
-        self.modalPresentationStyle = .pageSheet
+        self.modalPresentationStyle = .overFullScreen
+        self.modalTransitionStyle = .coverVertical
     }
 
     required init?(coder: NSCoder) {
@@ -121,119 +422,591 @@ final class VGLyricsViewController: UIViewController {
 
     deinit {
         self.stateDisposable?.dispose()
-        self.timer?.invalidate()
+        self.artDisposable?.dispose()
+        self.recognitionDisposable?.dispose()
+        self.beatDisposable?.dispose()
+        self.displayLink?.invalidate()
+    }
+
+    override var supportedInterfaceOrientations: UIInterfaceOrientationMask {
+        return .allButUpsideDown
+    }
+
+    override var preferredStatusBarStyle: UIStatusBarStyle {
+        return .lightContent
+    }
+
+    private func symbolButton(_ button: UIButton, _ name: String, size: CGFloat, weight: UIImage.SymbolWeight = .semibold) {
+        button.setImage(UIImage(systemName: name, withConfiguration: UIImage.SymbolConfiguration(pointSize: size, weight: weight)), for: .normal)
+        button.tintColor = .white
     }
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        self.view.backgroundColor = .black
-        let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterialDark))
-        blur.frame = self.view.bounds
-        blur.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        self.view.addSubview(blur)
+        self.view.backgroundColor = UIColor(white: 0.08, alpha: 1.0)
+        self.view.clipsToBounds = true
 
-        self.titleLabel.font = .systemFont(ofSize: 20.0, weight: .bold)
+        self.backgroundImageView.contentMode = .scaleAspectFill
+        self.backgroundImageView.transform = CGAffineTransform(scaleX: 1.6, y: 1.6)
+        self.view.addSubview(self.backgroundImageView)
+        self.view.addSubview(self.backgroundBlur)
+        self.backgroundImageView.alpha = 0.55
+        self.blobsView.isUserInteractionEnabled = false
+        self.view.addSubview(self.blobsView)
+        for _ in 0 ..< 5 {
+            let blob = CAGradientLayer()
+            blob.type = .radial
+            blob.startPoint = CGPoint(x: 0.5, y: 0.5)
+            blob.endPoint = CGPoint(x: 1.0, y: 1.0)
+            self.blobsView.layer.addSublayer(blob)
+            self.blobLayers.append(blob)
+        }
+        self.tintLayer.colors = [UIColor(white: 0.0, alpha: 0.1).cgColor, UIColor(white: 0.0, alpha: 0.45).cgColor]
+        self.tintLayer.startPoint = CGPoint(x: 0.0, y: 0.0)
+        self.tintLayer.endPoint = CGPoint(x: 1.0, y: 1.0)
+        self.view.layer.addSublayer(self.tintLayer)
+
+        self.grabber.backgroundColor = UIColor(white: 1.0, alpha: 0.4)
+        self.grabber.layer.cornerRadius = 2.5
+        self.view.addSubview(self.grabber)
+
+        for cover in [self.smallCover, self.bigCover] {
+            cover.contentMode = .scaleAspectFill
+            cover.clipsToBounds = true
+            cover.backgroundColor = UIColor(white: 1.0, alpha: 0.12)
+            cover.layer.cornerCurve = .continuous
+            self.view.addSubview(cover)
+        }
+        self.smallCover.layer.cornerRadius = 8.0
+        self.bigCover.layer.cornerRadius = 14.0
+
+        self.titleLabel.font = .systemFont(ofSize: 17.0, weight: .semibold)
         self.titleLabel.textColor = .white
-        self.titleLabel.textAlignment = .center
         self.artistLabel.font = .systemFont(ofSize: 15.0, weight: .regular)
         self.artistLabel.textColor = UIColor(white: 1.0, alpha: 0.6)
-        self.artistLabel.textAlignment = .center
-        self.statusLabel.font = .systemFont(ofSize: 17.0, weight: .medium)
-        self.statusLabel.textColor = UIColor(white: 1.0, alpha: 0.6)
-        self.statusLabel.textAlignment = .center
-        self.statusLabel.numberOfLines = 0
-        self.statusLabel.text = self.ru ? "Ищу текст песни…" : "Looking for the lyrics…"
-        self.scrollView.showsVerticalScrollIndicator = false
-        self.scrollView.alwaysBounceVertical = true
         self.view.addSubview(self.titleLabel)
         self.view.addSubview(self.artistLabel)
-        self.view.addSubview(self.scrollView)
+
+        self.symbolButton(self.starButton, "star", size: 20.0)
+        self.starButton.addTarget(self, action: #selector(self.starPressed), for: .touchUpInside)
+        self.symbolButton(self.moreButton, "ellipsis", size: 20.0, weight: .bold)
+        self.moreButton.showsMenuAsPrimaryAction = true
+        self.view.addSubview(self.starButton)
+        self.view.addSubview(self.moreButton)
+
+        self.lyricsScroll.showsVerticalScrollIndicator = false
+        self.lyricsScroll.alwaysBounceVertical = true
+        self.lyricsScroll.delegate = self
+        self.view.addSubview(self.lyricsScroll)
+        self.statusLabel.font = .systemFont(ofSize: 20.0, weight: .semibold)
+        self.statusLabel.textColor = UIColor(white: 1.0, alpha: 0.55)
+        self.statusLabel.numberOfLines = 0
+        self.statusLabel.textAlignment = .left
         self.view.addSubview(self.statusLabel)
+
+        self.progressSlider.minimumTrackTintColor = UIColor(white: 1.0, alpha: 0.85)
+        self.progressSlider.maximumTrackTintColor = UIColor(white: 1.0, alpha: 0.25)
+        self.progressSlider.setThumbImage(self.thumbImage(side: 8.0), for: .normal)
+        self.progressSlider.setThumbImage(self.thumbImage(side: 18.0), for: .highlighted)
+        self.progressSlider.addTarget(self, action: #selector(self.scrubBegan), for: .touchDown)
+        self.progressSlider.addTarget(self, action: #selector(self.scrubEnded), for: [.touchUpInside, .touchUpOutside, .touchCancel])
+        self.progressSlider.addTarget(self, action: #selector(self.scrubChanged), for: .valueChanged)
+        self.view.addSubview(self.progressSlider)
+        for label in [self.elapsedLabel, self.remainingLabel] {
+            label.font = .monospacedDigitSystemFont(ofSize: 12.0, weight: .medium)
+            label.textColor = UIColor(white: 1.0, alpha: 0.55)
+            self.view.addSubview(label)
+        }
+        self.remainingLabel.textAlignment = .right
+
+        self.symbolButton(self.previousButton, "backward.fill", size: 30.0)
+        self.symbolButton(self.playButton, "pause.fill", size: 44.0)
+        self.symbolButton(self.nextButton, "forward.fill", size: 30.0)
+        self.previousButton.addTarget(self, action: #selector(self.previousPressed), for: .touchUpInside)
+        self.playButton.addTarget(self, action: #selector(self.playPressed), for: .touchUpInside)
+        self.nextButton.addTarget(self, action: #selector(self.nextPressed), for: .touchUpInside)
+        self.view.addSubview(self.previousButton)
+        self.view.addSubview(self.playButton)
+        self.view.addSubview(self.nextButton)
+
+        self.volumeView.tintColor = .white
+        self.volumeView.setRouteButtonImage(UIImage(), for: .normal)
+        self.volumeView.setVolumeThumbImage(self.thumbImage(side: 8.0), for: .normal)
+        self.view.addSubview(self.volumeView)
+        self.volumeLow.image = UIImage(systemName: "speaker.fill")
+        self.volumeHigh.image = UIImage(systemName: "speaker.wave.3.fill")
+        for icon in [self.volumeLow, self.volumeHigh] {
+            icon.tintColor = UIColor(white: 1.0, alpha: 0.55)
+            icon.contentMode = .scaleAspectFit
+            self.view.addSubview(icon)
+        }
+
+        self.symbolButton(self.lyricsButton, "quote.bubble.fill", size: 20.0)
+        self.lyricsButton.layer.cornerRadius = 18.0
+        self.lyricsButton.addTarget(self, action: #selector(self.lyricsPressed), for: .touchUpInside)
+        self.routeButton.tintColor = UIColor(white: 1.0, alpha: 0.8)
+        self.routeButton.activeTintColor = .white
+        self.symbolButton(self.queueButton, "list.bullet", size: 20.0)
+        self.queueButton.addTarget(self, action: #selector(self.queuePressed), for: .touchUpInside)
+        self.view.addSubview(self.lyricsButton)
+        self.view.addSubview(self.routeButton)
+        self.view.addSubview(self.queueButton)
+
+        let pan = UIPanGestureRecognizer(target: self, action: #selector(self.panned(_:)))
+        pan.delegate = self
+        self.view.addGestureRecognizer(pan)
+        self.grabber.isUserInteractionEnabled = true
+        self.grabber.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(self.closePressed)))
+
+        self.updateMoreMenu()
+        self.updateLyricsMode(animated: false)
 
         self.stateDisposable = (self.context.sharedContext.mediaManager.globalMediaPlayerState
         |> deliverOnMainQueue).start(next: { [weak self] value in
-            guard let self, let value, case let .state(state) = value.1 else {
+            guard let self else {
+                return
+            }
+            guard let value, case let .state(state) = value.1 else {
                 return
             }
             self.status = state.status
             var title = ""
             var artist = ""
-            if case let .music(titleValue, performer, _, _, _) = state.item.displayData {
+            var albumArt: SharedMediaPlaybackAlbumArt?
+            if case let .music(titleValue, performer, albumArtValue, _, _) = state.item.displayData {
                 title = titleValue ?? ""
                 artist = performer ?? ""
+                albumArt = albumArtValue
+            }
+            var fileReference: FileMediaReference?
+            if case let .telegramFile(reference, _, _) = state.item.playbackData?.source {
+                fileReference = reference
             }
             self.titleLabel.text = title.isEmpty ? (self.ru ? "Без названия" : "Untitled") : title
-            self.artistLabel.text = artist
-            let key = "\(title)|\(artist)"
-            if key != self.loadedKey, !title.isEmpty {
-                self.loadedKey = key
-                self.load(title: title, artist: artist, duration: state.status.duration)
+            self.currentFileReference = fileReference
+            if !self.recognizedLyrics || self.loadedKey != "\(title)|\(artist)" {
+                self.artistLabel.text = artist
             }
-        })
-        self.timer = Foundation.Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true, block: { [weak self] _ in
-            self?.tick()
+            self.updateStar()
+            let key = "\(title)|\(artist)"
+            if key != self.loadedKey {
+                self.loadedKey = key
+                self.loadBeats(fileReference: fileReference, key: key)
+                self.loadArt(fileReference: fileReference, albumArt: albumArt, seed: key)
+                self.loadLyrics(title: title, artist: artist, duration: state.status.duration)
+            }
+            self.updatePlayButton()
         })
     }
 
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        if self.displayLink == nil {
+            let link = CADisplayLink(target: VGPlayerLinkTarget(self), selector: #selector(VGPlayerLinkTarget.step))
+            link.preferredFramesPerSecond = 30
+            link.add(to: .main, forMode: .common)
+            self.displayLink = link
+        }
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        self.displayLink?.invalidate()
+        self.displayLink = nil
+    }
+
+    private func thumbImage(side: CGFloat) -> UIImage? {
+        return UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { context in
+            UIColor.white.setFill()
+            context.cgContext.fillEllipse(in: CGRect(x: 0.0, y: 0.0, width: side, height: side))
+        }
+    }
+
+    // MARK: Layout
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        let width = self.view.bounds.width
-        let top = self.view.safeAreaInsets.top + 24.0
-        self.titleLabel.frame = CGRect(x: 20.0, y: top, width: width - 40.0, height: 26.0)
-        self.artistLabel.frame = CGRect(x: 20.0, y: top + 28.0, width: width - 40.0, height: 20.0)
-        let listTop = top + 60.0
-        self.scrollView.frame = CGRect(x: 0.0, y: listTop, width: width, height: self.view.bounds.height - listTop)
-        self.statusLabel.frame = CGRect(x: 30.0, y: listTop + 40.0, width: width - 60.0, height: 80.0)
+        let bounds = self.view.bounds
+        let safe = self.view.safeAreaInsets
+        self.backgroundImageView.frame = bounds
+        self.backgroundBlur.frame = bounds
+        self.tintLayer.frame = bounds
+        if self.blobsView.frame != bounds {
+            self.blobsView.frame = bounds
+            self.layoutBlobs()
+        }
+        let landscape = bounds.width > bounds.height
+        self.grabber.frame = CGRect(x: (bounds.width - 40.0) / 2.0, y: max(safe.top, 8.0) + 4.0, width: 40.0, height: 5.0)
+
+        let side: CGFloat = 24.0
+        let leftWidth = landscape ? floor(bounds.width * 0.46) : bounds.width
+        let leftX = landscape ? safe.left + 8.0 : 0.0
+        let contentLeft = leftX + side
+        let contentWidth = (landscape ? leftWidth - 16.0 : bounds.width) - side * 2.0
+
+        // Controls, from the bottom up
+        let bottom = bounds.height - max(safe.bottom, 16.0)
+        self.lyricsButton.frame = CGRect(x: contentLeft + contentWidth * 0.17 - 22.0, y: bottom - 44.0, width: 44.0, height: 44.0)
+        self.routeButton.frame = CGRect(x: contentLeft + contentWidth * 0.5 - 22.0, y: bottom - 44.0, width: 44.0, height: 44.0)
+        self.queueButton.frame = CGRect(x: contentLeft + contentWidth * 0.83 - 22.0, y: bottom - 44.0, width: 44.0, height: 44.0)
+        let volumeY = bottom - 44.0 - (landscape ? 30.0 : 44.0)
+        self.volumeLow.frame = CGRect(x: contentLeft, y: volumeY + 4.0, width: 14.0, height: 14.0)
+        self.volumeHigh.frame = CGRect(x: contentLeft + contentWidth - 20.0, y: volumeY + 3.0, width: 20.0, height: 16.0)
+        self.volumeView.frame = CGRect(x: contentLeft + 26.0, y: volumeY, width: contentWidth - 56.0, height: 24.0)
+        let transportY = volumeY - (landscape ? 58.0 : 86.0)
+        let center = contentLeft + contentWidth / 2.0
+        self.playButton.frame = CGRect(x: center - 36.0, y: transportY, width: 72.0, height: 64.0)
+        self.previousButton.frame = CGRect(x: center - contentWidth * 0.3 - 32.0, y: transportY, width: 64.0, height: 64.0)
+        self.nextButton.frame = CGRect(x: center + contentWidth * 0.3 - 32.0, y: transportY, width: 64.0, height: 64.0)
+        let progressY = transportY - (landscape ? 44.0 : 56.0)
+        self.progressSlider.frame = CGRect(x: contentLeft, y: progressY, width: contentWidth, height: 24.0)
+        self.elapsedLabel.frame = CGRect(x: contentLeft, y: progressY + 24.0, width: 80.0, height: 16.0)
+        self.remainingLabel.frame = CGRect(x: contentLeft + contentWidth - 80.0, y: progressY + 24.0, width: 80.0, height: 16.0)
+
+        // Header with the small cover
+        let headerY = self.grabber.frame.maxY + (landscape ? 10.0 : 22.0)
+        let showSmall = landscape ? false : self.lyricsMode
+        let coverTop = headerY
+        if landscape {
+            // Big cover on the left above the controls, title under it
+            let available = progressY - headerY - 64.0
+            let coverSide = max(60.0, min(contentWidth, available))
+            self.bigCover.frame = CGRect(x: contentLeft + (contentWidth - coverSide) / 2.0, y: headerY, width: coverSide, height: coverSide)
+            let titleY = self.bigCover.frame.maxY + 10.0
+            self.titleLabel.frame = CGRect(x: contentLeft, y: titleY, width: contentWidth - 80.0, height: 22.0)
+            self.artistLabel.frame = CGRect(x: contentLeft, y: titleY + 22.0, width: contentWidth - 80.0, height: 20.0)
+            self.starButton.frame = CGRect(x: contentLeft + contentWidth - 76.0, y: titleY + 2.0, width: 36.0, height: 36.0)
+            self.moreButton.frame = CGRect(x: contentLeft + contentWidth - 36.0, y: titleY + 2.0, width: 36.0, height: 36.0)
+            let lyricsX = leftX + leftWidth + 8.0
+            self.lyricsScroll.frame = CGRect(x: lyricsX, y: safe.top + 8.0, width: bounds.width - lyricsX - max(safe.right, 16.0), height: bounds.height - safe.top - 8.0)
+        } else if showSmall {
+            self.smallCover.frame = CGRect(x: contentLeft, y: coverTop, width: 60.0, height: 60.0)
+            let textX = contentLeft + 72.0
+            self.titleLabel.frame = CGRect(x: textX, y: coverTop + 10.0, width: contentWidth - 72.0 - 84.0, height: 22.0)
+            self.artistLabel.frame = CGRect(x: textX, y: coverTop + 32.0, width: contentWidth - 72.0 - 84.0, height: 20.0)
+            self.starButton.frame = CGRect(x: contentLeft + contentWidth - 80.0, y: coverTop + 12.0, width: 36.0, height: 36.0)
+            self.moreButton.frame = CGRect(x: contentLeft + contentWidth - 36.0, y: coverTop + 12.0, width: 36.0, height: 36.0)
+            let lyricsTop = coverTop + 76.0
+            self.lyricsScroll.frame = CGRect(x: 0.0, y: lyricsTop, width: bounds.width, height: progressY - lyricsTop - 12.0)
+        } else {
+            let titleY = progressY - 66.0
+            let available = titleY - headerY - 20.0
+            let coverSide = max(80.0, min(contentWidth, available))
+            self.bigCover.frame = CGRect(x: contentLeft + (contentWidth - coverSide) / 2.0, y: headerY + (available - coverSide) / 2.0, width: coverSide, height: coverSide)
+            self.titleLabel.frame = CGRect(x: contentLeft, y: titleY, width: contentWidth - 84.0, height: 24.0)
+            self.artistLabel.frame = CGRect(x: contentLeft, y: titleY + 24.0, width: contentWidth - 84.0, height: 20.0)
+            self.starButton.frame = CGRect(x: contentLeft + contentWidth - 80.0, y: titleY + 4.0, width: 36.0, height: 36.0)
+            self.moreButton.frame = CGRect(x: contentLeft + contentWidth - 36.0, y: titleY + 4.0, width: 36.0, height: 36.0)
+            self.lyricsScroll.frame = CGRect(x: 0.0, y: headerY, width: bounds.width, height: 0.0)
+        }
+        self.smallCover.isHidden = !showSmall
+        self.bigCover.isHidden = !landscape && showSmall
+        self.lyricsScroll.isHidden = !(landscape || self.lyricsMode)
+        self.statusLabel.frame = CGRect(x: self.lyricsScroll.frame.minX + side, y: self.lyricsScroll.frame.minY + 20.0, width: max(0.0, self.lyricsScroll.frame.width - side * 2.0), height: 60.0)
+        self.statusLabel.isHidden = self.lyricsScroll.isHidden || self.statusLabel.text == nil
         self.layoutLines()
     }
 
-    private func load(title: String, artist: String, duration: Double) {
-        self.lines = []
-        self.rebuildLabels()
-        self.statusLabel.isHidden = false
-        self.statusLabel.text = self.ru ? "Ищу текст песни…" : "Looking for the lyrics…"
-        vgFetchLyrics(title: title, artist: artist, duration: duration, completion: { [weak self] lines in
-            guard let self, self.loadedKey == "\(title)|\(artist)" else {
+    // MARK: Cover and background
+    private var accountId: Int64 {
+        return self.context.account.peerId.toInt64()
+    }
+
+    private var currentFileId: Int64? {
+        return self.currentFileReference?.media.fileId.id
+    }
+
+    private func loadArt(fileReference: FileMediaReference?, albumArt: SharedMediaPlaybackAlbumArt?, seed: String) {
+        self.artDisposable?.dispose()
+        // MARK: VGRAM — a cover the user picked comes first, then the one saved with a download (works offline)
+        let fileId = fileReference?.media.fileId.id
+        if let fileId, let custom = VGCustomCovers.cover(fileId: fileId, self.accountId) {
+            self.applyArt(custom, seed: seed)
+            return
+        }
+        self.applyArt(fileId.flatMap { VGDownloads.cover(fileId: $0, self.accountId) }, seed: seed)
+        guard fileReference != nil || albumArt != nil else {
+            return
+        }
+        self.artDisposable = (playerAlbumArt(engine: self.context.engine, fileReference: fileReference, albumArt: albumArt, thumbnail: false, drawPlaceholderWhenEmpty: false)
+        |> map { generator -> UIImage? in
+            let size = CGSize(width: 600.0, height: 600.0)
+            return generator(TransformImageArguments(corners: ImageCorners(), imageSize: size, boundingSize: size, intrinsicInsets: .zero))?.generateImage()
+        }
+        |> deliverOnMainQueue).start(next: { [weak self] image in
+            guard let self, let image else {
                 return
             }
-            self.lines = lines
-            self.statusLabel.isHidden = !lines.isEmpty
-            self.statusLabel.text = self.ru ? "Текст этой песни не нашёлся" : "No lyrics found for this song"
-            self.rebuildLabels()
+            if let fileId {
+                VGDownloads.saveCover(image, fileId: fileId, self.accountId)
+            }
+            self.applyArt(image, seed: seed)
         })
     }
 
-    private func rebuildLabels() {
-        for label in self.labels {
+    private func applyArt(_ image: UIImage?, seed: String) {
+        self.smallCover.image = image
+        self.bigCover.image = image
+        self.backgroundImageView.image = image
+        // Without a cover: a gradient of two colours picked from the song's name
+        var hash: UInt32 = 5381
+        for scalar in seed.unicodeScalars {
+            hash = (hash &* 33) &+ scalar.value
+        }
+        let hue = CGFloat(hash % 360) / 360.0
+        let first = image.flatMap { vgAverageColor($0, rect: CGRect(x: 0.0, y: 0.0, width: 0.5, height: 0.5)) } ?? UIColor(hue: hue, saturation: 0.55, brightness: 0.55, alpha: 1.0)
+        let second = image.flatMap { vgAverageColor($0, rect: CGRect(x: 0.5, y: 0.5, width: 0.5, height: 0.5)) } ?? UIColor(hue: (hue + 0.18).truncatingRemainder(dividingBy: 1.0), saturation: 0.6, brightness: 0.35, alpha: 1.0)
+        self.view.backgroundColor = vgVivid(second, brightness: 0.2).withAlphaComponent(1.0)
+        self.tintLayer.colors = [UIColor(white: 0.0, alpha: 0.05).cgColor, UIColor(white: 0.0, alpha: 0.35).cgColor]
+        var palette = image.flatMap { vgCoverPalette($0) } ?? []
+        if palette.count < 4 {
+            palette = [vgVivid(first), vgVivid(second), UIColor(hue: (hue + 0.5).truncatingRemainder(dividingBy: 1.0), saturation: 0.5, brightness: 0.5, alpha: 1.0), vgVivid(first, brightness: 0.3)]
+        }
+        self.applyPalette(palette)
+        if image == nil {
+            self.bigCover.image = UIImage(systemName: "music.note", withConfiguration: UIImage.SymbolConfiguration(pointSize: 60.0, weight: .regular))
+            self.bigCover.tintColor = UIColor(white: 1.0, alpha: 0.6)
+            self.bigCover.contentMode = .center
+            self.smallCover.image = UIImage(systemName: "music.note")
+            self.smallCover.tintColor = UIColor(white: 1.0, alpha: 0.6)
+            self.smallCover.contentMode = .center
+        } else {
+            self.bigCover.contentMode = .scaleAspectFill
+            self.smallCover.contentMode = .scaleAspectFill
+        }
+    }
+
+    // MARK: Living background
+    private func applyPalette(_ palette: [UIColor]) {
+        CATransaction.begin()
+        CATransaction.setAnimationDuration(1.2)
+        for (i, blob) in self.blobLayers.enumerated() {
+            let color = palette[i % palette.count]
+            let colors = [color.withAlphaComponent(0.95).cgColor, color.withAlphaComponent(0.55).cgColor, color.withAlphaComponent(0.0).cgColor]
+            let fade = CABasicAnimation(keyPath: "colors")
+            fade.fromValue = blob.colors
+            fade.toValue = colors
+            fade.duration = 1.2
+            blob.add(fade, forKey: "colors")
+            blob.colors = colors
+            blob.locations = [0.0, 0.45, 1.0]
+        }
+        CATransaction.commit()
+    }
+
+    private func layoutBlobs() {
+        let bounds = self.blobsView.bounds
+        guard bounds.width > 0.0 else {
+            return
+        }
+        let side = max(bounds.width, bounds.height) * 1.05
+        let anchors: [CGPoint] = [CGPoint(x: 0.15, y: 0.15), CGPoint(x: 0.9, y: 0.25), CGPoint(x: 0.2, y: 0.8), CGPoint(x: 0.85, y: 0.9), CGPoint(x: 0.5, y: 0.5)]
+        for (i, blob) in self.blobLayers.enumerated() {
+            let anchor = anchors[i % anchors.count]
+            blob.bounds = CGRect(x: 0.0, y: 0.0, width: side, height: side)
+            blob.position = CGPoint(x: anchor.x * bounds.width, y: anchor.y * bounds.height)
+            blob.removeAnimation(forKey: "drift")
+            let drift = CAKeyframeAnimation(keyPath: "position")
+            let radius = side * 0.22
+            var points: [NSValue] = []
+            for step in 0 ... 4 {
+                let angle = Double(step) / 4.0 * Double.pi * 2.0 + Double(i) * 1.3
+                points.append(NSValue(cgPoint: CGPoint(x: blob.position.x + CGFloat(cos(angle)) * radius, y: blob.position.y + CGFloat(sin(angle * (i % 2 == 0 ? 1.0 : -1.0))) * radius)))
+            }
+            drift.values = points
+            drift.calculationMode = .cubicPaced
+            drift.duration = 18.0 + Double(i) * 4.0
+            drift.repeatCount = .infinity
+            drift.isRemovedOnCompletion = false
+            blob.add(drift, forKey: "drift")
+        }
+    }
+
+    private func pulseBackground(strength: Double) {
+        let scale = 1.0 + 0.05 * CGFloat(strength)
+        self.blobsView.layer.removeAnimation(forKey: "pulse")
+        let pulse = CAKeyframeAnimation(keyPath: "transform.scale")
+        pulse.values = [1.0, scale, 1.0]
+        pulse.keyTimes = [0.0, 0.18, 1.0]
+        pulse.duration = 0.35
+        self.blobsView.layer.add(pulse, forKey: "pulse")
+    }
+
+    // MARK: Beat
+    private func loadBeats(fileReference: FileMediaReference?, key: String) {
+        self.beatDisposable?.dispose()
+        self.beatDisposable = nil
+        self.beats = []
+        self.beatsKey = key
+        guard let fileReference, VadoGramSettings.musicBeatHaptics else {
+            return
+        }
+        if let saved = VGDownloads.beats(fileId: fileReference.media.fileId.id, self.accountId), !saved.isEmpty {
+            self.beats = saved
+            if self.haptic == nil {
+                self.haptic = UIImpactFeedbackGenerator(style: .medium)
+            }
+            self.haptic?.prepare()
+            return
+        }
+        self.beatDisposable = vgSongFilePath(context: self.context, fileReference: fileReference, completion: { [weak self] path in
+            DispatchQueue.global(qos: .utility).async {
+                let beats = vgDetectBeats(path: path)
+                DispatchQueue.main.async {
+                    guard let self, self.beatsKey == key else {
+                        return
+                    }
+                    self.beats = beats
+                    if self.haptic == nil {
+                        self.haptic = UIImpactFeedbackGenerator(style: .medium)
+                    }
+                    self.haptic?.prepare()
+                }
+            }
+        })
+    }
+
+    private func checkBeat(time: Double) {
+        guard !self.beats.isEmpty, VadoGramSettings.musicBeatHaptics, let status = self.status, case .playing = status.status else {
+            self.lastHapticTime = time
+            return
+        }
+        let previous = self.lastHapticTime
+        self.lastHapticTime = time
+        // A seek or a pause jumps the time: no burst of taps then
+        guard time > previous, time - previous < 0.3 else {
+            return
+        }
+        var low = 0
+        var high = self.beats.count
+        while low < high {
+            let mid = (low + high) / 2
+            if self.beats[mid].time <= previous {
+                low = mid + 1
+            } else {
+                high = mid
+            }
+        }
+        if low < self.beats.count, self.beats[low].time <= time {
+            let beat = self.beats[low]
+            self.haptic?.impactOccurred(intensity: CGFloat(0.45 + 0.55 * beat.strength))
+            self.haptic?.prepare()
+            self.pulseBackground(strength: beat.strength)
+        }
+    }
+
+    // MARK: Lyrics
+    private func loadLyrics(title: String, artist: String, duration: Double, useSaved: Bool = true) {
+        self.lines = []
+        self.recognitionDisposable?.dispose()
+        self.recognitionDisposable = nil
+        self.recognizedLyrics = false
+        self.rebuildLines()
+        let key = "\(title)|\(artist)"
+        // MARK: VGRAM — lyrics kept with a download come first, so they show without the network
+        if useSaved, let fileId = self.currentFileId, let saved = VGDownloads.lyrics(fileId: fileId, self.accountId), !saved.isEmpty {
+            self.showLyrics(saved)
+            return
+        }
+        if title.isEmpty {
+            // A voice message or a file without a title: only the words of the recording itself
+            self.vgRecognize(title: title, artist: artist, key: key)
+            return
+        }
+        self.statusLabel.text = self.ru ? "Ищу текст песни…" : "Looking for the lyrics…"
+        self.view.setNeedsLayout()
+        vgFetchLyrics(title: title, artist: artist, duration: duration, completion: { [weak self] lines in
+            guard let self, self.loadedKey == key else {
+                return
+            }
+            if lines.isEmpty, self.currentFileReference != nil {
+                // Nothing in the library: the words come from the song itself
+                self.vgRecognize(title: title, artist: artist, key: key)
+                return
+            }
+            if let fileId = self.currentFileId {
+                VGDownloads.saveLyrics(lines, fileId: fileId, self.accountId)
+            }
+            self.showLyrics(lines)
+        })
+    }
+
+    private func vgRecognize(title: String, artist: String, key: String) {
+        guard let fileReference = self.currentFileReference else {
+            self.showLyrics([])
+            return
+        }
+        self.statusLabel.text = title.isEmpty ? (self.ru ? "Распознаю слова записи…" : "Recognising the words of the recording…") : (self.ru ? "Текста нет в базе. Распознаю слова из песни…" : "No lyrics in the library. Recognising the words from the song…")
+        self.view.setNeedsLayout()
+        self.recognitionDisposable = vgRecognizeLyrics(context: self.context, fileReference: fileReference, title: title, artist: artist, completion: { [weak self] recognized in
+            guard let self, self.loadedKey == key else {
+                return
+            }
+            self.recognizedLyrics = !recognized.isEmpty
+            if !recognized.isEmpty {
+                self.artistLabel.text = artist.isEmpty ? (self.ru ? "текст распознан автоматически" : "lyrics recognised automatically") : artist + (self.ru ? " · текст распознан" : " · lyrics recognised")
+                if let fileId = self.currentFileId {
+                    VGDownloads.saveLyrics(recognized, fileId: fileId, self.accountId)
+                }
+            }
+            self.showLyrics(recognized)
+        })
+    }
+
+    private func showLyrics(_ lines: [VGLyricsLine]) {
+        self.lines = lines
+        self.statusLabel.text = lines.isEmpty ? (self.ru ? "Слов в этой песне не нашлось и не распозналось" : "No words found or recognised in this song") : nil
+        if lines.isEmpty && self.lyricsMode && self.view.bounds.width <= self.view.bounds.height {
+            self.lyricsMode = false
+            self.updateLyricsMode(animated: true)
+        }
+        self.rebuildLines()
+        self.view.setNeedsLayout()
+    }
+
+    private var isSynced: Bool {
+        return self.lines.first?.time != nil
+    }
+
+    private func lineFont(landscape: Bool) -> UIFont {
+        return .systemFont(ofSize: landscape ? 28.0 : 32.0, weight: .bold)
+    }
+
+    private func rebuildLines() {
+        for label in self.lineLabels {
             label.removeFromSuperview()
         }
-        self.labels = []
-        self.currentIndex = -1
-        let synced = self.lines.first?.time != nil
+        self.lineLabels = []
+        self.currentIndex = -2
+        self.lastWordProgress = -1
+        let font = self.lineFont(landscape: self.view.bounds.width > self.view.bounds.height)
         for (index, line) in self.lines.enumerated() {
             let label = UILabel()
             label.numberOfLines = 0
+            label.font = self.isSynced ? font : .systemFont(ofSize: 22.0, weight: .bold)
             label.text = line.text
-            label.font = .systemFont(ofSize: synced ? 26.0 : 20.0, weight: .bold)
-            label.textColor = UIColor(white: 1.0, alpha: synced ? 0.35 : 0.9)
+            label.textColor = UIColor(white: 1.0, alpha: self.isSynced ? 0.35 : 0.9)
             label.tag = index
-            label.isUserInteractionEnabled = synced
+            label.isUserInteractionEnabled = self.isSynced
             label.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(self.lineTapped(_:))))
-            self.scrollView.addSubview(label)
-            self.labels.append(label)
+            self.lyricsScroll.addSubview(label)
+            self.lineLabels.append(label)
         }
         self.layoutLines()
     }
 
     private func layoutLines() {
-        let width = self.scrollView.bounds.width - 48.0
-        var y: CGFloat = 20.0
-        for label in self.labels {
-            let size = label.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
-            label.frame = CGRect(x: 24.0, y: y, width: width, height: ceil(size.height))
-            y += ceil(size.height) + 18.0
+        let width = self.lyricsScroll.bounds.width - 48.0
+        guard width > 0.0 else {
+            return
         }
-        self.scrollView.contentSize = CGSize(width: self.scrollView.bounds.width, height: y + self.scrollView.bounds.height * 0.5)
+        var y: CGFloat = 16.0
+        for label in self.lineLabels {
+            let size = label.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
+            label.bounds = CGRect(x: 0.0, y: 0.0, width: width, height: ceil(size.height))
+            label.center = CGPoint(x: 24.0 + width / 2.0, y: y + ceil(size.height) / 2.0)
+            y += ceil(size.height) + 26.0
+        }
+        self.lyricsScroll.contentSize = CGSize(width: self.lyricsScroll.bounds.width, height: y + self.lyricsScroll.bounds.height * 0.6)
     }
 
     private func currentTime() -> Double? {
@@ -246,32 +1019,92 @@ final class VGLyricsViewController: UIViewController {
         return status.timestamp
     }
 
-    private func tick() {
-        guard let time = self.currentTime(), self.lines.first?.time != nil else {
+    fileprivate func step() {
+        guard let status = self.status else {
+            return
+        }
+        let time = self.currentTime() ?? 0.0
+        let duration = max(status.duration, 0.0)
+        if !self.isScrubbing, duration > 0.0 {
+            self.progressSlider.value = Float(min(1.0, max(0.0, time / duration)))
+            self.elapsedLabel.text = vgFormatTime(time)
+            self.remainingLabel.text = "−" + vgFormatTime(max(0.0, duration - time))
+        }
+        self.checkBeat(time: time)
+        guard self.isSynced, !self.lineLabels.isEmpty else {
             return
         }
         var index = -1
         for (i, line) in self.lines.enumerated() {
-            if let lineTime = line.time, lineTime <= time + 0.15 {
+            if let lineTime = line.time, lineTime <= time + 0.2 {
                 index = i
             } else {
                 break
             }
         }
-        if index == self.currentIndex {
-            return
-        }
-        self.currentIndex = index
-        UIView.animate(withDuration: 0.3, animations: {
-            for (i, label) in self.labels.enumerated() {
-                label.textColor = UIColor(white: 1.0, alpha: i == index ? 1.0 : 0.35)
-                label.transform = i == index ? CGAffineTransform(scaleX: 1.04, y: 1.04) : .identity
+        if index != self.currentIndex {
+            let previous = self.currentIndex
+            self.currentIndex = index
+            self.lastWordProgress = -1
+            if previous >= 0, previous < self.lineLabels.count {
+                self.lineLabels[previous].attributedText = nil
+                self.lineLabels[previous].text = self.lines[previous].text
             }
-        })
-        if index >= 0, index < self.labels.count, !self.scrollView.isTracking, !self.scrollView.isDecelerating {
-            let label = self.labels[index]
-            let offset = max(0.0, label.frame.midY - self.scrollView.bounds.height * 0.32)
-            self.scrollView.setContentOffset(CGPoint(x: 0.0, y: offset), animated: true)
+            UIView.animate(withDuration: 0.45, delay: 0.0, options: [.curveEaseOut, .allowUserInteraction], animations: {
+                for (i, label) in self.lineLabels.enumerated() {
+                    let distance = abs(i - index)
+                    label.alpha = i == index ? 1.0 : (distance == 1 ? 0.55 : 0.4)
+                    label.textColor = UIColor(white: 1.0, alpha: i == index ? 1.0 : 0.6)
+                    label.transform = i == index ? CGAffineTransform(scaleX: 1.03, y: 1.03) : .identity
+                }
+            })
+            for (i, label) in self.lineLabels.enumerated() {
+                vgSetBlur(label.layer, radius: i == index ? 0.0 : min(6.0, CGFloat(abs(i - index)) * 2.0))
+            }
+            if index >= 0, index < self.lineLabels.count, CACurrentMediaTime() - self.userScrolledAt > 3.0, !self.lyricsScroll.isTracking, !self.lyricsScroll.isDecelerating {
+                let label = self.lineLabels[index]
+                let offset = max(0.0, label.frame.minY - self.lyricsScroll.bounds.height * 0.18)
+                UIView.animate(withDuration: 0.6, delay: 0.0, usingSpringWithDamping: 0.9, initialSpringVelocity: 0.0, options: [.allowUserInteraction], animations: {
+                    self.lyricsScroll.contentOffset = CGPoint(x: 0.0, y: min(offset, max(0.0, self.lyricsScroll.contentSize.height - self.lyricsScroll.bounds.height)))
+                })
+            }
+        }
+        // The sung word lights up: real word timings when the lyrics have them, otherwise spread over the line
+        if index >= 0, index < self.lines.count, let lineStart = self.lines[index].time {
+            let line = self.lines[index]
+            let lineEnd = index + 1 < self.lines.count ? (self.lines[index + 1].time ?? lineStart + 4.0) : lineStart + 5.0
+            let words = line.words.isEmpty ? [VGLyricsWord(text: line.text, time: lineStart)] : line.words
+            var sung = 0
+            if words.contains(where: { $0.time != nil && $0.time != lineStart }) {
+                for (i, word) in words.enumerated() {
+                    if let wordTime = word.time, wordTime <= time + 0.05 {
+                        sung = i + 1
+                    } else if word.time == nil, i > 0, sung == i {
+                        sung = i + 1
+                    }
+                }
+            } else {
+                let total = words.reduce(0) { $0 + $1.text.count + 1 }
+                let span = max(0.3, (lineEnd - lineStart) * 0.85)
+                let progress = max(0.0, min(1.0, (time - lineStart) / span))
+                var acc = 0
+                for word in words {
+                    if Double(acc) / Double(max(1, total)) <= progress {
+                        sung += 1
+                    }
+                    acc += word.text.count + 1
+                }
+            }
+            if sung != self.lastWordProgress {
+                self.lastWordProgress = sung
+                let label = self.lineLabels[index]
+                let text = NSMutableAttributedString()
+                for (i, word) in words.enumerated() {
+                    let color = UIColor(white: 1.0, alpha: i < sung ? 1.0 : 0.45)
+                    text.append(NSAttributedString(string: (i == 0 ? "" : " ") + word.text, attributes: [.font: label.font as Any, .foregroundColor: color]))
+                }
+                label.attributedText = text
+            }
         }
     }
 
@@ -279,14 +1112,226 @@ final class VGLyricsViewController: UIViewController {
         guard let index = recognizer.view?.tag, index < self.lines.count, let time = self.lines[index].time else {
             return
         }
+        self.userScrolledAt = 0.0
         self.context.sharedContext.mediaManager.playlistControl(.seek(time), type: .music)
     }
+
+    private func updateLyricsMode(animated: Bool) {
+        self.lyricsButton.backgroundColor = self.lyricsMode ? UIColor(white: 1.0, alpha: 0.25) : .clear
+        if animated {
+            UIView.animate(withDuration: 0.35, animations: {
+                self.view.setNeedsLayout()
+                self.view.layoutIfNeeded()
+            })
+        } else {
+            self.view.setNeedsLayout()
+        }
+    }
+
+    // MARK: Buttons
+    private func updatePlayButton() {
+        var playing = false
+        if let status = self.status, case .playing = status.status {
+            playing = true
+        }
+        self.symbolButton(self.playButton, playing ? "pause.fill" : "play.fill", size: 44.0)
+    }
+
+    private var favoriteKey: String {
+        return self.loadedKey ?? ""
+    }
+
+    private func updateStar() {
+        let favorites = UserDefaults.standard.stringArray(forKey: "vadogram.favoriteSongs") ?? []
+        let on = !self.favoriteKey.isEmpty && favorites.contains(self.favoriteKey)
+        self.symbolButton(self.starButton, on ? "star.fill" : "star", size: 20.0)
+    }
+
+    @objc private func starPressed() {
+        guard !self.favoriteKey.isEmpty else {
+            return
+        }
+        var favorites = UserDefaults.standard.stringArray(forKey: "vadogram.favoriteSongs") ?? []
+        if let index = favorites.firstIndex(of: self.favoriteKey) {
+            favorites.remove(at: index)
+        } else {
+            favorites.append(self.favoriteKey)
+        }
+        UserDefaults.standard.set(favorites, forKey: "vadogram.favoriteSongs")
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        self.updateStar()
+    }
+
+    private func updateMoreMenu() {
+        let copy = UIAction(title: self.ru ? "Скопировать название" : "Copy the title", image: UIImage(systemName: "doc.on.doc"), handler: { [weak self] _ in
+            guard let self else {
+                return
+            }
+            UIPasteboard.general.string = [self.artistLabel.text ?? "", self.titleLabel.text ?? ""].filter { !$0.isEmpty }.joined(separator: " — ")
+        })
+        let reload = UIAction(title: self.ru ? "Найти текст заново" : "Look up the lyrics again", image: UIImage(systemName: "arrow.clockwise"), handler: { [weak self] _ in
+            guard let self, let key = self.loadedKey else {
+                return
+            }
+            let parts = key.components(separatedBy: "|")
+            self.loadLyrics(title: parts.first ?? "", artist: parts.count > 1 ? parts[1] : "", duration: self.status?.duration ?? 0.0, useSaved: false)
+        })
+        let queue = UIAction(title: self.ru ? "Очередь песен" : "Up next", image: UIImage(systemName: "list.bullet"), handler: { [weak self] _ in
+            self?.queuePressed()
+        })
+        self.moreButton.menu = UIMenu(children: [copy, reload, queue])
+    }
+
+    @objc private func playPressed() {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        self.context.sharedContext.mediaManager.playlistControl(.playback(.togglePlayPause), type: .music)
+    }
+
+    @objc private func previousPressed() {
+        self.context.sharedContext.mediaManager.playlistControl(.previous, type: .music)
+    }
+
+    @objc private func nextPressed() {
+        self.context.sharedContext.mediaManager.playlistControl(.next, type: .music)
+    }
+
+    @objc private func lyricsPressed() {
+        self.lyricsMode = !self.lyricsMode
+        self.updateLyricsMode(animated: true)
+    }
+
+    @objc private func queuePressed() {
+        // The queue is Telegram's own player list under this screen
+        self.dismiss(animated: true)
+    }
+
+    @objc private func closePressed() {
+        let closeAll = self.closeAll
+        self.dismiss(animated: true, completion: {
+            closeAll?()
+        })
+    }
+
+    @objc private func scrubBegan() {
+        self.isScrubbing = true
+    }
+
+    @objc private func scrubChanged() {
+        let duration = self.status?.duration ?? 0.0
+        let time = Double(self.progressSlider.value) * duration
+        self.elapsedLabel.text = vgFormatTime(time)
+        self.remainingLabel.text = "−" + vgFormatTime(max(0.0, duration - time))
+    }
+
+    @objc private func scrubEnded() {
+        let duration = self.status?.duration ?? 0.0
+        if duration > 0.0 {
+            self.context.sharedContext.mediaManager.playlistControl(.seek(Double(self.progressSlider.value) * duration), type: .music)
+        }
+        self.isScrubbing = false
+    }
+
+    // Pull the whole screen down to close it, like Apple Music
+    @objc private func panned(_ recognizer: UIPanGestureRecognizer) {
+        let translation = recognizer.translation(in: self.view)
+        switch recognizer.state {
+        case .changed:
+            self.view.transform = CGAffineTransform(translationX: 0.0, y: max(0.0, translation.y))
+        case .ended, .cancelled:
+            let velocity = recognizer.velocity(in: self.view).y
+            if translation.y > 140.0 || velocity > 900.0 {
+                self.closePressed()
+            } else {
+                UIView.animate(withDuration: 0.3, delay: 0.0, usingSpringWithDamping: 0.85, initialSpringVelocity: 0.0, options: [], animations: {
+                    self.view.transform = .identity
+                })
+            }
+        default:
+            break
+        }
+    }
+}
+
+extension VGPlayerViewController: UIScrollViewDelegate, UIGestureRecognizerDelegate {
+    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        self.userScrolledAt = CACurrentMediaTime()
+    }
+
+    func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
+        self.userScrolledAt = CACurrentMediaTime()
+    }
+
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard let pan = gestureRecognizer as? UIPanGestureRecognizer else {
+            return true
+        }
+        let location = pan.location(in: self.view)
+        // Not over the lyrics, the progress bar or the volume (those scroll and slide themselves)
+        if !self.lyricsScroll.isHidden, self.lyricsScroll.frame.contains(location) {
+            return false
+        }
+        if self.progressSlider.frame.insetBy(dx: 0.0, dy: -12.0).contains(location) || self.volumeView.frame.insetBy(dx: 0.0, dy: -12.0).contains(location) {
+            return false
+        }
+        let velocity = pan.velocity(in: self.view)
+        return velocity.y > abs(velocity.x)
+    }
+}
+
+private final class VGPlayerLinkTarget: NSObject {
+    private weak var target: VGPlayerViewController?
+
+    init(_ target: VGPlayerViewController) {
+        self.target = target
+    }
+
+    @objc func step() {
+        self.target?.step()
+    }
+}
+
+private func vgFormatTime(_ seconds: Double) -> String {
+    let total = max(0, Int(seconds.rounded(.down)))
+    return String(format: "%d:%02d", total / 60, total % 60)
+}
+
+func vgAverageColor(_ image: UIImage, rect: CGRect) -> UIColor? {
+    guard let cgImage = image.cgImage else {
+        return nil
+    }
+    let width = CGFloat(cgImage.width)
+    let height = CGFloat(cgImage.height)
+    guard let cropped = cgImage.cropping(to: CGRect(x: rect.minX * width, y: rect.minY * height, width: rect.width * width, height: rect.height * height)) else {
+        return nil
+    }
+    var pixel = [UInt8](repeating: 0, count: 4)
+    guard let context = CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
+        return nil
+    }
+    context.interpolationQuality = .medium
+    context.draw(cropped, in: CGRect(x: 0.0, y: 0.0, width: 1.0, height: 1.0))
+    return UIColor(red: CGFloat(pixel[0]) / 255.0, green: CGFloat(pixel[1]) / 255.0, blue: CGFloat(pixel[2]) / 255.0, alpha: 1.0)
+}
+
+/// A gaussian blur on a layer (Core Animation's own filter), 0 takes it off.
+private func vgSetBlur(_ layer: CALayer, radius: CGFloat) {
+    if radius <= 0.01 {
+        layer.filters = nil
+        return
+    }
+    guard let filter = CALayer.blur() else {
+        return
+    }
+    filter.setValue(radius as NSNumber, forKey: "inputRadius")
+    layer.filters = [filter]
 }
 
 func vgLyricsEnabled() -> Bool {
     return (UserDefaults.standard.object(forKey: "vadogram.lyrics") as? Bool) ?? true
 }
 
-func vgPresentLyrics(context: AccountContext) {
-    vgTopViewController()?.present(VGLyricsViewController(context: context), animated: true)
+func vgPresentLyrics(context: AccountContext, closeAll: (() -> Void)? = nil) {
+    let controller = VGPlayerViewController(context: context)
+    controller.closeAll = closeAll
+    vgTopViewController()?.present(controller, animated: true)
 }

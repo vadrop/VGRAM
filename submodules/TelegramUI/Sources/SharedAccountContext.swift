@@ -5452,6 +5452,10 @@ extension SharedAccountContextImpl {
         return vgBookmarksController(context: context)
     }
 
+    public func vgOpenHiddenChats(context: AccountContext, push: @escaping (ViewController) -> Void) {
+        SGSettingsUI.vgOpenHiddenChats(context: context, push: push)
+    }
+
     public func makeVGCallRecordingsController(context: AccountContext) -> ViewController {
         return vgCallRecordingsController(context: context)
     }

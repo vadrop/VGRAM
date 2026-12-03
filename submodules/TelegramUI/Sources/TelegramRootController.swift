@@ -209,14 +209,15 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         super.containerLayoutUpdated(layout, transition: transition)
     }
     
-    // MARK: VGRAM — "Music" tab, the leftmost one (item 142). Shown while the switch in the menu is on.
+    // MARK: VGRAM — "Music" tab, right after Contacts (items 142, 171). On by default; a switch in settings hides it.
     private var vgMusicTabController: ViewController?
     private var vgMusicTabShown = false
     private var vgMusicTabObserver: NSObjectProtocol?
     private var vgLastTabFlags: (calls: Bool, contacts: Bool, news: Bool) = (false, true, false)
 
     private var vgMusicTabEnabled: Bool {
-        return UserDefaults.standard.bool(forKey: "vadogram.musicTab")
+        // On by default (item 171): the Music tab sits right after Contacts
+        return VadoGramSettings.musicTab
     }
 
     private func vgObserveMusicTab() {
@@ -249,9 +250,6 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         let musicTab = vgMakeMusicTabController(context: self.context)
         self.vgMusicTabController = musicTab
         self.vgMusicTabShown = self.vgMusicTabEnabled
-        if self.vgMusicTabShown {
-            controllers.append(musicTab)
-        }
         self.vgObserveMusicTab()
         
         // MARK: Swiftgram
@@ -262,6 +260,9 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         self.sgContactsTabController = sgContactsTabController
         if showContactsTab {
             controllers.append(sgContactsTabController)
+        }
+        if self.vgMusicTabShown {
+            controllers.append(musicTab)
         }
         //
 
@@ -310,12 +311,12 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         self.vgLastTabFlags = (showCallsTab, showContactsTab, showNewsTab)
         var controllers: [ViewController] = []
         self.vgMusicTabShown = self.vgMusicTabEnabled
-        if self.vgMusicTabShown, let musicTab = self.vgMusicTabController {
-            controllers.append(musicTab)
-        }
         // MARK: Swiftgram
         if showContactsTab, let sgContactsTabController = self.sgContactsTabController {
             controllers.append(sgContactsTabController)
+        }
+        if self.vgMusicTabShown, let musicTab = self.vgMusicTabController {
+            controllers.append(musicTab)
         }
         //
         if showCallsTab {

@@ -681,6 +681,13 @@ func chatListNodeEntriesForView(view: EngineChatList, state: ChatListNodeState, 
     
     var hasPinned = false
     
+    // MARK: VGRAM — hidden chats (item 168) stay out of every list and folder; they open from ≡ → Chats → Hidden chats
+    var vgHiddenPeerIds = Set<Int64>()
+    if (UserDefaults.standard.object(forKey: "vadogram.hiddenChatsEnabled") as? Bool) ?? true, case .chatList = chatListLocation {
+        let values = UserDefaults.standard.array(forKey: "vadogram.hiddenChats.\(accountPeerId.toInt64())") as? [NSNumber] ?? []
+        vgHiddenPeerIds = Set(values.map { $0.int64Value })
+    }
+    
     loop: for entry in view.items {
         var peerId: EnginePeer.Id?
         var threadId: Int64?
@@ -695,6 +702,9 @@ func chatListNodeEntriesForView(view: EngineChatList, state: ChatListNodeState, 
         }
         
         if let savedMessagesPeer = savedMessagesPeer, let peerId = peerId, savedMessagesPeer.id == peerId || foundPeerIds.contains(peerId) {
+            continue loop
+        }
+        if let peerId = peerId, !vgHiddenPeerIds.isEmpty, vgHiddenPeerIds.contains(peerId.toInt64()) {
             continue loop
         }
         if let peerId = peerId, state.pendingRemovalItemIds.contains(ChatListNodeState.ItemId(peerId: peerId, threadId: threadId)) {

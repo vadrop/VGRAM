@@ -1151,7 +1151,13 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
             })))
         }
         // MARK: VGRAM — a song goes into a playlist, any text into the notes
-        if messages.count == 1, message.media.contains(where: { ($0 as? TelegramMediaFile)?.isMusic == true }) {
+        // Songs, voice messages and any audio files (item 180)
+        if messages.count == 1, message.media.contains(where: { media in
+            guard let file = media as? TelegramMediaFile else {
+                return false
+            }
+            return file.isMusic || file.isVoice || file.mimeType.hasPrefix("audio/")
+        }) {
             actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.baseLanguageCode.hasPrefix("ru") ? "В плейлист" : "Add to playlist", icon: { theme in
                 generateTintedImage(image: UIImage(systemName: "music.note.list"), color: theme.actionSheet.primaryTextColor)
             }, action: { _, f in
@@ -1160,6 +1166,16 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                     controllerInteraction.presentController(c, nil)
                 })
             })))
+            if message.id.namespace == Namespaces.Message.Cloud, !VGDownloads.isDownloaded("\(message.id.peerId.toInt64()):\(message.id.namespace):\(message.id.id)", context.account.peerId.toInt64()) {
+                actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.baseLanguageCode.hasPrefix("ru") ? "Скачать в музыку" : "Download to Music", icon: { theme in
+                    generateTintedImage(image: UIImage(systemName: "arrow.down.circle"), color: theme.actionSheet.primaryTextColor)
+                }, action: { _, f in
+                    f(.default)
+                    vgDownloadWithToast(context: context, message: message, present: { c in
+                        controllerInteraction.presentController(c, nil)
+                    })
+                })))
+            }
         }
         if messages.count == 1, !message.text.isEmpty, VadoGramSettings.notesMenu {
             actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.baseLanguageCode.hasPrefix("ru") ? "В заметки" : "To notes", icon: { theme in

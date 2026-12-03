@@ -420,6 +420,19 @@ public final class ReactionButtonAsyncNode: ContextControllerSourceView {
                 
                 self.updateBackgroundImage(animated: false)
                 self.updateAnimation()
+                // MARK: VGRAM — "Reaction glow": a soft glow of the reaction's own colour round the pill (static, no
+                // animation work), brighter on your own reaction
+                if UserDefaults.standard.bool(forKey: "vadogram.reactionGlow") {
+                    let color = UIColor(argb: layout.colors.background)
+                    self.layer.shadowColor = color.withAlphaComponent(1.0).cgColor
+                    self.layer.shadowOffset = .zero
+                    self.layer.shadowRadius = layout.colors.isSelected ? 7.0 : 4.0
+                    self.layer.shadowOpacity = layout.colors.isSelected ? 0.85 : 0.45
+                    self.layer.shadowPath = UIBezierPath(roundedRect: CGRect(origin: .zero, size: layout.size), cornerRadius: layout.size.height / 2.0).cgPath
+                } else if self.layer.shadowOpacity != 0.0 {
+                    self.layer.shadowOpacity = 0.0
+                    self.layer.shadowPath = nil
+                }
             }
         }
         

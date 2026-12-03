@@ -174,6 +174,15 @@ private enum PeerMembersListEntry: Comparable, Identifiable {
                     status = .custom(string: NSAttributedString(string: botStatus, font: Font.regular(floor(presentationData.listsFontSize.itemListBaseFontSize * 14.0 / 17.0)), textColor: presentationData.theme.list.itemSecondaryTextColor), multiline: false, isActive: false, icon: nil)
                 }
             
+                // MARK: VGRAM — "Join dates of members": the date someone joined, instead of their last seen
+                if UserDefaults.standard.bool(forKey: "vadogram.memberJoinDates"), case let .channelMember(participant, _) = member, case let .member(_, invitedAt, _, _, _, _) = participant.participant, invitedAt > 0 {
+                    let formatter = DateFormatter()
+                    formatter.dateStyle = .medium
+                    formatter.timeStyle = .none
+                    let ru = presentationData.strings.baseLanguageCode.hasPrefix("ru")
+                    let joined = (ru ? "в группе с " : "joined ") + formatter.string(from: Date(timeIntervalSince1970: Double(invitedAt)))
+                    status = .custom(string: NSAttributedString(string: joined, font: Font.regular(floor(presentationData.listsFontSize.itemListBaseFontSize * 14.0 / 17.0)), textColor: presentationData.theme.list.itemSecondaryTextColor), multiline: false, isActive: false, icon: nil)
+                }
                 var canEditRank = false
                 if actions.contains(.editRank) {
                     canEditRank = true

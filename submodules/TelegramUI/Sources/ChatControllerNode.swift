@@ -5602,7 +5602,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                             // MARK: VGram — "Default text style": a message typed without any formatting goes out
                             // bold, italic, monospace, underlined or struck through, as picked in Messages → Input panel
                             let vgDefaultStyle = UserDefaults.standard.integer(forKey: "vadogram.defaultTextStyle")
-                            if vgDefaultStyle > 0, !text.isEmpty, !entities.contains(where: { entity in
+                            if vgDefaultStyle > 0, text.length > 0, !entities.contains(where: { entity in
                                 switch entity.type {
                                 case .Bold, .Italic, .Code, .Pre, .Underline, .Strikethrough, .Spoiler, .BlockQuote:
                                     return true
@@ -5623,7 +5623,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                                 default:
                                     styleType = .Strikethrough
                                 }
-                                entities.append(MessageTextEntity(range: 0 ..< (text as NSString).length, type: styleType))
+                                entities.append(MessageTextEntity(range: 0 ..< text.string.utf16.count, type: styleType))
                             }
                             var attributes: [MessageAttribute] = []
                             if !entities.isEmpty {

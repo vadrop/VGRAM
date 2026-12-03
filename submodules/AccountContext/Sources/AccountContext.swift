@@ -1509,6 +1509,7 @@ public protocol SharedAccountContext: AnyObject {
     func makeVGActivityLogController(context: AccountContext) -> ViewController // MARK: VGram — deleted and edited
     func makeVGNotesController(context: AccountContext) -> ViewController // MARK: VGRAM — notes
     func makeVGBookmarksController(context: AccountContext) -> ViewController // MARK: VGRAM — bookmarks
+    func vgOpenHiddenChats(context: AccountContext, push: @escaping (ViewController) -> Void) // MARK: VGRAM — hidden chats behind Face ID
     func makeVGCallRecordingsController(context: AccountContext) -> ViewController // MARK: VGRAM — call recordings
     func makeVGMusicController(context: AccountContext) -> ViewController // MARK: VGRAM — music and playlists
     func makeVGSettingsController(context: AccountContext) -> ViewController // MARK: VGRAM — the mod's menu

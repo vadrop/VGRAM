@@ -255,6 +255,18 @@ final class OverlayAudioPlayerControllerImpl: ViewController, OverlayAudioPlayer
         if !self.animatedIn {
             self.animatedIn = true
             self.controllerNode.animateIn()
+            // MARK: VGRAM — music opens straight in the Apple Music style player (item 166); its queue button and a
+            // swipe show Telegram's own list under it, and closing it closes this screen too
+            if case .music = self.type, vgLyricsEnabled() {
+                Queue.mainQueue().after(0.3, { [weak self] in
+                    guard let self else {
+                        return
+                    }
+                    vgPresentLyrics(context: self.context, closeAll: { [weak self] in
+                        self?.dismiss()
+                    })
+                })
+            }
         }
     }
     

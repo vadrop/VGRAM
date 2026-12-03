@@ -11,6 +11,10 @@ import TelegramPresentationData
 import ItemListUI
 import PresentationDataUtils
 import PromptUI
+import PhotosUI
+import UniformTypeIdentifiers
+import AVFoundation
+import UndoUI
 
 private struct VGPlaylist: Codable, Equatable {
     var name: String
@@ -90,9 +94,17 @@ private final class VGMusicArguments {
     let shuffle: () -> Void
     let search: () -> Void
     let toggleAll: () -> Void
+    let openDownloaded: () -> Void
+    let botSearch: () -> Void
+    let addOwnSong: () -> Void
+    let downloadAll: () -> Void
 
-    init(openTrack: @escaping (Int) -> Void, openPlaylist: @escaping (Int) -> Void, newPlaylist: @escaping () -> Void, removePlaylist: @escaping () -> Void, shuffle: @escaping () -> Void, search: @escaping () -> Void, toggleAll: @escaping () -> Void) {
+    init(openTrack: @escaping (Int) -> Void, openPlaylist: @escaping (Int) -> Void, newPlaylist: @escaping () -> Void, removePlaylist: @escaping () -> Void, shuffle: @escaping () -> Void, search: @escaping () -> Void, toggleAll: @escaping () -> Void, openDownloaded: @escaping () -> Void = {}, botSearch: @escaping () -> Void = {}, addOwnSong: @escaping () -> Void = {}, downloadAll: @escaping () -> Void = {}) {
         self.toggleAll = toggleAll
+        self.openDownloaded = openDownloaded
+        self.botSearch = botSearch
+        self.addOwnSong = addOwnSong
+        self.downloadAll = downloadAll
         self.openTrack = openTrack
         self.openPlaylist = openPlaylist
         self.newPlaylist = newPlaylist
@@ -112,14 +124,19 @@ private enum VGMusicEntry: ItemListNodeEntry {
     case info(Int, String)
     case removePlaylist(String)
     case toggleAll(String) // MARK: VGRAM — show or fold the songs from all chats (item 143)
+    // MARK: VGRAM — library like Apple Music (items 177-179)
+    case downloaded(String, String)
+    case botSearch(String)
+    case addOwnSong(String)
+    case downloadAll(String)
 
     var section: ItemListSectionId {
         switch self {
         case let .header(section, _), let .info(section, _):
             return Int32(section)
-        case .playlist, .newPlaylist, .search:
+        case .playlist, .newPlaylist, .search, .downloaded, .botSearch, .addOwnSong:
             return 0
-        case .track, .shuffle, .toggleAll:
+        case .track, .shuffle, .toggleAll, .downloadAll:
             return 1
         case .removePlaylist:
             return 3
@@ -135,7 +152,15 @@ private enum VGMusicEntry: ItemListNodeEntry {
         case .newPlaylist:
             return 9000
         case .search:
-            return 9001
+            return 1
+        case .botSearch:
+            return 2
+        case .addOwnSong:
+            return 3
+        case .downloaded:
+            return 4
+        case .downloadAll:
+            return 100003
         case .toggleAll:
             return 100001
         case .shuffle:
@@ -161,6 +186,10 @@ private enum VGMusicEntry: ItemListNodeEntry {
             return l1 == r1 && l2 == r2 && l3 == r3
         case let (.newPlaylist(l), .newPlaylist(r)), let (.removePlaylist(l), .removePlaylist(r)), let (.shuffle(l), .shuffle(r)), let (.search(l), .search(r)), let (.toggleAll(l), .toggleAll(r)):
             return l == r
+        case let (.botSearch(l), .botSearch(r)), let (.addOwnSong(l), .addOwnSong(r)), let (.downloadAll(l), .downloadAll(r)):
+            return l == r
+        case let (.downloaded(l1, l2), .downloaded(r1, r2)):
+            return l1 == r1 && l2 == r2
         default:
             return false
         }
@@ -186,7 +215,7 @@ private enum VGMusicEntry: ItemListNodeEntry {
         case let .info(_, text):
             return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
         case let .search(text):
-            return ItemListActionItem(presentationData: presentationData, title: text, kind: .generic, alignment: .natural, sectionId: self.section, style: .blocks, action: {
+            return ItemListDisclosureItem(presentationData: presentationData, icon: UIImage(systemName: "magnifyingglass")?.withTintColor(presentationData.theme.list.itemAccentColor, renderingMode: .alwaysOriginal), title: text, label: "", sectionId: self.section, style: .blocks, action: {
                 arguments.search()
             })
         case let .shuffle(text):
@@ -196,6 +225,22 @@ private enum VGMusicEntry: ItemListNodeEntry {
         case let .toggleAll(text):
             return ItemListActionItem(presentationData: presentationData, title: text, kind: .generic, alignment: .natural, sectionId: self.section, style: .blocks, action: {
                 arguments.toggleAll()
+            })
+        case let .downloaded(text, count):
+            return ItemListDisclosureItem(presentationData: presentationData, icon: UIImage(systemName: "arrow.down.circle.fill")?.withTintColor(presentationData.theme.list.itemAccentColor, renderingMode: .alwaysOriginal), title: text, label: count, sectionId: self.section, style: .blocks, action: {
+                arguments.openDownloaded()
+            })
+        case let .botSearch(text):
+            return ItemListDisclosureItem(presentationData: presentationData, icon: UIImage(systemName: "magnifyingglass.circle.fill")?.withTintColor(presentationData.theme.list.itemAccentColor, renderingMode: .alwaysOriginal), title: text, label: "", sectionId: self.section, style: .blocks, action: {
+                arguments.botSearch()
+            })
+        case let .addOwnSong(text):
+            return ItemListDisclosureItem(presentationData: presentationData, icon: UIImage(systemName: "plus.circle.fill")?.withTintColor(presentationData.theme.list.itemAccentColor, renderingMode: .alwaysOriginal), title: text, label: "", sectionId: self.section, style: .blocks, action: {
+                arguments.addOwnSong()
+            })
+        case let .downloadAll(text):
+            return ItemListActionItem(presentationData: presentationData, title: text, kind: .generic, alignment: .natural, sectionId: self.section, style: .blocks, action: {
+                arguments.downloadAll()
             })
         case let .removePlaylist(text):
             return ItemListActionItem(presentationData: presentationData, title: text, kind: .destructive, alignment: .natural, sectionId: self.section, style: .blocks, action: {
@@ -207,6 +252,8 @@ private enum VGMusicEntry: ItemListNodeEntry {
 
 /// Plays `message` in Telegram's music player with `queue` as the playlist.
 private func vgPlayTrack(context: AccountContext, message: EngineRawMessage, queue: [EngineRawMessage], navigationController: NavigationController?, present: @escaping (ViewController) -> Void) {
+    // Downloaded songs come back into Telegram's cache from the saved copy if it was cleaned
+    VGDownloads.restoreIfNeeded(context: context, messageIds: queue.map { VGPlaylistStore.idString($0.id) })
     let _ = context.sharedContext.openChatMessage(OpenChatMessageParams(context: context, chatLocation: .peer(id: message.id.peerId), chatFilterTag: nil, chatLocationContextHolder: nil, message: message, standalone: false, reverseMessageGalleryOrder: false, navigationController: navigationController, dismissInput: {}, present: { c, _, _ in
         present(c)
     }, transitionNode: { _, _, _ in
@@ -223,16 +270,37 @@ private func vgPlayTrack(context: AccountContext, message: EngineRawMessage, que
 }
 
 /// The list of songs (all, or one playlist when `playlistIndex` is set).
-private func vgMusicController(context: AccountContext, playlistIndex: Int?, query: String = "") -> ViewController {
+private func vgMusicController(context: AccountContext, playlistIndex: Int?, query: String = "", downloaded: Bool = false) -> ViewController {
     let accountId = context.account.peerId.toInt64()
     var presentImpl: ((ViewController) -> Void)?
     var pushImpl: ((ViewController) -> Void)?
     var popImpl: (() -> Void)?
     var navigationImpl: (() -> NavigationController?)?
+    var hostImpl: (() -> UIViewController?)?
     var currentTracks: [EngineRawMessage] = []
 
     let tracksPromise = Promise<[EngineRawMessage]>([])
-    if let playlistIndex {
+    if downloaded {
+        // MARK: VGRAM — "Загружено": read from the phone only, so it works without the network
+        tracksPromise.set(vgDownloadChanges()
+        |> mapToSignal { _ -> Signal<[EngineRawMessage], NoError> in
+            let ids = VGDownloads.load(accountId).compactMap { VGPlaylistStore.messageId($0.id) }
+            if ids.isEmpty {
+                return .single([])
+            }
+            return context.engine.messages.getMessagesLoadIfNecessary(ids, strategy: .local)
+            |> map { result -> [EngineRawMessage] in
+                if case let .result(messages) = result {
+                    let byId = Dictionary(messages.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+                    return ids.compactMap { byId[$0] }
+                }
+                return []
+            }
+            |> `catch` { _ -> Signal<[EngineRawMessage], NoError> in
+                return .single([])
+            }
+        })
+    } else if let playlistIndex {
         let ids = (VGPlaylistStore.load(accountId)[safe: playlistIndex]?.ids ?? []).compactMap(VGPlaylistStore.messageId)
         tracksPromise.set(vgPlaylistChanges()
         |> mapToSignal { _ -> Signal<[EngineRawMessage], NoError> in
@@ -304,6 +372,34 @@ private func vgMusicController(context: AccountContext, playlistIndex: Int?, que
                 presentImpl?(c)
             })
         }))
+        let trackId = VGPlaylistStore.idString(message.id)
+        if VGDownloads.isDownloaded(trackId, accountId) {
+            items.append(ActionSheetButtonItem(title: ru ? "Удалить из загруженных" : "Remove download", color: .destructive, action: { [weak sheet] in
+                sheet?.dismissAnimated()
+                VGDownloads.remove(id: trackId, accountId)
+            }))
+        } else if !VGDownloads.isInProgress(trackId) {
+            items.append(ActionSheetButtonItem(title: ru ? "Скачать" : "Download", action: { [weak sheet] in
+                sheet?.dismissAnimated()
+                vgDownloadWithToast(context: context, message: message, present: { c in
+                    presentImpl?(c)
+                })
+            }))
+        }
+        items.append(ActionSheetButtonItem(title: ru ? "Сменить обложку" : "Change the cover", action: { [weak sheet] in
+            sheet?.dismissAnimated()
+            if let file = message.media.first(where: { $0 is TelegramMediaFile }) as? TelegramMediaFile, let host = hostImpl?() {
+                vgPickCover(from: host, fileId: file.fileId.id, accountId: accountId)
+            }
+        }))
+        if VGCustomCovers.cover(fileId: (message.media.first(where: { $0 is TelegramMediaFile }) as? TelegramMediaFile)?.fileId.id ?? 0, accountId) != nil {
+            items.append(ActionSheetButtonItem(title: ru ? "Вернуть обложку песни" : "Restore the song's cover", action: { [weak sheet] in
+                sheet?.dismissAnimated()
+                if let file = message.media.first(where: { $0 is TelegramMediaFile }) as? TelegramMediaFile {
+                    VGCustomCovers.remove(fileId: file.fileId.id, accountId)
+                }
+            }))
+        }
         items.append(ActionSheetButtonItem(title: ru ? "Добавить в плейлист" : "Add to playlist", action: { [weak sheet] in
             sheet?.dismissAnimated()
             addToPlaylist(message)
@@ -367,25 +463,50 @@ private func vgMusicController(context: AccountContext, playlistIndex: Int?, que
         let collapsed = (UserDefaults.standard.object(forKey: "vadogram.musicAllCollapsed") as? Bool) ?? true
         UserDefaults.standard.set(!collapsed, forKey: "vadogram.musicAllCollapsed")
         NotificationCenter.default.post(name: VGPlaylistStore.changed, object: nil)
+    }, openDownloaded: {
+        pushImpl?(vgMusicController(context: context, playlistIndex: nil, downloaded: true))
+    }, botSearch: {
+        vgBotMusicSearch(context: context, present: { c in
+            presentImpl?(c)
+        }, push: { c in
+            pushImpl?(c)
+        }, play: { message, queue in
+            vgPlayTrack(context: context, message: message, queue: queue, navigationController: navigationImpl?(), present: { c in
+                presentImpl?(c)
+            })
+        })
+    }, addOwnSong: {
+        if let host = hostImpl?() {
+            vgPickOwnSongs(from: host, context: context, present: { c in
+                presentImpl?(c)
+            })
+        }
+    }, downloadAll: {
+        for message in currentTracks {
+            VGDownloads.download(context: context, message: message, completion: { _ in })
+        }
     })
 
-    let signal = combineLatest(queue: .mainQueue(), context.sharedContext.presentationData, tracksPromise.get(), vgPlaylistChanges())
-    |> map { presentationData, tracks, _ -> (ItemListControllerState, (ItemListNodeState, Any)) in
+    let signal = combineLatest(queue: .mainQueue(), context.sharedContext.presentationData, tracksPromise.get(), vgPlaylistChanges(), vgDownloadChanges())
+    |> map { presentationData, tracks, _, _ -> (ItemListControllerState, (ItemListNodeState, Any)) in
         let ru = presentationData.strings.baseLanguageCode.hasPrefix("ru")
         currentTracks = tracks
         var entries: [VGMusicEntry] = []
         let playlists = VGPlaylistStore.load(accountId)
-        if playlistIndex == nil && query.isEmpty {
-            entries.append(.search(ru ? "Найти песню" : "Find a song"))
+        if playlistIndex == nil && query.isEmpty && !downloaded {
+            entries.append(.search(ru ? "Найти в моих чатах" : "Find in my chats"))
+            entries.append(.botSearch(ru ? "Найти через бота музыки" : "Find with a music bot"))
+            entries.append(.addOwnSong(ru ? "Добавить свою песню" : "Add my own song"))
+            entries.append(.downloaded(ru ? "Загружено" : "Downloaded", "\(VGDownloads.load(accountId).count)"))
             entries.append(.header(0, ru ? "ПЛЕЙЛИСТЫ" : "PLAYLISTS"))
             for (index, playlist) in playlists.enumerated() {
                 entries.append(.playlist(index, playlist.name, "\(playlist.ids.count)"))
             }
             entries.append(.newPlaylist(ru ? "Новый плейлист" : "New playlist"))
         }
-        entries.append(.header(1, playlistIndex == nil ? (ru ? "ВСЯ МУЗЫКА ИЗ ЧАТОВ" : "ALL MUSIC FROM CHATS") : (ru ? "ПЕСНИ" : "SONGS")))
+        entries.append(.header(1, (playlistIndex == nil && !downloaded) ? (ru ? "ВСЯ МУЗЫКА ИЗ ЧАТОВ" : "ALL MUSIC FROM CHATS") : (ru ? "ПЕСНИ" : "SONGS")))
         // MARK: VGRAM — on the main music screen the songs from all chats are folded by default (item 143)
-        let foldable = playlistIndex == nil && query.isEmpty
+        let foldable = playlistIndex == nil && query.isEmpty && !downloaded
         let collapsed = foldable && ((UserDefaults.standard.object(forKey: "vadogram.musicAllCollapsed") as? Bool) ?? true)
         if foldable && !tracks.isEmpty {
             entries.append(.toggleAll(collapsed ? (ru ? "▸ Показать песни (\(tracks.count))" : "▸ Show songs (\(tracks.count))") : (ru ? "▾ Свернуть" : "▾ Fold")))
@@ -394,17 +515,29 @@ private func vgMusicController(context: AccountContext, playlistIndex: Int?, que
             if tracks.count > 1 {
                 entries.append(.shuffle(ru ? "🔀 Перемешать и играть" : "🔀 Shuffle and play"))
             }
+            if playlistIndex != nil, tracks.contains(where: { !VGDownloads.isDownloaded(VGPlaylistStore.idString($0.id), accountId) }) {
+                entries.append(.downloadAll(ru ? "⬇︎ Скачать весь плейлист" : "⬇︎ Download the playlist"))
+            }
             for (index, track) in tracks.enumerated() {
                 let (title, length) = vgTrackTitle(track)
-                entries.append(.track(index, title, length))
+                let trackId = VGPlaylistStore.idString(track.id)
+                let mark = VGDownloads.isDownloaded(trackId, accountId) ? "✓ " : (VGDownloads.isInProgress(trackId) ? "⏳ " : "")
+                entries.append(.track(index, mark + title, length))
             }
         }
-        entries.append(.info(2, tracks.isEmpty ? (ru ? "Песен пока нет. Песни из любых чатов добавляются в плейлист через нажатие на песню." : "No songs yet. Tap a song to add it to a playlist.") : (ru ? "Нажми на песню, чтобы играть её (следующие пойдут по порядку) или добавить в плейлист." : "Tap a song to play it (the next ones follow in order) or add it to a playlist.")))
+        if downloaded {
+            let size = ByteCountFormatter.string(fromByteCount: VGDownloads.totalSize(accountId), countStyle: .file)
+            entries.append(.info(2, tracks.isEmpty ? (ru ? "Здесь будут песни, которые ты скачал: нажми на песню и выбери «Скачать». Они играют без интернета, вместе с текстом, обложкой и вибрацией." : "Songs you download appear here: tap a song and pick Download. They play offline, with lyrics, cover and vibration.") : (ru ? "Скачано на телефон: \(size). Играют без интернета, вместе с текстом, обложкой и вибрацией." : "Kept on the phone: \(size). They play offline, with lyrics, cover and vibration.")))
+        } else {
+        entries.append(.info(2, tracks.isEmpty ? (ru ? "Песен пока нет. Песни из любых чатов добавляются в плейлист через нажатие на песню." : "No songs yet. Tap a song to add it to a playlist.") : (ru ? "Нажми на песню, чтобы играть её (следующие пойдут по порядку), скачать, сменить обложку или добавить в плейлист. ✓ — песня скачана." : "Tap a song to play it (the next ones follow in order), download it, change its cover or add it to a playlist. ✓ — downloaded.")))
+        }
         if playlistIndex != nil {
             entries.append(.removePlaylist(ru ? "Удалить плейлист" : "Delete playlist"))
         }
         let title: String
-        if let playlistIndex {
+        if downloaded {
+            title = ru ? "Загружено" : "Downloaded"
+        } else if let playlistIndex {
             title = playlists[safe: playlistIndex]?.name ?? (ru ? "Плейлист" : "Playlist")
         } else if !query.isEmpty {
             title = query
@@ -428,6 +561,9 @@ private func vgMusicController(context: AccountContext, playlistIndex: Int?, que
     }
     navigationImpl = { [weak controller] in
         return controller?.navigationController as? NavigationController
+    }
+    hostImpl = { [weak controller] in
+        return controller
     }
     return controller
 }

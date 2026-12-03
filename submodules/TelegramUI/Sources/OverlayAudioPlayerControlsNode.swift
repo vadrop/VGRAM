@@ -152,6 +152,7 @@ final class OverlayAudioPlayerControlsNode: ASDisplayNode {
     private let title: ComponentView<Empty>
     private let descriptionNode: TextNode
     private let shareNode: HighlightableButtonNode
+    private let vgLyricsNode: HighlightableButtonNode // MARK: VGRAM — opens the lyrics at once (item 174)
     private let artistButton: HighlightTrackingButtonNode
     
     private var profileAudio: ComponentView<Empty>?
@@ -193,6 +194,9 @@ final class OverlayAudioPlayerControlsNode: ASDisplayNode {
     var updateIsExpanded: (() -> Void)?
     var requestAlbumArtDisplay: (((FileMediaReference, SharedMediaPlaybackAlbumArt)?) -> Void)?
     var vgRequestLyrics: (() -> Void)? // MARK: VGRAM
+    // MARK: VGRAM — the sheet takes the cover's colours, like Apple Music (item 176)
+    var vgCoverColorsUpdated: (([UIColor]) -> Void)?
+    private let vgTintLayer = CAGradientLayer()
     
     var requestCollapse: (() -> Void)?
     var requestShare: ((ShareControllerSubject) -> Void)?
@@ -261,6 +265,8 @@ final class OverlayAudioPlayerControlsNode: ASDisplayNode {
         self.artistButton = HighlightTrackingButtonNode()
         
         self.shareNode = HighlightableButtonNode()
+        self.vgLyricsNode = HighlightableButtonNode()
+        self.vgLyricsNode.setImage(generateTintedImage(image: UIImage(systemName: "quote.bubble", withConfiguration: UIImage.SymbolConfiguration(pointSize: 20.0, weight: .medium)), color: presentationData.theme.list.itemPrimaryTextColor), for: [])
         self.shareNode.setImage(generateTintedImage(image: UIImage(bundleImageName: "GlobalMusicPlayer/Share"), color: presentationData.theme.list.itemPrimaryTextColor), for: [])
         
         self.scrubberNode = MediaPlayerScrubbingNode(content: .standard(lineHeight: 7.0, lineCap: .round, scrubberHandle: .none, backgroundColor: presentationData.theme.list.controlSecondaryColor.withMultipliedAlpha(0.5), foregroundColor: presentationData.theme.list.itemPrimaryTextColor, bufferingColor: presentationData.theme.list.itemPrimaryTextColor.withAlphaComponent(0.4), chapters: []))
@@ -309,12 +315,21 @@ final class OverlayAudioPlayerControlsNode: ASDisplayNode {
         super.init()
         
         self.addSubnode(self.backgroundNode)
+        self.vgTintLayer.startPoint = CGPoint(x: 0.0, y: 0.0)
+        self.vgTintLayer.endPoint = CGPoint(x: 1.0, y: 1.0)
+        self.layer.addSublayer(self.vgTintLayer)
+        self.albumArtNode.imageUpdated = { [weak self] image in
+            DispatchQueue.main.async {
+                self?.vgApplyCoverTint(image)
+            }
+        }
                 
         self.addSubnode(self.albumArtNode)
         //self.addSubnode(self.titleNode)
         self.addSubnode(self.descriptionNode)
         self.addSubnode(self.artistButton)
         self.addSubnode(self.shareNode)
+        self.addSubnode(self.vgLyricsNode)
         
         self.addSubnode(self.leftDurationLabel)
         self.addSubnode(self.rightDurationLabel)
@@ -534,6 +549,7 @@ final class OverlayAudioPlayerControlsNode: ASDisplayNode {
         }
         
         self.shareNode.addTarget(self, action: #selector(self.sharePressed), forControlEvents: .touchUpInside)
+        self.vgLyricsNode.addTarget(self, action: #selector(self.vgLyricsPressed), forControlEvents: .touchUpInside)
         self.orderButton.addTarget(self, action: #selector(self.orderPressed), forControlEvents: .touchUpInside)
         self.loopingButton.addTarget(self, action: #selector(self.loopingPressed), forControlEvents: .touchUpInside)
         self.backwardButton.addTarget(self, action: #selector(self.backwardPressed), forControlEvents: .touchUpInside)
@@ -673,6 +689,7 @@ final class OverlayAudioPlayerControlsNode: ASDisplayNode {
         
         self.backgroundNode.image = self.hasPlainBackground ? generatePlainBackground(theme: presentationData.theme) : generateBackground(theme: presentationData.theme)
         self.shareNode.setImage(generateTintedImage(image: UIImage(bundleImageName: "GlobalMusicPlayer/Share"), color: presentationData.theme.list.itemPrimaryTextColor), for: [])
+        self.vgLyricsNode.setImage(generateTintedImage(image: UIImage(systemName: "quote.bubble", withConfiguration: UIImage.SymbolConfiguration(pointSize: 20.0, weight: .medium)), color: presentationData.theme.list.itemPrimaryTextColor), for: [])
         self.scrubberNode.updateColors(backgroundColor: presentationData.theme.list.controlSecondaryColor.withMultipliedAlpha(0.5), foregroundColor: presentationData.theme.list.itemPrimaryTextColor)
         self.leftDurationLabel.textColor = presentationData.theme.list.itemSecondaryTextColor
         self.rightDurationLabel.textColor = presentationData.theme.list.itemSecondaryTextColor
@@ -703,7 +720,7 @@ final class OverlayAudioPlayerControlsNode: ASDisplayNode {
         let sideInset: CGFloat = 20.0
         
         let infoLabelsLeftInset: CGFloat = 53.0
-        let infoLabelsRightInset: CGFloat = 32.0
+        let infoLabelsRightInset: CGFloat = vgLyricsEnabled() ? 76.0 : 32.0
         
         let infoVerticalOrigin: CGFloat = 21.0
         
@@ -851,6 +868,8 @@ final class OverlayAudioPlayerControlsNode: ASDisplayNode {
         self.updateLabels(transition: transition)
         
         transition.updateFrame(node: self.shareNode, frame: CGRect(origin: CGPoint(x: width - rightInset - sideInset - 34.0, y: infoVerticalOrigin), size: CGSize(width: 42.0, height: 42.0)))
+        self.vgLyricsNode.isHidden = !vgLyricsEnabled()
+        transition.updateFrame(node: self.vgLyricsNode, frame: CGRect(origin: CGPoint(x: width - rightInset - sideInset - 34.0 - 44.0, y: infoVerticalOrigin), size: CGSize(width: 42.0, height: 42.0)))
         
         let albumArtSize = CGSize(width: 46.0, height: 46.0)
         let makeAlbumArtLayout = self.albumArtNode.asyncLayout()
@@ -883,6 +902,8 @@ final class OverlayAudioPlayerControlsNode: ASDisplayNode {
         transition.updateFrame(node: self.rateButton, frame: CGRect(origin: CGPoint(x: width - sideInset - rightInset - rateRightOffset - 38.0, y: scrubberVerticalOrigin + 10.0 + rightLabelVerticalOffset - 6.0 + UIScreenPixel), size: CGSize(width: 24.0, height: 44.0)))
         
         transition.updateFrame(node: self.backgroundNode, frame: CGRect(origin: CGPoint(x: 0.0, y: -8.0), size: CGSize(width: width, height: finalPanelHeight + 8.0)))
+        let vgTintTop: CGFloat = -8.0 + (self.hasPlainBackground ? 33.0 : 8.0)
+        transition.updateFrame(layer: self.vgTintLayer, frame: CGRect(origin: CGPoint(x: 0.0, y: vgTintTop), size: CGSize(width: width, height: max(0.0, finalPanelHeight - vgTintTop))))
         
         let buttonSize = CGSize(width: 64.0, height: 64.0)
         let buttonsWidth = min(width - leftInset - rightInset - sideButtonsInset * 2.0, 320.0)
@@ -1206,6 +1227,28 @@ final class OverlayAudioPlayerControlsNode: ASDisplayNode {
         }
     }
     
+    private func vgApplyCoverTint(_ image: UIImage?) {
+        guard vgLyricsEnabled(), let image else {
+            return
+        }
+        let palette = vgCoverPalette(image)
+        guard palette.count >= 4 else {
+            return
+        }
+        let colors = [palette[0].withAlphaComponent(0.42).cgColor, palette[3].withAlphaComponent(0.28).cgColor]
+        let fade = CABasicAnimation(keyPath: "colors")
+        fade.fromValue = self.vgTintLayer.colors
+        fade.toValue = colors
+        fade.duration = 0.8
+        self.vgTintLayer.add(fade, forKey: "colors")
+        self.vgTintLayer.colors = colors
+        self.vgCoverColorsUpdated?(palette)
+    }
+
+    @objc private func vgLyricsPressed() {
+        self.vgRequestLyrics?()
+    }
+
     @objc func albumArtTap(_ recognizer: UITapGestureRecognizer) {
         if case .ended = recognizer.state {
             if let supernode = self.supernode {

@@ -169,6 +169,10 @@ private enum SGBoolSetting: String {
     case vgConfirmUnpin
     case vgRoundFromGallery
     case vgViewOnceActions
+    case vgMusicBeatHaptics
+    case vgHiddenChatsEnabled
+    case vgReactionGlow
+    case vgMemberJoinDates
     case vgCleanDeleteMenu
     case vgConfirmReactionsNotJoined
     case vgKeepDeletedBots
@@ -681,6 +685,10 @@ private func SGControllerEntries(presentationData: PresentationData, callListSet
     entries.append(.oneFromManySelector(id: id.count, section: .vgSending, settingName: .vgDefaultTextStyle, text: i18n("VGram.DefaultTextStyle", lang), value: i18n("VGram.TextStyle.\(UserDefaults.standard.integer(forKey: "vadogram.defaultTextStyle"))", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgConfirmReactionsNotJoined, value: VadoGramSettings.confirmReactionsNotJoined, text: i18n("VGram.ConfirmReactionsNotJoined", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgCleanDeleteMenu, value: VadoGramSettings.cleanDeleteMenu, text: i18n("VGram.CleanDeleteMenu", lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgMemberJoinDates, value: VadoGramSettings.memberJoinDates, text: i18n("VGram.MemberJoinDates", lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgReactionGlow, value: VadoGramSettings.reactionGlow, text: i18n("VGram.ReactionGlow", lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgHiddenChatsEnabled, value: VadoGramSettings.hiddenChatsEnabled, text: i18n("VGram.HiddenChatsEnabled", lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgMusicBeatHaptics, value: VadoGramSettings.musicBeatHaptics, text: i18n("VGram.MusicBeatHaptics", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgCleanLinks, value: VadoGramSettings.cleanLinks, text: i18n("VGram.CleanLinks", lang), enabled: true))
     entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.CleanLinks.Notice", lang)))
     entries.append(.disclosure(id: id.count, section: .vgSending, link: .stopWords, text: i18n("VGram.StopWords", lang)))
@@ -1533,6 +1541,14 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
             VadoGramSettings.confirmReactionsNotJoined = value
         case .vgCleanDeleteMenu:
             VadoGramSettings.cleanDeleteMenu = value
+        case .vgMemberJoinDates:
+            VadoGramSettings.memberJoinDates = value
+        case .vgReactionGlow:
+            VadoGramSettings.reactionGlow = value
+        case .vgHiddenChatsEnabled:
+            VadoGramSettings.hiddenChatsEnabled = value
+        case .vgMusicBeatHaptics:
+            VadoGramSettings.musicBeatHaptics = value
         case .vgCleanLinks:
             VadoGramSettings.cleanLinks = value
         case .vgHideViaBot:
@@ -2362,7 +2378,7 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
         return [
             VGBlock(vgT("Режим стримера", "Streamer mode"), [.bool(.hidePhoneInSettings), .bool(.vgHideAllPhones), .bool(.hideAccountInNotifications)], footer: vgT("Режим стримера: скрывает номер телефона в Настройках, в чужих профилях и аккаунт в уведомлениях.", "Streamer mode: hides phone numbers in Settings and in other profiles, and the account in notifications.")),
             VGBlock(vgT("Скриншоты и запись экрана", "Screenshots and screen recording"), [.bool(.vgAllowScreenshots), .bool(.vgHideSecretScreenshots), .bool(.vgHideOnScreenRecording)]),
-            VGBlock(vgT("Скрытые аккаунты", "Hidden accounts"), [.link(.hiddenAccounts)])
+            VGBlock(vgT("Скрытые чаты и аккаунты", "Hidden chats and accounts"), [.bool(.vgHiddenChatsEnabled), .link(.hiddenAccounts)])
         ]
     case .security:
         return [
@@ -2375,7 +2391,7 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
             VGBlock([.link(.pageMessageSending), .link(.pageMessageActions)]),
             VGBlock(vgT("Отображение", "Display"), [.bool(.secondsInMessages), .bool(.vgForwardDate), .bool(.vgStayOnLast), .bool(.wideChannelPosts), .bool(.vgHashtagInChat)]),
             VGBlock(vgT("Счётчики", "Counters"), [.bool(.vgExactCounters), .bool(.vgForwardCounter), .bool(.vgHideViews)]),
-            VGBlock(vgT("Реакции", "Reactions"), [.bool(.vgHidePaidReactions), .bool(.hideReactions), .bool(.vgHideChannelReactions), .bool(.vgConfirmReactionsNotJoined)]),
+            VGBlock(vgT("Реакции", "Reactions"), [.bool(.vgHidePaidReactions), .bool(.hideReactions), .bool(.vgHideChannelReactions), .bool(.vgConfirmReactionsNotJoined), .bool(.vgReactionGlow)]),
             VGBlock(vgT("Вид чата", "Chat view"), [.bool(.vgPlainReplies), .bool(.vgHideHeaderTyping), .bool(.vgHideReplyEmoji), .bool(.vgIgnoreChatWallpapers), .bool(.vgHideShareButton), .bool(.hideChannelBottomButton), .bool(.vgHidePinBar), .bool(.vgHideCommentButton), .bool(.vgHideContactBar)]),
             VGBlock(vgT("Свайп к следующему", "Swipe to next"), [.bool(.disableScrollToNextChannel), .bool(.disableScrollToNextTopic)]),
             VGBlock(vgT("Боты и служебные сообщения", "Bots and service messages"), [.bool(.vgHideViaBot), .bool(.vgHideBusinessBotPanel), .bool(.vgHideGreeting), .bool(.vgCallbackData), .bool(.vgHideServiceMessages)]),
@@ -2408,11 +2424,12 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
     case .voiceAndRound:
         return [
             VGBlock(vgT("Кружки", "Round videos"), [.bool(.vgRoundVideo60FPS), .bool(.vgRoundVideoHighQuality), .bool(.vgLongRounds), .bool(.vgCamera60), .bool(.vgRoundInstantSwitch), .bool(.vgRoundTapFocus), .bool(.vgRoundFromGallery), .bool(.vgRoundCountdown), .bool(.vgRepeatRound), .bool(.startTelescopeWithRearCam), .bool(.vgRememberRoundCamera)]),
-            VGBlock(vgT("Голосовые", "Voice messages"), [.bool(.vgPreviewVoice), .bool(.vgStopAfterVoice), .link(.voiceChanger), .bool(.vgLyrics)])
+            VGBlock(vgT("Голосовые", "Voice messages"), [.bool(.vgPreviewVoice), .bool(.vgStopAfterVoice), .link(.voiceChanger)]),
+            VGBlock(vgT("Музыка", "Music"), [.bool(.vgLyrics), .bool(.vgMusicBeatHaptics), .bool(.vgMusicTab)])
         ]
     case .profile:
         return [
-            VGBlock(vgT("Сведения в профиле", "Profile details"), [.bool(.showDC), .bool(.showRegDate), .bool(.showProfileId), .bool(.vgExactLastSeen)], footer: vgT("Показывает дополнительные сведения в профилях.", "Shows extra details in profiles.")),
+            VGBlock(vgT("Сведения в профиле", "Profile details"), [.bool(.showDC), .bool(.showRegDate), .bool(.showProfileId), .bool(.vgExactLastSeen), .bool(.vgMemberJoinDates)], footer: vgT("Показывает дополнительные сведения в профилях.", "Shows extra details in profiles.")),
             VGBlock(vgT("Профиль", "Profile"), [.bool(.vgShowProfileActions), .bool(.showCreationDate), .bool(.vgHideEmojiStatuses), .bool(.vgHideVerification), .bool(.vgNoProfileMusic), .bool(.vgStaticAvatars)]),
             VGBlock(vgT("Эффекты", "Effects"), [.bool(.vgGiftOrbits), .many(.vgGiftStyle), .many(.vgGiftShell), .bool(.vgRestoreDeletedGifts), .many(.vgProfileEffect), .slider(.accountColorsSaturation), .colors]),
             VGBlock(vgT("Истории", "Stories"), [.bool(.hideStories), .bool(.disableSwipeToRecordStory), .bool(.showRepostToStory)])
@@ -2434,7 +2451,7 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
         ]
     case .tabBar:
         return [
-            VGBlock(vgT("Вкладки", "Tabs"), [.bool(.hideTabBar), .bool(.vgMusicTab), .bool(.showContactsTab), .bool(.showCallsTab), .bool(.wideTabBar), .bool(.tabBarSearchEnabled), .bool(.showTabNames), .many(.bottomTabStyle)])
+            VGBlock(vgT("Вкладки", "Tabs"), [.bool(.hideTabBar), .bool(.showContactsTab), .bool(.showCallsTab), .bool(.wideTabBar), .bool(.tabBarSearchEnabled), .bool(.showTabNames), .many(.bottomTabStyle)])
         ]
     case .appearance:
         return [
@@ -2531,7 +2548,11 @@ private let vgHubOnlyRows: Set<VGRow> = [.link(.contactDeveloper), .link(.vipnCo
 
 // MARK: VGram — short descriptions under settings that have none of their own (BananaGram layout)
 private let vgRowDescriptions: [VGRow: VGText] = [
-    .bool(.vgMusicTab): vgT("Самая левая вкладка внизу: твои плейлисты и песни из чатов.", "The leftmost tab at the bottom: your playlists and songs from chats."),
+    .bool(.vgHiddenChatsEnabled): vgT("Зажми чат в списке → «Скрыть чат»: он пропадает из списка и папок, уведомления от него выключаются. Открыть скрытые: меню ≡ → Чаты → Скрытые чаты, через Face ID или код. Выключишь — скрытые чаты снова видны в списке.", "Press and hold a chat → «Hide chat»: it leaves the list and folders, its notifications go off. Open hidden ones: ≡ menu → Chats → Hidden chats, with Face ID or the passcode. Turn this off and hidden chats show in the list again."),
+    .bool(.vgReactionGlow): vgT("Мягкое свечение цвета реакции вокруг её плашки под сообщением, у твоей реакции ярче. Видно в новых и заново открытых чатах.", "A soft glow of the reaction's colour round its pill under a message, brighter on yours. Shows in chats opened again."),
+    .bool(.vgMemberJoinDates): vgT("В списке участников группы под именем видно, с какого дня человек в группе, вместо «был(а) в сети».", "In a group's member list, the day each person joined shows under their name instead of their last seen."),
+    .bool(.vgMusicTab): vgT("Вкладка «Музыка» внизу, сразу после «Контактов»: твои плейлисты и песни из чатов. Включена сразу.", "The Music tab at the bottom, right after Contacts: your playlists and songs from chats. On from the start."),
+    .bool(.vgMusicBeatHaptics): vgT("Пока открыт плеер, телефон слегка вибрирует на сильных долях песни, а фон пульсирует в такт. Такт определяется на телефоне по самому файлу песни.", "While the player is open, the phone taps lightly on the song's strong beats and the background pulses with them. The beat is found on the phone from the song file itself."),
     .link(.vgResetSettings): vgT("Все переключатели VGRAM — как после установки. Заметки, плейлисты, закладки и журнал не трогаются.", "Every VGRAM switch back to how it came. Notes, playlists, bookmarks and the journal are not touched."),
     .bool(.vgNoJsMiniApps): vgT("Защита от дыр в движке браузера на старых iOS. Большинство мини-приложений и ботов-игр без JavaScript не работают.", "Protection from browser engine holes on an old iOS. Most mini apps and bot games don't work without JavaScript."),
     .bool(.vgFpsMeter): vgT("Маленький счётчик кадров в углу экрана: видно, где приложение тормозит.", "A small frame counter in the screen corner: you can see where the app lags."),
@@ -2559,7 +2580,7 @@ private let vgRowDescriptions: [VGRow: VGText] = [
     .bool(.vgHideAccountsBlock): vgT("На экране Настроек не видно других аккаунтов и строки «Добавить аккаунт». Переключаться можно долгим нажатием на «Настройки» внизу.", "The Settings screen doesn't show your other accounts or «Add account». Switch accounts by holding «Settings» at the bottom."),
     .bool(.vgVgramAfterProfile): vgT("Строка VGRAM в Настройках стоит не первой, а сразу под «Мой профиль».", "The VGRAM row in Settings sits right under «My Profile» instead of at the top."),
     .bool(.vgBeatBubbles): vgT("Пока играет музыка, пузыри сообщений в открытом чате пульсируют и чуть покачиваются в такт её громкости. Включается при следующем открытии чата.", "While music plays, the message bubbles in the open chat pulse and sway a little with its loudness. Takes effect next time you open a chat."),
-    .bool(.vgLyrics): vgT("В музыкальном плеере нажми на обложку: откроются слова песни, которые подсвечиваются в такт, как в Apple Music. Нажатие на строку перематывает песню туда. Слова берутся из открытой библиотеки LRCLIB, туда уходит только название, исполнитель и длина песни.", "In the music player tap the cover: the song's words open and light up in time, like Apple Music. Tap a line to jump there. Words come from the open LRCLIB library; only the title, artist and length are sent there."),
+    .bool(.vgLyrics): vgT("В музыкальном плеере нажми на обложку или на кнопку с кавычками: откроются слова песни, которые подсвечиваются в такт, как в Apple Music. Нажатие на строку перематывает песню туда. Слова берутся из открытой библиотеки LRCLIB, туда уходит только название, исполнитель и длина песни. Если там текста нет, слова распознаются из самой песни на телефоне.", "In the music player tap the cover or the quote button: the song's words open and light up in time, like Apple Music. Tap a line to jump there. Words come from the open LRCLIB library; only the title, artist and length are sent there. If the words aren't there, they are recognised from the song itself on the phone."),
     .bool(.vgSubpages): vgT("Большой раздел меню открывается коротким списком групп, как в Leadgram: нажал на группу — видишь только её настройки. Выключено — всё на одном длинном экране.", "A big menu section opens as a short list of groups, like Leadgram: tap a group to see only its settings. Off: everything on one long screen."),
     .bool(.vgRowIcons): vgT("У каждого пункта меню VGRAM слева цветной значок по смыслу, как в Leadgram.", "Every row of the VGRAM menu gets a coloured icon by its meaning, like in Leadgram."),
     .bool(.vgStayOnLast): vgT("Чат открывается в самом низу, на последнем сообщении, а не на первом непрочитанном.", "A chat opens at the very bottom, at the last message, not at the first unread one."),

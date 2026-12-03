@@ -2541,6 +2541,7 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController 
     
     override public func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        self.vgSyncHiddenChats() // MARK: VGRAM — chats brought back from "Hidden chats" show again
         self.vgInstallEverywhereSnow()
                 
         if self.powerSavingMonitoringDisposable == nil {
@@ -7828,6 +7829,18 @@ private final class ChatListLocationContext {
                             parentController.present(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: ru ? "Счётчики убраны только у тебя. Отметки о прочтении не отправлены." : "Counters cleared on this phone only. No read receipts were sent.", timeout: 3.0, customUndoText: nil), elevatedLayout: false, action: { _ in return false }), in: .current)
                         })
                         menuEntries.append((title: isRussian ? "Прочитать локально" : "Read locally", symbol: "eye.slash.circle", button: readLocallyButton))
+                        // MARK: VGRAM — hidden chats behind Face ID (item 168)
+                        if VadoGramSettings.hiddenChatsEnabled {
+                            let hiddenChatsButton = NavigationBarComponent.Button(id: "vgHiddenChats", content: .image(vgSymbolButtonIcon("eye.slash")), action: { [weak self] _ in
+                                guard let self, let parentController = self.parentController else {
+                                    return
+                                }
+                                parentController.context.sharedContext.vgOpenHiddenChats(context: parentController.context, push: { [weak parentController] controller in
+                                    (parentController?.navigationController as? NavigationController)?.pushViewController(controller)
+                                })
+                            })
+                            menuEntries.append((title: isRussian ? "Скрытые чаты" : "Hidden chats", symbol: "eye.slash", button: hiddenChatsButton))
+                        }
                         let settingsEntryButton = NavigationBarComponent.Button(id: "vgSettings", content: .image(vgSymbolButtonIcon("gearshape")), action: { [weak self] _ in
                             guard let self, let parentController = self.parentController else {
                                 return
@@ -7858,6 +7871,10 @@ private final class ChatListLocationContext {
                                 }
                                 parentController.vgOpenHeaderMenu(sourceView: sourceView, entries: entries.map { entry in
                                     return (entry.title, entry.symbol, { entry.button.action(sourceView) })
+                                }, chatIds: entries.map { entry -> Bool in
+                                    // MARK: VGRAM — everything about chats sits in one "Chats" submenu (item 169)
+                                    let id = "\(entry.button.id)"
+                                    return ["vgActivity", "vgActivityNew", "vgBookmarks", "vgReadAll", "vgReadLocally", "vgHiddenChats"].contains(where: { id.contains($0) })
                                 })
                             }
                         )
@@ -8320,9 +8337,9 @@ private func vgEffectiveNetworkState(_ state: AccountNetworkState) -> AccountNet
 
 // MARK: VGRAM — the "three lines" header menu
 extension ChatListControllerImpl {
-    func vgOpenHeaderMenu(sourceView: UIView, entries: [(String, String, () -> Void)]) {
+    func vgOpenHeaderMenu(sourceView: UIView, entries: [(String, String, () -> Void)], chatIds: [Bool] = []) {
         let presentationData = self.presentationData
-        let items: [ContextMenuItem] = entries.map { entry in
+        func makeItem(_ entry: (String, String, () -> Void)) -> ContextMenuItem {
             let (title, symbol, run) = entry
             return .action(ContextMenuActionItem(text: title, icon: { theme in
                 return generateTintedImage(image: UIImage(systemName: symbol), color: theme.contextMenu.primaryColor)
@@ -8331,7 +8348,64 @@ extension ChatListControllerImpl {
                 run()
             }))
         }
+        var chatEntries: [(String, String, () -> Void)] = []
+        var otherEntries: [(String, String, () -> Void)] = []
+        for (index, entry) in entries.enumerated() {
+            if index < chatIds.count, chatIds[index] {
+                chatEntries.append(entry)
+            } else {
+                otherEntries.append(entry)
+            }
+        }
+        var items: [ContextMenuItem] = []
+        if chatEntries.count > 1 {
+            let ru = presentationData.strings.baseLanguageCode.hasPrefix("ru")
+            let subItems: [ContextMenuItem] = [.action(ContextMenuActionItem(text: presentationData.strings.Common_Back, icon: { theme in
+                return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Back"), color: theme.contextMenu.primaryColor)
+            }, iconPosition: .left, action: { c, _ in
+                c?.popItems()
+            })), .separator] + chatEntries.map(makeItem)
+            items.append(.action(ContextMenuActionItem(text: ru ? "Чаты" : "Chats", icon: { theme in
+                return generateTintedImage(image: UIImage(systemName: "bubble.left.and.bubble.right"), color: theme.contextMenu.primaryColor)
+            }, action: { c, _ in
+                c?.pushItems(items: .single(ContextController.Items(content: .list(subItems))))
+            })))
+        } else {
+            items.append(contentsOf: chatEntries.map(makeItem))
+        }
+        items.append(contentsOf: otherEntries.map(makeItem))
         let contextController = makeContextController(presentationData: presentationData, source: .reference(HeaderContextReferenceContentSource(controller: self, sourceView: self.headerMenuSourceView(sourceView))), items: .single(ContextController.Items(content: .list(items))), gesture: nil)
         self.presentInGlobalOverlay(contextController)
+    }
+}
+
+// MARK: VGRAM — hidden chats (item 168): a chat hidden from its menu leaves the list at once; one brought back from
+// "Hidden chats" returns when the list shows again.
+private var vgChatListHiddenNow = Set<EnginePeer.Id>()
+
+extension ChatListControllerImpl {
+    func vgHideChatNow(peerId: EnginePeer.Id) {
+        vgChatListHiddenNow.insert(peerId)
+        self.chatListDisplayNode.effectiveContainerNode.updateState(onlyCurrent: false, { state in
+            var state = state
+            state.pendingRemovalItemIds.insert(ChatListNodeState.ItemId(peerId: peerId, threadId: nil))
+            return state
+        })
+    }
+
+    func vgSyncHiddenChats() {
+        let hidden = VadoGramSettings.hiddenChats(accountPeerId: self.context.account.peerId.toInt64())
+        let returned = vgChatListHiddenNow.filter { !hidden.contains($0.toInt64()) }
+        if returned.isEmpty {
+            return
+        }
+        vgChatListHiddenNow.subtract(returned)
+        self.chatListDisplayNode.effectiveContainerNode.updateState(onlyCurrent: false, { state in
+            var state = state
+            for peerId in returned {
+                state.pendingRemovalItemIds.remove(ChatListNodeState.ItemId(peerId: peerId, threadId: nil))
+            }
+            return state
+        })
     }
 }

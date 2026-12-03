@@ -734,7 +734,7 @@
 "VGram.P.MessageSending" = "Ввод и отправка";
 "VGram.P.MessageActions" = "Действия с сообщениями";
 "VGram.P.Calls" = "Звонки и звук";
-"VGram.P.VoiceAndRound" = "Голосовые и кружки";
+"VGram.P.VoiceAndRound" = "Голосовые, кружки и музыка";
 "VGram.P.Profile" = "Профиль и эффекты";
 "VGram.P.Network" = "Сеть";
 "VGram.P.ChatList" = "Список чатов и папки";
@@ -972,3 +972,7 @@
 "VGram.ConfirmReactionsNotJoined" = "Спрашивать перед реакцией в чужом канале";
 "VGram.ConnectionCheck" = "Проверить подключение";
 "VGram.CleanDeleteMenu" = "«Удалить бесследно» в меню сообщения";
+"VGram.MemberJoinDates" = "Даты вступления участников";
+"VGram.ReactionGlow" = "Свечение реакций";
+"VGram.HiddenChatsEnabled" = "Скрытые чаты";
+"VGram.MusicBeatHaptics" = "Вибрация в такт музыке";

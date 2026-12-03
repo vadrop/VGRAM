@@ -44,6 +44,7 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
     private let contentNode: ASDisplayNode
     private let controlsNode: OverlayAudioPlayerControlsNode
     private let historyBackgroundNode: ASDisplayNode
+    private let vgQueueTintLayer = CAGradientLayer()
     private let historyBackgroundContentNode: ASDisplayNode
     private let historyFrameNode: SparseNode
     private let historyFrameLeftOverlayNode: ASDisplayNode
@@ -313,6 +314,10 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
         self.historyBackgroundContentNode.backgroundColor = self.presentationData.theme.list.itemModalBlocksBackgroundColor
         
         self.historyBackgroundNode.addSubnode(self.historyBackgroundContentNode)
+        // MARK: VGRAM — the queue card takes the cover's colours too (item 176)
+        self.vgQueueTintLayer.startPoint = CGPoint(x: 0.0, y: 0.0)
+        self.vgQueueTintLayer.endPoint = CGPoint(x: 1.0, y: 1.0)
+        self.historyBackgroundContentNode.layer.addSublayer(self.vgQueueTintLayer)
         
         self.historyFrameNode = SparseNode()
         self.historyFrameLeftOverlayNode = ASDisplayNode()
@@ -414,6 +419,18 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
             }
         }
         
+        self.controlsNode.vgCoverColorsUpdated = { [weak self] palette in
+            guard let self, palette.count >= 4 else {
+                return
+            }
+            let colors = [palette[1].withAlphaComponent(0.3).cgColor, palette[2].withAlphaComponent(0.22).cgColor]
+            let fade = CABasicAnimation(keyPath: "colors")
+            fade.fromValue = self.vgQueueTintLayer.colors
+            fade.toValue = colors
+            fade.duration = 0.8
+            self.vgQueueTintLayer.add(fade, forKey: "colors")
+            self.vgQueueTintLayer.colors = colors
+        }
         // MARK: VGRAM — a tap on the cover opens the song's lyrics in time with the music
         self.controlsNode.vgRequestLyrics = { [weak self] in
             guard let self else {
@@ -1295,6 +1312,7 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
         if !backgroundFrame.equalTo(previousBackgroundFrame) {
             self.historyBackgroundNode.frame = backgroundFrame
             self.historyBackgroundContentNode.frame = CGRect(origin: CGPoint(), size: backgroundFrame.size)
+            self.vgQueueTintLayer.frame = CGRect(origin: CGPoint(), size: backgroundFrame.size)
             
             let positionDelta = CGPoint(x: backgroundFrame.minX - previousBackgroundFrame.minX, y: backgroundFrame.minY - previousBackgroundFrame.minY)
             

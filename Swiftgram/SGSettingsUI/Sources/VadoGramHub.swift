@@ -30,26 +30,35 @@ private func vadoGramHubListController(context: AccountContext) -> ViewControlle
             VadoGramListSection([
                 .logo
             ]),
+            // MARK: VGRAM — sections grouped by subject (item 169): everything about chats in one place
             VadoGramListSection([
+                .header(locale.hasPrefix("ru") ? "Чаты" : "Chats"),
+                row("ninja", "clock.arrow.circlepath", "VGram.P.Ninja"),
                 row("ghost", "moon", "VGram.P.Ghost"),
-                row("privacy", "hand.raised", "VGram.P.Privacy"),
-                row("security", "lock.shield", "VGram.P.Security"),
-                row("ninja", "clock.arrow.circlepath", "VGram.P.Ninja")
+                row("messages", "bubble.left.and.bubble.right", "VGram.P.Messages"),
+                row("chatList", "list.bullet.rectangle", "VGram.P.ChatList"),
+                row("activity", "clock.arrow.circlepath", "VGram.Activity"),
+                row("bookmarks", "bookmark", "VGram.Bookmarks"),
+                .richLink(id: "hiddenChats", icon: "eye.slash", title: locale.hasPrefix("ru") ? "Скрытые чаты" : "Hidden chats", subtitle: locale.hasPrefix("ru") ? "Чаты, спрятанные из списка, за Face ID" : "Chats hidden from the list, behind Face ID")
             ]),
             VadoGramListSection([
-                row("messages", "bubble.left.and.bubble.right", "VGram.P.Messages"),
+                .header(locale.hasPrefix("ru") ? "Приватность и защита" : "Privacy and protection"),
+                row("privacy", "hand.raised", "VGram.P.Privacy"),
+                row("security", "lock.shield", "VGram.P.Security")
+            ]),
+            VadoGramListSection([
+                .header(locale.hasPrefix("ru") ? "Звонки и сеть" : "Calls and network"),
                 row("calls", "phone", "VGram.P.Calls"),
-                row("profile", "person.crop.circle", "VGram.P.Profile"),
                 row("network", "globe", "VGram.P.Network")
             ]),
             VadoGramListSection([
-                row("chatList", "list.bullet.rectangle", "VGram.P.ChatList"),
-                row("tabBar", "square.bottomhalf.filled", "VGram.P.TabBar"),
-                row("appearance", "paintbrush", "VGram.P.Appearance")
+                .header(locale.hasPrefix("ru") ? "Внешний вид" : "Look"),
+                row("appearance", "paintbrush", "VGram.P.Appearance"),
+                row("profile", "person.crop.circle", "VGram.P.Profile"),
+                row("tabBar", "square.bottomhalf.filled", "VGram.P.TabBar")
             ]),
             VadoGramListSection([
-                row("bookmarks", "bookmark", "VGram.Bookmarks"),
-                row("activity", "clock.arrow.circlepath", "VGram.Activity"),
+                .header(locale.hasPrefix("ru") ? "Прочее" : "Other"),
                 row("ai", "sparkles", "VGram.P.AI"),
                 row("backup", "arrow.up.arrow.down", "VGram.P.Backup")
             ]),
@@ -94,6 +103,12 @@ private func vadoGramHubListController(context: AccountContext) -> ViewControlle
         }
         if let page {
             navigationController?.pushViewController(sgSettingsPageController(context: context, page: page))
+            return
+        }
+        if id == "hiddenChats" {
+            vgOpenHiddenChats(context: context, push: { pushed in
+                navigationController?.pushViewController(pushed)
+            })
             return
         }
         if id == "bookmarks" {

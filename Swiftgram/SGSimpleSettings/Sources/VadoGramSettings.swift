@@ -707,7 +707,7 @@ public enum VadoGramSettings {
     }
 
     public static var musicTab: Bool {
-        get { return bool("vadogram.musicTab", false) }
+        get { return bool("vadogram.musicTab", true) }
         set { set("vadogram.musicTab", newValue) }
     }
 
@@ -789,6 +789,43 @@ public enum VadoGramSettings {
     public static var cleanDeleteMenu: Bool {
         get { return bool("vadogram.cleanDeleteMenu", true) }
         set { set("vadogram.cleanDeleteMenu", newValue) }
+    }
+
+    public static var memberJoinDates: Bool {
+        get { return bool("vadogram.memberJoinDates", false) }
+        set { set("vadogram.memberJoinDates", newValue) }
+    }
+
+    public static var reactionGlow: Bool {
+        get { return bool("vadogram.reactionGlow", false) }
+        set { set("vadogram.reactionGlow", newValue) }
+    }
+
+    public static var hiddenChatsEnabled: Bool {
+        get { return bool("vadogram.hiddenChatsEnabled", true) }
+        set { set("vadogram.hiddenChatsEnabled", newValue) }
+    }
+
+    // MARK: VGRAM — hidden chats (item 168): per account, the chats taken out of the chat list. They open from
+    // ≡ → Chats → Hidden chats after Face ID or the passcode.
+    public static func hiddenChats(accountPeerId: Int64) -> Set<Int64> {
+        let values = UserDefaults.standard.array(forKey: "vadogram.hiddenChats.\(accountPeerId)") as? [NSNumber] ?? []
+        return Set(values.map { $0.int64Value })
+    }
+
+    public static func setChatHidden(accountPeerId: Int64, peerId: Int64, hidden: Bool) {
+        var values = self.hiddenChats(accountPeerId: accountPeerId)
+        if hidden {
+            values.insert(peerId)
+        } else {
+            values.remove(peerId)
+        }
+        UserDefaults.standard.set(values.map { NSNumber(value: $0) }, forKey: "vadogram.hiddenChats.\(accountPeerId)")
+    }
+
+    public static var musicBeatHaptics: Bool {
+        get { return bool("vadogram.musicBeatHaptics", true) }
+        set { set("vadogram.musicBeatHaptics", newValue) }
     }
 
     public static var viewOnceActions: Bool {
