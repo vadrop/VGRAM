@@ -175,6 +175,24 @@ static bool VGWhisperEncoderBegin(struct whisper_context *context, struct whispe
     run.cancelled = &_cancelled;
 
     std::string languageValue = language.length != 0 ? std::string(language.UTF8String) : std::string("auto");
+    // VGRAM: "ruen" — songs are only Russian or English (item 219): the language is heard on a piece from the middle of
+    // the song (where the singing usually is) and only those two are compared
+    if (languageValue == "ruen") {
+        languageValue = "ru";
+        const NSInteger window = 30 * 16000;
+        NSInteger offset = count > window ? MIN(count / 3, count - window) : 0;
+        NSInteger length = MIN(window, count - offset);
+        if (length > 16000 && whisper_pcm_to_mel(_context, samples + offset, (int)length, (int)MAX(1, threads)) == 0) {
+            std::vector<float> probs((size_t)whisper_lang_max_id() + 1, 0.0f);
+            if (whisper_lang_auto_detect(_context, 0, (int)MAX(1, threads), probs.data()) >= 0) {
+                const int ru = whisper_lang_id("ru");
+                const int en = whisper_lang_id("en");
+                if (ru >= 0 && en >= 0 && probs[(size_t)en] > probs[(size_t)ru]) {
+                    languageValue = "en";
+                }
+            }
+        }
+    }
     std::string promptValue = prompt.length != 0 ? std::string(prompt.UTF8String) : std::string();
 
     struct whisper_full_params params = whisper_full_default_params(WHISPER_SAMPLING_BEAM_SEARCH);

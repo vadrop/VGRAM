@@ -23,6 +23,10 @@ enum VGWhisperModel {
     }
 
     static var fileName: String {
+        return fileName(for: choice)
+    }
+
+    static func fileName(for choice: String) -> String {
         switch choice {
         case "tiny":
             return "ggml-tiny-q5_1.bin"
@@ -52,8 +56,14 @@ enum VGWhisperModel {
         }
     }
 
-    static var remoteURL: URL {
-        return URL(string: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/" + fileName)!
+    static func remoteURL(for choice: String) -> URL {
+        return URL(string: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/" + fileName(for: choice))!
+    }
+
+    /// MARK: VGRAM — matching found lyrics to the voice needs far less than recognising unknown words (item 218): it
+    /// runs on the light Base model (Tiny when that is chosen), so the phone doesn't heat up for it
+    static var alignmentChoice: String {
+        return choice == "tiny" ? "tiny" : "base"
     }
 
     static var folder: URL {
@@ -67,11 +77,19 @@ enum VGWhisperModel {
     }
 
     static var path: URL {
-        return folder.appendingPathComponent(fileName)
+        return path(for: choice)
+    }
+
+    static func path(for choice: String) -> URL {
+        return folder.appendingPathComponent(fileName(for: choice))
     }
 
     static var isReady: Bool {
-        guard let attributes = try? FileManager.default.attributesOfItem(atPath: path.path), let size = attributes[.size] as? Int64 else {
+        return isReady(for: choice)
+    }
+
+    static func isReady(for choice: String) -> Bool {
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: path(for: choice).path), let size = attributes[.size] as? Int64 else {
             return false
         }
         return size > 20 * 1024 * 1024
@@ -82,23 +100,27 @@ enum VGWhisperModel {
         NotificationCenter.default.post(name: changed, object: nil)
     }
 
-    private static var downloadTask: URLSessionDownloadTask?
-    private static var downloadObservation: NSKeyValueObservation?
-    private static var waiters: [(progress: (Double) -> Void, completion: (Bool) -> Void)] = []
+    private static var downloadTasks: [String: URLSessionDownloadTask] = [:]
+    private static var downloadObservations: [String: NSKeyValueObservation] = [:]
+    private static var waiters: [String: [(progress: (Double) -> Void, completion: (Bool) -> Void)]] = [:]
 
-    /// Downloads the model once; several callers share one download.
     static func download(progress: @escaping (Double) -> Void, completion: @escaping (Bool) -> Void) {
+        download(choice: choice, progress: progress, completion: completion)
+    }
+
+    /// Downloads a model once; several callers share one download.
+    static func download(choice: String, progress: @escaping (Double) -> Void, completion: @escaping (Bool) -> Void) {
         assert(Thread.isMainThread)
-        if isReady {
+        if isReady(for: choice) {
             completion(true)
             return
         }
-        waiters.append((progress, completion))
-        if downloadTask != nil {
+        waiters[choice, default: []].append((progress, completion))
+        if downloadTasks[choice] != nil {
             return
         }
-        let target = path
-        let task = URLSession.shared.downloadTask(with: remoteURL, completionHandler: { location, response, _ in
+        let target = path(for: choice)
+        let task = URLSession.shared.downloadTask(with: remoteURL(for: choice), completionHandler: { location, response, _ in
             var ok = false
             if let location, let http = response as? HTTPURLResponse, http.statusCode == 200 {
                 // A whisper.cpp model starts with the bytes "lmgg"
@@ -112,25 +134,25 @@ enum VGWhisperModel {
                 }
             }
             DispatchQueue.main.async {
-                downloadTask = nil
-                downloadObservation = nil
-                let list = waiters
-                waiters = []
+                downloadTasks[choice] = nil
+                downloadObservations[choice] = nil
+                let list = waiters[choice] ?? []
+                waiters[choice] = nil
                 for waiter in list {
-                    waiter.completion(ok && isReady)
+                    waiter.completion(ok && isReady(for: choice))
                 }
                 NotificationCenter.default.post(name: changed, object: nil)
             }
         })
-        downloadObservation = task.progress.observe(\.fractionCompleted, changeHandler: { value, _ in
+        downloadObservations[choice] = task.progress.observe(\.fractionCompleted, changeHandler: { value, _ in
             let fraction = value.fractionCompleted
             DispatchQueue.main.async {
-                for waiter in waiters {
+                for waiter in waiters[choice] ?? [] {
                     waiter.progress(fraction)
                 }
             }
         })
-        downloadTask = task
+        downloadTasks[choice] = task
         task.resume()
     }
 }
@@ -230,10 +252,10 @@ private func vgWhisperIsHallucination(_ text: String) -> Bool {
 
 /// Recognises the song with Whisper. `partial` gets the lines found so far, `progress` 0...1; `completion` gets
 /// all lines, or nil when Whisper could not run (no model, out of memory), so the caller can fall back.
-func vgWhisperRecognizeLyrics(path: String, title: String, artist: String, lyricsPrompt: String? = nil, partial: @escaping ([VGLyricsLine]) -> Void, progress: @escaping (Double) -> Void, completion: @escaping ([VGLyricsLine]?) -> Void) -> Disposable {
+func vgWhisperRecognizeLyrics(path: String, title: String, artist: String, lyricsPrompt: String? = nil, modelChoice: String? = nil, light: Bool = false, language forcedLanguage: String? = nil, partial: @escaping ([VGLyricsLine]) -> Void, progress: @escaping (Double) -> Void, completion: @escaping ([VGLyricsLine]?) -> Void) -> Disposable {
     let cancelled = Atomic<Bool>(value: false)
     let engineBox = Atomic<VGWhisper?>(value: nil)
-    let modelPath = VGWhisperModel.path.path
+    let modelPath = VGWhisperModel.path(for: modelChoice ?? VGWhisperModel.choice).path
     vgWhisperQueue.async {
         if cancelled.with({ $0 }) {
             return
@@ -250,7 +272,9 @@ func vgWhisperRecognizeLyrics(path: String, title: String, artist: String, lyric
         }
         let sample = title + " " + artist
         let cyrillic = sample.unicodeScalars.contains(where: { (0x0400 ... 0x04FF).contains($0.value) })
-        let language = cyrillic ? "ru" : "auto"
+        // MARK: VGRAM — songs are heard only as Russian or English (item 219): a Cyrillic name means Russian,
+        // otherwise the model picks the closer of the two by listening
+        let language = forcedLanguage ?? (cyrillic ? "ru" : "ruen")
         var prompt: String?
         if !title.isEmpty {
             prompt = artist.isEmpty ? title + "." : artist + " — " + title + "."
@@ -262,7 +286,8 @@ func vgWhisperRecognizeLyrics(path: String, title: String, artist: String, lyric
         var lines: [VGLyricsLine] = []
         var lastText = ""
         var repeats = 0
-        let threads = max(2, min(4, ProcessInfo.processInfo.activeProcessorCount - 1))
+        // Fewer cores for background work, so the phone stays cool (item 218)
+        let threads = light ? 2 : max(2, min(4, ProcessInfo.processInfo.activeProcessorCount - 1))
         let result = samples.withUnsafeBufferPointer { buffer -> String? in
             return engine.transcribeSamples(buffer.baseAddress!, count: buffer.count, language: language, prompt: prompt, threads: threads, segment: { segment in
                 let text = segment.text.trimmingCharacters(in: .whitespacesAndNewlines)

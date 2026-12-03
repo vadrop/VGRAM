@@ -713,10 +713,31 @@ private func vgMessageTitleArtist(_ message: EngineRawMessage) -> (String, Strin
 }
 
 /// The cover of a song: the one the user picked, the saved one, or the song's own / found album art.
+// MARK: VGRAM — covers are made once and kept in memory while the app runs (item 218), so scrolling doesn't redraw them
+private let vgCoverCache: NSCache<NSString, UIImage> = {
+    let cache = NSCache<NSString, UIImage>()
+    cache.countLimit = 300
+    return cache
+}()
+
 private func vgSongCover(context: AccountContext, message: EngineRawMessage, size: CGFloat) -> Signal<UIImage?, NoError> {
     guard let file = vgMessageFile(message) else {
         return .single(nil)
     }
+    let cacheKey = "\(file.fileId.id)-\(Int(size))" as NSString
+    if let cached = vgCoverCache.object(forKey: cacheKey) {
+        return .single(cached)
+    }
+    return vgSongCoverUncached(context: context, message: message, file: file, size: size)
+    |> map { image -> UIImage? in
+        if let image {
+            vgCoverCache.setObject(image, forKey: cacheKey)
+        }
+        return image
+    }
+}
+
+private func vgSongCoverUncached(context: AccountContext, message: EngineRawMessage, file: TelegramMediaFile, size: CGFloat) -> Signal<UIImage?, NoError> {
     let accountId = context.account.peerId.toInt64()
     if let custom = VGCustomCovers.cover(fileId: file.fileId.id, accountId) {
         return .single(custom)
@@ -751,6 +772,7 @@ private func vgGradientImage(seed: String, size: CGSize) -> UIImage {
 }
 
 private final class VGLibraryRowCell: UICollectionViewCell {
+    let highlight = UIView()
     let icon = UIImageView()
     let label = UILabel()
     let chevron = UIImageView()
@@ -763,7 +785,10 @@ private final class VGLibraryRowCell: UICollectionViewCell {
         self.label.font = .systemFont(ofSize: 20.0, weight: .regular)
         self.chevron.image = UIImage(systemName: "chevron.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 14.0, weight: .semibold))
         self.chevron.contentMode = .center
-        for view in [self.icon, self.label, self.chevron, self.separator] as [UIView] {
+        self.highlight.layer.cornerRadius = 12.0
+        self.highlight.layer.cornerCurve = .continuous
+        self.highlight.alpha = 0.0
+        for view in [self.highlight, self.icon, self.label, self.chevron, self.separator] as [UIView] {
             self.contentView.addSubview(view)
         }
     }
@@ -779,12 +804,27 @@ private final class VGLibraryRowCell: UICollectionViewCell {
         self.label.frame = CGRect(x: 46.0, y: 0.0, width: bounds.width - 46.0 - 24.0, height: bounds.height)
         self.chevron.frame = CGRect(x: bounds.width - 16.0, y: 0.0, width: 16.0, height: bounds.height)
         self.separator.frame = CGRect(x: 46.0, y: bounds.height - 0.5, width: bounds.width - 46.0, height: 0.5)
+        self.highlight.frame = bounds.insetBy(dx: -10.0, dy: 2.0)
     }
 
+    // MARK: VGRAM — a pressed row lights up and gives a soft click, like Apple Music's (item 217)
     override var isHighlighted: Bool {
         didSet {
-            self.contentView.alpha = self.isHighlighted ? 0.5 : 1.0
+            if self.isHighlighted {
+                self.highlight.alpha = 1.0
+            } else {
+                UIView.animate(withDuration: 0.3, delay: 0.0, options: [.allowUserInteraction], animations: {
+                    self.highlight.alpha = 0.0
+                })
+            }
         }
+    }
+
+    func flash() {
+        self.highlight.alpha = 1.0
+        UIView.animate(withDuration: 0.35, delay: 0.12, options: [.allowUserInteraction], animations: {
+            self.highlight.alpha = 0.0
+        })
     }
 }
 
@@ -1052,6 +1092,7 @@ final class VGMusicLibraryController: ViewController, UICollectionViewDataSource
         collectionView.dataSource = self
         collectionView.delegate = self
         collectionView.alwaysBounceVertical = true
+        collectionView.delaysContentTouches = false
         collectionView.register(VGLibraryRowCell.self, forCellWithReuseIdentifier: "row")
         collectionView.register(VGLibraryCoverCell.self, forCellWithReuseIdentifier: "cover")
         collectionView.register(VGLibraryHeaderView.self, forSupplementaryViewOfKind: "header", withReuseIdentifier: "header")
@@ -1205,6 +1246,7 @@ final class VGMusicLibraryController: ViewController, UICollectionViewDataSource
             cell.label.textColor = theme.list.itemPrimaryTextColor
             cell.chevron.tintColor = theme.list.disclosureArrowColor
             cell.separator.backgroundColor = theme.list.itemPlainSeparatorColor
+            cell.highlight.backgroundColor = theme.list.itemPrimaryTextColor.withAlphaComponent(0.08)
             return cell
         case .playlists:
             let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "cover", for: indexPath) as! VGLibraryCoverCell
@@ -1264,6 +1306,8 @@ final class VGMusicLibraryController: ViewController, UICollectionViewDataSource
 
     func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
         collectionView.deselectItem(at: indexPath, animated: true)
+        UISelectionFeedbackGenerator().selectionChanged()
+        (collectionView.cellForItem(at: indexPath) as? VGLibraryRowCell)?.flash()
         switch Section(rawValue: indexPath.section) {
         case .rows:
             self.rows[indexPath.item].action()
@@ -1760,6 +1804,7 @@ private class VGLibraryListScreen: ViewController, UITableViewDataSource, UITabl
     }
 
     func vgPush(_ controller: ViewController) {
+        UISelectionFeedbackGenerator().selectionChanged()
         (self.navigationController as? NavigationController)?.pushViewController(controller)
     }
 
@@ -1772,6 +1817,7 @@ private class VGLibraryListScreen: ViewController, UITableViewDataSource, UITabl
         let theme = self.presentationData.theme
         self.displayNode.backgroundColor = theme.list.plainBackgroundColor
         self.displayNodeDidLoad()
+        self.tableView.delaysContentTouches = false
         self.tableView.backgroundColor = .clear
         self.tableView.separatorStyle = .none
         self.tableView.dataSource = self
