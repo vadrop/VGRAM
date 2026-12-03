@@ -2568,8 +2568,30 @@ private final class NotificationServiceHandler {
                         case let .deleteMessage(ids):
                             Logger.shared.log("NotificationService \(episode)", "Will delete messages \(ids)")
                             let mediaBox = stateManager.postbox.mediaBox
-                            let _ = (stateManager.postbox.transaction { transaction -> Void in
-                                vgNotificationServiceDeleteMessages(transaction: transaction, mediaBox: mediaBox, ids: ids) // MARK: VGram — keep deleted messages while the app is closed
+                            // MARK: VGram (95) — with "keep deleted" on, the text of a notification already on the screen goes
+                            // into the journal when its message never reached the database, and the notification stays.
+                            let vgKeepsDeleted = vgNotificationServiceKeepsDeleted()
+                            let vgPushTexts: Signal<[MessageId: (title: String, text: String, date: Int32)], NoError> = !vgKeepsDeleted ? .single([:]) : Signal { subscriber in
+                                UNUserNotificationCenter.current().getDeliveredNotifications(completionHandler: { notifications in
+                                    var result: [MessageId: (title: String, text: String, date: Int32)] = [:]
+                                    for notification in notifications {
+                                        let content = notification.request.content
+                                        if let peerIdString = content.userInfo["peerId"] as? String, let peerIdValue = Int64(peerIdString), let messageIdString = content.userInfo["msg_id"] as? String, let messageIdValue = Int32(messageIdString) {
+                                            for id in ids where PeerId(peerIdValue) == id.peerId && messageIdValue == id.id {
+                                                result[id] = (content.title, content.body, Int32(notification.date.timeIntervalSince1970))
+                                            }
+                                        }
+                                    }
+                                    subscriber.putNext(result)
+                                    subscriber.putCompletion()
+                                })
+                                return EmptyDisposable
+                            }
+                            let _ = (vgPushTexts
+                            |> mapToSignal { pushTexts -> Signal<Void, NoError> in
+                                return stateManager.postbox.transaction { transaction -> Void in
+                                    vgNotificationServiceDeleteMessages(transaction: transaction, mediaBox: mediaBox, ids: ids, pushTexts: pushTexts) // MARK: VGram — keep deleted messages while the app is closed
+                                }
                             }
                             |> deliverOn(strongSelf.queue)).start(completed: {
                                 UNUserNotificationCenter.current().getDeliveredNotifications(completionHandler: { notifications in
@@ -2606,6 +2628,9 @@ private final class NotificationServiceHandler {
                                         })
                                     }
 
+                                    if vgKeepsDeleted {
+                                        removeIdentifiers.removeAll()
+                                    }
                                     if !removeIdentifiers.isEmpty {
                                         Logger.shared.log("NotificationService \(episode)", "Will try to remove \(removeIdentifiers.count) notifications")
                                         UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: removeIdentifiers)

@@ -166,18 +166,35 @@ public enum VGFlipToHide {
             layer.setValue(dust, forKey: overlayKey)
             superlayer.insertSublayer(dust, above: layer)
         }
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        if dust.frame != layer.frame {
-            dust.frame = layer.frame
+        if dust.frame != layer.frame || dust.isHidden != layer.isHidden || dust.opacity != layer.opacity {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            if dust.frame != layer.frame {
+                dust.frame = layer.frame
+            }
+            if dust.isHidden != layer.isHidden {
+                dust.isHidden = layer.isHidden
+            }
+            if dust.opacity != layer.opacity {
+                dust.opacity = layer.opacity
+            }
+            CATransaction.commit()
         }
-        dust.isHidden = layer.isHidden
-        dust.opacity = layer.opacity
-        CATransaction.commit()
         let signature = contentSignature(layer)
-        if (layer.value(forKey: signatureKey) as? String) != signature || dust.animation(forKey: "vgTwinkle") == nil {
-            layer.setValue(signature, forKey: signatureKey)
-            redraw(dust, for: layer)
+        if (layer.value(forKey: signatureKey) as? String) != signature {
+            if let cached = dotsCache.object(forKey: signature as NSString) {
+                layer.setValue(signature, forKey: signatureKey)
+                setDots(cached, on: dust)
+            } else if redrawsThisTick < maxRedrawsPerTick {
+                redrawsThisTick += 1
+                layer.setValue(signature, forKey: signatureKey)
+                // The old picture belonged to another chat: it goes until the new one is ready.
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                dust.contents = nil
+                CATransaction.commit()
+                redraw(dust, for: layer, signature: signature)
+            }
         }
     }
 
@@ -193,7 +210,7 @@ public enum VGFlipToHide {
         var parts: [String] = ["\(Int(layer.bounds.width))x\(Int(layer.bounds.height))"]
         var count = 0
         func visit(_ l: CALayer, depth: Int) {
-            if count > 24 {
+            if count > 12 {
                 return
             }
             if l.name == maskName || l.name == "vgFlipDustLayer" {
@@ -203,7 +220,7 @@ public enum VGFlipToHide {
                 parts.append("\(UInt(bitPattern: ObjectIdentifier(contents as AnyObject).hashValue))")
                 count += 1
             }
-            if depth < 3, let sublayers = l.sublayers {
+            if depth < 2, let sublayers = l.sublayers {
                 for sub in sublayers where !sub.isHidden {
                     visit(sub, depth: depth + 1)
                 }
@@ -218,7 +235,7 @@ public enum VGFlipToHide {
     private static func coverage(of layer: CALayer) -> (data: [UInt8], width: Int, height: Int, scale: CGFloat)? {
         let size = layer.bounds.size
         var scale: CGFloat = 0.5
-        let maxPixels: CGFloat = 60000.0
+        let maxPixels: CGFloat = 24000.0
         if size.width * size.height * scale * scale > maxPixels {
             scale = sqrt(maxPixels / (size.width * size.height))
         }
@@ -241,9 +258,26 @@ public enum VGFlipToHide {
         return (data, width, height, scale)
     }
 
-    private static func redraw(_ dust: CALayer, for layer: CALayer) {
+    // MARK: VGRAM (item 140) — the dots are one still picture per layer, drawn off the main thread and kept in a
+    // cache by content, so a row scrolled back into view gets its dots at once. The dots stand still (the moving ones
+    // made the phone hot and the lists lag). Only a few layers are drawn per tick, so scrolling never waits for a whole
+    // screen of pictures at once.
+    private static let dotsCache: NSCache<NSString, CGImage> = {
+        let cache = NSCache<NSString, CGImage>()
+        cache.countLimit = 400
+        return cache
+    }()
+    private static let drawQueue = DispatchQueue(label: "vgram.flipdots", qos: .userInitiated)
+    private static var redrawsThisTick = 0
+    private static let maxRedrawsPerTick = 6
+
+    private static func redraw(_ dust: CALayer, for layer: CALayer, signature: String) {
         let size = layer.bounds.size
         guard size.width > 1.0, size.height > 1.0, size.width * size.height < 2_000_000.0 else {
+            return
+        }
+        if let cached = dotsCache.object(forKey: signature as NSString) {
+            setDots(cached, on: dust)
             return
         }
         let isRound = abs(size.width - size.height) < 2.0
@@ -252,9 +286,24 @@ public enum VGFlipToHide {
         if let current = mask, !current.data.contains(where: { $0 > 40 }) {
             mask = nil
         }
+        let resolvedMask = mask
+        drawQueue.async {
+            guard let image = drawDots(size: size, roundRadius: roundRadius, mask: resolvedMask) else {
+                return
+            }
+            DispatchQueue.main.async {
+                dotsCache.setObject(image, forKey: signature as NSString)
+                // The row may show another chat by now: only a layer still showing the same thing takes the picture.
+                if (layer.value(forKey: signatureKey) as? String) == signature, (layer.value(forKey: overlayKey) as? CALayer) === dust {
+                    setDots(image, on: dust)
+                }
+            }
+        }
+    }
+
+    private static func drawDots(size: CGSize, roundRadius: CGFloat, mask: (data: [UInt8], width: Int, height: Int, scale: CGFloat)?) -> CGImage? {
         func covered(_ x: CGFloat, _ y: CGFloat) -> Bool {
             guard let mask else {
-                // Nothing to read: fill the layer's own shape.
                 if roundRadius > 0.0 {
                     let rect = CGRect(origin: .zero, size: size)
                     return UIBezierPath(roundedRect: rect, cornerRadius: roundRadius).contains(CGPoint(x: x, y: y))
@@ -274,64 +323,58 @@ public enum VGFlipToHide {
             }
             return false
         }
-        // The places for dots, once; each frame keeps a different random part of them, slightly moved.
+        let scale: CGFloat = 2.0
+        let width = Int(ceil(size.width * scale))
+        let height = Int(ceil(size.height * scale))
+        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
+            return nil
+        }
+        context.translateBy(x: 0.0, y: CGFloat(height))
+        context.scaleBy(x: scale, y: -scale)
+        // Two shades, each filled once as one shape: thousands of dots cost two fills.
+        let light = CGMutablePath()
+        let dark = CGMutablePath()
         let step: CGFloat = 2.6
-        var spots: [CGPoint] = []
+        var any = false
         var rowY = step / 2.0
         while rowY < size.height {
             var columnX = step / 2.0
             while columnX < size.width {
-                if covered(columnX, rowY) {
-                    spots.append(CGPoint(x: columnX, y: rowY))
+                if covered(columnX, rowY) && Double.random(in: 0.0 ..< 1.0) < 0.62 {
+                    let d = CGFloat.random(in: 1.1 ... 1.9)
+                    let jx = CGFloat.random(in: -1.0 ... 1.0)
+                    let jy = CGFloat.random(in: -1.0 ... 1.0)
+                    let rect = CGRect(x: columnX + jx - d / 2.0, y: rowY + jy - d / 2.0, width: d, height: d)
+                    if Bool.random() {
+                        light.addEllipse(in: rect)
+                    } else {
+                        dark.addEllipse(in: rect)
+                    }
+                    any = true
                 }
                 columnX += step
             }
             rowY += step
         }
-        if spots.isEmpty {
-            dust.contents = nil
-            dust.removeAnimation(forKey: "vgTwinkle")
-            return
+        if !any {
+            return nil
         }
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 2.0
-        format.opaque = false
-        let renderer = UIGraphicsImageRenderer(size: size, format: format)
-        var frames: [CGImage] = []
-        for _ in 0 ..< 3 {
-            let image = renderer.image { context in
-                let cg = context.cgContext
-                for spot in spots where Double.random(in: 0.0 ..< 1.0) < 0.62 {
-                    let d = CGFloat.random(in: 1.1 ... 1.9)
-                    let jx = CGFloat.random(in: -1.0 ... 1.0)
-                    let jy = CGFloat.random(in: -1.0 ... 1.0)
-                    cg.setFillColor(UIColor(white: 0.55, alpha: CGFloat.random(in: 0.55 ... 1.0)).cgColor)
-                    cg.fillEllipse(in: CGRect(x: spot.x + jx - d / 2.0, y: spot.y + jy - d / 2.0, width: d, height: d))
-                }
-            }
-            if let cgImage = image.cgImage {
-                frames.append(cgImage)
-            }
-        }
-        guard let first = frames.first else {
-            return
-        }
+        context.setFillColor(UIColor(white: 0.55, alpha: 0.6).cgColor)
+        context.addPath(light)
+        context.fillPath()
+        context.setFillColor(UIColor(white: 0.55, alpha: 0.95).cgColor)
+        context.addPath(dark)
+        context.fillPath()
+        return context.makeImage()
+    }
+
+    private static func setDots(_ image: CGImage, on dust: CALayer) {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        dust.contents = first
+        dust.contents = image
         dust.contentsScale = 2.0
+        // No animation: a still picture costs the phone nothing once it is on screen (the moving dots heated it).
         dust.removeAnimation(forKey: "vgTwinkle")
-        let animation = CAKeyframeAnimation(keyPath: "contents")
-        animation.values = frames + [first]
-        animation.duration = 2.4
-        animation.calculationMode = .linear
-        animation.repeatCount = .infinity
-        animation.isRemovedOnCompletion = false
-        animation.beginTime = CACurrentMediaTime() - Double.random(in: 0.0 ..< 2.4)
-        if #available(iOS 15.0, *) {
-            animation.preferredFrameRateRange = CAFrameRateRange(minimum: 8.0, maximum: 20.0, preferred: 15.0)
-        }
-        dust.add(animation, forKey: "vgTwinkle")
         CATransaction.commit()
     }
 
@@ -376,6 +419,7 @@ public enum VGFlipToHide {
             updateSyncLink()
             return
         }
+        redrawsThisTick = 0
         for layer in tracked.allObjects {
             if layer.superlayer == nil {
                 // A row taken off screen: its dots go with it.

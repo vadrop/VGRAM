@@ -578,8 +578,24 @@ func sgMarkMessagesAsDeleted(transaction: Transaction, ids: [MessageId]) {
 // MARK: VGram — deletions that arrive as a push while the app is closed. The notification extension used to
 // remove the message from the shared database for good, so it was never kept as deleted. With "keep deleted
 // messages" on, cloud messages are flagged as deleted instead, like deletions that arrive while the app runs.
-public func vgNotificationServiceDeleteMessages(transaction: Transaction, mediaBox: MediaBox, ids: [MessageId]) {
+public func vgNotificationServiceKeepsDeleted() -> Bool {
+    return SGSimpleSettings.shared.keepDeletedMessages
+}
+
+/// pushTexts: for each deleted message, the title, text and date of its notification still on the screen (item 95).
+public func vgNotificationServiceDeleteMessages(transaction: Transaction, mediaBox: MediaBox, ids: [MessageId], pushTexts: [MessageId: (title: String, text: String, date: Int32)] = [:]) {
     if SGSimpleSettings.shared.keepDeletedMessages {
+        let now = Int32(Date().timeIntervalSince1970)
+        for id in ids {
+            guard transaction.getMessage(id) == nil, let push = pushTexts[id], !push.text.isEmpty else {
+                continue
+            }
+            var text = push.text
+            if transaction.getPeer(id.peerId) == nil, !push.title.isEmpty {
+                text = push.title + ": " + text
+            }
+            vgAddPushDeletedLogEntry(transaction: transaction, id: id, text: text, date: push.date, deletedDate: now)
+        }
         let kept = ids.filter { $0.namespace == Namespaces.Message.Cloud }
         sgMarkMessagesAsDeleted(transaction: transaction, ids: kept)
         let rest = ids.filter { $0.namespace != Namespaces.Message.Cloud }

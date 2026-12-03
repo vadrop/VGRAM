@@ -130,6 +130,23 @@ func sgAddDeletedMessagesLogEntry(transaction: Transaction, message: Message, de
     }
 }
 
+// MARK: VGram (95) — a message deleted while the app was closed that never reached the local database:
+// its text is taken from the notification that was already on the screen.
+func vgAddPushDeletedLogEntry(transaction: Transaction, id: MessageId, text: String, date: Int32, deletedDate: Int32) {
+    let entry = SGDeletedMessageLogEntry(
+        messageId: id,
+        authorId: nil,
+        text: String(text.prefix(sgDeletedMessagesLogMaxTextLength)),
+        mediaKind: "",
+        date: date,
+        deletedDate: deletedDate
+    )
+    if let contents = CodableEntry(entry) {
+        transaction.addOrMoveToFirstPositionOrderedItemListItem(collectionId: sgDeletedMessagesLogCollectionId, item: OrderedItemListEntry(id: sgDeletedMessagesLogItemId(id), contents: contents), removeTailIfCountExceeds: sgDeletedMessagesLogMaxCount())
+        vgNoteActivity()
+    }
+}
+
 // MARK: VGram — a timed or view-once photo or video that expired is kept and goes into the bin as "expired".
 public func vgKeepExpiredMediaEnabled() -> Bool {
     return (UserDefaults.standard.object(forKey: "vadogram.keepExpiredMedia") as? Bool) ?? true
