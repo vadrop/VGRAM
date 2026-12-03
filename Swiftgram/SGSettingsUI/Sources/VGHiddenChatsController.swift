@@ -164,6 +164,8 @@ private func vgHiddenChatsList(context: AccountContext) -> ViewController {
                 }
             case .secretChat:
                 kind = ru ? "секретный чат" : "secret chat"
+            default:
+                kind = ru ? "чат" : "chat"
             }
             entries.append(.peer(index: index, peer: peer, text: kind))
         }
