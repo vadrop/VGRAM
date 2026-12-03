@@ -522,7 +522,7 @@ public enum VadoGramSettingsPage: Equatable, CaseIterable {
 
 private typealias SGControllerEntry = SGItemListUIEntry<SGControllerSection, SGBoolSetting, SGSliderSetting, SGOneFromManySetting, SGDisclosureLink, AnyHashable>
 
-private func SGControllerEntries(presentationData: PresentationData, callListSettings: CallListSettings, experimentalUISettings: ExperimentalUISettings, appConfiguration: AppConfiguration, nameColors: PeerNameColors, state: SGSettingsControllerState, page: VadoGramSettingsPage, subBlock: Int? = nil) -> [SGControllerEntry] {
+private func SGControllerEntries(presentationData: PresentationData, callListSettings: CallListSettings, experimentalUISettings: ExperimentalUISettings, appConfiguration: AppConfiguration, nameColors: PeerNameColors, state: SGSettingsControllerState, page: VadoGramSettingsPage, subBlock: Int? = nil, raw: Bool = false) -> [SGControllerEntry] {
     
     let lang = presentationData.strings.baseLanguageCode
     let strings = presentationData.strings
@@ -1075,6 +1075,9 @@ private func SGControllerEntries(presentationData: PresentationData, callListSet
     entries.append(.disclosure(id: id.count, section: .vgMedia, link: .pageVoiceAndRound, text: i18n("VGram.P.VoiceAndRound", lang)))
 
     // MARK: VGram — every row is built above; the page takes its rows in BananaGram's order and blocks
+    if raw {
+        return entries
+    }
     return vgArrangeEntries(entries, page: page, query: state.searchQuery, lang: lang, subBlock: subBlock)
 }
 
@@ -1086,7 +1089,9 @@ public func sgSettingsController(context: AccountContext) -> ViewController {
     return vadoGramHubController(context: context) // MARK: VadoGram — the mod's main screen
 }
 
-public func sgSettingsPageController(context: AccountContext, page: VadoGramSettingsPage, subBlock: Int? = nil) -> ViewController {
+public func sgSettingsPageController(context: AccountContext, page: VadoGramSettingsPage, subBlock: Int? = nil, focus: AnyHashable? = nil) -> ViewController {
+    var vgDidScrollToFocus = false
+    var vgFocusIndex: Int?
     var presentControllerImpl: ((ViewController, ViewControllerPresentationArguments?) -> Void)?
     var pushControllerImpl: ((ViewController) -> Void)?
     var openTelegramUrlImpl: ((String) -> Void)? // MARK: VadoGram
@@ -2331,12 +2336,50 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
             }
         } */
         
-        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks, ensureVisibleItemTag: /*focusOnItemTag*/ nil, initialScrollToItem: nil /* scrollToItem*/ )
+        // MARK: VGRAM — opened from the search: scroll to the setting that was found (item 186)
+        var scrollToItem: ListViewScrollToItem?
+        if !vgDidScrollToFocus, let focus = focus?.base as? VGRow, let index = entries.firstIndex(where: { vgRowKey($0) == focus }) {
+            vgDidScrollToFocus = true
+            vgFocusIndex = index
+            scrollToItem = ListViewScrollToItem(index: index, position: .center(.top), animated: false, curve: .Default(duration: 0.0), directionHint: .Up)
+        }
+        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks, ensureVisibleItemTag: /*focusOnItemTag*/ nil, initialScrollToItem: scrollToItem)
         
         return (controllerState, (listState, arguments))
     }
     
     let controller = ItemListController(context: context, state: signal)
+    // MARK: VGRAM — the found setting flashes once so the eye lands on it
+    if focus != nil {
+        controller.didAppear = { [weak controller] firstTime in
+            guard firstTime, let controller else {
+                return
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: {
+                controller.forEachItemNode { itemNode in
+                    guard let index = vgFocusIndex, itemNode.index == index else {
+                        return
+                    }
+                    let flash = CALayer()
+                    flash.frame = itemNode.bounds.insetBy(dx: 16.0, dy: 0.0)
+                    flash.cornerRadius = 12.0
+                    flash.backgroundColor = UIColor(white: 1.0, alpha: 0.22).cgColor
+                    flash.opacity = 0.0
+                    itemNode.layer.addSublayer(flash)
+                    let animation = CAKeyframeAnimation(keyPath: "opacity")
+                    animation.values = [0.0, 1.0, 0.0, 1.0, 0.0]
+                    animation.keyTimes = [0.0, 0.2, 0.45, 0.7, 1.0]
+                    animation.duration = 1.6
+                    animation.isRemovedOnCompletion = false
+                    animation.fillMode = .forwards
+                    flash.add(animation, forKey: "flash")
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.7, execute: {
+                        flash.removeFromSuperlayer()
+                    })
+                }
+            })
+        }
+    }
     // MARK: VGram — the search page opens with the keyboard up
     if page == .search {
         controller.didAppear = { [weak controller] firstTime in
@@ -3683,4 +3726,272 @@ private func vgApplySliderPercent(_ setting: SGSliderSetting, _ percent: Int32) 
         UserDefaults.standard.set((value * 100.0).rounded() / 100.0, forKey: range.key)
         NotificationCenter.default.post(name: BananaSnowSettings.didChangeNotification, object: nil)
     }
+}
+
+// MARK: VGRAM — item 186, second take: the settings search as its own small screen. Typing updates a plain query
+// (from the field's callback and, as a backup, from the system's "text changed" notice), every VGRAM setting is
+// indexed once with its name, explanation, group and section, Telegram's own settings come from Telegram's search,
+// and a tap opens the screen where the setting lives and makes it flash.
+private struct VGSearchIndexItem {
+    let key: VGRow
+    let title: String
+    let words: [String]
+    let groupWords: [String]
+    let page: VadoGramSettingsPage
+    let blockIndex: Int
+    let blockSize: Int
+    let crumb: String
+}
+
+private func vgBuildSearchIndex(context: AccountContext, lang: String) -> [VGSearchIndexItem] {
+    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+    let entries = SGControllerEntries(presentationData: presentationData, callListSettings: CallListSettings.defaultSettings, experimentalUISettings: ExperimentalUISettings.defaultSettings, appConfiguration: context.currentAppConfiguration.with { $0 }, nameColors: PeerNameColors.defaultValue, state: SGSettingsControllerState(), page: .appearance, raw: true)
+    var titles: [VGRow: String] = [:]
+    var notes: [VGRow: [String]] = [:]
+    var lastRow: VGRow?
+    for entry in entries {
+        if let key = vgRowKey(entry) {
+            if titles[key] == nil {
+                titles[key] = sgSplitRowTitle(vgRowTitle(entry))
+            }
+            lastRow = key
+        } else if case let .notice(_, _, text) = entry {
+            if let lastRow {
+                notes[lastRow, default: []].append(text)
+            }
+        } else {
+            lastRow = nil
+        }
+    }
+    for (key, description) in vgRowDescriptions where titles[key] != nil {
+        notes[key, default: []].append(description.string(lang))
+    }
+    var result: [VGSearchIndexItem] = []
+    var placed = Set<VGRow>()
+    for page in VadoGramSettingsPage.allCases where page != .search {
+        let pageTitle = i18n(page.titleKey, lang)
+        for (blockIndex, block) in vgLayout(page).enumerated() {
+            let header = block.header?.string(lang) ?? ""
+            let present = block.rows.filter { titles[$0] != nil }
+            for key in present {
+                guard let title = titles[key], !title.isEmpty, !placed.contains(key) else {
+                    continue
+                }
+                placed.insert(key)
+                result.append(VGSearchIndexItem(key: key, title: title, words: vgSearchWords(title + " " + (notes[key] ?? []).joined(separator: " "), lang: lang), groupWords: vgSearchWords(header + " " + pageTitle + " " + (vgPageSynonyms[page] ?? ""), lang: lang), page: page, blockIndex: blockIndex, blockSize: present.count, crumb: header.isEmpty ? pageTitle : pageTitle + " › " + header))
+            }
+        }
+    }
+    // Settings that sit in no group live under Appearance › Other
+    let otherIndex = vgLayout(.appearance).count
+    for (key, title) in titles where !placed.contains(key) && !vgHubOnlyRows.contains(key) && !title.isEmpty {
+        let other = vgT("Прочее", "Other").string(lang)
+        result.append(VGSearchIndexItem(key: key, title: title, words: vgSearchWords(title + " " + (notes[key] ?? []).joined(separator: " "), lang: lang), groupWords: vgSearchWords(other, lang: lang), page: .appearance, blockIndex: otherIndex, blockSize: 2, crumb: i18n(VadoGramSettingsPage.appearance.titleKey, lang) + " › " + other))
+    }
+    return result
+}
+
+private final class VGSettingsSearchArguments {
+    let queryChanged: (String) -> Void
+    let openSetting: (Int) -> Void
+    let openTelegram: (Int) -> Void
+
+    init(queryChanged: @escaping (String) -> Void, openSetting: @escaping (Int) -> Void, openTelegram: @escaping (Int) -> Void) {
+        self.queryChanged = queryChanged
+        self.openSetting = openSetting
+        self.openTelegram = openTelegram
+    }
+}
+
+private enum VGSettingsSearchEntry: ItemListNodeEntry {
+    case input(Int, String, String)
+    case note(Int, Int32, String)
+    case header(Int, Int32, String)
+    case setting(Int, Int32, Int, String, String)
+    case telegram(Int, Int32, Int, String, String)
+
+    var section: ItemListSectionId {
+        switch self {
+        case .input:
+            return 0
+        case let .note(_, section, _), let .header(_, section, _), let .setting(_, section, _, _, _), let .telegram(_, section, _, _, _):
+            return section
+        }
+    }
+
+    var stableId: Int {
+        switch self {
+        case let .input(id, _, _), let .note(id, _, _), let .header(id, _, _), let .setting(id, _, _, _, _), let .telegram(id, _, _, _, _):
+            return id
+        }
+    }
+
+    static func <(lhs: VGSettingsSearchEntry, rhs: VGSettingsSearchEntry) -> Bool {
+        return lhs.stableId < rhs.stableId
+    }
+
+    static func ==(lhs: VGSettingsSearchEntry, rhs: VGSettingsSearchEntry) -> Bool {
+        switch (lhs, rhs) {
+        case let (.input(l1, l2, l3), .input(r1, r2, r3)):
+            return l1 == r1 && l2 == r2 && l3 == r3
+        case let (.note(l1, l2, l3), .note(r1, r2, r3)), let (.header(l1, l2, l3), .header(r1, r2, r3)):
+            return l1 == r1 && l2 == r2 && l3 == r3
+        case let (.setting(l1, l2, l3, l4, l5), .setting(r1, r2, r3, r4, r5)), let (.telegram(l1, l2, l3, l4, l5), .telegram(r1, r2, r3, r4, r5)):
+            return l1 == r1 && l2 == r2 && l3 == r3 && l4 == r4 && l5 == r5
+        default:
+            return false
+        }
+    }
+
+    func item(presentationData: ItemListPresentationData, arguments: Any) -> ListViewItem {
+        let arguments = arguments as! VGSettingsSearchArguments
+        switch self {
+        case let .input(_, text, placeholder):
+            return ItemListSingleLineInputItem(presentationData: presentationData, systemStyle: .glass, title: NSAttributedString(string: "🔍"), text: text, placeholder: placeholder, type: .regular(capitalization: false, autocorrection: false), returnKeyType: .done, spacing: 3.0, clearType: .always, selectAllOnFocus: false, secondaryStyle: false, sectionId: self.section, textUpdated: { value in
+                arguments.queryChanged(value)
+            }, action: {}, dismissKeyboardOnEnter: true)
+        case let .note(_, _, text):
+            return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
+        case let .header(_, _, text):
+            return ItemListSectionHeaderItem(presentationData: presentationData, text: text, sectionId: self.section)
+        case let .setting(_, _, index, title, crumb):
+            return ItemListDisclosureItem(presentationData: presentationData, title: title, label: crumb, labelStyle: .detailText, sectionId: self.section, style: .blocks, action: {
+                arguments.openSetting(index)
+            })
+        case let .telegram(_, _, index, title, crumb):
+            return ItemListDisclosureItem(presentationData: presentationData, title: title, label: crumb, labelStyle: .detailText, sectionId: self.section, style: .blocks, action: {
+                arguments.openTelegram(index)
+            })
+        }
+    }
+}
+
+public func vgSettingsSearchController(context: AccountContext) -> ViewController {
+    let lang = context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode
+    let index = vgBuildSearchIndex(context: context, lang: lang)
+    let queryPromise = ValuePromise<String>("", ignoreRepeated: true)
+    var currentQuery = ""
+    let telegramItems = Promise<[VGTelegramSearchItem]>([])
+    if let provider = vgTelegramSettingsSearchProvider {
+        telegramItems.set(provider(context))
+    }
+    var currentTelegram: [VGTelegramSearchItem] = []
+    var pushImpl: ((ViewController) -> Void)?
+    var presentImpl: ((ViewController) -> Void)?
+    var navigationImpl: (() -> NavigationController?)?
+    let setQuery: (String) -> Void = { value in
+        currentQuery = value
+        queryPromise.set(value)
+    }
+
+    let arguments = VGSettingsSearchArguments(queryChanged: { value in
+        setQuery(value)
+    }, openSetting: { position in
+        guard position < index.count else {
+            return
+        }
+        let item = index[position]
+        // A setting that shares its group with others opens on the group's screen, a lone one on its section
+        let subBlock: Int? = item.blockSize > 1 ? item.blockIndex : nil
+        pushImpl?(sgSettingsPageController(context: context, page: item.page, subBlock: subBlock, focus: AnyHashable(item.key)))
+    }, openTelegram: { position in
+        guard position < currentTelegram.count else {
+            return
+        }
+        currentTelegram[position].open(context, navigationImpl?(), { controller in
+            pushImpl?(controller)
+        }, { controller in
+            presentImpl?(controller)
+        })
+    })
+
+    let signal = combineLatest(queue: .mainQueue(), context.sharedContext.presentationData, queryPromise.get(), telegramItems.get())
+    |> map { presentationData, query, telegram -> (ItemListControllerState, (ItemListNodeState, Any)) in
+        let presentationData = vadoGramMonochrome(presentationData)
+        currentTelegram = telegram
+        let queryWords = vgSearchWords(query, lang: lang)
+        var entries: [VGSettingsSearchEntry] = []
+        var nextId = 0
+        var section: Int32 = 0
+        entries.append(.input(nextId, query, presentationData.strings.Common_Search))
+        nextId += 1
+        if queryWords.isEmpty {
+            entries.append(.note(nextId, 0, vgT("Напиши, что ищешь: например «призрак», «удалённые», «шрифт», «подарки», «музыка» или «аккаунт». Ищутся все настройки VGRAM и Telegram — по названию, пояснению и похожим словам. Нажми на найденное, и откроется нужный экран.", "Type what you are looking for: for example \"ghost\", \"deleted\", \"font\", \"gifts\", \"music\" or \"account\". All VGRAM and Telegram settings are searched by name, explanation and similar words. Tap a result to open its screen.").string(lang)))
+        } else {
+            // Settings found by their own words first; their group or section's words only when nothing else matched
+            var matched = index.enumerated().filter { vgSearchMatches($0.element.words, query: queryWords) || (queryWords.count > 1 && vgSearchMatches($0.element.words + $0.element.groupWords, query: queryWords)) }
+            if matched.isEmpty {
+                matched = index.enumerated().filter { vgSearchMatches($0.element.groupWords, query: queryWords) }
+            }
+            var lastPage: VadoGramSettingsPage?
+            for (position, item) in matched {
+                if item.page != lastPage {
+                    lastPage = item.page
+                    section += 1
+                    entries.append(.header(nextId, section, i18n(item.page.titleKey, lang).uppercased()))
+                    nextId += 1
+                }
+                entries.append(.setting(nextId, section, position, item.title, item.crumb))
+                nextId += 1
+            }
+            var telegramMatched = 0
+            for (position, item) in telegram.enumerated() {
+                guard vgSearchMatches(vgSearchWords(([item.title] + item.alternate + item.breadcrumbs).joined(separator: " "), lang: lang), query: queryWords) else {
+                    continue
+                }
+                if telegramMatched == 0 {
+                    section += 1
+                    entries.append(.header(nextId, section, "TELEGRAM"))
+                    nextId += 1
+                }
+                entries.append(.telegram(nextId, section, position, item.title, item.breadcrumbs.joined(separator: " › ")))
+                nextId += 1
+                telegramMatched += 1
+                if telegramMatched >= 30 {
+                    break
+                }
+            }
+            if matched.isEmpty && telegramMatched == 0 {
+                entries.append(.note(nextId, 0, vgT("Ничего не нашлось. Попробуй другое слово, например короче: «удал», «приват», «звон».", "Nothing found. Try another word, or a shorter one: \"delet\", \"privac\", \"call\".").string(lang)))
+            }
+        }
+        let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(i18n("VGram.P.Search", lang)), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
+        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks)
+        return (controllerState, (listState, arguments))
+    }
+
+    let controller = ItemListController(context: context, state: signal)
+    pushImpl = { [weak controller] c in
+        (controller?.navigationController as? NavigationController)?.pushViewController(c)
+    }
+    presentImpl = { [weak controller] c in
+        controller?.present(c, in: .window(.root))
+    }
+    navigationImpl = { [weak controller] in
+        return controller?.navigationController as? NavigationController
+    }
+    // Backup for the field's own callback: the system's notice that the text changed
+    let observer = NotificationCenter.default.addObserver(forName: UITextField.textDidChangeNotification, object: nil, queue: .main, using: { [weak controller] notification in
+        guard let controller, let field = notification.object as? UITextField, controller.isViewLoaded, field.isDescendant(of: controller.view) else {
+            return
+        }
+        let value = field.text ?? ""
+        if value != currentQuery {
+            setQuery(value)
+        }
+    })
+    controller.didAppear = { [weak controller] firstTime in
+        guard firstTime, let controller else {
+            return
+        }
+        controller.forEachItemNode { itemNode in
+            if let itemNode = itemNode as? ItemListSingleLineInputItemNode {
+                itemNode.focus()
+            }
+        }
+    }
+    controller.didDisappear = { _ in
+        let _ = observer
+    }
+    return controller
 }

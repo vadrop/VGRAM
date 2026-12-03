@@ -87,9 +87,12 @@ private func vadoGramHubListController(context: AccountContext) -> ViewControlle
         let openTelegram: (String) -> Void = { url in
             context.sharedContext.openExternalUrl(context: context, urlContext: .generic, url: url, forceExternal: false, presentationData: context.sharedContext.currentPresentationData.with { $0 }, navigationController: navigationController, dismissInput: {})
         }
+        if id == "search" {
+            navigationController?.pushViewController(vgSettingsSearchController(context: context))
+            return
+        }
         let page: VadoGramSettingsPage?
         switch id {
-        case "search": page = .search
         case "ninja": page = .ninja
         case "ghost": page = .ghost
         case "privacy": page = .privacy
@@ -142,5 +145,8 @@ private func vadoGramHubListController(context: AccountContext) -> ViewControlle
             break
         }
     }, toggle: { _, _ in
+    }, search: { controller in
+        // MARK: VGRAM — the magnifier at the top right opens the settings search too (item 186)
+        (controller?.navigationController as? NavigationController)?.pushViewController(vgSettingsSearchController(context: context))
     })
 }
