@@ -515,7 +515,7 @@ private func vgNotesSectionController(context: AccountContext, section: String) 
             if doneHere > 0 {
                 entries.append(.addSection(showCompleted ? (ru ? "Скрыть завершённые" : "Hide completed") : (ru ? "Показать завершённые (\(doneHere))" : "Show completed (\(doneHere))")))
             }
-            entries.append(.info(ru ? "Нажми на кружок, чтобы отметить. Смахни влево, чтобы изменить или удалить." : "Tap the circle to check a note off. Swipe left to edit or delete."))
+            // MARK: VGRAM — no grey how-to text under the notes (item 221)
         } else if isCompletedFolder {
             entries.append(.info(notes.isEmpty ? (ru ? "Здесь появятся выполненные заметки." : "Finished notes show up here.") : (ru ? "Сними галочку, и заметка вернётся в свой раздел. Смахни влево, чтобы изменить или удалить." : "Uncheck a note to send it back to its section. Swipe left to edit or delete.")))
         } else {

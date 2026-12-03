@@ -216,7 +216,7 @@ func managedAutoexpireStoryOperations(network: Network, postbox: Postbox) -> Sig
                             let storeMessage = StoreMessage(id: .Partial(peerId, Namespaces.Message.Local), customStableId: nil, globallyUniqueId: globallyUniqueId, groupingKey: nil, threadId: nil, timestamp: item.timestamp, flags: [.Incoming], tags: [], globalTags: [], localTags: [], forwardInfo: nil, authorId: item.authorId ?? peerId, text: text, attributes: [], media: [media])
                             let added = transaction.addMessages([storeMessage], location: .Random)
                             if let messageId = added[globallyUniqueId], let message = transaction.getMessage(messageId) {
-                                vgAddExpiredMediaLogEntry(transaction: transaction, message: message, expiredDate: timestamp, kind: "story")
+                                vgAddExpiredMediaLogEntry(transaction: transaction, message: message, expiredDate: Int32(timestamp), kind: "story")
                             }
                         }
                     }

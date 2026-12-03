@@ -353,7 +353,13 @@ private func vgMusicController(context: AccountContext, playlistIndex: Int?, que
         tracksPromise.set(vgPlaylistChanges()
         |> mapToSignal { _ -> Signal<[EngineRawMessage], NoError> in
             let current = (VGPlaylistStore.load(accountId)[safe: playlistIndex]?.ids ?? []).compactMap(VGPlaylistStore.messageId)
-            return context.engine.messages.getMessagesLoadIfNecessary(current.isEmpty ? ids : current)
+            // MARK: VGRAM — an empty playlist («Избранное» with no songs) closed the app: Telegram's loader reads the
+            // first id without checking (item 225)
+            let load = current.isEmpty ? ids : current
+            if load.isEmpty {
+                return .single([])
+            }
+            return context.engine.messages.getMessagesLoadIfNecessary(load)
             |> map { result -> [EngineRawMessage] in
                 if case let .result(messages) = result {
                     let byId = Dictionary(messages.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
@@ -713,10 +719,31 @@ private func vgMessageTitleArtist(_ message: EngineRawMessage) -> (String, Strin
 }
 
 /// The cover of a song: the one the user picked, the saved one, or the song's own / found album art.
+// MARK: VGRAM — covers are made once and kept in memory while the app runs (item 218), so scrolling doesn't redraw them
+private let vgCoverCache: NSCache<NSString, UIImage> = {
+    let cache = NSCache<NSString, UIImage>()
+    cache.countLimit = 300
+    return cache
+}()
+
 private func vgSongCover(context: AccountContext, message: EngineRawMessage, size: CGFloat) -> Signal<UIImage?, NoError> {
     guard let file = vgMessageFile(message) else {
         return .single(nil)
     }
+    let cacheKey = "\(file.fileId.id)-\(Int(size))" as NSString
+    if let cached = vgCoverCache.object(forKey: cacheKey) {
+        return .single(cached)
+    }
+    return vgSongCoverUncached(context: context, message: message, file: file, size: size)
+    |> map { image -> UIImage? in
+        if let image {
+            vgCoverCache.setObject(image, forKey: cacheKey)
+        }
+        return image
+    }
+}
+
+private func vgSongCoverUncached(context: AccountContext, message: EngineRawMessage, file: TelegramMediaFile, size: CGFloat) -> Signal<UIImage?, NoError> {
     let accountId = context.account.peerId.toInt64()
     if let custom = VGCustomCovers.cover(fileId: file.fileId.id, accountId) {
         return .single(custom)
@@ -751,6 +778,7 @@ private func vgGradientImage(seed: String, size: CGSize) -> UIImage {
 }
 
 private final class VGLibraryRowCell: UICollectionViewCell {
+    let highlight = UIView()
     let icon = UIImageView()
     let label = UILabel()
     let chevron = UIImageView()
@@ -763,7 +791,10 @@ private final class VGLibraryRowCell: UICollectionViewCell {
         self.label.font = .systemFont(ofSize: 20.0, weight: .regular)
         self.chevron.image = UIImage(systemName: "chevron.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 14.0, weight: .semibold))
         self.chevron.contentMode = .center
-        for view in [self.icon, self.label, self.chevron, self.separator] as [UIView] {
+        self.highlight.layer.cornerRadius = 12.0
+        self.highlight.layer.cornerCurve = .continuous
+        self.highlight.alpha = 0.0
+        for view in [self.highlight, self.icon, self.label, self.chevron, self.separator] as [UIView] {
             self.contentView.addSubview(view)
         }
     }
@@ -779,12 +810,27 @@ private final class VGLibraryRowCell: UICollectionViewCell {
         self.label.frame = CGRect(x: 46.0, y: 0.0, width: bounds.width - 46.0 - 24.0, height: bounds.height)
         self.chevron.frame = CGRect(x: bounds.width - 16.0, y: 0.0, width: 16.0, height: bounds.height)
         self.separator.frame = CGRect(x: 46.0, y: bounds.height - 0.5, width: bounds.width - 46.0, height: 0.5)
+        self.highlight.frame = bounds.insetBy(dx: -10.0, dy: 2.0)
     }
 
+    // MARK: VGRAM — a pressed row lights up and gives a soft click, like Apple Music's (item 217)
     override var isHighlighted: Bool {
         didSet {
-            self.contentView.alpha = self.isHighlighted ? 0.5 : 1.0
+            if self.isHighlighted {
+                self.highlight.alpha = 1.0
+            } else {
+                UIView.animate(withDuration: 0.3, delay: 0.0, options: [.allowUserInteraction], animations: {
+                    self.highlight.alpha = 0.0
+                })
+            }
         }
+    }
+
+    func flash() {
+        self.highlight.alpha = 1.0
+        UIView.animate(withDuration: 0.35, delay: 0.12, options: [.allowUserInteraction], animations: {
+            self.highlight.alpha = 0.0
+        })
     }
 }
 
@@ -1025,7 +1071,7 @@ final class VGMusicLibraryController: ViewController, UICollectionViewDataSource
                 guard let self else {
                     return
                 }
-                self.vgPush(vgMusicController(context: self.context, playlistIndex: nil, playlistsOnly: true))
+                self.vgPush(VGPlaylistsScreen(context: self.context))
             }),
             Row(icon: "music.mic", title: ru ? "Артисты" : "Artists", action: { [weak self] in
                 self?.openArtists()
@@ -1034,13 +1080,13 @@ final class VGMusicLibraryController: ViewController, UICollectionViewDataSource
                 guard let self else {
                     return
                 }
-                self.vgPush(vgMusicController(context: self.context, playlistIndex: nil, allSongs: true))
+                self.vgPush(VGSongsScreen(context: self.context, kind: .all))
             }),
             Row(icon: "arrow.down.circle", title: ru ? "Загружено" : "Downloaded", action: { [weak self] in
                 guard let self else {
                     return
                 }
-                self.vgPush(vgMusicController(context: self.context, playlistIndex: nil, downloaded: true))
+                self.vgPush(VGSongsScreen(context: self.context, kind: .downloaded))
             })
         ]
 
@@ -1052,6 +1098,7 @@ final class VGMusicLibraryController: ViewController, UICollectionViewDataSource
         collectionView.dataSource = self
         collectionView.delegate = self
         collectionView.alwaysBounceVertical = true
+        collectionView.delaysContentTouches = false
         collectionView.register(VGLibraryRowCell.self, forCellWithReuseIdentifier: "row")
         collectionView.register(VGLibraryCoverCell.self, forCellWithReuseIdentifier: "cover")
         collectionView.register(VGLibraryHeaderView.self, forSupplementaryViewOfKind: "header", withReuseIdentifier: "header")
@@ -1071,20 +1118,8 @@ final class VGMusicLibraryController: ViewController, UICollectionViewDataSource
 
         // Recently added songs from all chats, newest first, each song once
         self.recentDisposable = (self.context.engine.messages.searchMessages(location: .general(scope: .everywhere, groupId: nil, tags: .music, minDate: nil, maxDate: nil, folderId: nil, communityId: nil), query: "", state: nil, limit: 100)
-        |> map { result, _ -> [EngineRawMessage] in
-            var seen = Set<Int64>()
-            var list: [EngineRawMessage] = []
-            for message in result.messages.sorted(by: { $0.timestamp > $1.timestamp }) {
-                guard let file = vgMessageFile(message), !seen.contains(file.fileId.id) else {
-                    continue
-                }
-                seen.insert(file.fileId.id)
-                list.append(message)
-                if list.count >= 40 {
-                    break
-                }
-            }
-            return list
+        |> map { [ru] result, _ -> [EngineRawMessage] in
+            return Array(vgUniqueSongs(result.messages.sorted(by: { $0.timestamp > $1.timestamp }), ru: ru).prefix(40).map { $0.message })
         }
         |> deliverOnMainQueue).start(next: { [weak self] list in
             guard let self else {
@@ -1217,6 +1252,7 @@ final class VGMusicLibraryController: ViewController, UICollectionViewDataSource
             cell.label.textColor = theme.list.itemPrimaryTextColor
             cell.chevron.tintColor = theme.list.disclosureArrowColor
             cell.separator.backgroundColor = theme.list.itemPlainSeparatorColor
+            cell.highlight.backgroundColor = theme.list.itemPrimaryTextColor.withAlphaComponent(0.08)
             return cell
         case .playlists:
             let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "cover", for: indexPath) as! VGLibraryCoverCell
@@ -1251,9 +1287,9 @@ final class VGMusicLibraryController: ViewController, UICollectionViewDataSource
         default:
             let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "cover", for: indexPath) as! VGLibraryCoverCell
             let message = self.recent[indexPath.item]
-            let (title, artist) = vgMessageTitleArtist(message)
-            cell.title.text = title
-            cell.subtitle.text = artist
+            let song = vgSongInfo(message, ru: self.ru)
+            cell.title.text = song?.title ?? vgMessageTitleArtist(message).0
+            cell.subtitle.text = song?.artist ?? 
             cell.title.textColor = theme.list.itemPrimaryTextColor
             cell.subtitle.textColor = theme.list.itemSecondaryTextColor
             cell.cover.backgroundColor = theme.list.itemPrimaryTextColor.withAlphaComponent(0.07)
@@ -1276,12 +1312,14 @@ final class VGMusicLibraryController: ViewController, UICollectionViewDataSource
 
     func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
         collectionView.deselectItem(at: indexPath, animated: true)
+        UISelectionFeedbackGenerator().selectionChanged()
+        (collectionView.cellForItem(at: indexPath) as? VGLibraryRowCell)?.flash()
         switch Section(rawValue: indexPath.section) {
         case .rows:
             self.rows[indexPath.item].action()
         case .playlists:
             if indexPath.item < self.playlists.count {
-                self.vgPush(vgMusicController(context: self.context, playlistIndex: indexPath.item))
+                self.vgPush(VGSongsScreen(context: self.context, kind: .playlist(indexPath.item)))
             } else {
                 self.newPlaylist()
             }
@@ -1310,41 +1348,8 @@ final class VGMusicLibraryController: ViewController, UICollectionViewDataSource
     }
 
     @objc private func searchPressed() {
-        let ru = self.ru
-        let context = self.context
-        let sheet = ActionSheetController(presentationData: self.presentationData)
-        sheet.setItemGroups([ActionSheetItemGroup(items: [
-            ActionSheetButtonItem(title: ru ? "Найти в моих чатах" : "Find in my chats", action: { [weak self, weak sheet] in
-                sheet?.dismissAnimated()
-                guard let self else {
-                    return
-                }
-                self.presentController(promptController(context: context, text: ru ? "Название песни или исполнитель" : "Song or artist", value: nil, characterLimit: 100, apply: { [weak self] value in
-                    guard let text = value?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else {
-                        return
-                    }
-                    self?.vgPush(vgMusicController(context: context, playlistIndex: nil, query: text))
-                }))
-            }),
-            ActionSheetButtonItem(title: ru ? "Найти через бота музыки" : "Find with a music bot", action: { [weak self, weak sheet] in
-                sheet?.dismissAnimated()
-                guard let self else {
-                    return
-                }
-                vgBotMusicSearch(context: context, present: { [weak self] c in
-                    self?.presentController(c)
-                }, push: { [weak self] c in
-                    self?.vgPush(c)
-                }, play: { [weak self] message, queue in
-                    vgPlayTrack(context: context, message: message, queue: queue, navigationController: self?.navigationController as? NavigationController, present: { [weak self] c in
-                        self?.presentController(c)
-                    })
-                })
-            })
-        ]), ActionSheetItemGroup(items: [ActionSheetButtonItem(title: self.presentationData.strings.Common_Cancel, action: { [weak sheet] in
-            sheet?.dismissAnimated()
-        })])])
-        self.presentController(sheet)
+        // MARK: VGRAM — search like Apple Music's: a field that filters the library as you type (item 208)
+        self.vgPush(VGSongsScreen(context: self.context, kind: .search))
     }
 
     @objc private func addPressed() {
@@ -1354,6 +1359,22 @@ final class VGMusicLibraryController: ViewController, UICollectionViewDataSource
             ActionSheetButtonItem(title: ru ? "Новый плейлист" : "New playlist", action: { [weak self, weak sheet] in
                 sheet?.dismissAnimated()
                 self?.newPlaylist()
+            }),
+            ActionSheetButtonItem(title: ru ? "Перенести плейлист (ВК, Яндекс, Apple Music)" : "Import a playlist (VK, Yandex, Apple Music)", action: { [weak self, weak sheet] in
+                sheet?.dismissAnimated()
+                guard let self else {
+                    return
+                }
+                // MARK: VGRAM — item 229: the songs found are put into a new playlist
+                let accountId = self.accountId
+                let screen = VGPlaylistImportController(context: self.context, savePlaylist: { name, ids in
+                    var list = VGPlaylistStore.load(accountId)
+                    list.append(VGPlaylist(name: name, ids: ids.map { VGPlaylistStore.idString($0) }))
+                    VGPlaylistStore.save(list, accountId)
+                })
+                let navigation = UINavigationController(rootViewController: screen)
+                navigation.modalPresentationStyle = .pageSheet
+                self.present(navigation, animated: true)
             }),
             ActionSheetButtonItem(title: ru ? "Добавить свою песню" : "Add my own song", action: { [weak self, weak sheet] in
                 sheet?.dismissAnimated()
@@ -1371,36 +1392,7 @@ final class VGMusicLibraryController: ViewController, UICollectionViewDataSource
     }
 
     private func openArtists() {
-        // Artists from all the songs in the chats, with how many songs each has
-        let ru = self.ru
-        let context = self.context
-        let _ = (context.engine.messages.searchMessages(location: .general(scope: .everywhere, groupId: nil, tags: .music, minDate: nil, maxDate: nil, folderId: nil, communityId: nil), query: "", state: nil, limit: 300)
-        |> take(1)
-        |> deliverOnMainQueue).start(next: { [weak self] result, _ in
-            guard let self else {
-                return
-            }
-            var counts: [String: Int] = [:]
-            for message in result.messages {
-                let artist = vgMessageTitleArtist(message).1.trimmingCharacters(in: .whitespaces)
-                if !artist.isEmpty {
-                    counts[artist, default: 0] += 1
-                }
-            }
-            let artists = counts.keys.sorted(by: { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending })
-            let sheet = ActionSheetController(presentationData: self.presentationData)
-            var items: [ActionSheetItem] = [ActionSheetTextItem(title: artists.isEmpty ? (ru ? "Артистов пока нет" : "No artists yet") : (ru ? "Артисты" : "Artists"))]
-            for artist in artists.prefix(60) {
-                items.append(ActionSheetButtonItem(title: "\(artist) · \(counts[artist] ?? 0)", action: { [weak self, weak sheet] in
-                    sheet?.dismissAnimated()
-                    self?.vgPush(vgMusicController(context: context, playlistIndex: nil, query: artist))
-                }))
-            }
-            sheet.setItemGroups([ActionSheetItemGroup(items: items), ActionSheetItemGroup(items: [ActionSheetButtonItem(title: self.presentationData.strings.Common_Cancel, action: { [weak sheet] in
-                sheet?.dismissAnimated()
-            })])])
-            self.presentController(sheet)
-        })
+        self.vgPush(VGArtistsScreen(context: self.context))
     }
 
     // MARK: Mini-player
@@ -1482,4 +1474,1296 @@ private func vgSongsWord(_ count: Int) -> String {
         return "песни"
     }
     return "песен"
+}
+
+// MARK: VGRAM — the screens inside the Library look like Apple Music's too (item 207): a large title, Play and
+// Shuffle, songs with their covers in two lines, artists with round pictures, playlists with square covers, an empty
+// screen with a picture and a title, and search that filters as you type. Each song shows once, with a clean name.
+
+/// A song of the library, ready to show.
+private struct VGSong {
+    let message: EngineRawMessage
+    let title: String
+    let artist: String
+    let duration: Int
+}
+
+private let vgAudioExtensions: Set<String> = ["mp3", "m4a", "aac", "wav", "flac", "ogg", "opus", "oga", "aiff", "aif", "wma", "alac", "caf", "amr", "mp4"]
+
+/// A file name made by a machine (numbers only, or a UUID) says nothing about the song.
+private func vgIsMachineName(_ name: String) -> Bool {
+    let compact = name.replacingOccurrences(of: "-", with: "").replacingOccurrences(of: "_", with: "")
+    if compact.isEmpty {
+        return true
+    }
+    if compact.allSatisfy({ $0.isNumber }) {
+        return true
+    }
+    if compact.count >= 24 && compact.allSatisfy({ $0.isHexDigit }) {
+        return true
+    }
+    return false
+}
+
+private func vgSongInfo(_ message: EngineRawMessage, ru: Bool) -> VGSong? {
+    guard let file = vgMessageFile(message) else {
+        return nil
+    }
+    var title = ""
+    var artist = ""
+    var duration = 0
+    for attribute in file.attributes {
+        if case let .Audio(_, durationValue, titleValue, performer, _) = attribute {
+            duration = Int(durationValue)
+            title = titleValue ?? ""
+            artist = performer ?? ""
+        }
+    }
+    title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+    artist = artist.trimmingCharacters(in: .whitespacesAndNewlines)
+    if title.isEmpty, let fileName = file.fileName {
+        var base = fileName
+        let ext = (fileName as NSString).pathExtension.lowercased()
+        if vgAudioExtensions.contains(ext) {
+            base = (fileName as NSString).deletingPathExtension
+        }
+        base = base.replacingOccurrences(of: "_", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+        title = vgIsMachineName(base) ? "" : base
+    }
+    // MARK: VGRAM — the name Shazam heard in the song itself, when the file's own tags are only a file name (item 228)
+    if let match = VGShazamCache.match(fileId: file.fileId.id), title.isEmpty || artist.isEmpty || vgLooksLikeFileName(title) {
+        title = match.title
+        if !match.artist.isEmpty {
+            artist = match.artist
+        }
+    }
+    if title.isEmpty && artist.isEmpty && duration < 1 {
+        // An empty entry ("— 0:00"): nothing to play or show
+        return nil
+    }
+    if title.isEmpty {
+        title = ru ? "Без названия" : "Untitled"
+    }
+    return VGSong(message: message, title: title, artist: artist, duration: duration)
+}
+
+/// Each song once: the same file sent to several chats, or the same title, artist and length.
+private func vgUniqueSongs(_ messages: [EngineRawMessage], ru: Bool) -> [VGSong] {
+    var seenFiles = Set<Int64>()
+    var seenKeys = Set<String>()
+    var result: [VGSong] = []
+    for message in messages {
+        guard let song = vgSongInfo(message, ru: ru), let file = vgMessageFile(message) else {
+            continue
+        }
+        let key = "\(song.title.lowercased())|\(song.artist.lowercased())|\(song.duration)"
+        if seenFiles.contains(file.fileId.id) || seenKeys.contains(key) {
+            continue
+        }
+        seenFiles.insert(file.fileId.id)
+        seenKeys.insert(key)
+        result.append(song)
+    }
+    return result
+}
+
+/// Every song from the chats, newest first.
+private func vgLibrarySongs(context: AccountContext, ru: Bool) -> Signal<[VGSong], NoError> {
+    return context.engine.messages.searchMessages(location: .general(scope: .everywhere, groupId: nil, tags: .music, minDate: nil, maxDate: nil, folderId: nil, communityId: nil), query: "", state: nil, limit: 400)
+    |> map { result, _ -> [VGSong] in
+        return vgUniqueSongs(result.messages.sorted(by: { $0.timestamp > $1.timestamp }), ru: ru)
+    }
+}
+
+private func vgMessagesByIds(context: AccountContext, ids: [EngineMessage.Id], localOnly: Bool) -> Signal<[EngineRawMessage], NoError> {
+    if ids.isEmpty {
+        return .single([])
+    }
+    return context.engine.messages.getMessagesLoadIfNecessary(ids, strategy: localOnly ? .local : .cloud(skipLocal: false))
+    |> map { result -> [EngineRawMessage] in
+        if case let .result(messages) = result {
+            let byId = Dictionary(messages.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            return ids.compactMap { byId[$0] }
+        }
+        return []
+    }
+    |> `catch` { _ -> Signal<[EngineRawMessage], NoError> in
+        return .single([])
+    }
+}
+
+private func vgSearchKey(_ text: String) -> String {
+    return text.lowercased().replacingOccurrences(of: "ё", with: "е")
+}
+
+/// The actions of a song: download, cover, playlists.
+private func vgPresentSongActions(context: AccountContext, message: EngineRawMessage, playlistIndex: Int?, host: UIViewController?, present: @escaping (ViewController) -> Void) {
+    let accountId = context.account.peerId.toInt64()
+    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+    let ru = presentationData.strings.baseLanguageCode.hasPrefix("ru")
+    let sheet = ActionSheetController(presentationData: presentationData)
+    var items: [ActionSheetItem] = []
+    if let song = vgSongInfo(message, ru: ru) {
+        items.append(ActionSheetTextItem(title: song.artist.isEmpty ? song.title : song.artist + " — " + song.title))
+    }
+    let trackId = VGPlaylistStore.idString(message.id)
+    let isFavorite = vgFavoriteSongContains(accountId: accountId, messageId: message.id)
+    items.append(ActionSheetButtonItem(title: isFavorite ? (ru ? "Убрать из «Избранного»" : "Remove from Favorites") : (ru ? "В «Избранное»" : "Add to Favorites"), action: { [weak sheet] in
+        sheet?.dismissAnimated()
+        vgFavoriteSongToggle(accountId: accountId, messageId: message.id)
+    }))
+    items.append(ActionSheetButtonItem(title: ru ? "Добавить в плейлист" : "Add to playlist", action: { [weak sheet] in
+        sheet?.dismissAnimated()
+        vgPresentAddToPlaylist(context: context, messageId: message.id, present: present)
+    }))
+    if VGDownloads.isDownloaded(trackId, accountId) {
+        items.append(ActionSheetButtonItem(title: ru ? "Удалить из загруженных" : "Remove download", color: .destructive, action: { [weak sheet] in
+            sheet?.dismissAnimated()
+            VGDownloads.remove(id: trackId, accountId)
+        }))
+    } else if !VGDownloads.isInProgress(trackId) {
+        items.append(ActionSheetButtonItem(title: ru ? "Скачать" : "Download", action: { [weak sheet] in
+            sheet?.dismissAnimated()
+            vgDownloadWithToast(context: context, message: message, present: present)
+        }))
+    }
+    if let file = vgMessageFile(message) {
+        items.append(ActionSheetButtonItem(title: ru ? "Сменить обложку" : "Change the cover", action: { [weak sheet] in
+            sheet?.dismissAnimated()
+            if let host {
+                vgPickCover(from: host, fileId: file.fileId.id, accountId: accountId)
+            }
+        }))
+        if VGCustomCovers.cover(fileId: file.fileId.id, accountId) != nil {
+            items.append(ActionSheetButtonItem(title: ru ? "Вернуть обложку песни" : "Restore the song's cover", action: { [weak sheet] in
+                sheet?.dismissAnimated()
+                VGCustomCovers.remove(fileId: file.fileId.id, accountId)
+            }))
+        }
+    }
+    if let playlistIndex {
+        items.append(ActionSheetButtonItem(title: ru ? "Убрать из плейлиста" : "Remove from playlist", color: .destructive, action: { [weak sheet] in
+            sheet?.dismissAnimated()
+            var list = VGPlaylistStore.load(accountId)
+            if playlistIndex < list.count {
+                list[playlistIndex].ids.removeAll(where: { $0 == trackId })
+                VGPlaylistStore.save(list, accountId)
+            }
+        }))
+    }
+    sheet.setItemGroups([ActionSheetItemGroup(items: items), ActionSheetItemGroup(items: [ActionSheetButtonItem(title: presentationData.strings.Common_Cancel, action: { [weak sheet] in
+        sheet?.dismissAnimated()
+    })])])
+    present(sheet)
+}
+
+// MARK: Cells
+private final class VGSongCell: UITableViewCell {
+    let cover = UIImageView()
+    let glyph = UIImageView()
+    let titleLabel = UILabel()
+    let artistLabel = UILabel()
+    let mark = UIImageView()
+    let moreButton = UIButton(type: .system)
+    let separator = UIView()
+    var disposable: Disposable?
+    var token: String = ""
+    var round = false
+    var showsMore = true
+    var coverSize: CGFloat = 48.0
+
+    override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
+        super.init(style: style, reuseIdentifier: reuseIdentifier)
+        self.backgroundColor = .clear
+        self.cover.contentMode = .scaleAspectFill
+        self.cover.clipsToBounds = true
+        self.cover.layer.cornerCurve = .continuous
+        self.glyph.contentMode = .center
+        self.titleLabel.font = .systemFont(ofSize: 16.0, weight: .regular)
+        self.artistLabel.font = .systemFont(ofSize: 13.0, weight: .regular)
+        self.mark.contentMode = .center
+        self.moreButton.setImage(UIImage(systemName: "ellipsis", withConfiguration: UIImage.SymbolConfiguration(pointSize: 15.0, weight: .semibold)), for: .normal)
+        for view in [self.cover, self.glyph, self.titleLabel, self.artistLabel, self.mark, self.moreButton, self.separator] as [UIView] {
+            self.contentView.addSubview(view)
+        }
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    deinit {
+        self.disposable?.dispose()
+    }
+
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        self.disposable?.dispose()
+        self.disposable = nil
+        self.cover.image = nil
+        self.glyph.image = nil
+        self.mark.image = nil
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let bounds = self.contentView.bounds
+        let side: CGFloat = 20.0
+        let size = self.coverSize
+        self.cover.frame = CGRect(x: side, y: (bounds.height - size) / 2.0, width: size, height: size)
+        self.cover.layer.cornerRadius = self.round ? size / 2.0 : (size > 50.0 ? 8.0 : 6.0)
+        self.glyph.frame = self.cover.frame
+        let textX = side + size + 14.0
+        let trailing: CGFloat = self.showsMore ? 44.0 : 20.0
+        let markWidth: CGFloat = self.mark.image == nil ? 0.0 : 22.0
+        self.moreButton.isHidden = !self.showsMore
+        self.moreButton.frame = CGRect(x: bounds.width - 46.0, y: 0.0, width: 40.0, height: bounds.height)
+        self.mark.frame = CGRect(x: bounds.width - trailing - markWidth, y: 0.0, width: markWidth, height: bounds.height)
+        let textWidth = max(10.0, bounds.width - textX - trailing - markWidth - 6.0)
+        if (self.artistLabel.text ?? "").isEmpty {
+            self.titleLabel.frame = CGRect(x: textX, y: 0.0, width: textWidth, height: bounds.height)
+            self.artistLabel.frame = .zero
+        } else {
+            self.titleLabel.frame = CGRect(x: textX, y: bounds.height / 2.0 - 20.0, width: textWidth, height: 21.0)
+            self.artistLabel.frame = CGRect(x: textX, y: bounds.height / 2.0 + 1.0, width: textWidth, height: 18.0)
+        }
+        self.separator.frame = CGRect(x: textX, y: bounds.height - 0.5, width: bounds.width - textX, height: 0.5)
+    }
+
+    override func setHighlighted(_ highlighted: Bool, animated: Bool) {
+        super.setHighlighted(highlighted, animated: animated)
+        self.contentView.alpha = highlighted ? 0.55 : 1.0
+    }
+}
+
+private final class VGLibraryButtonsView: UIView {
+    let playButton = UIButton(type: .system)
+    let shuffleButton = UIButton(type: .system)
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        for (button, icon) in [(self.playButton, "play.fill"), (self.shuffleButton, "shuffle")] {
+            button.layer.cornerRadius = 12.0
+            button.layer.cornerCurve = .continuous
+            button.titleLabel?.font = .systemFont(ofSize: 17.0, weight: .semibold)
+            button.setImage(UIImage(systemName: icon, withConfiguration: UIImage.SymbolConfiguration(pointSize: 15.0, weight: .bold)), for: .normal)
+            self.addSubview(button)
+        }
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    func setup(ru: Bool, theme: PresentationTheme) {
+        self.playButton.setTitle(ru ? " Воспроизвести" : " Play", for: .normal)
+        self.shuffleButton.setTitle(ru ? " Перемешать" : " Shuffle", for: .normal)
+        for button in [self.playButton, self.shuffleButton] {
+            button.backgroundColor = theme.list.itemPrimaryTextColor.withAlphaComponent(0.08)
+            button.tintColor = vgLibraryAccent
+            button.setTitleColor(vgLibraryAccent, for: .normal)
+        }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let width = (self.bounds.width - 40.0 - 14.0) / 2.0
+        self.playButton.frame = CGRect(x: 20.0, y: 0.0, width: width, height: 48.0)
+        self.shuffleButton.frame = CGRect(x: 20.0 + width + 14.0, y: 0.0, width: width, height: 48.0)
+    }
+}
+
+/// A picture and a title in the middle of an empty screen, like Apple Music.
+private func vgEmptyStateView(icon: String, title: String, theme: PresentationTheme) -> UIView {
+    let container = UIView()
+    let image = UIImageView(image: UIImage(systemName: icon, withConfiguration: UIImage.SymbolConfiguration(pointSize: 56.0, weight: .regular)))
+    image.tintColor = theme.list.itemSecondaryTextColor
+    image.contentMode = .center
+    let label = UILabel()
+    label.text = title
+    label.font = .systemFont(ofSize: 22.0, weight: .bold)
+    label.textColor = theme.list.itemPrimaryTextColor
+    label.textAlignment = .center
+    label.numberOfLines = 0
+    image.translatesAutoresizingMaskIntoConstraints = false
+    label.translatesAutoresizingMaskIntoConstraints = false
+    container.addSubview(image)
+    container.addSubview(label)
+    NSLayoutConstraint.activate([
+        image.centerXAnchor.constraint(equalTo: container.centerXAnchor),
+        image.centerYAnchor.constraint(equalTo: container.centerYAnchor, constant: -40.0),
+        label.topAnchor.constraint(equalTo: image.bottomAnchor, constant: 16.0),
+        label.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 32.0),
+        label.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -32.0)
+    ])
+    return container
+}
+
+// MARK: Base screen
+private class VGLibraryListScreen: ViewController, UITableViewDataSource, UITableViewDelegate {
+    let context: AccountContext
+    var presentationData: PresentationData
+    let ru: Bool
+    let tableView = UITableView(frame: .zero, style: .plain)
+    let titleLabel = UILabel()
+    var largeTitle: String = ""
+    var observers: [NSObjectProtocol] = []
+
+    var accountId: Int64 {
+        return self.context.account.peerId.toInt64()
+    }
+
+    init(context: AccountContext) {
+        self.context = context
+        self.presentationData = context.sharedContext.currentPresentationData.with { $0 }
+        self.ru = self.presentationData.strings.baseLanguageCode.hasPrefix("ru")
+        super.init(navigationBarPresentationData: NavigationBarPresentationData(presentationData: self.presentationData))
+        self.statusBar.statusBarStyle = self.presentationData.theme.rootController.statusBarStyle.style
+        self.navigationItem.backBarButtonItem = UIBarButtonItem(title: self.presentationData.strings.Common_Back, style: .plain, target: nil, action: nil)
+    }
+
+    required init(coder aDecoder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    deinit {
+        for observer in self.observers {
+            NotificationCenter.default.removeObserver(observer)
+        }
+    }
+
+    func vgPush(_ controller: ViewController) {
+        UISelectionFeedbackGenerator().selectionChanged()
+        (self.navigationController as? NavigationController)?.pushViewController(controller)
+    }
+
+    func presentController(_ controller: ViewController) {
+        self.present(controller, in: .window(.root))
+    }
+
+    override func loadDisplayNode() {
+        self.displayNode = ASDisplayNode()
+        let theme = self.presentationData.theme
+        self.displayNode.backgroundColor = theme.list.plainBackgroundColor
+        self.displayNodeDidLoad()
+        self.tableView.delaysContentTouches = false
+        self.tableView.backgroundColor = .clear
+        self.tableView.separatorStyle = .none
+        self.tableView.dataSource = self
+        self.tableView.delegate = self
+        self.tableView.rowHeight = 64.0
+        self.tableView.keyboardDismissMode = .onDrag
+        self.tableView.register(VGSongCell.self, forCellReuseIdentifier: "song")
+        if #available(iOS 15.0, *) {
+            self.tableView.sectionHeaderTopPadding = 0.0
+        }
+        self.titleLabel.font = .systemFont(ofSize: 34.0, weight: .bold)
+        self.titleLabel.textColor = theme.list.itemPrimaryTextColor
+        self.titleLabel.text = self.largeTitle
+        self.displayNode.view.addSubview(self.tableView)
+        self.buildHeader()
+    }
+
+    /// The header above the rows; the large title by default.
+    func buildHeader() {
+        let header = UIView(frame: CGRect(x: 0.0, y: 0.0, width: 320.0, height: 56.0))
+        self.titleLabel.frame = CGRect(x: 20.0, y: 4.0, width: 280.0, height: 44.0)
+        self.titleLabel.autoresizingMask = [.flexibleWidth]
+        header.addSubview(self.titleLabel)
+        self.tableView.tableHeaderView = header
+    }
+
+    override func containerLayoutUpdated(_ layout: ContainerViewLayout, transition: ContainedViewLayoutTransition) {
+        super.containerLayoutUpdated(layout, transition: transition)
+        let top = self.navigationLayout(layout: layout).navigationFrame.maxY
+        let bottomInset = max(layout.intrinsicInsets.bottom, layout.safeInsets.bottom)
+        self.tableView.frame = CGRect(x: 0.0, y: top, width: layout.size.width, height: max(0.0, layout.size.height - top))
+        self.tableView.contentInset = UIEdgeInsets(top: 0.0, left: 0.0, bottom: bottomInset + 16.0, right: 0.0)
+        if let header = self.tableView.tableHeaderView, header.frame.width != layout.size.width {
+            header.frame.size.width = layout.size.width
+            header.setNeedsLayout()
+            header.layoutIfNeeded()
+            self.tableView.tableHeaderView = header
+        }
+    }
+
+    // The title moves into the bar once the large one is scrolled away
+    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        let showTitle = scrollView.contentOffset.y > 44.0
+        let title = showTitle ? self.largeTitle : ""
+        if self.title != title {
+            self.title = title
+        }
+    }
+
+    func numberOfSections(in tableView: UITableView) -> Int {
+        return 1
+    }
+
+    func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
+        return nil
+    }
+
+    func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
+        return 0
+    }
+
+    func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        return UITableViewCell()
+    }
+
+    func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        tableView.deselectRow(at: indexPath, animated: true)
+    }
+
+    func tableView(_ tableView: UITableView, trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath) -> UISwipeActionsConfiguration? {
+        return nil
+    }
+
+    func styleCell(_ cell: VGSongCell) {
+        let theme = self.presentationData.theme
+        cell.titleLabel.textColor = theme.list.itemPrimaryTextColor
+        cell.artistLabel.textColor = theme.list.itemSecondaryTextColor
+        cell.separator.backgroundColor = theme.list.itemPlainSeparatorColor
+        cell.moreButton.tintColor = theme.list.itemPrimaryTextColor
+        cell.mark.tintColor = theme.list.itemSecondaryTextColor
+        cell.cover.backgroundColor = theme.list.itemPrimaryTextColor.withAlphaComponent(0.07)
+        cell.glyph.tintColor = theme.list.itemSecondaryTextColor
+        let selected = UIView()
+        selected.backgroundColor = theme.list.itemHighlightedBackgroundColor
+        cell.selectedBackgroundView = selected
+    }
+
+    func loadCover(_ cell: VGSongCell, message: EngineRawMessage) {
+        let token = "\(message.id)"
+        cell.token = token
+        cell.disposable?.dispose()
+        cell.glyph.image = UIImage(systemName: "music.note", withConfiguration: UIImage.SymbolConfiguration(pointSize: cell.coverSize * 0.4, weight: .regular))
+        cell.disposable = (vgSongCover(context: self.context, message: message, size: 160.0)
+        |> deliverOnMainQueue).start(next: { [weak cell] image in
+            guard let cell, cell.token == token, let image else {
+                return
+            }
+            cell.cover.image = image
+            cell.glyph.image = nil
+        })
+    }
+}
+
+// MARK: Songs
+private final class VGSongsScreen: VGLibraryListScreen, UITextFieldDelegate {
+    enum Kind {
+        case all
+        case artist(String)
+        case playlist(Int)
+        case downloaded
+        case search
+    }
+
+    private let kind: Kind
+    private var songs: [VGSong] = []
+    private var allSongs: [VGSong] = []
+    private var loaded = false
+    private var disposable: Disposable?
+    private var downloadsDisposable: Disposable?
+    private let buttons = VGLibraryButtonsView()
+    private let artwork = UIImageView()
+    private let artworkGlyph = UIImageView()
+    private let subtitleLabel = UILabel()
+    private let moreButton = UIButton(type: .system)
+    private var searchField: UITextField?
+    private var query = ""
+    // The music bot's answer for the current words (item 227)
+    private var botResults: [ChatContextResult] = []
+    private var botPeerId: EnginePeer.Id?
+    private var botStatus: String?
+    private var botQuery = ""
+    private var botDisposable: Disposable?
+    private var botTimer: Timer?
+
+    init(context: AccountContext, kind: Kind) {
+        self.kind = kind
+        super.init(context: context)
+        let ru = self.ru
+        switch kind {
+        case .all:
+            self.largeTitle = ru ? "Песни" : "Songs"
+        case let .artist(name):
+            self.largeTitle = name
+        case let .playlist(index):
+            self.largeTitle = VGPlaylistStore.load(context.account.peerId.toInt64())[safe: index]?.displayName(ru: ru) ?? (ru ? "Плейлист" : "Playlist")
+        case .downloaded:
+            self.largeTitle = ru ? "Загружено" : "Downloaded"
+        case .search:
+            self.largeTitle = ru ? "Поиск" : "Search"
+        }
+    }
+
+    required init(coder aDecoder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    deinit {
+        self.disposable?.dispose()
+        self.downloadsDisposable?.dispose()
+        self.botDisposable?.dispose()
+        self.botTimer?.invalidate()
+    }
+
+    private var playlistIndex: Int? {
+        if case let .playlist(index) = self.kind {
+            return index
+        }
+        return nil
+    }
+
+    private var isSearch: Bool {
+        if case .search = self.kind {
+            return true
+        }
+        return false
+    }
+
+    override func buildHeader() {
+        let theme = self.presentationData.theme
+        let width: CGFloat = 320.0
+        let header = UIView()
+        var y: CGFloat = 4.0
+        if let playlistIndex = self.playlistIndex {
+            // A playlist: its cover in the middle, the name and the count under it
+            let playlist = VGPlaylistStore.load(self.accountId)[safe: playlistIndex]
+            let side: CGFloat = 230.0
+            self.artwork.frame = CGRect(x: (width - side) / 2.0, y: 12.0, width: side, height: side)
+            self.artwork.autoresizingMask = [.flexibleLeftMargin, .flexibleRightMargin]
+            self.artwork.layer.cornerRadius = 12.0
+            self.artwork.layer.cornerCurve = .continuous
+            self.artwork.clipsToBounds = true
+            self.artwork.contentMode = .scaleAspectFill
+            self.artworkGlyph.frame = self.artwork.frame
+            self.artworkGlyph.autoresizingMask = self.artwork.autoresizingMask
+            self.artworkGlyph.contentMode = .center
+            if playlist?.isFavorites == true {
+                self.artwork.backgroundColor = UIColor(white: 0.94, alpha: 1.0)
+                self.artworkGlyph.image = UIImage(systemName: "star.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 90.0, weight: .bold))
+                self.artworkGlyph.tintColor = vgLibraryAccent
+            } else {
+                self.artwork.image = vgGradientImage(seed: playlist?.name ?? "", size: CGSize(width: side, height: side))
+                self.artworkGlyph.image = UIImage(systemName: "music.note.list", withConfiguration: UIImage.SymbolConfiguration(pointSize: 64.0, weight: .semibold))
+                self.artworkGlyph.tintColor = UIColor(white: 1.0, alpha: 0.9)
+            }
+            header.addSubview(self.artwork)
+            header.addSubview(self.artworkGlyph)
+            y = 12.0 + side + 14.0
+            self.titleLabel.font = .systemFont(ofSize: 22.0, weight: .bold)
+            self.titleLabel.textAlignment = .center
+            self.titleLabel.frame = CGRect(x: 20.0, y: y, width: width - 40.0, height: 28.0)
+            header.addSubview(self.titleLabel)
+            y += 30.0
+            self.subtitleLabel.font = .systemFont(ofSize: 15.0, weight: .regular)
+            self.subtitleLabel.textColor = theme.list.itemSecondaryTextColor
+            self.subtitleLabel.textAlignment = .center
+            self.subtitleLabel.frame = CGRect(x: 20.0, y: y, width: width - 40.0, height: 20.0)
+            self.subtitleLabel.autoresizingMask = [.flexibleWidth]
+            header.addSubview(self.subtitleLabel)
+            y += 32.0
+            self.moreButton.setImage(UIImage(systemName: "ellipsis.circle.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 28.0, weight: .regular)), for: .normal)
+            self.moreButton.tintColor = theme.list.itemPrimaryTextColor.withAlphaComponent(0.25)
+            self.moreButton.frame = CGRect(x: width - 56.0, y: 12.0, width: 44.0, height: 44.0)
+            self.moreButton.autoresizingMask = [.flexibleLeftMargin]
+            self.moreButton.addTarget(self, action: #selector(self.playlistMorePressed), for: .touchUpInside)
+            header.addSubview(self.moreButton)
+        } else {
+            self.titleLabel.frame = CGRect(x: 20.0, y: y, width: width - 40.0, height: 44.0)
+            header.addSubview(self.titleLabel)
+            y += 52.0
+        }
+        self.titleLabel.autoresizingMask = [.flexibleWidth]
+        if self.isSearch {
+            // The search field, like Apple Music's: everything matching shows as you type
+            let field = UISearchTextField()
+            field.placeholder = self.ru ? "Песни, артисты" : "Songs, artists"
+            field.textColor = theme.list.itemPrimaryTextColor
+            field.returnKeyType = .search
+            field.clearButtonMode = .whileEditing
+            field.autocorrectionType = .no
+            field.delegate = self
+            field.addTarget(self, action: #selector(self.queryChanged), for: .editingChanged)
+            field.frame = CGRect(x: 16.0, y: y, width: width - 32.0 - 44.0, height: 38.0)
+            field.autoresizingMask = [.flexibleWidth]
+            header.addSubview(field)
+            self.searchField = field
+            // The search settings: which music bot looks for songs that aren't in any chat yet
+            let settings = UIButton(type: .system)
+            settings.setImage(UIImage(systemName: "slider.horizontal.3", withConfiguration: UIImage.SymbolConfiguration(pointSize: 18.0, weight: .medium)), for: .normal)
+            settings.tintColor = vgLibraryAccent
+            settings.frame = CGRect(x: width - 16.0 - 40.0, y: y - 1.0, width: 40.0, height: 40.0)
+            settings.autoresizingMask = [.flexibleLeftMargin]
+            settings.addTarget(self, action: #selector(self.searchSettingsPressed), for: .touchUpInside)
+            header.addSubview(settings)
+            y += 50.0
+        } else {
+            self.buttons.setup(ru: self.ru, theme: theme)
+            self.buttons.frame = CGRect(x: 0.0, y: y, width: width, height: 48.0)
+            self.buttons.autoresizingMask = [.flexibleWidth]
+            self.buttons.playButton.addTarget(self, action: #selector(self.playPressed), for: .touchUpInside)
+            self.buttons.shuffleButton.addTarget(self, action: #selector(self.shufflePressed), for: .touchUpInside)
+            header.addSubview(self.buttons)
+            y += 60.0
+        }
+        header.frame = CGRect(x: 0.0, y: 0.0, width: width, height: y)
+        self.tableView.tableHeaderView = header
+    }
+
+    override func loadDisplayNode() {
+        super.loadDisplayNode()
+        self.tableView.register(UITableViewCell.self, forCellReuseIdentifier: "action")
+        self.reload()
+        let refresh: (Notification) -> Void = { [weak self] _ in
+            self?.reload()
+        }
+        self.observers.append(NotificationCenter.default.addObserver(forName: VGPlaylistStore.changed, object: nil, queue: .main, using: refresh))
+        if case .downloaded = self.kind {
+            self.downloadsDisposable = (vgDownloadChanges() |> deliverOnMainQueue).start(next: { [weak self] _ in
+                self?.reload()
+            })
+        }
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        if self.isSearch, let field = self.searchField, (field.text ?? "").isEmpty {
+            field.becomeFirstResponder()
+        }
+    }
+
+    private func reload() {
+        let context = self.context
+        let ru = self.ru
+        let accountId = self.accountId
+        let signal: Signal<[VGSong], NoError>
+        switch self.kind {
+        case .all, .search:
+            signal = vgLibrarySongs(context: context, ru: ru)
+        case let .artist(name):
+            signal = vgLibrarySongs(context: context, ru: ru)
+            |> map { songs in
+                return songs.filter { $0.artist.caseInsensitiveCompare(name) == .orderedSame }
+            }
+        case let .playlist(index):
+            let ids = (VGPlaylistStore.load(accountId)[safe: index]?.ids ?? []).compactMap(VGPlaylistStore.messageId)
+            signal = vgMessagesByIds(context: context, ids: ids, localOnly: false)
+            |> map { messages in
+                return messages.compactMap { vgSongInfo($0, ru: ru) }
+            }
+        case .downloaded:
+            let ids = VGDownloads.load(accountId).compactMap { VGPlaylistStore.messageId($0.id) }
+            signal = vgMessagesByIds(context: context, ids: ids, localOnly: true)
+            |> map { messages in
+                return messages.compactMap { vgSongInfo($0, ru: ru) }
+            }
+        }
+        self.disposable?.dispose()
+        self.disposable = (signal
+        |> take(1)
+        |> deliverOnMainQueue).start(next: { [weak self] songs in
+            guard let self else {
+                return
+            }
+            self.loaded = true
+            self.allSongs = songs
+            self.applyFilter()
+        })
+    }
+
+    private func applyFilter() {
+        if self.isSearch {
+            let words = vgSearchKey(self.query).split(separator: " ").map(String.init)
+            if words.isEmpty {
+                self.songs = []
+            } else {
+                self.songs = self.allSongs.filter { song in
+                    let text = vgSearchKey(song.title + " " + song.artist)
+                    return words.allSatisfy { text.contains($0) }
+                }
+            }
+        } else {
+            self.songs = self.allSongs
+        }
+        if let playlistIndex = self.playlistIndex {
+            let playlist = VGPlaylistStore.load(self.accountId)[safe: playlistIndex]
+            self.largeTitle = playlist?.displayName(ru: self.ru) ?? self.largeTitle
+            self.titleLabel.text = self.largeTitle
+            let count = self.songs.count
+            self.subtitleLabel.text = self.ru ? "\(count) \(vgSongsWord(count))" : "\(count) songs"
+            if playlist?.isFavorites != true, let first = self.songs.first {
+                let _ = (vgSongCover(context: self.context, message: first.message, size: 460.0)
+                |> take(1)
+                |> deliverOnMainQueue).start(next: { [weak self] image in
+                    if let self, let image {
+                        self.artwork.image = image
+                        self.artworkGlyph.image = nil
+                    }
+                })
+            }
+        }
+        self.buttons.isHidden = self.songs.isEmpty
+        self.updateEmptyState()
+        self.tableView.reloadData()
+    }
+
+    private func updateEmptyState() {
+        guard self.loaded, self.songs.isEmpty else {
+            self.tableView.backgroundView = nil
+            return
+        }
+        let theme = self.presentationData.theme
+        let ru = self.ru
+        switch self.kind {
+        case .downloaded:
+            self.tableView.backgroundView = vgEmptyStateView(icon: "arrow.down.circle", title: ru ? "Нет загрузок" : "No Downloads", theme: theme)
+        case .playlist:
+            self.tableView.backgroundView = vgEmptyStateView(icon: "music.note.list", title: ru ? "Плейлист пуст" : "Empty Playlist", theme: theme)
+        case .search:
+            if self.query.trimmingCharacters(in: .whitespaces).isEmpty || vgMusicSearchBot() != nil {
+                self.tableView.backgroundView = nil
+            } else {
+                self.tableView.backgroundView = vgEmptyStateView(icon: "magnifyingglass", title: ru ? "Ничего не найдено" : "No Results", theme: theme)
+            }
+        default:
+            self.tableView.backgroundView = vgEmptyStateView(icon: "music.note", title: ru ? "Песен пока нет" : "No Songs", theme: theme)
+        }
+    }
+
+    @objc private func queryChanged() {
+        self.query = self.searchField?.text ?? ""
+        self.applyFilter()
+        // The bot is asked once typing pauses, so every letter doesn't send a request
+        self.botTimer?.invalidate()
+        self.botTimer = Timer.scheduledTimer(withTimeInterval: 0.6, repeats: false, block: { [weak self] _ in
+            self?.searchBot()
+        })
+    }
+
+    func textFieldShouldReturn(_ textField: UITextField) -> Bool {
+        textField.resignFirstResponder()
+        self.botTimer?.invalidate()
+        self.searchBot()
+        return true
+    }
+
+    private func searchBot(force: Bool = false) {
+        let query = self.query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard force || query != self.botQuery else {
+            return
+        }
+        self.botQuery = query
+        self.botDisposable?.dispose()
+        self.botResults = []
+        self.botPeerId = nil
+        guard !query.isEmpty, let bot = vgMusicSearchBot() else {
+            self.botStatus = nil
+            self.tableView.reloadData()
+            return
+        }
+        self.botStatus = self.ru ? "Ищу через @\(bot)…" : "Searching with @\(bot)…"
+        self.tableView.reloadData()
+        self.botDisposable = (vgBotSearch(context: self.context, bot: bot, query: query, ru: self.ru)
+        |> deliverOnMainQueue).start(next: { [weak self] result in
+            guard let self, self.botQuery == query else {
+                return
+            }
+            switch result {
+            case let .results(results, peerId):
+                self.botResults = results
+                self.botPeerId = peerId
+                self.botStatus = nil
+            case let .message(text):
+                self.botStatus = text
+            }
+            self.updateEmptyState()
+            self.tableView.reloadData()
+        })
+    }
+
+    @objc private func searchSettingsPressed() {
+        let ru = self.ru
+        let sheet = ActionSheetController(presentationData: self.presentationData)
+        var items: [ActionSheetItem] = [ActionSheetTextItem(title: vgMusicSearchBot().flatMap { ru ? "Песни, которых нет в чатах, ищет @\($0)" : "Songs that aren't in your chats are found by @\($0)" } ?? (ru ? "Бот поиска музыки не выбран" : "No music search bot chosen"))]
+        items.append(ActionSheetButtonItem(title: vgMusicSearchBot() == nil ? (ru ? "Выбрать бота" : "Choose a bot") : (ru ? "Сменить бота" : "Change the bot"), action: { [weak self, weak sheet] in
+            sheet?.dismissAnimated()
+            self?.chooseBot()
+        }))
+        if vgMusicSearchBot() != nil {
+            items.append(ActionSheetButtonItem(title: ru ? "Искать только в моей музыке" : "Search only my music", color: .destructive, action: { [weak self, weak sheet] in
+                sheet?.dismissAnimated()
+                UserDefaults.standard.set("", forKey: "vadogram.musicBot")
+                self?.searchBot(force: true)
+                self?.updateEmptyState()
+            }))
+        }
+        sheet.setItemGroups([ActionSheetItemGroup(items: items), ActionSheetItemGroup(items: [ActionSheetButtonItem(title: self.presentationData.strings.Common_Cancel, action: { [weak sheet] in
+            sheet?.dismissAnimated()
+        })])])
+        self.searchField?.resignFirstResponder()
+        self.presentController(sheet)
+    }
+
+    private func chooseBot() {
+        vgAskMusicSearchBot(context: self.context, present: { [weak self] c in
+            self?.presentController(c)
+        }, completion: { [weak self] bot in
+            guard let self, bot != nil else {
+                return
+            }
+            self.searchBot(force: true)
+            self.updateEmptyState()
+            self.searchField?.becomeFirstResponder()
+        })
+    }
+
+    /// What the bot section shows: a line (choose a bot, searching, nothing found) or the songs.
+    private var botRowsAreStatus: Bool {
+        return vgMusicSearchBot() == nil || self.botStatus != nil
+    }
+
+    private func play(from index: Int, shuffled: Bool) {
+        var queue = self.songs.map { $0.message }
+        guard !queue.isEmpty else {
+            return
+        }
+        var first = queue[min(max(0, index), queue.count - 1)]
+        if shuffled {
+            queue.shuffle()
+            first = queue[0]
+        }
+        vgPlayTrack(context: self.context, message: first, queue: queue, navigationController: self.navigationController as? NavigationController, present: { [weak self] c in
+            self?.presentController(c)
+        })
+    }
+
+    @objc private func playPressed() {
+        self.play(from: 0, shuffled: false)
+    }
+
+    @objc private func shufflePressed() {
+        self.play(from: 0, shuffled: true)
+    }
+
+    @objc private func playlistMorePressed() {
+        guard let playlistIndex = self.playlistIndex else {
+            return
+        }
+        let ru = self.ru
+        let context = self.context
+        let accountId = self.accountId
+        let songs = self.songs
+        let isFavorites = VGPlaylistStore.load(accountId)[safe: playlistIndex]?.isFavorites ?? false
+        let sheet = ActionSheetController(presentationData: self.presentationData)
+        var items: [ActionSheetItem] = []
+        if songs.contains(where: { !VGDownloads.isDownloaded(VGPlaylistStore.idString($0.message.id), accountId) }) {
+            items.append(ActionSheetButtonItem(title: ru ? "Скачать весь плейлист" : "Download the playlist", action: { [weak sheet] in
+                sheet?.dismissAnimated()
+                for song in songs {
+                    VGDownloads.download(context: context, message: song.message, completion: { _ in })
+                }
+            }))
+        }
+        if !isFavorites {
+            items.append(ActionSheetButtonItem(title: ru ? "Переименовать" : "Rename", action: { [weak self, weak sheet] in
+                sheet?.dismissAnimated()
+                let current = VGPlaylistStore.load(accountId)[safe: playlistIndex]?.name
+                self?.presentController(promptController(context: context, text: ru ? "Название плейлиста" : "Playlist name", value: current, characterLimit: 60, apply: { value in
+                    guard let name = value?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else {
+                        return
+                    }
+                    var list = VGPlaylistStore.load(accountId)
+                    if playlistIndex < list.count {
+                        list[playlistIndex].name = name
+                        VGPlaylistStore.save(list, accountId)
+                    }
+                }))
+            }))
+            items.append(ActionSheetButtonItem(title: ru ? "Удалить плейлист" : "Delete playlist", color: .destructive, action: { [weak self, weak sheet] in
+                sheet?.dismissAnimated()
+                var list = VGPlaylistStore.load(accountId)
+                if playlistIndex < list.count, !list[playlistIndex].isFavorites {
+                    list.remove(at: playlistIndex)
+                    VGPlaylistStore.save(list, accountId)
+                }
+                let _ = self?.navigationController?.popViewController(animated: true)
+            }))
+        }
+        if items.isEmpty {
+            return
+        }
+        sheet.setItemGroups([ActionSheetItemGroup(items: items), ActionSheetItemGroup(items: [ActionSheetButtonItem(title: self.presentationData.strings.Common_Cancel, action: { [weak sheet] in
+            sheet?.dismissAnimated()
+        })])])
+        self.presentController(sheet)
+    }
+
+    @objc private func songMorePressed(_ sender: UIButton) {
+        let index = sender.tag
+        guard index >= 0, index < self.songs.count else {
+            return
+        }
+        vgPresentSongActions(context: self.context, message: self.songs[index].message, playlistIndex: self.playlistIndex, host: self, present: { [weak self] c in
+            self?.presentController(c)
+        })
+    }
+
+    override func numberOfSections(in tableView: UITableView) -> Int {
+        return self.isSearch ? 2 : 1
+    }
+
+    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
+        if section == 1 {
+            // The music bot: songs that are in no chat yet, right under the field (item 227)
+            if self.query.trimmingCharacters(in: .whitespaces).isEmpty {
+                return 0
+            }
+            return self.botRowsAreStatus ? 1 : self.botResults.count
+        }
+        return self.songs.count
+    }
+
+    override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
+        guard self.isSearch, !self.query.trimmingCharacters(in: .whitespaces).isEmpty else {
+            return nil
+        }
+        if section == 0 {
+            return self.songs.isEmpty ? nil : (self.ru ? "Моя музыка" : "My Music")
+        }
+        if let bot = vgMusicSearchBot() {
+            return self.ru ? "Найдено через @\(bot)" : "Found with @\(bot)"
+        }
+        return self.ru ? "Поиск песен в Telegram" : "Songs on Telegram"
+    }
+
+    override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        if indexPath.section == 1 && self.botRowsAreStatus {
+            let cell = tableView.dequeueReusableCell(withIdentifier: "action", for: indexPath)
+            cell.backgroundColor = .clear
+            var content = cell.defaultContentConfiguration()
+            if vgMusicSearchBot() == nil {
+                content.text = self.ru ? "Выбрать бота поиска музыки" : "Choose a music search bot"
+                content.secondaryText = self.ru ? "Один раз, потом ищет прямо здесь" : "Once, then it searches right here"
+                content.textProperties.color = vgLibraryAccent
+                content.image = UIImage(systemName: "sparkle.magnifyingglass")
+                content.imageProperties.tintColor = vgLibraryAccent
+            } else {
+                content.text = self.botStatus
+                content.textProperties.color = self.presentationData.theme.list.itemSecondaryTextColor
+                content.image = UIImage(systemName: "magnifyingglass")
+                content.imageProperties.tintColor = self.presentationData.theme.list.itemSecondaryTextColor
+            }
+            content.secondaryTextProperties.color = self.presentationData.theme.list.itemSecondaryTextColor
+            cell.contentConfiguration = content
+            return cell
+        }
+        if indexPath.section == 1 {
+            // A song the bot found: it is saved to Saved Messages and plays at a tap
+            let cell = tableView.dequeueReusableCell(withIdentifier: "song", for: indexPath) as! VGSongCell
+            self.styleCell(cell)
+            cell.round = false
+            cell.coverSize = 48.0
+            cell.showsMore = false
+            cell.disposable?.dispose()
+            cell.token = ""
+            cell.cover.image = nil
+            cell.mark.image = nil
+            cell.glyph.image = UIImage(systemName: "music.note", withConfiguration: UIImage.SymbolConfiguration(pointSize: 19.0, weight: .regular))
+            let (title, artist) = vgBotResultTitle(self.botResults[indexPath.row], ru: self.ru)
+            cell.titleLabel.text = title
+            cell.artistLabel.text = artist
+            cell.setNeedsLayout()
+            return cell
+        }
+        let cell = tableView.dequeueReusableCell(withIdentifier: "song", for: indexPath) as! VGSongCell
+        self.styleCell(cell)
+        let song = self.songs[indexPath.row]
+        cell.round = false
+        cell.coverSize = 48.0
+        cell.showsMore = true
+        cell.titleLabel.text = song.title
+        cell.artistLabel.text = song.artist
+        let trackId = VGPlaylistStore.idString(song.message.id)
+        if VGDownloads.isDownloaded(trackId, self.accountId) {
+            cell.mark.image = UIImage(systemName: "arrow.down.circle.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13.0, weight: .regular))
+        } else if VGDownloads.isInProgress(trackId) {
+            cell.mark.image = UIImage(systemName: "arrow.down.circle.dotted", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13.0, weight: .regular))
+        }
+        cell.moreButton.tag = indexPath.row
+        cell.moreButton.removeTarget(nil, action: nil, for: .allEvents)
+        cell.moreButton.addTarget(self, action: #selector(self.songMorePressed(_:)), for: .touchUpInside)
+        self.loadCover(cell, message: song.message)
+        cell.setNeedsLayout()
+        return cell
+    }
+
+    override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        tableView.deselectRow(at: indexPath, animated: true)
+        if indexPath.section == 1 {
+            if vgMusicSearchBot() == nil {
+                self.chooseBot()
+                return
+            }
+            guard !self.botRowsAreStatus, indexPath.row < self.botResults.count, let botId = self.botPeerId else {
+                return
+            }
+            self.searchField?.resignFirstResponder()
+            let context = self.context
+            vgPlayBotResult(context: context, botId: botId, result: self.botResults[indexPath.row], present: { [weak self] c in
+                self?.presentController(c)
+            }, play: { [weak self] message, queue in
+                vgPlayTrack(context: context, message: message, queue: queue, navigationController: self?.navigationController as? NavigationController, present: { [weak self] c in
+                    self?.presentController(c)
+                })
+            })
+            return
+        }
+        self.searchField?.resignFirstResponder()
+        self.play(from: indexPath.row, shuffled: false)
+    }
+
+    override func tableView(_ tableView: UITableView, trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath) -> UISwipeActionsConfiguration? {
+        guard indexPath.section == 0, let playlistIndex = self.playlistIndex, indexPath.row < self.songs.count else {
+            return nil
+        }
+        let accountId = self.accountId
+        let trackId = VGPlaylistStore.idString(self.songs[indexPath.row].message.id)
+        let action = UIContextualAction(style: .destructive, title: self.ru ? "Убрать" : "Remove", handler: { _, _, completion in
+            var list = VGPlaylistStore.load(accountId)
+            if playlistIndex < list.count {
+                list[playlistIndex].ids.removeAll(where: { $0 == trackId })
+                VGPlaylistStore.save(list, accountId)
+            }
+            completion(true)
+        })
+        return UISwipeActionsConfiguration(actions: [action])
+    }
+}
+
+// MARK: Artists
+private final class VGArtistsScreen: VGLibraryListScreen {
+    private var artists: [(name: String, songs: [VGSong])] = []
+    private var loaded = false
+    private var disposable: Disposable?
+
+    override init(context: AccountContext) {
+        super.init(context: context)
+        self.largeTitle = self.ru ? "Артисты" : "Artists"
+    }
+
+    required init(coder aDecoder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    deinit {
+        self.disposable?.dispose()
+    }
+
+    override func loadDisplayNode() {
+        super.loadDisplayNode()
+        self.tableView.rowHeight = 68.0
+        let ru = self.ru
+        self.disposable = (vgLibrarySongs(context: self.context, ru: ru)
+        |> take(1)
+        |> deliverOnMainQueue).start(next: { [weak self] songs in
+            guard let self else {
+                return
+            }
+            var groups: [String: [VGSong]] = [:]
+            var names: [String: String] = [:]
+            for song in songs where !song.artist.isEmpty {
+                let key = song.artist.lowercased()
+                groups[key, default: []].append(song)
+                if names[key] == nil {
+                    names[key] = song.artist
+                }
+            }
+            self.artists = groups.map { item -> (name: String, songs: [VGSong]) in
+                return (name: names[item.key] ?? item.key, songs: item.value)
+            }.sorted(by: { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending })
+            self.loaded = true
+            self.tableView.backgroundView = self.artists.isEmpty ? vgEmptyStateView(icon: "music.mic", title: ru ? "Артистов пока нет" : "No Artists", theme: self.presentationData.theme) : nil
+            self.tableView.reloadData()
+        })
+    }
+
+    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
+        return self.artists.count
+    }
+
+    override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let cell = tableView.dequeueReusableCell(withIdentifier: "song", for: indexPath) as! VGSongCell
+        self.styleCell(cell)
+        let artist = self.artists[indexPath.row]
+        cell.round = true
+        cell.coverSize = 52.0
+        cell.showsMore = false
+        cell.titleLabel.font = .systemFont(ofSize: 17.0, weight: .regular)
+        cell.titleLabel.text = artist.name
+        let count = artist.songs.count
+        cell.artistLabel.text = self.ru ? "\(count) \(vgSongsWord(count))" : (count == 1 ? "1 song" : "\(count) songs")
+        cell.mark.image = UIImage(systemName: "chevron.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13.0, weight: .semibold))
+        cell.mark.tintColor = self.presentationData.theme.list.disclosureArrowColor
+        if let first = artist.songs.first {
+            self.loadCover(cell, message: first.message)
+            cell.glyph.image = UIImage(systemName: "music.mic", withConfiguration: UIImage.SymbolConfiguration(pointSize: 20.0, weight: .regular))
+        }
+        cell.setNeedsLayout()
+        return cell
+    }
+
+    override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        tableView.deselectRow(at: indexPath, animated: true)
+        self.vgPush(VGSongsScreen(context: self.context, kind: .artist(self.artists[indexPath.row].name)))
+    }
+}
+
+// MARK: Playlists
+private final class VGPlaylistsScreen: VGLibraryListScreen {
+    private var playlists: [VGPlaylist] = []
+    private var coverDisposables: [Int: Disposable] = [:]
+    private var covers: [Int: UIImage] = [:]
+
+    override init(context: AccountContext) {
+        super.init(context: context)
+        self.largeTitle = self.ru ? "Плейлисты" : "Playlists"
+    }
+
+    required init(coder aDecoder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    deinit {
+        for disposable in self.coverDisposables.values {
+            disposable.dispose()
+        }
+    }
+
+    override func loadDisplayNode() {
+        super.loadDisplayNode()
+        self.tableView.rowHeight = 76.0
+        self.reload()
+        self.observers.append(NotificationCenter.default.addObserver(forName: VGPlaylistStore.changed, object: nil, queue: .main, using: { [weak self] _ in
+            self?.reload()
+        }))
+    }
+
+    private func reload() {
+        self.playlists = VGPlaylistStore.load(self.accountId)
+        self.covers = [:]
+        for disposable in self.coverDisposables.values {
+            disposable.dispose()
+        }
+        self.coverDisposables = [:]
+        let ru = self.ru
+        for (index, playlist) in self.playlists.enumerated() where !playlist.isFavorites {
+            guard let firstId = playlist.ids.first.flatMap(VGPlaylistStore.messageId) else {
+                continue
+            }
+            let context = self.context
+            self.coverDisposables[index] = (vgMessagesByIds(context: context, ids: [firstId], localOnly: false)
+            |> mapToSignal { messages -> Signal<UIImage?, NoError> in
+                guard let message = messages.first, vgSongInfo(message, ru: ru) != nil else {
+                    return .single(nil)
+                }
+                return vgSongCover(context: context, message: message, size: 160.0)
+            }
+            |> take(1)
+            |> deliverOnMainQueue).start(next: { [weak self] image in
+                guard let self, let image else {
+                    return
+                }
+                self.covers[index] = image
+                self.tableView.reloadRows(at: [IndexPath(row: index + 1, section: 0)], with: .none)
+            })
+        }
+        self.tableView.reloadData()
+    }
+
+    private func newPlaylist() {
+        let accountId = self.accountId
+        self.presentController(promptController(context: self.context, text: self.ru ? "Название плейлиста" : "Playlist name", value: nil, characterLimit: 60, apply: { value in
+            guard let name = value?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else {
+                return
+            }
+            var list = VGPlaylistStore.load(accountId)
+            list.append(VGPlaylist(name: name, ids: []))
+            VGPlaylistStore.save(list, accountId)
+        }))
+    }
+
+    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
+        return self.playlists.count + 1
+    }
+
+    override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let cell = tableView.dequeueReusableCell(withIdentifier: "song", for: indexPath) as! VGSongCell
+        self.styleCell(cell)
+        cell.round = false
+        cell.coverSize = 60.0
+        cell.showsMore = false
+        cell.titleLabel.font = .systemFont(ofSize: 17.0, weight: .regular)
+        cell.disposable?.dispose()
+        cell.cover.image = nil
+        if indexPath.row == 0 {
+            cell.titleLabel.text = self.ru ? "Новый плейлист…" : "New Playlist…"
+            cell.titleLabel.textColor = vgLibraryAccent
+            cell.artistLabel.text = ""
+            cell.glyph.image = UIImage(systemName: "plus", withConfiguration: UIImage.SymbolConfiguration(pointSize: 26.0, weight: .semibold))
+            cell.glyph.tintColor = vgLibraryAccent
+            cell.mark.image = nil
+        } else {
+            let index = indexPath.row - 1
+            let playlist = self.playlists[index]
+            cell.titleLabel.text = playlist.displayName(ru: self.ru)
+            let count = playlist.ids.count
+            cell.artistLabel.text = self.ru ? "\(count) \(vgSongsWord(count))" : (count == 1 ? "1 song" : "\(count) songs")
+            cell.mark.image = UIImage(systemName: "chevron.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13.0, weight: .semibold))
+            cell.mark.tintColor = self.presentationData.theme.list.disclosureArrowColor
+            if playlist.isFavorites {
+                cell.cover.backgroundColor = UIColor(white: 0.94, alpha: 1.0)
+                cell.glyph.image = UIImage(systemName: "star.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 26.0, weight: .bold))
+                cell.glyph.tintColor = vgLibraryAccent
+            } else if let cover = self.covers[index] {
+                cell.cover.image = cover
+                cell.glyph.image = nil
+            } else {
+                cell.cover.image = vgGradientImage(seed: playlist.name, size: CGSize(width: 60.0, height: 60.0))
+                cell.glyph.image = UIImage(systemName: "music.note.list", withConfiguration: UIImage.SymbolConfiguration(pointSize: 22.0, weight: .semibold))
+                cell.glyph.tintColor = UIColor(white: 1.0, alpha: 0.9)
+            }
+        }
+        cell.setNeedsLayout()
+        return cell
+    }
+
+    override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        tableView.deselectRow(at: indexPath, animated: true)
+        if indexPath.row == 0 {
+            self.newPlaylist()
+        } else {
+            self.vgPush(VGSongsScreen(context: self.context, kind: .playlist(indexPath.row - 1)))
+        }
+    }
+
+    override func tableView(_ tableView: UITableView, trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath) -> UISwipeActionsConfiguration? {
+        let index = indexPath.row - 1
+        guard index >= 0, index < self.playlists.count, !self.playlists[index].isFavorites else {
+            return nil
+        }
+        let accountId = self.accountId
+        let action = UIContextualAction(style: .destructive, title: self.ru ? "Удалить" : "Delete", handler: { _, _, completion in
+            var list = VGPlaylistStore.load(accountId)
+            if index < list.count, !list[index].isFavorites {
+                list.remove(at: index)
+                VGPlaylistStore.save(list, accountId)
+            }
+            completion(true)
+        })
+        return UISwipeActionsConfiguration(actions: [action])
+    }
 }

@@ -838,6 +838,32 @@ public enum VadoGramSettings {
         set { set("vadogram.btRecordBuiltInMic", newValue) }
     }
 
+    /// MARK: VGRAM — the model that hears song words (items 210, 215): the strongest one the phone can carry unless
+    /// chosen otherwise: Large v3 with 8 GB of memory, Large v3 Turbo with 6 GB, Small below that.
+    public static let lyricsModels: [String] = ["tiny", "base", "small", "turbo", "large", "apple"]
+
+    public static var lyricsModel: String {
+        get {
+            if let value = UserDefaults.standard.string(forKey: "vadogram.lyricsModel"), lyricsModels.contains(value) {
+                return value
+            }
+            if let legacy = UserDefaults.standard.object(forKey: "vadogram.whisperSmall") as? Bool, !legacy {
+                return "base"
+            }
+            let gigabyte: UInt64 = 1 << 30
+            let memory = ProcessInfo.processInfo.physicalMemory
+            if memory >= 7 * gigabyte {
+                return "large"
+            } else if memory >= 5 * gigabyte {
+                return "turbo"
+            }
+            return "small"
+        }
+        set {
+            UserDefaults.standard.set(newValue, forKey: "vadogram.lyricsModel")
+        }
+    }
+
     public static var whisperSmall: Bool {
         get { return bool("vadogram.whisperSmall", true) }
         set { set("vadogram.whisperSmall", newValue) }
@@ -1369,6 +1395,7 @@ public extension VadoGramSettings {
     ]
 
     static let vgAllChoiceKeys: [String] = [
+        "vadogram.lyricsModel",
         "vadogram.storyRingColor",
         "vadogram.itemGlowColor",
         "vadogram.islandLabelColor",
