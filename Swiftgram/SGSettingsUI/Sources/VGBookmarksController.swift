@@ -165,7 +165,10 @@ public func vgBookmarksController(context: AccountContext) -> ViewController {
         dateFormatter.dateStyle = .short
         dateFormatter.timeStyle = .short
         var entries: [VGBookmarksEntry] = []
-        entries.append(.info(bookmarks.isEmpty ? (ru ? "Закладок пока нет. Добавь сообщение через его меню: «В закладки»." : "No bookmarks yet. Add a message from its menu: \"Bookmark\".") : (ru ? "Нажми, чтобы открыть сообщение. Удержи, чтобы убрать из закладок." : "Tap to open the message. Hold to remove it.")))
+        // MARK: VGRAM — no grey how-to text over the list (item 221); only the empty screen says what to do
+        if bookmarks.isEmpty {
+            entries.append(.info(ru ? "Закладок пока нет. Добавь сообщение через его меню: «В закладки»." : "No bookmarks yet. Add a message from its menu: \"Bookmark\"."))
+        }
         for (index, bookmark) in bookmarks.enumerated() {
             let title = peers[bookmark.messageId.peerId]?.displayTitle(strings: presentationData.strings, displayOrder: presentationData.nameDisplayOrder) ?? (ru ? "Чат" : "Chat")
             let label = title + " · " + dateFormatter.string(from: Date(timeIntervalSince1970: Double(bookmark.added)))
