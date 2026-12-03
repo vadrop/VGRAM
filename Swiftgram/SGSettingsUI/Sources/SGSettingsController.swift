@@ -2580,7 +2580,7 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
         ]
     case .tabBar:
         return [
-            VGBlock(vgT("Вкладки", "Tabs"), [.bool(.hideTabBar), .bool(.showContactsTab), .bool(.showCallsTab), .bool(.wideTabBar), .bool(.tabBarSearchEnabled), .bool(.showTabNames), .many(.bottomTabStyle)])
+            VGBlock(vgT("Вкладки", "Tabs"), [.bool(.hideTabBar), .bool(.showContactsTab), .bool(.vgMusicTab), .bool(.showCallsTab), .bool(.wideTabBar), .bool(.tabBarSearchEnabled), .bool(.showTabNames), .many(.bottomTabStyle)])
         ]
     case .appearance:
         return [
