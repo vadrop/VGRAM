@@ -1,0 +1,621 @@
+import Foundation
+import UIKit
+import PhotosUI
+import Vision
+import Display
+import SwiftSignalKit
+import TelegramCore
+import AccountContext
+
+// MARK: VGRAM — moving a playlist from VK Music, Yandex Music or Apple Music (item 229). Songs from those services
+// can't be copied, so only the list of songs comes over: from a public link, from text, or read off screenshots.
+// Every song is then found by the music search bot, saved to Saved Messages and put into a new VGRAM playlist.
+
+struct VGImportTrack: Equatable {
+    var title: String
+    var artist: String
+
+    var query: String {
+        return artist.isEmpty ? title : artist + " " + title
+    }
+
+    var display: String {
+        return artist.isEmpty ? title : artist + " — " + title
+    }
+}
+
+private func vgImportKey(_ text: String) -> String {
+    let folded = text.lowercased().folding(options: [.diacriticInsensitive], locale: nil).replacingOccurrences(of: "ё", with: "е")
+    return String(folded.map { $0.isLetter || $0.isNumber ? $0 : " " }).split(separator: " ").joined(separator: " ")
+}
+
+// MARK: Text
+/// One song a line: "Artist — Title", "Artist - Title" or just the title; numbers and times around it are dropped.
+func vgParseTrackList(_ text: String) -> [VGImportTrack] {
+    var result: [VGImportTrack] = []
+    for raw in text.replacingOccurrences(of: "\r", with: "").components(separatedBy: "\n") {
+        var line = raw.trimmingCharacters(in: .whitespaces)
+        if line.isEmpty || line.lowercased().hasPrefix("http") {
+            continue
+        }
+        // "12. ", "12) ", "012 "
+        if let range = line.range(of: "^\\s*\\d{1,4}\\s*[\\.\\)]?\\s+", options: .regularExpression) {
+            line.removeSubrange(range)
+        }
+        // A time at the end: "3:45"
+        if let range = line.range(of: "\\s*\\(?\\d{1,2}:\\d{2}(:\\d{2})?\\)?\\s*$", options: .regularExpression) {
+            line.removeSubrange(range)
+        }
+        line = line.trimmingCharacters(in: .whitespaces)
+        if line.count < 2 {
+            continue
+        }
+        var track = VGImportTrack(title: line, artist: "")
+        for separator in [" — ", " – ", " - ", "—", " -- "] {
+            if let range = line.range(of: separator) {
+                let left = String(line[..<range.lowerBound]).trimmingCharacters(in: .whitespaces)
+                let right = String(line[range.upperBound...]).trimmingCharacters(in: .whitespaces)
+                if !left.isEmpty && !right.isEmpty {
+                    track = VGImportTrack(title: right, artist: left)
+                }
+                break
+            }
+        }
+        if !result.contains(track) {
+            result.append(track)
+        }
+    }
+    return result
+}
+
+// MARK: Links
+private let vgImportUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1"
+
+private func vgImportGet(_ url: URL, completion: @escaping (Data?) -> Void) {
+    var request = URLRequest(url: url, timeoutInterval: 20.0)
+    request.setValue(vgImportUserAgent, forHTTPHeaderField: "User-Agent")
+    request.setValue("ru,en;q=0.8", forHTTPHeaderField: "Accept-Language")
+    URLSession.shared.dataTask(with: request, completionHandler: { data, response, _ in
+        let ok = ((response as? HTTPURLResponse)?.statusCode ?? 0) < 400
+        DispatchQueue.main.async {
+            completion(ok ? data : nil)
+        }
+    }).resume()
+}
+
+private func vgFirstMatch(_ pattern: String, in text: String) -> [String]? {
+    guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]), let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) else {
+        return nil
+    }
+    var groups: [String] = []
+    for index in 1 ..< match.numberOfRanges {
+        if let range = Range(match.range(at: index), in: text) {
+            groups.append(String(text[range]))
+        } else {
+            groups.append("")
+        }
+    }
+    return groups
+}
+
+/// Yandex Music's public answer for a playlist or an album.
+private func vgYandexTracks(_ json: Any) -> (String?, [VGImportTrack]) {
+    guard let root = json as? [String: Any], let result = root["result"] as? [String: Any] else {
+        return (nil, [])
+    }
+    let name = result["title"] as? String
+    var items: [[String: Any]] = []
+    if let tracks = result["tracks"] as? [[String: Any]] {
+        items = tracks.map { ($0["track"] as? [String: Any]) ?? $0 }
+    } else if let volumes = result["volumes"] as? [[[String: Any]]] {
+        items = volumes.flatMap { $0 }
+    }
+    let tracks: [VGImportTrack] = items.compactMap { item in
+        guard let title = item["title"] as? String, !title.isEmpty else {
+            return nil
+        }
+        let artists = (item["artists"] as? [[String: Any]] ?? []).compactMap { $0["name"] as? String }
+        return VGImportTrack(title: title, artist: artists.joined(separator: ", "))
+    }
+    return (name, tracks)
+}
+
+/// Songs described inside a page: schema.org lists, and any object with a title and an artist name (Apple Music).
+private func vgTracksInPage(_ html: String) -> (String?, [VGImportTrack]) {
+    var name = vgFirstMatch("<meta[^>]+property=\"og:title\"[^>]+content=\"([^\"]+)\"", in: html)?.first
+    var tracks: [VGImportTrack] = []
+    func add(_ title: String?, _ artist: String?) {
+        guard let title = title?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty else {
+            return
+        }
+        let track = VGImportTrack(title: title, artist: (artist ?? "").trimmingCharacters(in: .whitespacesAndNewlines))
+        if !tracks.contains(track) {
+            tracks.append(track)
+        }
+    }
+    func artistName(_ value: Any?) -> String? {
+        if let object = value as? [String: Any] {
+            return object["name"] as? String
+        }
+        if let list = value as? [[String: Any]] {
+            return list.compactMap { $0["name"] as? String }.joined(separator: ", ")
+        }
+        return value as? String
+    }
+    func walk(_ value: Any, depth: Int) {
+        if depth > 40 {
+            return
+        }
+        if let object = value as? [String: Any] {
+            let type = object["@type"] as? String
+            if type == "MusicRecording" {
+                add(object["name"] as? String, artistName(object["byArtist"]))
+            } else if let title = object["title"] as? String, let artist = object["artistName"] as? String {
+                add(title, artist)
+            } else if (type == "MusicPlaylist" || type == "MusicAlbum"), name == nil {
+                name = object["name"] as? String
+            }
+            for (_, child) in object {
+                walk(child, depth: depth + 1)
+            }
+        } else if let list = value as? [Any] {
+            for child in list {
+                walk(child, depth: depth + 1)
+            }
+        }
+    }
+    if let regex = try? NSRegularExpression(pattern: "<script[^>]*type=\"application/(ld\\+)?json\"[^>]*>([\\s\\S]*?)</script>", options: [.caseInsensitive]) {
+        for match in regex.matches(in: html, range: NSRange(html.startIndex..., in: html)) {
+            guard let range = Range(match.range(at: 2), in: html), let data = String(html[range]).data(using: .utf8), let json = try? JSONSerialization.jsonObject(with: data) else {
+                continue
+            }
+            walk(json, depth: 0)
+        }
+    }
+    if let value = name {
+        name = value.replacingOccurrences(of: "&amp;", with: "&").replacingOccurrences(of: "&quot;", with: "\"").replacingOccurrences(of: "&#39;", with: "'")
+    }
+    return (name, tracks)
+}
+
+/// Reads a public playlist link. `completion` gets the playlist's name and its songs (empty when it can't be read).
+func vgReadPlaylistLink(_ link: String, completion: @escaping (String?, [VGImportTrack]) -> Void) {
+    guard let url = URL(string: link.trimmingCharacters(in: .whitespacesAndNewlines)), url.scheme == "https" || url.scheme == "http", let host = url.host?.lowercased() else {
+        completion(nil, [])
+        return
+    }
+    let readPage: () -> Void = {
+        vgImportGet(url, completion: { data in
+            guard let data, let html = String(data: data, encoding: .utf8) else {
+                completion(nil, [])
+                return
+            }
+            let (name, tracks) = vgTracksInPage(html)
+            completion(name, tracks)
+        })
+    }
+    if host.contains("music.yandex.") {
+        var api: URL?
+        let path = url.path
+        if let groups = vgFirstMatch("/users/([^/]+)/playlists/(\\d+)", in: path) {
+            api = URL(string: "https://api.music.yandex.net/users/\(groups[0].addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? groups[0])/playlists/\(groups[1])")
+        } else if let groups = vgFirstMatch("/album/(\\d+)", in: path) {
+            api = URL(string: "https://api.music.yandex.net/albums/\(groups[0])/with-tracks")
+        } else if let groups = vgFirstMatch("/playlists/([A-Za-z0-9\\-\\.]+)", in: path) {
+            api = URL(string: "https://api.music.yandex.net/playlist/\(groups[0])")
+        }
+        if let api {
+            vgImportGet(api, completion: { data in
+                if let data, let json = try? JSONSerialization.jsonObject(with: data) {
+                    let (name, tracks) = vgYandexTracks(json)
+                    if !tracks.isEmpty {
+                        completion(name, tracks)
+                        return
+                    }
+                }
+                readPage()
+            })
+            return
+        }
+    }
+    readPage()
+}
+
+// MARK: Screenshots
+/// Reads the song list off screenshots of the app: the title and the artist are usually two lines, one under the other.
+func vgReadTracksFromImages(_ images: [UIImage], completion: @escaping ([VGImportTrack]) -> Void) {
+    DispatchQueue.global(qos: .userInitiated).async {
+        var lines: [String] = []
+        for image in images {
+            guard let cgImage = image.cgImage else {
+                continue
+            }
+            let request = VNRecognizeTextRequest()
+            request.recognitionLevel = .accurate
+            request.usesLanguageCorrection = false
+            if #available(iOS 16.0, *) {
+                request.recognitionLanguages = ["ru-RU", "en-US"]
+            }
+            let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
+            try? handler.perform([request])
+            let observations = (request.results ?? []).sorted { $0.boundingBox.midY > $1.boundingBox.midY }
+            for observation in observations {
+                guard let text = observation.topCandidates(1).first?.string.trimmingCharacters(in: .whitespaces) else {
+                    continue
+                }
+                // The screen's own bits: the clock, times, counters, buttons
+                if text.count < 2 || text.range(of: "^[\\d:\\.\\s%]+$", options: .regularExpression) != nil {
+                    continue
+                }
+                let lower = text.lowercased()
+                if ["слушать", "перемешать", "плейлист", "моя музыка", "music", "play", "shuffle", "playlist", "треки", "треков", "tracks", "songs", "песни", "добавить", "edit", "изменить"].contains(where: { lower == $0 || lower.hasPrefix($0 + " ") && text.count < 20 }) {
+                    continue
+                }
+                lines.append(text)
+            }
+        }
+        var tracks: [VGImportTrack] = []
+        var index = 0
+        while index < lines.count {
+            let line = lines[index]
+            if line.contains(" — ") || line.contains(" - ") || line.contains(" – ") {
+                tracks.append(contentsOf: vgParseTrackList(line))
+                index += 1
+            } else if index + 1 < lines.count {
+                tracks.append(VGImportTrack(title: line, artist: lines[index + 1]))
+                index += 2
+            } else {
+                tracks.append(VGImportTrack(title: line, artist: ""))
+                index += 1
+            }
+        }
+        var unique: [VGImportTrack] = []
+        for track in tracks where !unique.contains(track) {
+            unique.append(track)
+        }
+        DispatchQueue.main.async {
+            completion(unique)
+        }
+    }
+}
+
+// MARK: Screen
+final class VGPlaylistImportController: UIViewController, PHPickerViewControllerDelegate, UITextViewDelegate {
+    private let context: AccountContext
+    private let ru: Bool
+    private let savePlaylist: (String, [EngineMessage.Id]) -> Void
+    private let textView = UITextView()
+    private let placeholder = UILabel()
+    private let hint = UILabel()
+    private let screenshotsButton = UIButton(type: .system)
+    private let startButton = UIButton(type: .system)
+    private let progress = UIProgressView(progressViewStyle: .default)
+    private var running = false
+    private var cancelled = false
+    private var disposable: Disposable?
+    private var foundIds: [EngineMessage.Id] = []
+    private var log: [String] = []
+
+    init(context: AccountContext, savePlaylist: @escaping (String, [EngineMessage.Id]) -> Void) {
+        self.context = context
+        self.ru = context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode.hasPrefix("ru")
+        self.savePlaylist = savePlaylist
+        super.init(nibName: nil, bundle: nil)
+        self.title = self.ru ? "Перенос плейлиста" : "Import a Playlist"
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    deinit {
+        self.disposable?.dispose()
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        let ru = self.ru
+        self.view.backgroundColor = .systemGroupedBackground
+        self.navigationItem.leftBarButtonItem = UIBarButtonItem(barButtonSystemItem: .close, target: self, action: #selector(self.closePressed))
+
+        self.hint.text = ru ? "Вставь ссылку на открытый плейлист Яндекс Музыки или Apple Music, или список песен текстом: одна песня в строке, «Исполнитель — Название». Для ВК Музыки выбери скриншоты плейлиста." : "Paste a link to a public Yandex Music or Apple Music playlist, or the songs as text: one a line, \"Artist — Title\". For VK Music, pick screenshots of the playlist."
+        self.hint.font = .systemFont(ofSize: 13.0)
+        self.hint.textColor = .secondaryLabel
+        self.hint.numberOfLines = 0
+
+        self.textView.font = .systemFont(ofSize: 16.0)
+        self.textView.backgroundColor = .secondarySystemGroupedBackground
+        self.textView.layer.cornerRadius = 12.0
+        self.textView.layer.cornerCurve = .continuous
+        self.textView.textContainerInset = UIEdgeInsets(top: 12.0, left: 10.0, bottom: 12.0, right: 10.0)
+        self.textView.autocorrectionType = .no
+        self.textView.delegate = self
+
+        self.placeholder.text = ru ? "Ссылка или список песен" : "A link or a list of songs"
+        self.placeholder.font = .systemFont(ofSize: 16.0)
+        self.placeholder.textColor = .placeholderText
+
+        var screenshots = UIButton.Configuration.tinted()
+        screenshots.title = ru ? "Скриншоты" : "Screenshots"
+        screenshots.image = UIImage(systemName: "photo.on.rectangle")
+        screenshots.imagePadding = 6.0
+        screenshots.cornerStyle = .large
+        self.screenshotsButton.configuration = screenshots
+        self.screenshotsButton.addTarget(self, action: #selector(self.screenshotsPressed), for: .touchUpInside)
+
+        var start = UIButton.Configuration.filled()
+        start.title = ru ? "Перенести" : "Import"
+        start.cornerStyle = .large
+        self.startButton.configuration = start
+        self.startButton.addTarget(self, action: #selector(self.startPressed), for: .touchUpInside)
+
+        self.progress.isHidden = true
+
+        for view in [self.hint, self.textView, self.placeholder, self.screenshotsButton, self.startButton, self.progress] as [UIView] {
+            self.view.addSubview(view)
+        }
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        let insets = self.view.safeAreaInsets
+        let width = self.view.bounds.width - 32.0
+        var y = insets.top + 12.0
+        let hintHeight = self.hint.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
+        self.hint.frame = CGRect(x: 16.0, y: y, width: width, height: hintHeight)
+        y += hintHeight + 12.0
+        self.progress.frame = CGRect(x: 16.0, y: y, width: width, height: 4.0)
+        if !self.progress.isHidden {
+            y += 14.0
+        }
+        let buttonsHeight: CGFloat = 50.0
+        let bottom = self.view.bounds.height - max(insets.bottom, 16.0) - buttonsHeight - 12.0
+        self.textView.frame = CGRect(x: 16.0, y: y, width: width, height: max(120.0, bottom - y))
+        self.placeholder.frame = CGRect(x: 31.0, y: y + 12.0, width: width - 30.0, height: 20.0)
+        let half = (width - 12.0) / 2.0
+        self.screenshotsButton.frame = CGRect(x: 16.0, y: bottom + 12.0, width: half, height: buttonsHeight)
+        self.startButton.frame = CGRect(x: 16.0 + half + 12.0, y: bottom + 12.0, width: half, height: buttonsHeight)
+    }
+
+    func textViewDidChange(_ textView: UITextView) {
+        self.placeholder.isHidden = !textView.text.isEmpty
+    }
+
+    @objc private func closePressed() {
+        if self.running {
+            self.cancelled = true
+            self.finish()
+        }
+        self.dismiss(animated: true)
+    }
+
+    @objc private func screenshotsPressed() {
+        var configuration = PHPickerConfiguration()
+        configuration.filter = .images
+        configuration.selectionLimit = 30
+        let picker = PHPickerViewController(configuration: configuration)
+        picker.delegate = self
+        self.present(picker, animated: true)
+    }
+
+    func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
+        picker.dismiss(animated: true)
+        guard !results.isEmpty else {
+            return
+        }
+        self.setBusy(self.ru ? "Читаю скриншоты…" : "Reading the screenshots…")
+        var images: [UIImage?] = Array(repeating: nil, count: results.count)
+        let group = DispatchGroup()
+        for (index, result) in results.enumerated() {
+            group.enter()
+            result.itemProvider.loadObject(ofClass: UIImage.self, completionHandler: { object, _ in
+                DispatchQueue.main.async {
+                    images[index] = object as? UIImage
+                    group.leave()
+                }
+            })
+        }
+        group.notify(queue: .main, execute: { [weak self] in
+            vgReadTracksFromImages(images.compactMap { $0 }, completion: { [weak self] tracks in
+                guard let self else {
+                    return
+                }
+                self.setBusy(nil)
+                if tracks.isEmpty {
+                    self.alert(self.ru ? "На скриншотах не нашлось песен. Попробуй другие или вставь список текстом." : "No songs were found on the screenshots. Try others or paste the list as text.")
+                    return
+                }
+                // Shown as text first, so wrong lines can be fixed before the import
+                let current = self.textView.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                let list = tracks.map { $0.display }.joined(separator: "\n")
+                self.textView.text = current.isEmpty || current.lowercased().hasPrefix("http") ? list : current + "\n" + list
+                self.placeholder.isHidden = true
+            })
+        })
+    }
+
+    private func setBusy(_ text: String?) {
+        self.startButton.isEnabled = text == nil
+        self.screenshotsButton.isEnabled = text == nil
+        self.textView.isEditable = text == nil
+        var configuration = self.startButton.configuration
+        configuration?.showsActivityIndicator = text != nil
+        configuration?.title = text ?? (self.ru ? "Перенести" : "Import")
+        self.startButton.configuration = configuration
+    }
+
+    private func alert(_ text: String) {
+        let alert = UIAlertController(title: nil, message: text, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "OK", style: .default))
+        self.present(alert, animated: true)
+    }
+
+    @objc private func startPressed() {
+        let text = self.textView.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else {
+            self.alert(self.ru ? "Вставь ссылку или список песен." : "Paste a link or a list of songs.")
+            return
+        }
+        self.textView.resignFirstResponder()
+        let lines = text.components(separatedBy: .newlines).filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+        if lines.count == 1, let link = lines.first, link.lowercased().hasPrefix("http") {
+            self.setBusy(self.ru ? "Читаю ссылку…" : "Reading the link…")
+            vgReadPlaylistLink(link, completion: { [weak self] name, tracks in
+                guard let self else {
+                    return
+                }
+                self.setBusy(nil)
+                if tracks.isEmpty {
+                    let host = URL(string: link)?.host?.lowercased() ?? ""
+                    if host.contains("vk.") {
+                        self.alert(self.ru ? "ВК не отдаёт плейлист без входа в аккаунт. Сделай скриншоты плейлиста и выбери их кнопкой «Скриншоты»." : "VK doesn't show a playlist without signing in. Take screenshots of the playlist and pick them with Screenshots.")
+                    } else {
+                        self.alert(self.ru ? "Не получилось прочитать эту ссылку. Проверь, что плейлист открытый, или вставь список песен текстом либо скриншотами." : "This link couldn't be read. Check that the playlist is public, or paste the songs as text or screenshots.")
+                    }
+                    return
+                }
+                self.run(name: name, tracks: tracks)
+            })
+            return
+        }
+        let tracks = vgParseTrackList(text)
+        guard !tracks.isEmpty else {
+            self.alert(self.ru ? "Не нашлось ни одной песни в тексте." : "No songs were found in the text.")
+            return
+        }
+        self.run(name: nil, tracks: tracks)
+    }
+
+    private func run(name: String?, tracks: [VGImportTrack]) {
+        let ru = self.ru
+        let formatter = DateFormatter()
+        formatter.dateFormat = "d.MM"
+        let playlistName = (name?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 } ?? ((ru ? "Перенос " : "Imported ") + formatter.string(from: Date()))
+        let bot = vgMusicSearchBot() ?? vgDefaultMusicSearchBot
+        self.running = true
+        self.cancelled = false
+        self.foundIds = []
+        self.log = []
+        self.progress.isHidden = false
+        self.progress.progress = 0.0
+        self.view.setNeedsLayout()
+        self.setBusy(ru ? "Ищу 1 из \(tracks.count)…" : "Finding 1 of \(tracks.count)…")
+        self.textView.isEditable = false
+        self.title = playlistName
+
+        let context = self.context
+        let savedId = context.account.peerId
+        var index = 0
+        var missing: [VGImportTrack] = []
+
+        var step: (() -> Void)!
+        step = { [weak self] in
+            guard let self, !self.cancelled else {
+                return
+            }
+            guard index < tracks.count else {
+                self.finish()
+                let found = self.foundIds.count
+                let text = ru ? "Готово: перенесено \(found) из \(tracks.count) в плейлист «\(playlistName)»." : "Done: \(found) of \(tracks.count) moved to the playlist \"\(playlistName)\"."
+                self.log.insert(text + (missing.isEmpty ? "" : (ru ? "\nНе нашлось:" : "\nNot found:")), at: 0)
+                self.log = [self.log[0]] + missing.map { "✗ " + $0.display }
+                self.textView.text = self.log.joined(separator: "\n")
+                return
+            }
+            let track = tracks[index]
+            index += 1
+            self.progress.setProgress(Float(index) / Float(tracks.count), animated: true)
+            self.setBusy(ru ? "Ищу \(index) из \(tracks.count)…" : "Finding \(index) of \(tracks.count)…")
+            self.disposable?.dispose()
+            var answered = false
+            self.disposable = (vgBotSearch(context: context, bot: bot, query: track.query, ru: ru)
+            |> take(1)
+            |> deliverOnMainQueue).start(next: { [weak self] result in
+                answered = true
+                guard let self, !self.cancelled else {
+                    return
+                }
+                guard case let .results(results, botId) = result, let chosen = vgPickImportResult(results, for: track, ru: ru), let message = context.engine.messages.outgoingMessageWithChatContextResult(to: savedId, threadId: nil, botId: botId, result: chosen, replyToMessageId: nil, replyToStoryId: nil, hideVia: true, silentPosting: true, scheduleTime: nil, sendPaidMessageStars: nil, postpone: false, correlationId: nil) else {
+                    missing.append(track)
+                    self.appendLog("✗ " + track.display)
+                    Queue.mainQueue().after(0.6, step)
+                    return
+                }
+                let _ = (enqueueMessages(account: context.account, peerId: savedId, messages: [message])
+                |> deliverOnMainQueue).startStandalone(next: { [weak self] ids in
+                    guard let self else {
+                        return
+                    }
+                    if let id = ids.compactMap({ $0 }).first {
+                        self.foundIds.append(id)
+                        self.appendLog("✓ " + track.display)
+                    } else {
+                        missing.append(track)
+                        self.appendLog("✗ " + track.display)
+                    }
+                    // A pause between songs, so the bot and Telegram don't slow us down
+                    Queue.mainQueue().after(1.0, step)
+                })
+            }, completed: { [weak self] in
+                // The bot's name didn't resolve to anyone: this song is skipped, the rest go on
+                Queue.mainQueue().async {
+                    guard let self, !answered, !self.cancelled else {
+                        return
+                    }
+                    missing.append(track)
+                    self.appendLog("✗ " + track.display)
+                    Queue.mainQueue().after(0.6, step)
+                }
+            })
+        }
+        step()
+    }
+
+    private func appendLog(_ line: String) {
+        self.log.append(line)
+        self.textView.text = self.log.suffix(200).joined(separator: "\n")
+        let end = NSRange(location: (self.textView.text as NSString).length, length: 0)
+        self.textView.scrollRangeToVisible(end)
+    }
+
+    /// Saves what was found so far as the new playlist (also when the import is stopped halfway).
+    private func finish() {
+        guard self.running else {
+            return
+        }
+        self.running = false
+        self.disposable?.dispose()
+        if !self.foundIds.isEmpty {
+            self.savePlaylist(self.title ?? "Playlist", self.foundIds)
+        }
+        self.setBusy(nil)
+        self.startButton.isEnabled = false
+        self.progress.isHidden = true
+        self.view.setNeedsLayout()
+    }
+}
+
+/// The bot's answer that is most likely the song asked for.
+private func vgPickImportResult(_ results: [ChatContextResult], for track: VGImportTrack, ru: Bool) -> ChatContextResult? {
+    let wanted = vgImportKey(track.title)
+    let wantedArtist = vgImportKey(track.artist)
+    var best: (ChatContextResult, Int)?
+    for result in results.prefix(10) {
+        let (title, artist) = vgBotResultTitle(result, ru: ru)
+        let titleKey = vgImportKey(title)
+        let artistKey = vgImportKey(artist)
+        var score = 0
+        if !wanted.isEmpty && (titleKey == wanted) {
+            score += 4
+        } else if !wanted.isEmpty && (titleKey.contains(wanted) || wanted.contains(titleKey)) && !titleKey.isEmpty {
+            score += 2
+        }
+        if !wantedArtist.isEmpty && !artistKey.isEmpty && (artistKey.contains(wantedArtist) || wantedArtist.contains(artistKey)) {
+            score += 2
+        }
+        if best == nil || score > best!.1 {
+            best = (result, score)
+        }
+    }
+    return best?.0
+}

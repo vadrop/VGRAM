@@ -1360,6 +1360,22 @@ final class VGMusicLibraryController: ViewController, UICollectionViewDataSource
                 sheet?.dismissAnimated()
                 self?.newPlaylist()
             }),
+            ActionSheetButtonItem(title: ru ? "Перенести плейлист (ВК, Яндекс, Apple Music)" : "Import a playlist (VK, Yandex, Apple Music)", action: { [weak self, weak sheet] in
+                sheet?.dismissAnimated()
+                guard let self else {
+                    return
+                }
+                // MARK: VGRAM — item 229: the songs found are put into a new playlist
+                let accountId = self.accountId
+                let screen = VGPlaylistImportController(context: self.context, savePlaylist: { name, ids in
+                    var list = VGPlaylistStore.load(accountId)
+                    list.append(VGPlaylist(name: name, ids: ids.map { VGPlaylistStore.idString($0) }))
+                    VGPlaylistStore.save(list, accountId)
+                })
+                let navigation = UINavigationController(rootViewController: screen)
+                navigation.modalPresentationStyle = .pageSheet
+                self.present(navigation, animated: true)
+            }),
             ActionSheetButtonItem(title: ru ? "Добавить свою песню" : "Add my own song", action: { [weak self, weak sheet] in
                 sheet?.dismissAnimated()
                 guard let self else {
