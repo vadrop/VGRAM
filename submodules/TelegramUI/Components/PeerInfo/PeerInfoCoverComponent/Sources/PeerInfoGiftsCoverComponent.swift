@@ -145,7 +145,7 @@ public final class PeerInfoGiftsCoverComponent: Component {
         private var vgDepthMasks: [AnyHashable: CAShapeLayer] = [:]
         private var vgDancePipeLevel: CGFloat = 0.0
         private var vgDancePlayingDisposable: Disposable?
-        private var vgDanceTimer: Timer?
+        private var vgDanceTimer: Foundation.Timer?
 
         private var currentSize: CGSize?
         private var component: PeerInfoGiftsCoverComponent?
@@ -607,7 +607,7 @@ public final class PeerInfoGiftsCoverComponent: Component {
                 self.vgDanceTimer?.invalidate()
                 self.vgDanceTimer = nil
                 if playing {
-                    let timer = Timer(timeInterval: 1.0 / 30.0, repeats: true, block: { [weak self] _ in
+                    let timer = Foundation.Timer(timeInterval: 1.0 / 30.0, repeats: true, block: { [weak self] _ in
                         self?.vgDanceTick()
                     })
                     RunLoop.main.add(timer, forMode: .common)
