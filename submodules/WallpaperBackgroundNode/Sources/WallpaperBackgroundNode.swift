@@ -1140,6 +1140,7 @@ public final class WallpaperBackgroundNodeImpl: ASDisplayNode, WallpaperBackgrou
     // MARK: VGRAM — the word VGRAM laid over the theme's gradient wallpaper (item 150)
     private let vgLabelLayer = SimpleLayer()
     private var vgLabelDark: Bool?
+    private var vgLabelSize: CGSize?
     private var bubbleCorners: PresentationChatBubbleCorners?
     private var bubbleBackgroundNodeReferences = SparseBag<BubbleBackgroundNodeReference>()
 
@@ -1289,9 +1290,14 @@ public final class WallpaperBackgroundNodeImpl: ASDisplayNode, WallpaperBackgrou
             return
         }
         let dark = self.bubbleTheme?.overallDarkAppearance ?? false
-        if self.vgLabelDark != dark {
+        // MARK: VGRAM — a page of a book laid across the chat at an angle (item 213): one picture for the whole
+        // background, drawn again only when the size or the theme's darkness changes
+        if let (size, _) = self.validLayout, size.width > 1.0, size.height > 1.0, self.vgLabelDark != dark || self.vgLabelSize != size {
             self.vgLabelDark = dark
-            self.vgLabelLayer.backgroundColor = UIColor(patternImage: vgWallpaperLabelTile(dark: dark)).cgColor
+            self.vgLabelSize = size
+            self.vgLabelLayer.backgroundColor = nil
+            self.vgLabelLayer.contents = vgWallpaperBookPage(size: size, dark: dark).cgImage
+            self.vgLabelLayer.contentsGravity = .resize
         }
         // Above the gradient and its pattern, under the dimming (other layers may have been added since).
         if let sublayers = self.layer.sublayers, let labelIndex = sublayers.firstIndex(where: { $0 === self.vgLabelLayer }), let dimIndex = sublayers.firstIndex(where: { $0 === self.dimLayer }), labelIndex != dimIndex - 1 {
@@ -2138,6 +2144,46 @@ private extension StarGift {
 
 // MARK: VGRAM — one tile of the VGRAM lettering: the name in a few sizes and slants, faint, repeated across the wallpaper
 private var vgWallpaperLabelTiles: [Bool: UIImage] = [:]
+private var vgWallpaperBookPages: [String: UIImage] = [:]
+
+// MARK: VGRAM — the wallpaper of the VGRAM themes is a page of a book (item 213, the user's picture): dense lines of
+// classic serif print, laid across the screen at an angle and running off its edges, but every word on it is VGRAM.
+// Dark print on the light theme, light print on the dark one; the letters a little larger than a book's.
+private func vgWallpaperBookPage(size: CGSize, dark: Bool) -> UIImage {
+    let key = "\(Int(size.width))x\(Int(size.height))-\(dark)"
+    if let cached = vgWallpaperBookPages[key] {
+        return cached
+    }
+    let ink = dark ? UIColor(white: 1.0, alpha: 0.82) : UIColor(white: 0.0, alpha: 0.85)
+    let font = UIFont(name: "Palatino-Roman", size: 27.0) ?? UIFont(name: "TimesNewRomanPSMT", size: 27.0) ?? UIFont.systemFont(ofSize: 27.0)
+    let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: ink, .kern: 0.4]
+    let word = "VGRAM"
+    let space = NSAttributedString(string: " ", attributes: attributes).size().width
+    let wordWidth = NSAttributedString(string: word, attributes: attributes).size().width + space
+    let lineHeight = ceil(font.lineHeight * 1.02)
+    let format = UIGraphicsImageRendererFormat()
+    format.opaque = false
+    let image = UIGraphicsImageRenderer(size: size, format: format).image { context in
+        let cg = context.cgContext
+        cg.translateBy(x: size.width / 2.0, y: size.height / 2.0)
+        cg.rotate(by: -22.0 * CGFloat.pi / 180.0)
+        let reach = sqrt(size.width * size.width + size.height * size.height) / 2.0 + lineHeight * 2.0
+        let count = Int((reach * 2.0) / wordWidth) + 3
+        let line = Array(repeating: word, count: count).joined(separator: " ")
+        let text = NSAttributedString(string: line, attributes: attributes)
+        var y = -reach
+        var row = 0
+        while y < reach {
+            // Each line starts at another place in the word, so the words don't stand in columns, like a book's
+            let shift = CGFloat((row * 61 + 17) % 100) / 100.0 * wordWidth
+            text.draw(at: CGPoint(x: -reach - shift, y: y))
+            y += lineHeight
+            row += 1
+        }
+    }
+    vgWallpaperBookPages[key] = image
+    return image
+}
 
 private func vgWallpaperLabelTile(dark: Bool) -> UIImage {
     if let cached = vgWallpaperLabelTiles[dark] {
