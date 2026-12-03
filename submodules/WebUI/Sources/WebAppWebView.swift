@@ -135,6 +135,11 @@ final class WebAppWebView: WKWebView {
     
     init(userScripts: [WKUserScript] = [], account: Account) {
         let configuration = WKWebViewConfiguration()
+        // MARK: VGRAM — mini apps without JavaScript (a switch in the menu, off by default): guards against WebKit holes
+        // on an old iOS; most mini apps stop working with it.
+        if UserDefaults.standard.bool(forKey: "vadogram.noJsMiniApps") {
+            configuration.defaultWebpagePreferences.allowsContentJavaScript = false
+        }
                 
         if #available(iOS 17.0, *) {
             var uuid: UUID?

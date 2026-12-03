@@ -406,5 +406,5 @@ func _internal_markAllChatsAsReadInteractively(transaction: Transaction, network
 // MARK: VGRAM — ghost mode also keeps comment threads, forum topics and channel direct messages unread on the
 // server (the same way as ordinary chats), unless the chat is in the ghost exceptions.
 func vgGhostHidesRead(_ peerId: PeerId) -> Bool {
-    return SGSimpleSettings.shared.ghostReadReceipts && !VGGhostExceptions.contains(peerId.toInt64())
+    return (SGSimpleSettings.shared.ghostReadReceipts && !VGGhostExceptions.contains(peerId.toInt64())) || VGLocalRead.contains(peerId)
 }

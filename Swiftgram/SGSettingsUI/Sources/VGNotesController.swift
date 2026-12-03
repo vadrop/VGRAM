@@ -146,10 +146,12 @@ private enum VGNotesEntry: ItemListNodeEntry {
         switch self {
         case let .section(index, _, _), let .note(index, _, _):
             return 10 + index
-        case .addSection, .addNote:
+        case .addNote:
             return 1
+        case .addSection:
+            return 5
         case .export:
-            return 4
+            return 6
         case .info:
             return 2
         case .removeSection:
@@ -181,8 +183,24 @@ private enum VGNotesEntry: ItemListNodeEntry {
         let arguments = arguments as! VGNotesArguments
         switch self {
         case let .section(_, name, label):
-            let title = name == vgNotesCompletedSectionId ? (presentationData.strings.baseLanguageCode == "ru" ? "✓ Завершено" : "✓ Completed") : name
-            return ItemListDisclosureItem(presentationData: presentationData, title: title, label: label, sectionId: self.section, style: .blocks, action: {
+            let ru = presentationData.strings.baseLanguageCode == "ru"
+            let title: String
+            let icon: UIImage?
+            switch name {
+            case vgNotesCompletedSectionId:
+                title = ru ? "Завершено" : "Completed"
+                icon = vgNotesListIcon(symbol: "checkmark", color: 0x8e8e93)
+            case vgNotesAllSectionId:
+                title = ru ? "Все" : "All"
+                icon = vgNotesListIcon(symbol: "tray.fill", color: 0x3a3a3c)
+            case vgNotesScheduledSectionId:
+                title = ru ? "Запланировано" : "Scheduled"
+                icon = vgNotesListIcon(symbol: "calendar", color: 0xff3b30)
+            default:
+                title = name
+                icon = vgNotesListIcon(symbol: "list.bullet", color: vgNotesListColor(name))
+            }
+            return ItemListDisclosureItem(presentationData: presentationData, icon: icon, title: title, label: label, sectionId: self.section, style: .blocks, action: {
                 arguments.openSection(name)
             })
         case let .addSection(text):
@@ -190,10 +208,10 @@ private enum VGNotesEntry: ItemListNodeEntry {
                 arguments.addSection()
             })
         case let .note(_, note, label):
-            // MARK: VGRAM — like Apple Reminders: a round check on the right marks the note done (it is struck through
-            // and moves to "Completed"); unchecking it there brings it back. Swipe for Edit and Delete.
+            // MARK: VGRAM — like Apple Reminders (item 152): a round circle on the left; a done note stays where it is,
+            // struck through, and is also listed in "Completed"; unchecking it makes it open again. Swipe for Edit and Delete.
             let isRussian = presentationData.strings.baseLanguageCode == "ru"
-            return ItemListCheckboxItem(presentationData: presentationData, title: note.done ? vgStruckThrough(note.text) : note.text, subtitle: label, style: .right, checked: note.done, zeroSeparatorInsets: false, sectionId: self.section, action: {
+            return ItemListCheckboxItem(presentationData: presentationData, icon: nil, title: note.done ? vgStruckThrough(note.text) : note.text, subtitle: label, style: .left, color: note.done ? .secondary : .accent, checked: note.done, zeroSeparatorInsets: false, sectionId: self.section, action: {
                 arguments.toggleNote(note)
             }, deleteAction: {
                 arguments.deleteNote(note)
@@ -232,6 +250,36 @@ private func vgStruckThrough(_ text: String) -> String {
 
 /// The automatic folder that holds finished notes from every section.
 let vgNotesCompletedSectionId = "\u{1F}completed"
+/// Smart lists, as in Reminders: every open note, and open notes with a due date.
+let vgNotesAllSectionId = "\u{1F}all"
+let vgNotesScheduledSectionId = "\u{1F}scheduled"
+
+private let vgNotesListColors: [UInt32] = [0x007aff, 0xff9500, 0x34c759, 0xaf52de, 0xff2d55, 0x30b0c7, 0xffcc00, 0x5856d6, 0xa2845e]
+
+/// A steady colour for a list, from its name.
+private func vgNotesListColor(_ name: String) -> UInt32 {
+    var seed: UInt32 = 5381
+    for scalar in name.unicodeScalars {
+        seed = (seed &* 33) &+ scalar.value
+    }
+    return vgNotesListColors[Int(seed % UInt32(vgNotesListColors.count))]
+}
+
+/// A round coloured icon with a white symbol, like the lists in Reminders.
+private func vgNotesListIcon(symbol: String, color: UInt32) -> UIImage? {
+    let side: CGFloat = 30.0
+    let configuration = UIImage.SymbolConfiguration(pointSize: 14.0, weight: .bold)
+    let glyph = UIImage(systemName: symbol, withConfiguration: configuration)
+    let background = UIColor(red: CGFloat((color >> 16) & 0xff) / 255.0, green: CGFloat((color >> 8) & 0xff) / 255.0, blue: CGFloat(color & 0xff) / 255.0, alpha: 1.0)
+    return UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { _ in
+        background.setFill()
+        UIBezierPath(ovalIn: CGRect(x: 0.0, y: 0.0, width: side, height: side)).fill()
+        if let glyph {
+            let size = glyph.size
+            glyph.withTintColor(.white, renderingMode: .alwaysOriginal).draw(in: CGRect(x: (side - size.width) / 2.0, y: (side - size.height) / 2.0, width: size.width, height: size.height))
+        }
+    }
+}
 
 private func vgDueText(_ due: Double?, ru: Bool) -> String {
     guard let due else {
@@ -342,11 +390,19 @@ private func vgPresentDuePicker(from controller: ViewController?, note: VGNote, 
 
 private func vgNotesSectionController(context: AccountContext, section: String) -> ViewController {
     let isCompletedFolder = section == vgNotesCompletedSectionId
+    let isAllFolder = section == vgNotesAllSectionId
+    let isScheduledFolder = section == vgNotesScheduledSectionId
+    let isSmartFolder = isCompletedFolder || isAllFolder || isScheduledFolder
     var presentControllerImpl: ((ViewController) -> Void)?
     var popImpl: (() -> Void)?
     weak var controllerRef: ViewController?
 
-    let arguments = VGNotesArguments(openSection: { _ in }, addSection: {}, openNote: { note in
+    let arguments = VGNotesArguments(openSection: { _ in }, addSection: {
+        // In a list the "add section" row is the Show / Hide completed switch.
+        let current = (UserDefaults.standard.object(forKey: "vadogram.notes.showCompleted") as? Bool) ?? true
+        UserDefaults.standard.set(!current, forKey: "vadogram.notes.showCompleted")
+        NotificationCenter.default.post(name: VGNotesStore.changed, object: nil)
+    }, openNote: { note in
         let presentationData = context.sharedContext.currentPresentationData.with { $0 }
         let ru = presentationData.strings.baseLanguageCode == "ru"
         let sheet = ActionSheetController(presentationData: presentationData)
@@ -423,12 +479,23 @@ private func vgNotesSectionController(context: AccountContext, section: String) 
     |> map { presentationData, _ -> (ItemListControllerState, (ItemListNodeState, Any)) in
         let ru = presentationData.strings.baseLanguageCode == "ru"
         var entries: [VGNotesEntry] = []
+        // A done note stays in its own list (struck through, below the open ones) while "Show completed" is on.
+        let showCompleted = (UserDefaults.standard.object(forKey: "vadogram.notes.showCompleted") as? Bool) ?? true
         let notes = VGNotesStore.notes.filter { note in
             if isCompletedFolder {
                 return note.done
             }
-            return note.section == section && !note.done
+            if isAllFolder {
+                return !note.done || showCompleted
+            }
+            if isScheduledFolder {
+                return note.due != nil && (!note.done || showCompleted)
+            }
+            return note.section == section && (!note.done || showCompleted)
         }.sorted { a, b in
+            if a.done != b.done {
+                return !a.done
+            }
             switch (a.due, b.due) {
             case let (l?, r?):
                 return l < r
@@ -441,16 +508,26 @@ private func vgNotesSectionController(context: AccountContext, section: String) 
             }
         }
         for (index, note) in notes.enumerated() {
-            entries.append(.note(index: index, note: note, label: isCompletedFolder ? note.section : vgDueText(note.due, ru: ru)))
+            entries.append(.note(index: index, note: note, label: isSmartFolder ? (note.due != nil && !note.done ? note.section + " · " + vgDueText(note.due, ru: ru) : note.section) : vgDueText(note.due, ru: ru)))
         }
-        if isCompletedFolder {
+        if isAllFolder || isScheduledFolder {
+            let doneHere = VGNotesStore.notes.filter { $0.done && (isAllFolder || $0.due != nil) }.count
+            if doneHere > 0 {
+                entries.append(.addSection(showCompleted ? (ru ? "Скрыть завершённые" : "Hide completed") : (ru ? "Показать завершённые (\(doneHere))" : "Show completed (\(doneHere))")))
+            }
+            entries.append(.info(ru ? "Нажми на кружок, чтобы отметить. Смахни влево, чтобы изменить или удалить." : "Tap the circle to check a note off. Swipe left to edit or delete."))
+        } else if isCompletedFolder {
             entries.append(.info(notes.isEmpty ? (ru ? "Здесь появятся выполненные заметки." : "Finished notes show up here.") : (ru ? "Сними галочку, и заметка вернётся в свой раздел. Смахни влево, чтобы изменить или удалить." : "Uncheck a note to send it back to its section. Swipe left to edit or delete.")))
         } else {
-            entries.append(.addNote(ru ? "Новая заметка" : "New note"))
-            entries.append(.info(ru ? "Галочка справа — выполнено: заметка зачёркивается и уходит в «Завершено». Смахни влево, чтобы изменить, поставить срок или удалить." : "The check on the right marks a note done: it is struck through and moves to Completed. Swipe left to edit, set a due date or delete."))
+            entries.append(.addNote(ru ? "＋ Новая заметка" : "＋ New note"))
+            let doneHere = VGNotesStore.notes.filter { $0.section == section && $0.done }.count
+            if doneHere > 0 {
+                entries.append(.addSection(showCompleted ? (ru ? "Скрыть завершённые" : "Hide completed") : (ru ? "Показать завершённые (\(doneHere))" : "Show completed (\(doneHere))")))
+            }
+            entries.append(.info(ru ? "Нажми на кружок — заметка выполнена: она остаётся здесь зачёркнутой, а ещё видна в «Завершено». Снова нажми — вернётся. Смахни влево, чтобы изменить, поставить срок или удалить." : "Tap the circle to check a note off: it stays here struck through and also shows in Completed. Tap again to bring it back. Swipe left to edit, set a due date or delete."))
             entries.append(.removeSection(ru ? "Удалить раздел" : "Delete section"))
         }
-        let sectionTitle = isCompletedFolder ? (ru ? "Завершено" : "Completed") : section
+        let sectionTitle = isCompletedFolder ? (ru ? "Завершено" : "Completed") : (isAllFolder ? (ru ? "Все" : "All") : (isScheduledFolder ? (ru ? "Запланировано" : "Scheduled") : section))
         let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(sectionTitle), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
         let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks)
         return (controllerState, (listState, arguments))
@@ -493,13 +570,16 @@ public func vgNotesController(context: AccountContext) -> ViewController {
         let ru = presentationData.strings.baseLanguageCode == "ru"
         let notes = VGNotesStore.notes
         var entries: [VGNotesEntry] = []
+        // MARK: VGRAM — Reminders-style: smart lists first (All, Scheduled, Completed), then your own coloured lists
+        let openCount = notes.filter { !$0.done }.count
+        let scheduledCount = notes.filter { !$0.done && $0.due != nil }.count
+        let doneCount = notes.filter { $0.done }.count
+        entries.append(.section(index: 0, name: vgNotesAllSectionId, label: "\(openCount)"))
+        entries.append(.section(index: 1, name: vgNotesScheduledSectionId, label: "\(scheduledCount)"))
+        entries.append(.section(index: 2, name: vgNotesCompletedSectionId, label: "\(doneCount)"))
         for (index, section) in VGNotesStore.sections.enumerated() {
             let open = notes.filter { $0.section == section && !$0.done }.count
-            entries.append(.section(index: index, name: section, label: open > 0 ? "\(open)" : ""))
-        }
-        let doneCount = notes.filter { $0.done }.count
-        if doneCount > 0 {
-            entries.append(.section(index: VGNotesStore.sections.count, name: vgNotesCompletedSectionId, label: "\(doneCount)"))
+            entries.append(.section(index: 3 + index, name: section, label: "\(open)"))
         }
         entries.append(.addSection(ru ? "Новый раздел" : "New section"))
         if !notes.isEmpty {

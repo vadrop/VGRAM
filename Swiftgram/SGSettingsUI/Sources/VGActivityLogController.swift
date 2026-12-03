@@ -23,6 +23,7 @@ private final class VGActivityLogArguments {
     let clear: () -> Void
     var openAccount: (Int) -> Void = { _ in }
     var removeChat: (EnginePeer) -> Void = { _ in }
+    var chatMenu: (EnginePeer, [EngineMessage.Id]) -> Void = { _, _ in }
     var toggleCleared: () -> Void = {}
 
     init(context: AccountContext, open: @escaping (EnginePeer?, EngineMessage.Id?) -> Void, openTrashChat: @escaping (EnginePeer, [EngineMessage.Id], String) -> Void, clear: @escaping () -> Void) {
@@ -177,7 +178,8 @@ private enum VGActivityLogEntry: ItemListNodeEntry {
                 arguments.openAccount(index)
             }, setPeerIdWithRevealedOptions: { _, _ in }, removePeer: { _ in })
         case let .clearedToggle(title, count, expanded):
-            return ItemListDisclosureItem(presentationData: presentationData, title: title, label: "\(count)", labelStyle: .badge(presentationData.theme.list.itemDestructiveColor), sectionId: self.section, style: .blocks, disclosureStyle: expanded ? .optionArrows : .arrow, action: {
+            // MARK: VGRAM — the red badge counts only wiped chats not looked at yet (item 153); opening the list reads them
+            return ItemListDisclosureItem(presentationData: presentationData, title: title, label: count > 0 ? "\(count)" : "", labelStyle: count > 0 ? .badge(presentationData.theme.list.itemDestructiveColor) : .text, sectionId: self.section, style: .blocks, disclosureStyle: expanded ? .optionArrows : .arrow, action: {
                 arguments.toggleCleared()
             })
         case let .cleared(_, _, chat, messageId, label, text) where chat != nil:
@@ -197,6 +199,9 @@ private enum VGActivityLogEntry: ItemListNodeEntry {
             }, setPeerIdWithRevealedOptions: { _, _ in }, removePeer: { _ in
                 // MARK: VGram — swipe left on a chat to clear its journal
                 arguments.removeChat(peer)
+            }, contextAction: { _, _ in
+                // MARK: VGRAM — press and hold a chat: open it or delete just this chat from the journal
+                arguments.chatMenu(peer, messageIds)
             })
         case let .clear(text):
             return ItemListActionItem(presentationData: presentationData, title: text, kind: .destructive, alignment: .natural, sectionId: self.section, style: .blocks, action: {
@@ -226,8 +231,12 @@ private func vgJournalSeen(accountPeerId: Int64) -> [String: Int32] {
 private let vgJournalSeenChanged = Notification.Name("vadogram.journalSeenChanged")
 
 private func vgMarkJournalChatSeen(accountPeerId: Int64, peerId: Int64) {
+    vgMarkJournalChatSeen(accountPeerId: accountPeerId, peerIdKey: "\(peerId)")
+}
+
+private func vgMarkJournalChatSeen(accountPeerId: Int64, peerIdKey: String) {
     var raw = UserDefaults.standard.dictionary(forKey: vgJournalSeenKey(accountPeerId)) ?? [:]
-    raw["\(peerId)"] = NSNumber(value: Int32(Date().timeIntervalSince1970))
+    raw[peerIdKey] = NSNumber(value: Int32(Date().timeIntervalSince1970))
     UserDefaults.standard.set(raw, forKey: vgJournalSeenKey(accountPeerId))
     NotificationCenter.default.post(name: vgJournalSeenChanged, object: nil)
 }
@@ -292,7 +301,9 @@ private func vgActivityLogEntries(presentationData: PresentationData, deleted: [
     }
     let cleared = groups.filter { $0.count >= 5 }
     if !cleared.isEmpty {
-        entries.append(.clearedToggle(ru ? "Снесённые чаты" : "Wiped chats", cleared.count, clearedExpanded))
+        let wipedSeen = seen["wiped"] ?? 0
+        let unseenWiped = cleared.filter { $0.date > wipedSeen }.count
+        entries.append(.clearedToggle(ru ? "Снесённые чаты" : "Wiped chats", unseenWiped, clearedExpanded))
         if clearedExpanded {
             let shortDate = DateFormatter()
             shortDate.dateFormat = "dd.MM HH:mm"
@@ -311,7 +322,7 @@ private func vgActivityLogEntries(presentationData: PresentationData, deleted: [
 
     // MARK: VGram — one row per chat, like the chat list; a tap opens that chat's deleted and edited messages as a
     // conversation
-    entries.append(.listHeader(ru ? "Чаты" : "Chats"))
+    entries.append(.listHeader(ru ? "Чаты · смахните влево или зажмите, чтобы удалить" : "Chats · swipe left or hold to delete"))
     struct ChatGroup {
         var peer: EnginePeer?
         var ids: [EngineMessage.Id] = []
@@ -441,6 +452,22 @@ public func vgActivityLogController(context: AccountContext) -> ViewController {
         ]))
     }
 
+    arguments.chatMenu = { [weak arguments] peer, messageIds in
+        let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+        let ru = presentationData.strings.baseLanguageCode.hasPrefix("ru")
+        let title = peer.displayTitle(strings: presentationData.strings, displayOrder: presentationData.nameDisplayOrder)
+        presentControllerImpl?(textAlertController(context: context, title: title, text: ru ? "\(messageIds.count) сообщ. в журнале" : "\(messageIds.count) messages in the journal", actions: [
+            TextAlertAction(type: .genericAction, title: ru ? "Открыть" : "Open", action: {
+                vgMarkJournalChatSeen(accountPeerId: context.account.peerId.toInt64(), peerId: peer.id.toInt64())
+                arguments?.openTrashChat(peer, messageIds, peer.debugDisplayTitle)
+            }),
+            TextAlertAction(type: .destructiveAction, title: ru ? "Удалить чат из журнала" : "Delete chat from journal", action: {
+                arguments?.removeChat(peer)
+            }),
+            TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {})
+        ], actionLayout: .vertical))
+    }
+
     // MARK: VGRAM — the other logged-in accounts, each with its journal size; a tap opens that account's journal
     var otherContexts: [AccountContext] = []
     arguments.openAccount = { index in
@@ -455,6 +482,9 @@ public func vgActivityLogController(context: AccountContext) -> ViewController {
     arguments.toggleCleared = {
         clearedExpandedValue = !clearedExpandedValue
         clearedExpandedPromise.set(clearedExpandedValue)
+        if clearedExpandedValue {
+            vgMarkJournalChatSeen(accountPeerId: context.account.peerId.toInt64(), peerIdKey: "wiped")
+        }
     }
 
     // MARK: VGRAM — the journal belongs to the account that is open now; switching accounts shows that account's journal

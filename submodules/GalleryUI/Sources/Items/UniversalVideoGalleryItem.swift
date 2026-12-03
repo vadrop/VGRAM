@@ -964,6 +964,7 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
     private(set) var item: UniversalVideoGalleryItem?
     private var playbackRate: Double?
     private var videoQuality: UniversalVideoContentVideoQuality = .auto
+    private let vgQualityDisposable = MetaDisposable() // MARK: VGRAM — best quality by default
     private let playbackRatePromise = ValuePromise<Double>()
     private let videoQualityPromise = ValuePromise<UniversalVideoContentVideoQuality>()
     
@@ -2044,6 +2045,22 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
             }
 
             self._ready.set(videoNode.ready)
+            // MARK: VGRAM — videos open in their best quality instead of "auto" (a switch in the menu, off by default)
+            if UserDefaults.standard.bool(forKey: "vadogram.videoMaxQuality") {
+                self.vgQualityDisposable.set((videoNode.videoQualityStateSignal()
+                |> filter { state in
+                    return state?.available.isEmpty == false
+                }
+                |> take(1)
+                |> deliverOnMainQueue).start(next: { [weak self] state in
+                    guard let self, let state, case .auto = self.videoQuality, let best = state.available.max() else {
+                        return
+                    }
+                    self.updateVideoQuality(.quality(best))
+                }))
+            } else {
+                self.vgQualityDisposable.set(nil)
+            }
         }
         
         self.item = item

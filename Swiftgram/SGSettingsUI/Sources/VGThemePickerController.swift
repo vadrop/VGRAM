@@ -23,7 +23,8 @@ private func vgColor(_ value: UInt32) -> UIColor {
 }
 
 private final class VGThemeCardView: UIControl {
-    let value: UInt32?
+    private(set) var value: UInt32?
+    private let dark: Bool
     private let gradient = CAGradientLayer()
     private let incoming = UIView()
     private let outgoing = UIView()
@@ -32,6 +33,7 @@ private final class VGThemeCardView: UIControl {
 
     init(value: UInt32?, title: String, dark: Bool) {
         self.value = value
+        self.dark = dark
         super.init(frame: .zero)
         self.layer.cornerRadius = 18.0
         self.layer.cornerCurve = .continuous
@@ -61,6 +63,13 @@ private final class VGThemeCardView: UIControl {
 
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    // MARK: VGRAM — the "Own colour" card shows the colour picked last (item 146)
+    func setColor(_ value: UInt32) {
+        self.value = value
+        self.gradient.colors = PresentationThemeSettings.vgThemePreviewColors(value, dark: self.dark).map { vgColor($0).cgColor }
+        self.outgoing.backgroundColor = vgColor(PresentationThemeSettings.vgMix(value, self.dark ? 0xff000000 : 0xffffffff, self.dark ? 0.35 : 0.25))
     }
 
     var isChosen: Bool = false {
@@ -96,6 +105,7 @@ final class VGThemePickerController: UIViewController {
     private let dark: Bool
     private let scrollView = UIScrollView()
     private var cards: [VGThemeCardView] = []
+    private var customCard: VGThemeCardView?
 
     init(context: AccountContext) {
         self.context = context
@@ -136,6 +146,14 @@ final class VGThemePickerController: UIViewController {
             self.scrollView.addSubview(card)
             self.cards.append(card)
         }
+        // MARK: VGRAM — "Own colour" is also a card at the end of the list, not only a button in the corner (item 146)
+        let current = UserDefaults.standard.string(forKey: vgThemeKey).flatMap { UInt32($0, radix: 16) }
+        let customValue = current.flatMap { vgThemeNames[$0] == nil ? $0 : nil } ?? 0xff6e5bd8
+        let customCard = VGThemeCardView(value: customValue, title: self.ru ? "Свой цвет…" : "Own colour…", dark: self.dark)
+        customCard.addTarget(self, action: #selector(self.customPressed), for: .touchUpInside)
+        self.scrollView.addSubview(customCard)
+        self.cards.append(customCard)
+        self.customCard = customCard
         self.updateChosen()
     }
 
@@ -158,8 +176,13 @@ final class VGThemePickerController: UIViewController {
 
     private func updateChosen() {
         let current = UserDefaults.standard.string(forKey: vgThemeKey).flatMap { UInt32($0, radix: 16) }
+        let isCustom = current.map { vgThemeNames[$0] == nil } ?? false
         for card in self.cards {
-            card.isChosen = card.value == current
+            if card === self.customCard {
+                card.isChosen = isCustom
+            } else {
+                card.isChosen = card.value == current
+            }
         }
     }
 
@@ -184,7 +207,8 @@ final class VGThemePickerController: UIViewController {
             picker.selectedColor = vgColor(current)
         }
         picker.delegate = self
-        self.present(picker, animated: true)
+        // Presented from the sheet's own navigation controller, so it always comes up on top.
+        (self.navigationController ?? self).present(picker, animated: true)
     }
 
     fileprivate func applyCustom(_ color: UIColor) {
@@ -196,10 +220,14 @@ final class VGThemePickerController: UIViewController {
             return
         }
         let value: UInt32 = 0xff000000 | (UInt32(max(0.0, min(1.0, red)) * 255.0) << 16) | (UInt32(max(0.0, min(1.0, green)) * 255.0) << 8) | UInt32(max(0.0, min(1.0, blue)) * 255.0)
+        if UserDefaults.standard.string(forKey: vgThemeKey) == String(format: "%08x", value) {
+            return
+        }
         UserDefaults.standard.set(String(format: "%08x", value), forKey: vgThemeKey)
         let _ = updatePresentationThemeSettingsInteractively(accountManager: self.context.sharedContext.accountManager, { settings in
             return settings.withVGramGradientTheme(color: value)
         }).start()
+        self.customCard?.setColor(value)
         self.updateChosen()
     }
 }
@@ -207,6 +235,13 @@ final class VGThemePickerController: UIViewController {
 extension VGThemePickerController: UIColorPickerViewControllerDelegate {
     func colorPickerViewControllerDidFinish(_ viewController: UIColorPickerViewController) {
         self.applyCustom(viewController.selectedColor)
+    }
+
+    // The colour applies as soon as it is picked, without having to close the picker.
+    func colorPickerViewController(_ viewController: UIColorPickerViewController, didSelect color: UIColor, continuously: Bool) {
+        if !continuously {
+            self.applyCustom(color)
+        }
     }
 }
 

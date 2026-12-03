@@ -526,7 +526,7 @@ private func contentNodeMessagesAndClassesForItem(_ item: ChatMessageItem) -> ([
     }
     
     if !isAction && !hasSeparateCommentsButton && !Namespaces.Message.allNonRegular.contains(firstMessage.id.namespace) && !hideAllAdditionalInfo {
-        if hasCommentButton(item: item) {
+        if hasCommentButton(item: item) && !UserDefaults.standard.bool(forKey: "vadogram.hideCommentButton") { // MARK: VGRAM — hide the comments button in channels
             result.append((firstMessage, ChatMessageCommentFooterContentNode.self, ChatMessageEntryAttributes(), BubbleItemAttributes(isAttachment: true, neighborType: .footer, neighborSpacing: .default)))
         }
     }

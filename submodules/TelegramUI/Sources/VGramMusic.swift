@@ -89,8 +89,10 @@ private final class VGMusicArguments {
     let removePlaylist: () -> Void
     let shuffle: () -> Void
     let search: () -> Void
+    let toggleAll: () -> Void
 
-    init(openTrack: @escaping (Int) -> Void, openPlaylist: @escaping (Int) -> Void, newPlaylist: @escaping () -> Void, removePlaylist: @escaping () -> Void, shuffle: @escaping () -> Void, search: @escaping () -> Void) {
+    init(openTrack: @escaping (Int) -> Void, openPlaylist: @escaping (Int) -> Void, newPlaylist: @escaping () -> Void, removePlaylist: @escaping () -> Void, shuffle: @escaping () -> Void, search: @escaping () -> Void, toggleAll: @escaping () -> Void) {
+        self.toggleAll = toggleAll
         self.openTrack = openTrack
         self.openPlaylist = openPlaylist
         self.newPlaylist = newPlaylist
@@ -109,6 +111,7 @@ private enum VGMusicEntry: ItemListNodeEntry {
     case shuffle(String)
     case info(Int, String)
     case removePlaylist(String)
+    case toggleAll(String) // MARK: VGRAM — show or fold the songs from all chats (item 143)
 
     var section: ItemListSectionId {
         switch self {
@@ -116,7 +119,7 @@ private enum VGMusicEntry: ItemListNodeEntry {
             return Int32(section)
         case .playlist, .newPlaylist, .search:
             return 0
-        case .track, .shuffle:
+        case .track, .shuffle, .toggleAll:
             return 1
         case .removePlaylist:
             return 3
@@ -133,10 +136,12 @@ private enum VGMusicEntry: ItemListNodeEntry {
             return 9000
         case .search:
             return 9001
-        case .shuffle:
+        case .toggleAll:
             return 100001
+        case .shuffle:
+            return 100002
         case let .track(index, _, _):
-            return 100000 + 2 + index
+            return 100000 + 10 + index
         case let .info(section, _):
             return section * 100000 + 99999
         case .removePlaylist:
@@ -154,7 +159,7 @@ private enum VGMusicEntry: ItemListNodeEntry {
             return l1 == r1 && l2 == r2
         case let (.playlist(l1, l2, l3), .playlist(r1, r2, r3)), let (.track(l1, l2, l3), .track(r1, r2, r3)):
             return l1 == r1 && l2 == r2 && l3 == r3
-        case let (.newPlaylist(l), .newPlaylist(r)), let (.removePlaylist(l), .removePlaylist(r)), let (.shuffle(l), .shuffle(r)), let (.search(l), .search(r)):
+        case let (.newPlaylist(l), .newPlaylist(r)), let (.removePlaylist(l), .removePlaylist(r)), let (.shuffle(l), .shuffle(r)), let (.search(l), .search(r)), let (.toggleAll(l), .toggleAll(r)):
             return l == r
         default:
             return false
@@ -187,6 +192,10 @@ private enum VGMusicEntry: ItemListNodeEntry {
         case let .shuffle(text):
             return ItemListActionItem(presentationData: presentationData, title: text, kind: .generic, alignment: .natural, sectionId: self.section, style: .blocks, action: {
                 arguments.shuffle()
+            })
+        case let .toggleAll(text):
+            return ItemListActionItem(presentationData: presentationData, title: text, kind: .generic, alignment: .natural, sectionId: self.section, style: .blocks, action: {
+                arguments.toggleAll()
             })
         case let .removePlaylist(text):
             return ItemListActionItem(presentationData: presentationData, title: text, kind: .destructive, alignment: .natural, sectionId: self.section, style: .blocks, action: {
@@ -354,6 +363,10 @@ private func vgMusicController(context: AccountContext, playlistIndex: Int?, que
             }
             pushImpl?(vgMusicController(context: context, playlistIndex: nil, query: text))
         }))
+    }, toggleAll: {
+        let collapsed = (UserDefaults.standard.object(forKey: "vadogram.musicAllCollapsed") as? Bool) ?? true
+        UserDefaults.standard.set(!collapsed, forKey: "vadogram.musicAllCollapsed")
+        NotificationCenter.default.post(name: VGPlaylistStore.changed, object: nil)
     })
 
     let signal = combineLatest(queue: .mainQueue(), context.sharedContext.presentationData, tracksPromise.get(), vgPlaylistChanges())
@@ -371,12 +384,20 @@ private func vgMusicController(context: AccountContext, playlistIndex: Int?, que
             entries.append(.newPlaylist(ru ? "Новый плейлист" : "New playlist"))
         }
         entries.append(.header(1, playlistIndex == nil ? (ru ? "ВСЯ МУЗЫКА ИЗ ЧАТОВ" : "ALL MUSIC FROM CHATS") : (ru ? "ПЕСНИ" : "SONGS")))
-        if tracks.count > 1 {
-            entries.append(.shuffle(ru ? "🔀 Перемешать и играть" : "🔀 Shuffle and play"))
+        // MARK: VGRAM — on the main music screen the songs from all chats are folded by default (item 143)
+        let foldable = playlistIndex == nil && query.isEmpty
+        let collapsed = foldable && ((UserDefaults.standard.object(forKey: "vadogram.musicAllCollapsed") as? Bool) ?? true)
+        if foldable && !tracks.isEmpty {
+            entries.append(.toggleAll(collapsed ? (ru ? "▸ Показать песни (\(tracks.count))" : "▸ Show songs (\(tracks.count))") : (ru ? "▾ Свернуть" : "▾ Fold")))
         }
-        for (index, track) in tracks.enumerated() {
-            let (title, length) = vgTrackTitle(track)
-            entries.append(.track(index, title, length))
+        if !collapsed {
+            if tracks.count > 1 {
+                entries.append(.shuffle(ru ? "🔀 Перемешать и играть" : "🔀 Shuffle and play"))
+            }
+            for (index, track) in tracks.enumerated() {
+                let (title, length) = vgTrackTitle(track)
+                entries.append(.track(index, title, length))
+            }
         }
         entries.append(.info(2, tracks.isEmpty ? (ru ? "Песен пока нет. Песни из любых чатов добавляются в плейлист через нажатие на песню." : "No songs yet. Tap a song to add it to a playlist.") : (ru ? "Нажми на песню, чтобы играть её (следующие пойдут по порядку) или добавить в плейлист." : "Tap a song to play it (the next ones follow in order) or add it to a playlist.")))
         if playlistIndex != nil {
@@ -413,6 +434,17 @@ private func vgMusicController(context: AccountContext, playlistIndex: Int?, que
 
 func vgMusicRootController(context: AccountContext) -> ViewController {
     return vgMusicController(context: context, playlistIndex: nil)
+}
+
+// MARK: VGRAM — the same screen as a tab of the bottom bar, the leftmost one (item 142, a switch in the menu)
+func vgMakeMusicTabController(context: AccountContext) -> ViewController {
+    let controller = vgMusicController(context: context, playlistIndex: nil)
+    let ru = context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode.hasPrefix("ru")
+    controller.tabBarItem.title = ru ? "Музыка" : "Music"
+    let icon = UIImage(systemName: "music.note", withConfiguration: UIImage.SymbolConfiguration(pointSize: 22.0, weight: .semibold))?.withRenderingMode(.alwaysTemplate)
+    controller.tabBarItem.image = icon
+    controller.tabBarItem.selectedImage = icon
+    return controller
 }
 
 private extension Array {

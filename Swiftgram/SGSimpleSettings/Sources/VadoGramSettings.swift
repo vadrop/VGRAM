@@ -696,6 +696,76 @@ public enum VadoGramSettings {
         set { set("vadogram.hideModButton", newValue) }
     }
 
+    public static var fpsMeter: Bool {
+        get { return bool("vadogram.fpsMeter", false) }
+        set { set("vadogram.fpsMeter", newValue) }
+    }
+
+    public static var noJsMiniApps: Bool {
+        get { return bool("vadogram.noJsMiniApps", false) }
+        set { set("vadogram.noJsMiniApps", newValue) }
+    }
+
+    public static var hideCommentButton: Bool {
+        get { return bool("vadogram.hideCommentButton", false) }
+        set { set("vadogram.hideCommentButton", newValue) }
+    }
+
+    public static var musicTab: Bool {
+        get { return bool("vadogram.musicTab", false) }
+        set { set("vadogram.musicTab", newValue) }
+    }
+
+    public static var videoMaxQuality: Bool {
+        get { return bool("vadogram.videoMaxQuality", false) }
+        set { set("vadogram.videoMaxQuality", newValue) }
+    }
+
+    public static var callbackData: Bool {
+        get { return bool("vadogram.callbackData", false) }
+        set { set("vadogram.callbackData", newValue) }
+    }
+
+    public static var folderAfterJoin: Bool {
+        get { return bool("vadogram.folderAfterJoin", false) }
+        set { set("vadogram.folderAfterJoin", newValue) }
+    }
+
+    public static var spendingLock: Bool {
+        get { return bool("vadogram.spendingLock", false) }
+        set { set("vadogram.spendingLock", newValue) }
+    }
+
+    public static var noSwipeReply: Bool {
+        get { return bool("vadogram.noSwipeReply", false) }
+        set { set("vadogram.noSwipeReply", newValue) }
+    }
+
+    public static var roundCountdown: Bool {
+        get { return bool("vadogram.roundCountdown", false) }
+        set { set("vadogram.roundCountdown", newValue) }
+    }
+
+    public static var unsendByDefault: Bool {
+        get { return bool("vadogram.unsendByDefault", false) }
+        set { set("vadogram.unsendByDefault", newValue) }
+    }
+
+    public static var hidePaymentRows: Bool {
+        get { return bool("vadogram.hidePaymentRows", false) }
+        set { set("vadogram.hidePaymentRows", newValue) }
+    }
+
+    public static var hideContactBar: Bool {
+        get { return bool("vadogram.hideContactBar", false) }
+        set { set("vadogram.hideContactBar", newValue) }
+    }
+
+    public static var wallpaperLabel: Bool {
+        get { return bool("vadogram.wallpaperLabel", true) }
+        set { set("vadogram.wallpaperLabel", newValue) }
+    }
+
     public static var viewOnceActions: Bool {
         get { return bool("vadogram.viewOnceActions", true) }
         set { set("vadogram.viewOnceActions", newValue) }

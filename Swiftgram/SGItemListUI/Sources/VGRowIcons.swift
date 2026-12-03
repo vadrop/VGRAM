@@ -5,53 +5,90 @@ import UIKit
 // meaning, picked from the words of its title. Images are cached; turning the option off brings plain rows back.
 private var vgRowIconCache: [String: UIImage] = [:]
 
+// MARK: VGRAM — item 147: more rules and no grey squares. Colours follow the meaning (like iOS Settings); a title
+// that no rule knows gets its own steady colour and symbol from its words, so neighbours rarely look the same.
 private let vgRowIconRules: [([String], String, UInt32)] = [
+    (["сброс", "reset"], "arrow.counterclockwise", 0xff3b30),
+    (["удалять и у", "delete for both"], "trash.slash.fill", 0xff3b30),
     (["удал", "delet", "корзин", "журнал"], "trash.fill", 0xff3b30),
     (["измен", "edit", "правк"], "pencil", 0xff9500),
-    (["призрак", "ghost", "невидим", "stealth"], "eye.slash.fill", 0x8e8e93),
+    (["призрак", "ghost", "невидим"], "theatermasks.fill", 0x5e5ce6),
+    (["тайный", "stealth"], "eye.trianglebadge.exclamationmark.fill", 0xaf52de),
+    (["стример", "streamer"], "dot.radiowaves.left.and.right", 0xff2d55),
     (["прочит", "read"], "checkmark.circle.fill", 0x007aff),
     (["печат", "typing", "набор"], "keyboard.fill", 0x5856d6),
     (["онлайн", "online", "в сети"], "circle.fill", 0x34c759),
+    (["отсчёт", "countdown"], "timer", 0xff9500),
     (["кружк", "кружок", "round"], "video.circle.fill", 0xaf52de),
     (["голос", "voice", "микрофон", "mic"], "mic.fill", 0xff9500),
+    (["прослушив", "listening"], "headphones", 0xff2d55),
     (["звон", "call"], "phone.fill", 0x34c759),
-    (["камер", "camera", "fps", "кадр"], "camera.fill", 0x636366),
+    (["fps", "кадр", "frame"], "speedometer", 0xff3b30),
+    (["камер", "camera"], "camera.fill", 0x5856d6),
+    (["качеств", "quality"], "4k.tv.fill", 0x30b0c7),
+    (["плеер", "player"], "play.rectangle.fill", 0xff2d55),
     (["видео", "video"], "film.fill", 0x5ac8fa),
     (["фото", "photo", "галере", "gallery"], "photo.fill", 0x007aff),
     (["стикер", "sticker", "эмодзи", "emoji"], "face.smiling.fill", 0xffcc00),
+    (["подар", "gift"], "gift.fill", 0xff2d55),
+    (["звёзд", "звезд", "star", "premium", "трат", "spend"], "star.fill", 0xff9f0a),
     (["реакц", "reaction"], "heart.fill", 0xff2d55),
     (["уведом", "notif", "пуш"], "bell.fill", 0xff3b30),
     (["тема", "темы", "тему", "theme", "градиент", "gradient"], "paintpalette.fill", 0xaf52de),
     (["цвет", "colo"], "paintbrush.fill", 0xff2d55),
-    (["шрифт", "font", "текст", "text"], "textformat", 0x5856d6),
+    (["шрифт", "font"], "textformat", 0x5856d6),
+    (["перевод", "расшифров", "translat", "transcri"], "character.bubble.fill", 0x007aff),
+    (["текст", "text"], "text.alignleft", 0x5856d6),
     (["пузыр", "bubble", "хвост", "tail"], "bubble.left.fill", 0x30b0c7),
     (["аватар", "avatar"], "person.crop.circle.fill", 0xff9500),
-    (["профил", "profile"], "person.fill", 0x007aff),
+    (["сведени", "details", "сеанс", "session"], "info.circle.fill", 0x007aff),
+    (["конфиденц", "privacy"], "hand.raised.fill", 0x007aff),
+    (["профил", "profile", "контакт", "contact"], "person.fill", 0x34c759),
     (["истори", "stor"], "circle.dashed", 0xff9500),
-    (["папк", "folder"], "folder.fill", 0x007aff),
-    (["канал", "channel"], "megaphone.fill", 0x007aff),
-    ([" бот", "боты", " bot"], "cpu", 0x5856d6),
+    (["папк", "folder", "архив", "archive"], "folder.fill", 0x007aff),
+    (["комментар", "comment", "обсуд"], "text.bubble.fill", 0x34c759),
+    (["канал", "channel", "пост", "post"], "megaphone.fill", 0x007aff),
+    (["мини-прил", "mini app", "javascript"], "app.badge.fill", 0xff9500),
+    ([" бот", "боты", " bot", "bot "], "cpu", 0x5856d6),
     (["ссылк", "link"], "link", 0x30b0c7),
-    (["парол", "password", "защит", "security", "блокир", "lock"], "lock.fill", 0x8e8e93),
-    (["скры", "hide", "hidden"], "eye.slash.fill", 0x636366),
-    (["эффект", "effect", "снег", "snow", "свечен", "glow", "анимац"], "sparkles", 0xff9500),
+    (["парол", "password", "защит", "security", "блокир", "lock", "обман", "scam"], "lock.shield.fill", 0x007aff),
+    (["реклам", " ad", "ads", "метк", "label"], "tag.fill", 0xff9500),
+    (["счётчик", "счетчик", "counter", "просмотр", "view"], "number.circle.fill", 0x5856d6),
+    (["свайп", "swipe"], "hand.draw.fill", 0x30b0c7),
+    (["касан", "tap", "двойн", "тройн", "double", "triple"], "hand.tap.fill", 0xff9500),
+    (["меню", "menu", "пункт"], "list.bullet.rectangle.fill", 0xaf52de),
+    (["вкладк", "tab"], "rectangle.split.3x1.fill", 0xff2d55),
+    (["значк", "badge", "статус", "status"], "app.badge.fill", 0xff3b30),
+    (["скорост", "speed", "загруз", "download", "upload"], "bolt.fill", 0xffcc00),
+    (["служебн", "service", "подтвержд", "confirm", "вступ", "join"], "checkmark.seal.fill", 0x34c759),
+    (["закреп", "pin"], "pin.fill", 0xff9500),
+    (["отображен", "display", "вид ", "view", "широк", "wide"], "rectangle.on.rectangle", 0x5ac8fa),
+    (["скры", "hide", "hidden"], "eye.slash.fill", 0x30b0c7),
+    (["эффект", "effect", "снег", "snow", "свечен", "glow", "анимац", "живост", "motion"], "sparkles", 0xff9500),
     (["заметк", "note"], "note.text", 0xffcc00),
+    (["закладк", "bookmark"], "bookmark.fill", 0xff9500),
     (["лент", "feed"], "newspaper.fill", 0xff9500),
     (["перес", "forward"], "arrowshape.turn.up.right.fill", 0x007aff),
     (["сохран", "save", "резерв", "backup"], "square.and.arrow.down.fill", 0x34c759),
     (["экспорт", "export", "поделит", "share"], "square.and.arrow.up.fill", 0x007aff),
     (["запис", "record"], "record.circle.fill", 0xff3b30),
-    (["поиск", "search"], "magnifyingglass", 0x8e8e93),
-    (["звук", "sound", "громк", "audio", "музык", "music"], "speaker.wave.2.fill", 0xff2d55),
-    (["сообщен", "message", "чат", "chat"], "message.fill", 0x34c759),
+    (["поиск", "search", "хэштег", "hashtag"], "magnifyingglass", 0x5856d6),
+    (["звук", "sound", "громк", "audio", "музык", "music", "песн", "song"], "music.note", 0xff2d55),
+    (["сообщен", "message", "чат", "chat", "ответ", "reply"], "message.fill", 0x34c759),
     (["сеть", "сети", "network", "прокси", "proxy", "vless"], "network", 0x30b0c7),
-    ([" ии ", " ai ", "ассистент", "assistant"], "sparkles", 0x5856d6),
-    (["обновлен", "update"], "arrow.triangle.2.circlepath", 0x34c759),
-    (["язык", "language", "перев", "translat"], "globe", 0x007aff),
+    ([" ии ", " ai ", "ассистент", "assistant", "плагин", "plugin"], "wand.and.stars", 0x5856d6),
+    (["обновлен", "update", "что нового", "what's new"], "arrow.triangle.2.circlepath", 0x34c759),
+    (["язык", "language", "globe"], "globe", 0x007aff),
     (["время", "time", "секунд", "дата", "date"], "clock.fill", 0xff9500),
     (["размер", "size", "масштаб"], "textformat.size", 0x5856d6),
-    (["вибрац", "haptic", "отдач"], "iphone.radiowaves.left.and.right", 0xaf52de)
+    (["вибрац", "haptic", "отдач", "встряск", "shake"], "iphone.radiowaves.left.and.right", 0xaf52de),
+    (["экран", "screen", "настрой", "settings"], "iphone", 0x5ac8fa),
+    (["dynamic island", "остров"], "capsule.fill", 0x1c1c1e)
 ]
+
+// For titles no rule knows: a steady pick from these, by the title's words.
+private let vgFallbackSymbols: [String] = ["star.fill", "bolt.fill", "slider.horizontal.3", "wand.and.stars", "square.grid.2x2.fill", "hand.tap.fill", "switch.2", "flag.fill", "leaf.fill", "flame.fill", "drop.fill", "puzzlepiece.fill"]
+private let vgFallbackColors: [UInt32] = [0xff9500, 0x34c759, 0x007aff, 0xaf52de, 0xff2d55, 0x30b0c7, 0x5856d6, 0xffcc00, 0xff3b30, 0x5ac8fa]
 
 public func vgRowIconsEnabled() -> Bool {
     return (UserDefaults.standard.object(forKey: "vadogram.rowIcons") as? Bool) ?? true
@@ -62,8 +99,13 @@ public func vgRowIcon(for title: String) -> UIImage? {
         return nil
     }
     let lower = " " + title.lowercased() + " "
-    var symbol = "gearshape.fill"
-    var color: UInt32 = 0x8e8e93
+    // A steady number from the title (not Swift's hashValue, which changes between launches)
+    var seed: UInt32 = 5381
+    for scalar in title.lowercased().unicodeScalars {
+        seed = (seed &* 33) &+ scalar.value
+    }
+    var symbol = vgFallbackSymbols[Int(seed % UInt32(vgFallbackSymbols.count))]
+    var color: UInt32 = vgFallbackColors[Int((seed / 7) % UInt32(vgFallbackColors.count))]
     for (words, ruleSymbol, ruleColor) in vgRowIconRules {
         if words.contains(where: { lower.contains($0) }) {
             symbol = ruleSymbol

@@ -1137,6 +1137,9 @@ public final class WallpaperBackgroundNodeImpl: ASDisplayNode, WallpaperBackgrou
     private let symbolImageDisposable = MetaDisposable()
 
     private var bubbleTheme: PresentationTheme?
+    // MARK: VGRAM — the word VGRAM laid over the theme's gradient wallpaper (item 150)
+    private let vgLabelLayer = SimpleLayer()
+    private var vgLabelDark: Bool?
     private var bubbleCorners: PresentationChatBubbleCorners?
     private var bubbleBackgroundNodeReferences = SparseBag<BubbleBackgroundNodeReference>()
 
@@ -1260,7 +1263,42 @@ public final class WallpaperBackgroundNodeImpl: ASDisplayNode, WallpaperBackgrou
         self.addSubnode(self.contentNode)
         self.layer.addSublayer(self.patternImageLayer)
         
+        self.vgLabelLayer.isHidden = true
+        self.layer.addSublayer(self.vgLabelLayer)
         self.layer.addSublayer(self.dimLayer)
+    }
+
+    // MARK: VGRAM — shown on gradient and plain-colour wallpapers (the VGRAM themes) while the switch is on (on by default)
+    private func vgUpdateLabel() {
+        let enabled = (UserDefaults.standard.object(forKey: "vadogram.wallpaperLabel") as? Bool) ?? true
+        var fits = false
+        if let wallpaper = self.wallpaper {
+            switch wallpaper {
+            case .gradient, .color:
+                fits = true
+            default:
+                fits = false
+            }
+        }
+        let show = enabled && fits
+        if self.vgLabelLayer.isHidden == show {
+            self.vgLabelLayer.isHidden = !show
+        }
+        guard show else {
+            return
+        }
+        let dark = self.bubbleTheme?.overallDarkAppearance ?? false
+        if self.vgLabelDark != dark {
+            self.vgLabelDark = dark
+            self.vgLabelLayer.backgroundColor = UIColor(patternImage: vgWallpaperLabelTile(dark: dark)).cgColor
+        }
+        // Above the gradient and its pattern, under the dimming (other layers may have been added since).
+        if let sublayers = self.layer.sublayers, let labelIndex = sublayers.firstIndex(where: { $0 === self.vgLabelLayer }), let dimIndex = sublayers.firstIndex(where: { $0 === self.dimLayer }), labelIndex != dimIndex - 1 {
+            self.layer.insertSublayer(self.vgLabelLayer, below: self.dimLayer)
+        }
+        if let (size, _) = self.validLayout, self.vgLabelLayer.frame.size != size {
+            self.vgLabelLayer.frame = CGRect(origin: CGPoint(), size: size)
+        }
     }
 
     deinit {
@@ -1300,6 +1338,9 @@ public final class WallpaperBackgroundNodeImpl: ASDisplayNode, WallpaperBackgrou
     public func update(wallpaper: TelegramWallpaper, starGift: StarGift?, animated: Bool) {
         if self.wallpaper == wallpaper && self.starGift == starGift {
             return
+        }
+        defer {
+            self.vgUpdateLabel()
         }
         self.invalidatePatternImageGeneration()
         let previousWallpaper = self.wallpaper
@@ -1818,6 +1859,7 @@ public final class WallpaperBackgroundNodeImpl: ASDisplayNode, WallpaperBackgrou
     public func updateLayout(size: CGSize, displayMode: WallpaperDisplayMode, transition: ContainedViewLayoutTransition) {
         let isFirstLayout = self.validLayout == nil
         self.validLayout = (size, displayMode)
+        self.vgUpdateLabel()
         
         if let freeBackgroundPortalSourceView = self.freeBackgroundPortalSourceView {
             transition.updateFrame(view: freeBackgroundPortalSourceView, frame: CGRect(origin: CGPoint(), size: size))
@@ -1899,6 +1941,9 @@ public final class WallpaperBackgroundNodeImpl: ASDisplayNode, WallpaperBackgrou
     }
     
     public func updateBubbleTheme(bubbleTheme: PresentationTheme, bubbleCorners: PresentationChatBubbleCorners) {
+        defer {
+            self.vgUpdateLabel()
+        }
         if self.bubbleTheme !== bubbleTheme || self.bubbleCorners != bubbleCorners {
             self.bubbleTheme = bubbleTheme
             self.bubbleCorners = bubbleCorners
@@ -2088,4 +2133,39 @@ private extension StarGift {
             return nil
         }
     }
+}
+
+// MARK: VGRAM — one tile of the VGRAM lettering: the name in a few sizes and slants, faint, repeated across the wallpaper
+private var vgWallpaperLabelTiles: [Bool: UIImage] = [:]
+
+private func vgWallpaperLabelTile(dark: Bool) -> UIImage {
+    if let cached = vgWallpaperLabelTiles[dark] {
+        return cached
+    }
+    let size = CGSize(width: 240.0, height: 220.0)
+    let color = dark ? UIColor(white: 1.0, alpha: 0.07) : UIColor(white: 0.0, alpha: 0.06)
+    let marks: [(text: String, size: CGFloat, weight: UIFont.Weight, x: CGFloat, y: CGFloat, angle: CGFloat)] = [
+        ("VGRAM", 34.0, .heavy, 26.0, 36.0, -0.21),
+        ("VGRAM", 15.0, .bold, 150.0, 92.0, 0.17),
+        ("vgram", 12.0, .semibold, 34.0, 132.0, 0.0),
+        ("VGRAM", 22.0, .black, 118.0, 170.0, -0.09),
+        ("VGRAM", 11.0, .medium, 186.0, 18.0, 0.32)
+    ]
+    let format = UIGraphicsImageRendererFormat()
+    format.opaque = false
+    let image = UIGraphicsImageRenderer(size: size, format: format).image { context in
+        let cg = context.cgContext
+        for mark in marks {
+            let font = UIFont.systemFont(ofSize: mark.size, weight: mark.weight)
+            let text = NSAttributedString(string: mark.text, attributes: [.font: font, .foregroundColor: color, .kern: mark.size * 0.08])
+            let textSize = text.size()
+            cg.saveGState()
+            cg.translateBy(x: mark.x + textSize.width / 2.0, y: mark.y + textSize.height / 2.0)
+            cg.rotate(by: mark.angle)
+            text.draw(at: CGPoint(x: -textSize.width / 2.0, y: -textSize.height / 2.0))
+            cg.restoreGState()
+        }
+    }
+    vgWallpaperLabelTiles[dark] = image
+    return image
 }

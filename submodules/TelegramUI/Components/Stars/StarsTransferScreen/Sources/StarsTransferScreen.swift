@@ -1,4 +1,5 @@
 import Foundation
+import LocalAuthentication
 import UIKit
 import Display
 import ComponentFlow
@@ -595,6 +596,8 @@ private final class SheetContent: CombinedComponent {
                     isEnabled: true,
                     displaysProgress: state.inProgress,
                     action: { [weak state, weak controller] in
+                        // MARK: VGRAM — paying with Stars asks for Face ID or the passcode first (a switch in the menu)
+                        vgConfirmSpending {
                         state?.buy(requestTopUp: { [weak controller, starsContext] completion in
                             let premiumConfiguration = PremiumConfiguration.with(appConfiguration: accountContext.currentAppConfiguration.with { $0 })
                             if !premiumConfiguration.isPremiumDisabled {
@@ -673,6 +676,7 @@ private final class SheetContent: CombinedComponent {
                                 starsContext.load(force: true)
                             }
                         })
+                        }
                     }
                 ),
                 availableSize: CGSize(width: context.availableSize.width - buttonSideInset * 2.0, height: 52),
@@ -916,4 +920,27 @@ public final class StarsTransferScreen: ViewControllerComponentContainer {
             view.dismissAnimated()
         }
     }
+}
+
+// MARK: VGRAM — a lock on spending: with the switch on, every payment with Stars waits for Face ID, Touch ID or the
+// phone's passcode. Without a passcode on the phone there is nothing to check, and the payment goes on.
+private func vgConfirmSpending(_ proceed: @escaping () -> Void) {
+    guard UserDefaults.standard.bool(forKey: "vadogram.spendingLock") else {
+        proceed()
+        return
+    }
+    let context = LAContext()
+    var error: NSError?
+    guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else {
+        proceed()
+        return
+    }
+    let ru = (Locale.preferredLanguages.first ?? "").hasPrefix("ru")
+    context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: ru ? "Подтверди оплату звёздами" : "Confirm paying with Stars", reply: { success, _ in
+        DispatchQueue.main.async {
+            if success {
+                proceed()
+            }
+        }
+    })
 }

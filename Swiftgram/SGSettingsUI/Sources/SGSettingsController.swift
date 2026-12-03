@@ -169,6 +169,20 @@ private enum SGBoolSetting: String {
     case vgConfirmUnpin
     case vgRoundFromGallery
     case vgViewOnceActions
+    case vgWallpaperLabel
+    case vgHideContactBar
+    case vgHidePaymentRows
+    case vgUnsendByDefault
+    case vgRoundCountdown
+    case vgNoSwipeReply
+    case vgSpendingLock
+    case vgFolderAfterJoin
+    case vgCallbackData
+    case vgVideoMaxQuality
+    case vgMusicTab
+    case vgHideCommentButton
+    case vgNoJsMiniApps
+    case vgFpsMeter
     case vgHideModButton
     case vgHideViews
     case vgNotesMenu
@@ -376,6 +390,9 @@ private enum SGDisclosureLink: String {
     case vgMenuEditor // MARK: VGRAM — turn long-press menu items on and off, and reorder them
     case hiddenAccounts // MARK: VGram — hidden accounts
     case ghostExceptions // MARK: VGRAM — chats ghost mode leaves alone
+    case vgOpenPrivacy // MARK: VGRAM — shortcuts to Telegram's privacy and security screen and active sessions
+    case vgOpenSessions
+    case vgResetSettings // MARK: VGRAM — settings back to how they came, data stays
 }
 
 private struct PeerNameColorScreenState: Equatable {
@@ -619,8 +636,6 @@ private func SGControllerEntries(presentationData: PresentationData, callListSet
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgForwardSenderLink, value: VadoGramSettings.forwardSenderLink, text: i18n("VGram.ForwardSenderLink", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgLongRounds, value: VadoGramSettings.longRounds, text: i18n("VGram.LongRounds", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgRepeatRound, value: VadoGramSettings.repeatRound, text: i18n("VGram.RepeatRound", lang), enabled: true))
-    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgFeedButton, value: VadoGramSettings.feedButton, text: i18n("VGram.FeedButton", lang), enabled: true))
-    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgFeedIncludeChats, value: VadoGramSettings.feedIncludeChats, text: i18n("VGram.FeedIncludeChats", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgStayOnLast, value: VadoGramSettings.stayOnLast, text: i18n("VGram.StayOnLast", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgHideChannelReactions, value: VadoGramSettings.hideChannelReactions, text: i18n("VGram.HideChannelReactions", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgRowIcons, value: VadoGramSettings.rowIcons, text: i18n("VGram.RowIcons", lang), enabled: true))
@@ -638,6 +653,20 @@ private func SGControllerEntries(presentationData: PresentationData, callListSet
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgNotesMenu, value: VadoGramSettings.notesMenu, text: i18n("VGram.NotesMenu", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgHideViews, value: VadoGramSettings.hideViews, text: i18n("VGram.HideViews", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgHideModButton, value: VadoGramSettings.hideModButton, text: i18n("VGram.HideModButton", lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgFpsMeter, value: VadoGramSettings.fpsMeter, text: i18n("VGram.FpsMeter", lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgNoJsMiniApps, value: VadoGramSettings.noJsMiniApps, text: i18n("VGram.NoJsMiniApps", lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgHideCommentButton, value: VadoGramSettings.hideCommentButton, text: i18n("VGram.HideCommentButton", lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgMusicTab, value: VadoGramSettings.musicTab, text: i18n("VGram.MusicTab", lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgVideoMaxQuality, value: VadoGramSettings.videoMaxQuality, text: i18n("VGram.VideoMaxQuality", lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgCallbackData, value: VadoGramSettings.callbackData, text: i18n("VGram.CallbackData", lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgFolderAfterJoin, value: VadoGramSettings.folderAfterJoin, text: i18n("VGram.FolderAfterJoin", lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgSpendingLock, value: VadoGramSettings.spendingLock, text: i18n("VGram.SpendingLock", lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgNoSwipeReply, value: VadoGramSettings.noSwipeReply, text: i18n("VGram.NoSwipeReply", lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgRoundCountdown, value: VadoGramSettings.roundCountdown, text: i18n("VGram.RoundCountdown", lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgUnsendByDefault, value: VadoGramSettings.unsendByDefault, text: i18n("VGram.UnsendByDefault", lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgHidePaymentRows, value: VadoGramSettings.hidePaymentRows, text: i18n("VGram.HidePaymentRows", lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgHideContactBar, value: VadoGramSettings.hideContactBar, text: i18n("VGram.HideContactBar", lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgWallpaperLabel, value: VadoGramSettings.wallpaperLabel, text: i18n("VGram.WallpaperLabel", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgCleanLinks, value: VadoGramSettings.cleanLinks, text: i18n("VGram.CleanLinks", lang), enabled: true))
     entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.CleanLinks.Notice", lang)))
     entries.append(.disclosure(id: id.count, section: .vgSending, link: .stopWords, text: i18n("VGram.StopWords", lang)))
@@ -651,6 +680,9 @@ private func SGControllerEntries(presentationData: PresentationData, callListSet
     entries.append(.disclosure(id: id.count, section: .vgSending, link: .clearDeletedLog, text: i18n("DeletedLog.Clear", lang)))
     entries.append(.disclosure(id: id.count, section: .vgSending, link: .vgReadAll, text: i18n("VGram.ReadAll", lang)))
     entries.append(.disclosure(id: id.count, section: .vgSending, link: .vgMenuEditor, text: i18n("VGram.MenuEditor", lang)))
+    entries.append(.disclosure(id: id.count, section: .vgSending, link: .vgOpenPrivacy, text: i18n("VGram.OpenPrivacy", lang)))
+    entries.append(.disclosure(id: id.count, section: .vgSending, link: .vgOpenSessions, text: i18n("VGram.OpenSessions", lang)))
+    entries.append(.disclosure(id: id.count, section: .vgSending, link: .vgResetSettings, text: i18n("VGram.ResetSettings", lang)))
     entries.append(.oneFromManySelector(id: id.count, section: .vgSending, settingName: .vgDeletedLogLimit, text: i18n("VGram.DeletedLogLimit", lang), value: vgDeletedLogLimitTitle(UserDefaults.standard.integer(forKey: "vadogram.deletedLogLimit"), lang), enabled: true))
     for (setting, key, fallback, titleKey) in vgParticleSelectors where setting == .vgParticlesKind || setting == .vgParticlesColor {
         let current = UserDefaults.standard.string(forKey: key).flatMap { $0.isEmpty ? nil : $0 } ?? (UserDefaults.standard.object(forKey: key) as? Double).map { vgParticleNumberString($0) } ?? fallback
@@ -1448,6 +1480,34 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
             VadoGramSettings.hideViews = value
         case .vgHideModButton:
             VadoGramSettings.hideModButton = value
+        case .vgFpsMeter:
+            VadoGramSettings.fpsMeter = value
+        case .vgNoJsMiniApps:
+            VadoGramSettings.noJsMiniApps = value
+        case .vgHideCommentButton:
+            VadoGramSettings.hideCommentButton = value
+        case .vgMusicTab:
+            VadoGramSettings.musicTab = value
+        case .vgVideoMaxQuality:
+            VadoGramSettings.videoMaxQuality = value
+        case .vgCallbackData:
+            VadoGramSettings.callbackData = value
+        case .vgFolderAfterJoin:
+            VadoGramSettings.folderAfterJoin = value
+        case .vgSpendingLock:
+            VadoGramSettings.spendingLock = value
+        case .vgNoSwipeReply:
+            VadoGramSettings.noSwipeReply = value
+        case .vgRoundCountdown:
+            VadoGramSettings.roundCountdown = value
+        case .vgUnsendByDefault:
+            VadoGramSettings.unsendByDefault = value
+        case .vgHidePaymentRows:
+            VadoGramSettings.hidePaymentRows = value
+        case .vgHideContactBar:
+            VadoGramSettings.hideContactBar = value
+        case .vgWallpaperLabel:
+            VadoGramSettings.wallpaperLabel = value
         case .vgCleanLinks:
             VadoGramSettings.cleanLinks = value
         case .vgHideViaBot:
@@ -1945,13 +2005,35 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
                 let presentationData = context.sharedContext.currentPresentationData.with { $0 }
                 let lang = presentationData.strings.baseLanguageCode
                 let _ = updatePresentationThemeSettingsInteractively(accountManager: context.sharedContext.accountManager, { settings in
-                    return settings.withVGramDefaultThemes()
+                    // MARK: VGRAM (item 148) — turns on the colour picked in VGRAM themes, not only the black-and-white one
+                    let picked = UserDefaults.standard.string(forKey: "vadogram.gradientTheme").flatMap { UInt32($0, radix: 16) }
+                    return settings.withVGramGradientTheme(color: picked)
                 }).start()
                 presentControllerImpl?(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: i18n("VGram.ApplyThemes.Done", lang), timeout: 2.5, customUndoText: nil), elevatedLayout: false, action: { _ in return false }), nil)
             case .vgThemePicker:
                 vgPresentThemePicker(context: context)
             case .vgMenuEditor:
                 pushControllerImpl?(vgMenuEditorController(context: context))
+            case .vgOpenPrivacy:
+                pushControllerImpl?(context.sharedContext.makePrivacyAndSecurityController(context: context))
+            case .vgResetSettings:
+                let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+                let ru = presentationData.strings.baseLanguageCode.hasPrefix("ru")
+                presentControllerImpl?(textAlertController(context: context, title: nil, text: ru ? "Вернуть все переключатели и значения VGRAM как после установки? Заметки, плейлисты, закладки, журнал и твои цвета останутся." : "Put every VGRAM switch and value back as after install? Notes, playlists, bookmarks, the journal and your colours stay.", actions: [
+                    TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {}),
+                    TextAlertAction(type: .destructiveAction, title: ru ? "Сбросить" : "Reset", action: {
+                        // Switches and numbers are settings; text, lists and data (notes, playlists, colours) are kept.
+                        let defaults = UserDefaults.standard
+                        for (key, value) in defaults.dictionaryRepresentation() where key.hasPrefix("vadogram.") {
+                            if value is NSNumber {
+                                defaults.removeObject(forKey: key)
+                            }
+                        }
+                        NotificationCenter.default.post(name: UserDefaults.didChangeNotification, object: nil)
+                    })
+                ]), nil)
+            case .vgOpenSessions:
+                pushControllerImpl?(context.sharedContext.makeRecentSessionsController(context: context, activeSessionsContext: context.engine.privacy.activeSessions()))
             case .vgReadAll:
                 let presentationData = context.sharedContext.currentPresentationData.with { $0 }
                 let ru = presentationData.strings.baseLanguageCode.hasPrefix("ru")
@@ -2190,23 +2272,22 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
         return []
     case .ninja:
         return [
-            VGBlock([.bool(.keepDeletedMessages), .bool(.vgNotifyDeletedEdited), .bool(.vgKeepExpiredMedia), .bool(.vgKeepExpiredStories), .bool(.vgKeepOwnDeleted)]),
-            VGBlock([.link(.deletedMessagesLog), .many(.vgDeletedLogLimit), .link(.clearDeletedLog)]),
-            VGBlock([.bool(.vgActivityButton)]),
+            VGBlock(vgT("Сохранять удалённое", "Keep deleted"), [.bool(.keepDeletedMessages), .bool(.vgNotifyDeletedEdited), .bool(.vgKeepExpiredMedia), .bool(.vgKeepExpiredStories), .bool(.vgKeepOwnDeleted)]),
+            VGBlock(vgT("Журнал удалённых", "Deleted log"), [.link(.deletedMessagesLog), .many(.vgDeletedLogLimit), .link(.clearDeletedLog)]),
             VGBlock([.bool(.saveEditHistory)]),
             VGBlock([.bool(.vgPrefetchAllMedia)]),
             VGBlock([.bool(.ignoreProtectedContent)]),
             VGBlock([.bool(.vgViewOnceActions)]),
             VGBlock(vgT("Метка удалённого", "Deleted mark"), [.bool(.showDeletedBadge), .many(.deletedBadgeText), .many(.deletedBadgeColor), .many(.vgDeletedMarkStyle), .bool(.vgDimDeleted)]),
             VGBlock(vgT("Метка изменённого", "Edited mark"), [.many(.vgEditedMarkStyle)]),
-            VGBlock([.bool(.hideSponsoredMessages), .bool(.vgDimAdPosts), .bool(.vgHideForeignAgentLabel)]),
+            VGBlock(vgT("Реклама и метки", "Ads and labels"), [.bool(.hideSponsoredMessages), .bool(.vgDimAdPosts), .bool(.vgHideForeignAgentLabel)]),
             VGBlock([.bool(.hideBlockedUsers)]),
             VGBlock([.bool(.bypassIOSRestrictions)]),
             VGBlock([.link(.stopWords)])
         ]
     case .ghost:
         return [
-            VGBlock([.bool(.ghostModeAll), .bool(.ghostReadReceipts), .bool(.ghostOnlineStatus), .bool(.ghostTyping), .bool(.vgOfflineAfterSending)], footer: vgT("Режим призрака включает все пункты «Не…». Каждый можно изменить отдельно.", "Ghost mode turns on every \"Don't…\" item. Each can be changed on its own.")),
+            VGBlock(vgT("Режим призрака", "Ghost mode"), [.bool(.ghostModeAll), .bool(.ghostReadReceipts), .bool(.ghostOnlineStatus), .bool(.ghostTyping), .bool(.vgOfflineAfterSending)], footer: vgT("Режим призрака включает все пункты «Не…». Каждый можно изменить отдельно.", "Ghost mode turns on every \"Don't…\" item. Each can be changed on its own.")),
             VGBlock([.link(.ghostExceptions)], footer: vgT("Чаты, где режим призрака не работает: там прочтение, «печатает» и отправка как обычно.", "Chats ghost mode leaves alone: reading, typing and sending work as usual there.")),
             VGBlock([.bool(.vgReadOnSend)]),
             VGBlock(vgT("По отдельности (когда общий пункт выключен)", "Separately (when the general item is off)"), [.bool(.vgGhostHideTyping), .bool(.vgGhostHideRecording), .bool(.vgGhostHideUploading)]),
@@ -2214,7 +2295,7 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
             VGBlock([.bool(.vgGhostSendDelay)]),
             VGBlock([.bool(.vgGhostSilentSend)]),
             VGBlock([.bool(.warnOnStoriesOpen)]),
-            VGBlock([.bool(.storyStealthMode), .bool(.stealthViewOnce)]),
+            VGBlock(vgT("Тайный просмотр", "Stealth viewing"), [.bool(.storyStealthMode), .bool(.stealthViewOnce)]),
             VGBlock([.bool(.vgGhostButton)]),
             VGBlock([.bool(.vgAlwaysOnline)]),
             VGBlock([.bool(.vgShowOwnLastSeen)])
@@ -2223,7 +2304,7 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
         return [
             VGBlock([.bool(.vgFlipToHide)]),
             VGBlock([.bool(.vgShowProfileActions)]),
-            VGBlock([.bool(.hidePhoneInSettings), .bool(.vgHideAllPhones)], footer: vgT("Режим стримера: скрывает номер телефона в Настройках и в чужих профилях.", "Streamer mode: hides phone numbers in Settings and in other profiles.")),
+            VGBlock(vgT("Режим стримера", "Streamer mode"), [.bool(.hidePhoneInSettings), .bool(.vgHideAllPhones)], footer: vgT("Режим стримера: скрывает номер телефона в Настройках и в чужих профилях.", "Streamer mode: hides phone numbers in Settings and in other profiles.")),
             VGBlock([.bool(.hideAccountInNotifications)]),
             VGBlock(vgT("Скрытые аккаунты", "Hidden accounts"), [.link(.hiddenAccounts)]),
             VGBlock([.bool(.vgHideSecretScreenshots)]),
@@ -2234,22 +2315,25 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
         ]
     case .security:
         return [
-            VGBlock(vgT("Защита от обмана", "Scam protection"), [.bool(.vgBlockQrLogin), .bool(.vgGuardLoginCodes), .bool(.vgBlockPhoneSharing), .bool(.vgWarnMiniApps), .bool(.vgConfirmWebsiteLinks), .bool(.vgNoLinkWarning), .bool(.vgWarnImpersonators)], footer: vgT("Telegram никогда не просит код, пароль или номер в чате, на сайте или в боте. Любая такая просьба — попытка угона.", "Telegram never asks for a code, password or number in a chat, on a website or in a bot. Any such request is an attempt to steal the account."))
+            VGBlock(vgT("Защита от обмана", "Scam protection"), [.bool(.vgBlockQrLogin), .bool(.vgGuardLoginCodes), .bool(.vgBlockPhoneSharing), .bool(.vgWarnMiniApps), .bool(.vgConfirmWebsiteLinks), .bool(.vgNoLinkWarning), .bool(.vgWarnImpersonators)], footer: vgT("Telegram никогда не просит код, пароль или номер в чате, на сайте или в боте. Любая такая просьба — попытка угона.", "Telegram never asks for a code, password or number in a chat, on a website or in a bot. Any such request is an attempt to steal the account.")),
+            VGBlock([.bool(.vgSpendingLock)], footer: vgT("Перед каждой оплатой звёздами — Face ID или код телефона. Если телефон в чужих руках, звёзды не потратят.", "Face ID or the phone passcode before every payment with Stars, so nobody else can spend them.")),
+            VGBlock([.bool(.vgNoJsMiniApps)], footer: vgT("Защита от дыр в движке браузера на старых iOS. Большинство мини-приложений и ботов-игр без JavaScript не работают.", "Protection from browser engine holes on an old iOS. Most mini apps and bot games do not work without JavaScript.")),
+            VGBlock(vgT("Аккаунт", "Account"), [.link(.vgOpenPrivacy), .link(.vgOpenSessions)], footer: vgT("Двухэтапная аутентификация, код-пароль и устройства, где открыт твой аккаунт. Чужое устройство — заверши сеанс сразу.", "Two-step verification, passcode and the devices where your account is open. A device you don't know: end its session at once."))
         ]
     case .messages:
         return [
             VGBlock([.link(.pageMessageSending), .link(.pageMessageActions)]),
             VGBlock(vgT("Отображение", "Display"), [.bool(.secondsInMessages), .bool(.vgStayOnLast)]),
-            VGBlock([.bool(.vgExactCounters), .bool(.vgForwardCounter), .bool(.vgHideViews)]),
+            VGBlock(vgT("Счётчики", "Counters"), [.bool(.vgExactCounters), .bool(.vgForwardCounter), .bool(.vgHideViews)]),
             VGBlock([.bool(.wideChannelPosts)]),
             VGBlock(vgT("Размер стикеров", "Sticker size"), [.slider(.stickerSize)]),
-            VGBlock([.bool(.vgHidePaidReactions), .bool(.vgHideGiftButton), .bool(.hideReactions), .bool(.vgForwardDate)]),
-            VGBlock(vgT("Вид чата", "Chat view"), [.bool(.vgPlainReplies), .bool(.vgHideHeaderTyping), .bool(.vgHideReplyEmoji), .bool(.vgIgnoreChatWallpapers), .bool(.vgHideShareButton), .bool(.hideChannelBottomButton), .bool(.vgHidePinBar), .bool(.vgHideChannelReactions)]),
-            VGBlock([.bool(.disableScrollToNextChannel), .bool(.disableScrollToNextTopic)]),
+            VGBlock(vgT("Реакции и подарки", "Reactions and gifts"), [.bool(.vgHidePaidReactions), .bool(.vgHideGiftButton), .bool(.hideReactions), .bool(.vgForwardDate)]),
+            VGBlock(vgT("Вид чата", "Chat view"), [.bool(.vgPlainReplies), .bool(.vgHideHeaderTyping), .bool(.vgHideReplyEmoji), .bool(.vgIgnoreChatWallpapers), .bool(.vgHideShareButton), .bool(.hideChannelBottomButton), .bool(.vgHidePinBar), .bool(.vgHideChannelReactions), .bool(.vgHideCommentButton), .bool(.vgHideContactBar)]),
+            VGBlock(vgT("Свайп к следующему", "Swipe to next"), [.bool(.disableScrollToNextChannel), .bool(.disableScrollToNextTopic)]),
             VGBlock([.bool(.vgHashtagInChat)]),
-            VGBlock(vgT("Боты и служебные сообщения", "Bots and service messages"), [.bool(.vgHideViaBot), .bool(.vgHideBusinessBotPanel), .bool(.vgHideGreeting)]),
-            VGBlock([.bool(.vgHideServiceMessages), .bool(.vgConfirmJoin), .bool(.vgConfirmUnpin)]),
-            VGBlock([.many(.translationBackend), .many(.transcriptionBackend), .link(.languageSettings)]),
+            VGBlock(vgT("Боты и служебные сообщения", "Bots and service messages"), [.bool(.vgHideViaBot), .bool(.vgHideBusinessBotPanel), .bool(.vgHideGreeting), .bool(.vgCallbackData)]),
+            VGBlock(vgT("Служебное и подтверждения", "Service and confirmations"), [.bool(.vgHideServiceMessages), .bool(.vgConfirmJoin), .bool(.vgFolderAfterJoin), .bool(.vgConfirmUnpin)]),
+            VGBlock(vgT("Перевод и расшифровка", "Translation and transcription"), [.many(.translationBackend), .many(.transcriptionBackend), .link(.languageSettings)]),
             VGBlock(vgT("Стикеры", "Stickers"), [.bool(.vgHideStickerTime), .bool(.stickerTimestamp), .bool(.forceEmojiTab), .bool(.defaultEmojisFirst)])
         ]
     case .messageSending:
@@ -2266,15 +2350,15 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
         ]
     case .messageActions:
         return [
-            VGBlock([.bool(.vgDoubleTapCopy), .bool(.messageDoubleTapActionOutgoingEdit), .bool(.vgTripleTapDelete)]),
+            VGBlock(vgT("Касания", "Taps"), [.bool(.vgDoubleTapCopy), .bool(.messageDoubleTapActionOutgoingEdit), .bool(.vgTripleTapDelete), .bool(.vgNoSwipeReply), .bool(.vgUnsendByDefault)]),
             VGBlock([.bool(.vgForwardSenderLink)]),
-            VGBlock([.bool(.vgMessageIdMenu), .bool(.vgRevealSpoilers), .bool(.vgRepeatMenu)]),
+            VGBlock(vgT("Пункты меню", "Menu items"), [.bool(.vgMessageIdMenu), .bool(.vgRevealSpoilers), .bool(.vgRepeatMenu)]),
             VGBlock([.bool(.quickTranslateButton)]),
             VGBlock([.bool(.contextShowSaveToCloud)]),
             VGBlock([.bool(.contextShowSelectFromUser)]),
             VGBlock([.bool(.vgLocalEdit)]),
-            VGBlock([.bool(.vgMessageShot), .bool(.vgNotesMenu)]),
-            VGBlock([.bool(.vgBookmarksMenu), .link(.bookmarksList)]),
+            VGBlock(vgT("Снимок и заметки", "Shot and notes"), [.bool(.vgMessageShot), .bool(.vgNotesMenu)]),
+            VGBlock(vgT("Закладки", "Bookmarks"), [.bool(.vgBookmarksMenu), .link(.bookmarksList)]),
             VGBlock(vgT("Редактор меню", "Menu editor"), [.link(.vgMenuEditor)]),
             VGBlock(vgT("Меню сообщения", "Message menu"), [.bool(.contextShowHideForwardName), .bool(.contextShowReply), .bool(.contextShowPin), .bool(.contextShowSaveMedia), .bool(.contextShowMessageReplies), .bool(.contextShowRestrict), .bool(.contextShowReport), .bool(.contextShowJson)])
         ]
@@ -2285,19 +2369,19 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
             VGBlock([.bool(.vgSoundInSilentMode)]),
             VGBlock(vgT("Запись звонков", "Call recording"), [.bool(.vgRecordCalls), .bool(.vgRecordCallsOwnVoice), .bool(.vgRecordVideoCalls), .link(.callRecordingsList)]),
             VGBlock([.bool(.forceBuiltInMic)]),
-            VGBlock([.bool(.vgNoCallRating), .bool(.enableVoipTcp)]),
-            VGBlock([.bool(.vgPauseMedia), .bool(.swipeForVideoPIP), .bool(.videoControlsInFooter), .bool(.combinedMediaViewer)]),
+            VGBlock(vgT("Качество звонков", "Call quality"), [.bool(.vgNoCallRating), .bool(.enableVoipTcp)]),
+            VGBlock(vgT("Видео и плеер", "Video and player"), [.bool(.vgPauseMedia), .bool(.swipeForVideoPIP), .bool(.videoControlsInFooter), .bool(.combinedMediaViewer), .bool(.vgVideoMaxQuality)]),
             VGBlock(vgT("Ссылки и медиа", "Links and media"), [.bool(.vgSaveStickerMenu), .bool(.vgMediaInfoMenu)])
         ]
     case .voiceAndRound:
         return [
-            VGBlock(vgT("Голосовые и кружки", "Voice and round videos"), [.bool(.vgRoundVideo60FPS), .bool(.vgLongRounds), .bool(.vgCamera60), .bool(.vgRoundInstantSwitch), .bool(.vgRoundVideoHighQuality), .bool(.vgRoundTapFocus), .bool(.vgRoundFromGallery)]),
-            VGBlock([.bool(.vgLyrics), .bool(.vgStopAfterVoice), .bool(.vgRepeatRound), .bool(.startTelescopeWithRearCam), .bool(.vgRememberRoundCamera), .bool(.vgPreviewVoice)]),
+            VGBlock(vgT("Голосовые и кружки", "Voice and round videos"), [.bool(.vgRoundVideo60FPS), .bool(.vgLongRounds), .bool(.vgCamera60), .bool(.vgRoundInstantSwitch), .bool(.vgRoundVideoHighQuality), .bool(.vgRoundTapFocus), .bool(.vgRoundFromGallery), .bool(.vgRoundCountdown)]),
+            VGBlock(vgT("Прослушивание и камера", "Listening and camera"), [.bool(.vgLyrics), .bool(.vgStopAfterVoice), .bool(.vgRepeatRound), .bool(.startTelescopeWithRearCam), .bool(.vgRememberRoundCamera), .bool(.vgPreviewVoice)]),
             VGBlock([.link(.voiceChanger)])
         ]
     case .profile:
         return [
-            VGBlock([.bool(.showDC), .bool(.showRegDate), .bool(.showProfileId), .bool(.vgExactLastSeen), .bool(.vgRestoreDeletedGifts)], footer: vgT("Показывает дополнительные сведения в профилях.", "Shows extra details in profiles.")),
+            VGBlock(vgT("Сведения в профиле", "Profile details"), [.bool(.showDC), .bool(.showRegDate), .bool(.showProfileId), .bool(.vgExactLastSeen), .bool(.vgRestoreDeletedGifts)], footer: vgT("Показывает дополнительные сведения в профилях.", "Shows extra details in profiles.")),
             VGBlock(vgT("Профиль", "Profile"), [.bool(.showCreationDate), .bool(.vgHideEmojiStatuses), .bool(.vgHideVerification), .bool(.vgNoProfileMusic), .bool(.vgStaticAvatars)]),
             VGBlock(vgT("Эффекты", "Effects"), [.bool(.vgGiftOrbits), .many(.vgGiftStyle), .many(.vgProfileEffect), .slider(.accountColorsSaturation), .colors]),
             VGBlock(vgT("Истории", "Stories"), [.bool(.hideStories), .bool(.disableSwipeToRecordStory), .bool(.showRepostToStory)])
@@ -2306,7 +2390,7 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
         return [
             VGBlock(vgT("VLESS", "VLESS"), [.link(.vlessAdd)]),
             VGBlock([.bool(.vgHideProxySponsor)]),
-            VGBlock([.bool(.uploadSpeedBoost), .many(.downloadSpeedBoost)]),
+            VGBlock(vgT("Скорость", "Speed"), [.bool(.uploadSpeedBoost), .many(.downloadSpeedBoost)]),
             VGBlock([.link(.background)])
         ]
     case .chatList:
@@ -2318,22 +2402,22 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
             VGBlock([.bool(.rememberLastFolder)]),
             VGBlock([.bool(.vgHideBirthdays)]),
             VGBlock([.bool(.vgHideArchive)]),
-            VGBlock([.bool(.vgHideFolderBadges), .bool(.vgHideListTyping), .bool(.vgOfflineDot), .bool(.vgHideOnlineDots), .bool(.vgHideAppBadge)]),
-            VGBlock(vgT("Меню «три полоски» в шапке", "Header \"three lines\" menu"), [.bool(.vgFeedButton), .bool(.vgNotesButton), .bool(.vgActivityButton), .bool(.vgBookmarksButton), .bool(.vgMusicMenu), .bool(.vgCallRecordingsButton), .bool(.vgAssistantButton), .bool(.vgDisableStoryCreation)], footer: vgT("Что будет в меню «три полоски» над списком чатов (между призраком с историями и кнопкой нового чата). Кнопка призрака — в разделе «Невидимка».", "What the three-lines menu above the chat list holds (between ghost mode with stories and the new chat button). The ghost button is under Ghost mode.")),
-            VGBlock([.bool(.vgFeedIncludeChats)]),
+            VGBlock(vgT("Значки и статусы", "Badges and statuses"), [.bool(.vgHideFolderBadges), .bool(.vgHideListTyping), .bool(.vgOfflineDot), .bool(.vgHideOnlineDots), .bool(.vgHideAppBadge)]),
+            VGBlock(vgT("Меню «три полоски» в шапке", "Header \"three lines\" menu"), [.bool(.vgNotesButton), .bool(.vgActivityButton), .bool(.vgBookmarksButton), .bool(.vgMusicMenu), .bool(.vgCallRecordingsButton), .bool(.vgAssistantButton), .bool(.vgDisableStoryCreation)], footer: vgT("Что будет в меню «три полоски» над списком чатов (между призраком с историями и кнопкой нового чата). Кнопка призрака — в разделе «Невидимка».", "What the three-lines menu above the chat list holds (between ghost mode with stories and the new chat button). The ghost button is under Ghost mode.")),
             VGBlock([.bool(.vgHideMentionBadges)]),
-            VGBlock([.bool(.disableChatSwipeOptions), .bool(.disableDeleteChatSwipeOption)]),
+            VGBlock(vgT("Свайпы по чатам", "Chat swipes"), [.bool(.disableChatSwipeOptions), .bool(.disableDeleteChatSwipeOption)]),
             VGBlock([.bool(.vgHideSimilarChannels)])
         ]
     case .tabBar:
         return [
             VGBlock([.bool(.hideTabBar)]),
-            VGBlock([.bool(.showContactsTab), .bool(.showCallsTab), .bool(.wideTabBar), .bool(.tabBarSearchEnabled), .bool(.showTabNames), .many(.bottomTabStyle)])
+            VGBlock([.bool(.vgMusicTab)], footer: vgT("Самая левая вкладка: твои плейлисты и песни из чатов.", "The leftmost tab: your playlists and songs from chats.")),
+            VGBlock(vgT("Вкладки", "Tabs"), [.bool(.showContactsTab), .bool(.showCallsTab), .bool(.wideTabBar), .bool(.tabBarSearchEnabled), .bool(.showTabNames), .many(.bottomTabStyle)])
         ]
     case .appearance:
         return [
             VGBlock(vgT("Меню VGRAM", "VGRAM menu"), [.bool(.vgShakeToOpenMenu), .bool(.vgHideModButton), .bool(.vgRowIcons), .bool(.vgSubpages)]),
-            VGBlock(vgT("Тема", "Theme"), [.link(.vgThemePicker), .link(.vgApplyThemes)], footer: vgT("Светлая чёрно-белая днём и тёмная градиентная, когда на телефоне тёмный режим. Переключается сама вместе с системой.", "Light black-and-white by day and the dark gradient one when the phone is in dark mode. It switches by itself with the system.")),
+            VGBlock(vgT("Тема", "Theme"), [.link(.vgThemePicker), .link(.vgApplyThemes), .bool(.vgWallpaperLabel)], footer: vgT("Светлая чёрно-белая днём и тёмная градиентная, когда на телефоне тёмный режим. Переключается сама вместе с системой.", "Light black-and-white by day and the dark gradient one when the phone is in dark mode. It switches by itself with the system.")),
             VGBlock(vgT("Сезонные эффекты", "Seasonal effects"), [.bool(.vgBananaSnow), .many(.vgParticlesKind), .many(.vgParticlesColor), .bool(.vgParticlesTilt), .bool(.vgParticlesEverywhere), .bool(.vgParticlesChatList), .bool(.vgParticlesChats)]),
             VGBlock(vgT("Эффекты: сколько", "Effects: amount"), [.slider(.vgParticlesDensitySlider)]),
             VGBlock(vgT("Эффекты: размер", "Effects: size"), [.slider(.vgParticlesSizeSlider)]),
@@ -2348,19 +2432,20 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
             VGBlock(vgT("Аватарки", "Avatars"), [.bool(.vgSquareAvatars), .bool(.vgAvatarAccentPlaceholder), .bool(.vgAvatarGlow), .many(.vgAvatarGlowColor), .many(.vgStoryRingColor)]),
             VGBlock(vgT("Под Dynamic Island", "Under the Dynamic Island"), [.many(.vgIslandLabelColor)]),
             VGBlock([.bool(.disableSnapDeletionEffect)]),
-            VGBlock(vgT("Экран Настроек", "Settings screen"), [.bool(.vgHideAccountsBlock), .bool(.vgVgramAfterProfile), .bool(.vgHideWallet)]),
+            VGBlock([.bool(.vgFpsMeter)], footer: vgT("Маленький счётчик кадров в углу экрана: видно, где приложение тормозит.", "A small frame counter in the screen corner: you can see where the app lags.")),
+            VGBlock(vgT("Экран Настроек", "Settings screen"), [.bool(.vgHideAccountsBlock), .bool(.vgVgramAfterProfile), .bool(.vgHideWallet), .bool(.vgHidePaymentRows)]),
             VGBlock([.link(.contentSettings)])
         ]
     case .ai:
         return [
             VGBlock([.link(.assistant)]),
-            VGBlock([.bool(.vgAssistantButton)], footer: vgT("Кнопка со звёздочками вверху списка чатов открывает ассистента. В самих чатах кнопка помощника включается в настройках ассистента («Копилот в чатах»), теперь она включена сразу.", "The sparkles button at the top of the chat list opens the assistant. Inside chats the copilot button is switched in the assistant settings and is now on by default.")),
             VGBlock([.link(.plugins)])
         ]
     case .backup:
         return [
             VGBlock([.link(.backup)]),
-            VGBlock(vgT("Обновления", "Updates"), [.bool(.vgUpdateCheck)])
+            VGBlock(vgT("Обновления", "Updates"), [.bool(.vgUpdateCheck)]),
+            VGBlock([.link(.vgResetSettings)], footer: vgT("Все переключатели VGRAM — как после установки. Заметки, плейлисты, закладки и журнал не трогаются.", "Every VGRAM switch back to how it came. Notes, playlists, bookmarks and the journal are not touched."))
         ]
     }
 }
@@ -2428,6 +2513,14 @@ private let vgHubOnlyRows: Set<VGRow> = [.link(.contactDeveloper), .link(.vipnCo
 
 // MARK: VGram — short descriptions under settings that have none of their own (BananaGram layout)
 private let vgRowDescriptions: [VGRow: VGText] = [
+    .bool(.vgHideContactBar): vgT("Плашка сверху в чатах с новыми людьми и ботами больше не показывается. Заблокировать и пожаловаться можно из профиля.", "The bar at the top of chats with new people and bots is gone. Block and report from the profile."),
+    .bool(.vgUnsendByDefault): vgT("Когда ты удаляешь свои сообщения в личке, переключатель «Удалить и у собеседника» уже включён.", "When you delete your messages in a private chat, the \"Also delete for\" switch is already on."),
+    .bool(.vgRoundCountdown): vgT("Когда кружок записывается без удержания (замок), запись начинается после отсчёта 3, 2, 1 — можно успеть приготовиться.", "When a round video records hands-free (lock), recording starts after a 3, 2, 1 countdown, so you have time to get ready."),
+    .bool(.vgNoSwipeReply): vgT("Сообщения больше не уезжают вбок при свайпе. Ответить можно через меню сообщения.", "Messages no longer slide sideways when swiped. Reply from the message menu."),
+    .bool(.vgFolderAfterJoin): vgT("Сразу после вступления в канал или группу VGRAM предложит папку для этого чата.", "Right after joining a channel or group, VGRAM offers a folder for that chat."),
+    .bool(.vgCallbackData): vgT("Для любопытных и разработчиков: удержание кнопки под сообщением бота копирует то, что она отправляет боту.", "For the curious and developers: holding a button under a bot message copies what it sends to the bot."),
+    .bool(.vgVideoMaxQuality): vgT("Видео в просмотрщике сразу открываются в самом высоком качестве, а не «авто». Тратит больше трафика.", "Videos in the viewer open in the highest quality instead of auto. Uses more data."),
+    .bool(.vgHideCommentButton): vgT("Под постами каналов не будет полоски «Комментарии».", "No Comments bar under channel posts."),
     .bool(.vgForwardSenderLink): vgT("Перед пересланными сообщениями человека уходит строка «↪ От: имя» со ссылкой на него — полезно, если он скрыл имя при пересылке.", "Before forwarded messages by a person, a line \"↪ From: name\" goes out with a link to them — useful when they hide their name in forwards."),
     .bool(.vgHideChannelReactions): vgT("Под постами каналов не показываются реакции. В чатах и группах всё как обычно.", "Reactions under channel posts are hidden. Chats and groups stay as usual."),
     .link(.vgMenuEditor): vgT("Включай и выключай пункты в меню по удержанию сообщения, чата и вкладки «Чаты» и поднимай нужные выше.", "Turn items of the long-press menus (message, chat, Chats tab) on or off and lift the ones you need higher."),
@@ -2438,8 +2531,6 @@ private let vgRowDescriptions: [VGRow: VGText] = [
     .bool(.vgSubpages): vgT("Большой раздел меню открывается коротким списком групп, как в Leadgram: нажал на группу — видишь только её настройки. Выключено — всё на одном длинном экране.", "A big menu section opens as a short list of groups, like Leadgram: tap a group to see only its settings. Off: everything on one long screen."),
     .bool(.vgRowIcons): vgT("У каждого пункта меню VGRAM слева цветной значок по смыслу, как в Leadgram.", "Every row of the VGRAM menu gets a coloured icon by its meaning, like in Leadgram."),
     .bool(.vgStayOnLast): vgT("Чат открывается в самом низу, на последнем сообщении, а не на первом непрочитанном.", "A chat opens at the very bottom, at the last message, not at the first unread one."),
-    .bool(.vgFeedButton): vgT("Кнопка с газетой в шапке списка чатов открывает ленту: все непрочитанные посты каналов одним потоком, как в одном чате. Ничего не отмечается прочитанным.", "A newspaper button in the chat list header opens the feed: every unread channel post in one stream, like one chat. Nothing gets marked as read."),
-    .bool(.vgFeedIncludeChats): vgT("В ленту попадают и непрочитанные сообщения из личных переписок и групп, а не только посты каналов.", "The feed also shows unread messages from private chats and groups, not only channel posts."),
     .bool(.vgNotesButton): vgT("Кнопка в шапке списка чатов открывает заметки: свои разделы, сроки и напоминания. Ещё заметки есть в Настройках Telegram под «Избранным».", "A button in the chat list header opens your notes: your own sections, due dates and reminders. Notes are also in Telegram Settings under Saved Messages."),
     .bool(.vgRepeatRound): vgT("Кружок крутится по кругу, пока не остановишь. Выключено — доигрывает до конца и останавливается.", "A round video plays again and again until you stop it. Off: it plays to the end and stops."),
     .bool(.vgLongRounds): vgT("Кружок не обрывается на минуте: каждая полная минута сразу уходит отдельным кружком, а запись продолжается. Остановишь, когда сам захочешь.", "A round video doesn't stop at one minute: each full minute goes out as its own round and recording goes on until you stop it."),
@@ -2756,7 +2847,15 @@ private func vgArrangeEntries(_ entries: [SGControllerEntry], page: VadoGramSett
         }
         for (index, block) in presentBlocks {
             let presentKeys = block.keys.filter { rows[$0] != nil }
-            guard presentKeys.count > 1, let link = SGDisclosureLink(rawValue: "vgSub\(index)") else {
+            // MARK: VGRAM — a group of links to other screens stays on the page as those links (item 144): a screen
+            // that only holds links would repeat the section it came from.
+            let onlyLinks = presentKeys.allSatisfy { key in
+                if case .link = key {
+                    return true
+                }
+                return false
+            }
+            guard presentKeys.count > 1, !onlyLinks, let link = SGDisclosureLink(rawValue: "vgSub\(index)") else {
                 let section = openSection()
                 if !emit(header: nil, keys: block.keys, footer: block.footer, into: section, footerAsDescription: true) {
                     groupSection = nil

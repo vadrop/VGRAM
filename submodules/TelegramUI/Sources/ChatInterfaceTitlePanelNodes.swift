@@ -174,6 +174,10 @@ func titlePanelForChatPresentationInterfaceState(_ chatPresentationInterfaceStat
         }
     }
     
+    // MARK: VGRAM — no "Add contact / Block / Report" bar at the top of chats with new people (a switch in the menu)
+    if UserDefaults.standard.bool(forKey: "vadogram.hideContactBar") {
+        displayActionsPanel = false
+    }
     if (selectedContext == nil || selectedContext! <= .pinnedMessage) {
         if displayActionsPanel {
             if let currentPanel = currentPanel as? ChatReportPeerTitlePanelNode {

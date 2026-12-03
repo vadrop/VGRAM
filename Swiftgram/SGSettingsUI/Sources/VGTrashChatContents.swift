@@ -4,7 +4,8 @@ import TelegramCore
 import AccountContext
 
 // MARK: VGram — one chat of "Deleted and edited": the stored deleted and edited messages of one chat, shown like
-// a normal conversation (stickers, photos, videos, round videos, voice messages, files). Read-only.
+// a normal conversation (stickers, photos, videos, round videos, voice messages, files). Messages can be deleted
+// from the journal one by one and their text changed on this device; the list updates live.
 final class VGTrashChatContents: ChatCustomContentsProtocol, VGTitledChatContents {
     let kind: ChatCustomContentsKind = .hashTagSearch(publicPosts: false)
     let vgTitle: String
@@ -30,7 +31,8 @@ final class VGTrashChatContents: ChatCustomContentsProtocol, VGTitledChatContent
     private func reload() {
         let context = self.context
         let ids = Array(Set(self.messageIds))
-        self.viewPromise.set(context.engine.data.get(EngineDataMap(ids.map { TelegramEngine.EngineData.Item.Messages.Message(id: $0) }))
+        let isFirst = Atomic<Bool>(value: true)
+        self.viewPromise.set(context.engine.data.subscribe(EngineDataMap(ids.map { TelegramEngine.EngineData.Item.Messages.Message(id: $0) }))
         |> map { result -> (EngineRawMessageHistoryView, EngineViewUpdateType) in
             var messages: [EngineMessage] = []
             for (_, message) in result {
@@ -43,7 +45,8 @@ final class VGTrashChatContents: ChatCustomContentsProtocol, VGTitledChatContent
                 EngineRawMessageHistoryEntry(message: message._asMessage(), isRead: true, location: nil, monthLocation: nil, attributes: EngineRawMutableMessageHistoryEntryAttributes(authorIsContact: false))
             }
             let view = EngineRawMessageHistoryView(tag: nil, namespaces: .just(Set([Namespaces.Message.Cloud, Namespaces.Message.Local])), entries: entries, holeEarlier: false, holeLater: false, isLoading: false)
-            return (view, .Initial)
+            let first = isFirst.swap(false)
+            return (view, first ? .Initial : .Generic)
         })
     }
 

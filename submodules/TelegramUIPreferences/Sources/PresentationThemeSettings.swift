@@ -763,15 +763,18 @@ public struct PresentationThemeSettings: Codable {
             return self.withVGramDefaultThemes()
         }
         // MARK: VGRAM — a livelier look: a four-colour mesh wallpaper in shades of the colour and a two-tone bubble
+        // MARK: VGRAM (item 148) — each colour has its own accent index. With one shared index every colour looked like
+        // the same accent to the wallpaper store, so a wallpaper kept for the first colour stayed after switching.
+        let rgb = Int32(bitPattern: color & 0x00ffffff)
         let light = PresentationThemeAccentColor(
-            index: 9100,
+            index: 0x01000000 | rgb,
             baseColor: .preset,
             accentColor: PresentationThemeSettings.vgMix(color, 0xff000000, 0.1),
             bubbleColors: [PresentationThemeSettings.vgMix(color, 0xffffffff, 0.15), PresentationThemeSettings.vgMix(color, 0xffffffff, 0.4)],
             wallpaper: .gradient(TelegramWallpaper.Gradient(id: nil, colors: PresentationThemeSettings.vgThemePreviewColors(color, dark: false), settings: WallpaperSettings(rotation: 0)))
         )
         let dark = PresentationThemeAccentColor(
-            index: 9101,
+            index: 0x02000000 | rgb,
             baseColor: .preset,
             accentColor: PresentationThemeSettings.vgMix(color, 0xffffffff, 0.15),
             bubbleColors: [PresentationThemeSettings.vgMix(color, 0xff000000, 0.3), PresentationThemeSettings.vgMix(color, 0xff000000, 0.5)],

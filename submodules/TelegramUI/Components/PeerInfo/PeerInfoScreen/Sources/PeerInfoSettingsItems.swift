@@ -355,6 +355,10 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
             }))
         }
     }
+    // MARK: VGRAM — Premium, Stars, TON, Business and gifts out of Settings (a switch in the menu, off by default)
+    if UserDefaults.standard.bool(forKey: "vadogram.hidePaymentRows") {
+        items[.payment] = []
+    }
     
     if let settings = data.globalSettings {
         if settings.hasPassport {

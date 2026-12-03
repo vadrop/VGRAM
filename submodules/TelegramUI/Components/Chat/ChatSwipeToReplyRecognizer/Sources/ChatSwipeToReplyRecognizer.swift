@@ -23,6 +23,11 @@ public class ChatSwipeToReplyRecognizer: UIPanGestureRecognizer {
     override public func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
         super.touchesBegan(touches, with: event)
         
+        // MARK: VGRAM — swipe to reply can be turned off (a switch in the menu); reply stays in the message menu
+        if UserDefaults.standard.bool(forKey: "vadogram.noSwipeReply") {
+            self.state = .failed
+            return
+        }
         if let shouldBegin = self.shouldBegin, !shouldBegin() {
             self.state = .failed
         } else {

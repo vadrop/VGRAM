@@ -535,6 +535,48 @@ public final class ChatChannelSubscriberInputPanelNode: ChatInputPanelNode {
                 return
             }
             onJoined?()
+            // MARK: VGRAM — right after joining, offer a folder to put the chat in (a switch in the menu, off by default)
+            if UserDefaults.standard.bool(forKey: "vadogram.folderAfterJoin") {
+                let joinedPeerId = peer.id
+                let _ = (context.engine.peers.currentChatListFilters()
+                |> take(1)
+                |> deliverOnMainQueue).start(next: { [weak self] filters in
+                    guard let self else {
+                        return
+                    }
+                    let folders: [(Int32, String)] = filters.compactMap { filter -> (Int32, String)? in
+                        if case let .filter(id, title, _, _) = filter {
+                            return (id, title.text)
+                        }
+                        return nil
+                    }
+                    if folders.isEmpty {
+                        return
+                    }
+                    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+                    let ru = presentationData.strings.baseLanguageCode.hasPrefix("ru")
+                    let sheet = ActionSheetController(presentationData: presentationData)
+                    var items: [ActionSheetItem] = [ActionSheetTextItem(title: ru ? "Добавить в папку?" : "Add to a folder?")]
+                    for (folderId, folderTitle) in folders {
+                        items.append(ActionSheetButtonItem(title: folderTitle, action: { [weak sheet] in
+                            sheet?.dismissAnimated()
+                            let _ = context.engine.peers.updateChatListFiltersInteractively({ list in
+                                var list = list
+                                if let index = list.firstIndex(where: { $0.id == folderId }), case let .filter(id, title, emoticon, data) = list[index] {
+                                    var data = data
+                                    let _ = data.includePeers.addPeer(joinedPeerId)
+                                    list[index] = .filter(id: id, title: title, emoticon: emoticon, data: data)
+                                }
+                                return list
+                            }).start()
+                        }))
+                    }
+                    sheet.setItemGroups([ActionSheetItemGroup(items: items), ActionSheetItemGroup(items: [ActionSheetButtonItem(title: presentationData.strings.Common_Cancel, action: { [weak sheet] in
+                        sheet?.dismissAnimated()
+                    })])])
+                    self.interfaceInteraction?.presentController(sheet, nil)
+                })
+            }
             Queue.mainQueue().after(0.5) {
                 if let presentationInterfaceState = self.presentationInterfaceState, let peer = presentationInterfaceState.renderedPeer?.peer {
                     var canEditRank = false

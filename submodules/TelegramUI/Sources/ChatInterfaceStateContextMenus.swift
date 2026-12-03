@@ -2759,14 +2759,33 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
             case .hashTagSearch:
                 // MARK: VGram — inside a chat of the deleted-messages journal: take these messages out of the journal
                 if let titled = customChatContents as? VGTitledChatContents, titled.vgIsJournal {
+                    // MARK: VGRAM — like a normal chat: change the text of one message (on this device) or delete
+                    // single messages from the journal; both go at the top of the menu so they are easy to find
                     let ru = chatPresentationInterfaceState.strings.baseLanguageCode.hasPrefix("ru")
-                    actions.append(.separator)
-                    actions.append(.action(ContextMenuActionItem(text: ru ? "Убрать из журнала" : "Remove from the journal", textColor: .destructive, icon: { theme in
+                    var journalItems: [ContextMenuItem] = []
+                    if messages.count == 1, !message.media.contains(where: { $0 is TelegramMediaAction }) {
+                        journalItems.append(.action(ContextMenuActionItem(text: ru ? "Изменить" : "Edit", icon: { theme in
+                            return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Edit"), color: theme.actionSheet.primaryTextColor)
+                        }, action: { _, f in
+                            f(.default)
+                            let lang = chatPresentationInterfaceState.strings.baseLanguageCode
+                            controllerInteraction.presentController(promptController(context: context, text: i18n("VGram.EditLocally.Prompt", lang), value: message.text, characterLimit: 4096, apply: { value in
+                                if let value, !value.isEmpty {
+                                    let _ = context.engine.messages.vgEditMessageLocally(id: message.id, text: value).startStandalone()
+                                }
+                            }), nil)
+                        })))
+                    }
+                    journalItems.append(.action(ContextMenuActionItem(text: messages.count == 1 ? (ru ? "Удалить из журнала" : "Delete from journal") : (ru ? "Удалить из журнала (\(messages.count))" : "Delete from journal (\(messages.count))"), textColor: .destructive, icon: { theme in
                         return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Delete"), color: theme.actionSheet.destructiveActionTextColor)
                     }, action: { [weak customChatContents] _, f in
                         f(.dismissWithoutContent)
                         customChatContents?.deleteMessages(ids: messages.map(\.id))
                     })))
+                    if !actions.isEmpty {
+                        journalItems.append(.separator)
+                    }
+                    actions.insert(contentsOf: journalItems, at: 0)
                 }
             case .quickReplyMessageInput, .welcomeMessages:
                 actions.removeAll()
@@ -4554,6 +4573,10 @@ private func vgMediaInfoText(message: EngineMessage, lang: String) -> String? {
                 if let size = largest.resource.size {
                     lines.append(i18n("VGram.MediaInfo.Size", lang) + ": " + sizeString(size))
                 }
+                // MARK: VGRAM — the data centre the file sits on
+                if let resource = largest.resource as? CloudPhotoSizeMediaResource {
+                    lines.append("DC: \(resource.datacenterId)")
+                }
             }
         } else if let file = media as? TelegramMediaFile {
             let kind: String
@@ -4577,6 +4600,9 @@ private func vgMediaInfoText(message: EngineMessage, lang: String) -> String? {
                 lines.append(i18n("VGram.MediaInfo.Name", lang) + ": " + name)
             }
             lines.append("MIME: " + file.mimeType)
+            if let resource = file.resource as? CloudDocumentMediaResource {
+                lines.append("DC: \(resource.datacenterId)")
+            }
             if let dimensions = file.dimensions {
                 lines.append(i18n("VGram.MediaInfo.Resolution", lang) + ": \(dimensions.width)×\(dimensions.height)")
             }

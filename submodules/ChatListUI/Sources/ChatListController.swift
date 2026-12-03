@@ -7734,20 +7734,8 @@ private final class ChatListLocationContext {
                 } else {
                     self.notesButton = nil
                 }
-                // MARK: VGRAM — feed: every unread channel post in one stream
-                if case .chatList(.root) = self.location, VadoGramSettings.feedButton {
-                    self.feedButton = NavigationBarComponent.Button(id: "vgFeed",
-                        content: .image(vgFeedButtonIcon()),
-                        action: { [weak self] _ in
-                            guard let self, let parentController = self.parentController, let navigationController = parentController.navigationController as? NavigationController else {
-                                return
-                            }
-                            parentController.context.sharedContext.vgOpenFeed(context: parentController.context, navigationController: navigationController)
-                        }
-                    )
-                } else {
-                    self.feedButton = nil
-                }
+                // MARK: VGRAM — the feed of unread channel posts is gone (item 141)
+                self.feedButton = nil
                 // MARK: VGRAM — bookmarks from the chat list header
                 if case .chatList(.root) = self.location, VadoGramSettings.bookmarksButton {
                     self.bookmarksButton = NavigationBarComponent.Button(id: "vgBookmarks",
@@ -7829,6 +7817,17 @@ private final class ChatListLocationContext {
                             ]), in: .window(.root))
                         })
                         menuEntries.append((title: isRussian ? "Прочитать всё" : "Read all", symbol: "checkmark.circle", button: readAllButton))
+                        // MARK: VGRAM — read every chat on this phone only, nobody gets read receipts (item 145)
+                        let readLocallyButton = NavigationBarComponent.Button(id: "vgReadLocally", content: .image(vgSymbolButtonIcon("eye.slash.circle")), action: { [weak self] _ in
+                            guard let self, let parentController = self.parentController else {
+                                return
+                            }
+                            let presentationData = parentController.context.sharedContext.currentPresentationData.with { $0 }
+                            let ru = presentationData.strings.baseLanguageCode == "ru"
+                            let _ = parentController.context.engine.messages.vgMarkAllChatsAsReadLocally().start()
+                            parentController.present(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: ru ? "Счётчики убраны только у тебя. Отметки о прочтении не отправлены." : "Counters cleared on this phone only. No read receipts were sent.", timeout: 3.0, customUndoText: nil), elevatedLayout: false, action: { _ in return false }), in: .current)
+                        })
+                        menuEntries.append((title: isRussian ? "Прочитать локально" : "Read locally", symbol: "eye.slash.circle", button: readLocallyButton))
                         let settingsEntryButton = NavigationBarComponent.Button(id: "vgSettings", content: .image(vgSymbolButtonIcon("gearshape")), action: { [weak self] _ in
                             guard let self, let parentController = self.parentController else {
                                 return

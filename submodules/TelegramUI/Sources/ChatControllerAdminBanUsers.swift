@@ -596,11 +596,13 @@ extension ChatControllerImpl {
                 }))
             }
             
-            var unsendPersonalMessages = false
+            // MARK: VGRAM — "also delete for the other person" can start switched on (a switch in the menu, item 100)
+            let vgUnsendByDefault = UserDefaults.standard.bool(forKey: "vadogram.unsendByDefault")
+            var unsendPersonalMessages = vgUnsendByDefault
             if options.contains(.unsendPersonal) {
                 canDisplayContextMenu = false
                 items.append(ActionSheetTextItem(title: self.presentationData.strings.Chat_UnsendMyMessagesAlertTitle(personalPeerName ?? "").string))
-                items.append(ActionSheetSwitchItem(title: self.presentationData.strings.Chat_UnsendMyMessages, isOn: false, action: { value in
+                items.append(ActionSheetSwitchItem(title: self.presentationData.strings.Chat_UnsendMyMessages, isOn: vgUnsendByDefault, action: { value in
                     unsendPersonalMessages = value
                 }))
             } else if options.contains(.deleteGlobally) {

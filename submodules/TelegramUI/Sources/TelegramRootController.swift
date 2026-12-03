@@ -209,7 +209,30 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         super.containerLayoutUpdated(layout, transition: transition)
     }
     
+    // MARK: VGRAM — "Music" tab, the leftmost one (item 142). Shown while the switch in the menu is on.
+    private var vgMusicTabController: ViewController?
+    private var vgMusicTabShown = false
+    private var vgMusicTabObserver: NSObjectProtocol?
+    private var vgLastTabFlags: (calls: Bool, contacts: Bool, news: Bool) = (false, true, false)
+
+    private var vgMusicTabEnabled: Bool {
+        return UserDefaults.standard.bool(forKey: "vadogram.musicTab")
+    }
+
+    private func vgObserveMusicTab() {
+        if self.vgMusicTabObserver != nil {
+            return
+        }
+        self.vgMusicTabObserver = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main, using: { [weak self] _ in
+            guard let self, self.vgMusicTabEnabled != self.vgMusicTabShown else {
+                return
+            }
+            self.updateRootControllers(showCallsTab: self.vgLastTabFlags.calls, showContactsTab: self.vgLastTabFlags.contacts, showNewsTab: self.vgLastTabFlags.news)
+        })
+    }
+
     public func addRootControllers(showCallsTab: Bool, showContactsTab: Bool, /* MARK: Swiftgram */ showNewsTab: Bool) {
+        self.vgLastTabFlags = (showCallsTab, showContactsTab, showNewsTab)
         let tabBarController = TabBarControllerImpl(theme: self.presentationData.theme, strings: self.presentationData.strings)
         tabBarController.navigationPresentation = .master
         let chatListController = self.context.sharedContext.makeChatListController(context: self.context, location: .chatList(groupId: .root), controlsHistoryPreload: true, hideNetworkActivityStatus: false, previewing: false, enableDebugActions: !GlobalExperimentalSettings.isAppStoreBuild)
@@ -222,6 +245,14 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         let newsController = NewsScreen(context: self.context)
         
         var controllers: [ViewController] = []
+        
+        let musicTab = vgMakeMusicTabController(context: self.context)
+        self.vgMusicTabController = musicTab
+        self.vgMusicTabShown = self.vgMusicTabEnabled
+        if self.vgMusicTabShown {
+            controllers.append(musicTab)
+        }
+        self.vgObserveMusicTab()
         
         // MARK: Swiftgram
         let sgContactsTabController = ContactsController(context: self.context, sgIsTabMode: true)
@@ -276,7 +307,12 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         guard let rootTabController = self.rootTabController as? TabBarControllerImpl else {
             return
         }
+        self.vgLastTabFlags = (showCallsTab, showContactsTab, showNewsTab)
         var controllers: [ViewController] = []
+        self.vgMusicTabShown = self.vgMusicTabEnabled
+        if self.vgMusicTabShown, let musicTab = self.vgMusicTabController {
+            controllers.append(musicTab)
+        }
         // MARK: Swiftgram
         if showContactsTab, let sgContactsTabController = self.sgContactsTabController {
             controllers.append(sgContactsTabController)

@@ -450,10 +450,21 @@ private final class VideoMessageCameraScreenComponent: CombinedComponent {
         
             controller.updatePreviewState({ _ in return nil }, transition: .spring(duration: 0.4))
             
+            // MARK: VGRAM — a 3-2-1 countdown before a hands-free round starts recording (a switch in the menu)
+            let vgCountdown = !pressing && isFirstRecording && UserDefaults.standard.bool(forKey: "vadogram.roundCountdown")
+            if vgCountdown {
+                vgShowRoundCountdown(in: controller.view)
+            }
             controller.node.withReadyCamera(isFirstTime: !controller.node.cameraIsActive) { [weak self] in
-                Queue.mainQueue().after(0.15) {
+                Queue.mainQueue().after(vgCountdown ? 3.0 : 0.15) {
                     guard let self else {
                         return
+                    }
+                    if vgCountdown {
+                        // Stopped or closed during the countdown: nothing is recorded.
+                        guard let controller = self.getController(), case .handsFree = controller.cameraState.recording else {
+                            return
+                        }
                     }
                     self.resultDisposable.set((camera.startRecording()
                     |> deliverOnMainQueue).startStrict(next: { [weak self] recordingData in
@@ -2493,5 +2504,40 @@ private final class VideoMessageSendMessageContextPreview: UIView, ChatSendMessa
     
     func update(containerSize: CGSize, transition: ComponentTransition) -> CGSize {
         return self.previewContainerContentView.bounds.size
+    }
+}
+
+// MARK: VGRAM — big numbers 3, 2, 1 in the middle of the round camera, one a second
+private func vgShowRoundCountdown(in view: UIView) {
+    for (index, number) in ["3", "2", "1"].enumerated() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + Double(index)) { [weak view] in
+            guard let view else {
+                return
+            }
+            let label = UILabel()
+            label.text = number
+            label.font = UIFont.systemFont(ofSize: 96.0, weight: .bold)
+            label.textColor = .white
+            label.textAlignment = .center
+            label.layer.shadowColor = UIColor.black.cgColor
+            label.layer.shadowOpacity = 0.5
+            label.layer.shadowRadius = 8.0
+            label.layer.shadowOffset = .zero
+            label.frame = CGRect(x: 0.0, y: view.bounds.height * 0.5 - 140.0, width: view.bounds.width, height: 120.0)
+            label.isUserInteractionEnabled = false
+            view.addSubview(label)
+            label.transform = CGAffineTransform(scaleX: 1.4, y: 1.4)
+            label.alpha = 0.0
+            UIView.animate(withDuration: 0.25, animations: {
+                label.transform = .identity
+                label.alpha = 1.0
+            }, completion: { _ in
+                UIView.animate(withDuration: 0.4, delay: 0.3, options: [], animations: {
+                    label.alpha = 0.0
+                }, completion: { _ in
+                    label.removeFromSuperview()
+                })
+            })
+        }
     }
 }

@@ -911,7 +911,7 @@
 "VGram.FlipToHide" = "Hide by flipping";
 "VGram.TripleTapDelete" = "Delete with a triple tap";
 "VGram.OfflineDot" = "Grey offline dot";
-"VGram.WhatsNew.Text" = "• Hide by flipping redone: hides chat messages too, dots follow text lines and avatar shapes, no lag\n• Header: ghost with stories, three-lines menu (journal, notes, bookmarks, feed, music, call recordings), new chat\n• Music: all songs from chats, playlists, shuffle, Add to playlist in the song menu\n• Notes with checkmarks and a Completed folder, notes export\n• Deleted log per account, unseen counter, search\n• Edit locally gathered into one item\n• Ghost mode: all in one section, automatic send delay, the input clears at once, comments and topics stay unread\n• Themes: preview cards, own colour, also without bubbles\n• Profile gifts: 6 styles (bubbles, carousel, ornaments, constellation, rising, heartbeat)\n• Story ring colour: theme accent, gradients or your own\n• Soft square bubble corner instead of the tail\n• Hide the VGRAM button and open the mod with a shake\n• Open a chat export (.txt or JSON) right in VGRAM\n• Settings without gaps, short rows with More, sliders in percent\n• Hide: online dots, app badge, typing in the header, views, the edited mark\n• Removed: VK style and the send animation";
+"VGram.WhatsNew.Text" = "• The deleted journal works like normal chats: hold a chat to delete just that one; in a journal chat a message has Edit and Delete from journal\n• Hide by flipping without lag or heat: the same dots, now still and drawn once\n• Music tab at the left of the bottom bar (in Tab bar), songs from chats fold\n• Channel posts feed removed\n• Deleted while Telegram was closed: the notification text goes to the journal and the notification stays\n• Settings without repeats: every group has its own name\n• Frame rate counter (FPS) in the corner\n• Lock on spending Stars (Face ID or passcode)\n• Videos open in the best quality\n• 3-2-1 countdown before a hands-free round\n• Folder right after joining a channel\n• Turn off swipe to reply\n• Delete for both by default\n• Hide the comments button in channels\n• Hide Premium, Stars and gifts in Settings\n• Shortcuts to privacy and active sessions\n• Mini apps without JavaScript\n• Bot button data on hold, data centre in media info\n• Read locally in the ≡ menu: counters go away on this phone only, no read receipts\n• Hide the Add contact / Block bar\n• Reset VGRAM settings\n• VGRAM themes: the colour changes at once, Own colour… is a card at the end, Turn on VGRAM themes keeps your colour\n• Accent story rings stand out from the background and the glow\n• Colour icons on every settings row, no grey gears\n• VGRAM lettering on theme wallpapers (Appearance → Theme)\n• Notes like Apple Reminders: circle on the left, done notes stay struck through, All, Scheduled and Completed lists";
 "VGram.Camera60" = "Camera at 60 FPS everywhere";
 "VGram.NotesButton" = "Notes button in the chat list";
 "VGram.ForwardSenderLink" = "Link to the sender when forwarding";
@@ -946,3 +946,21 @@
 "VGram.StoryRingColor" = "Story ring colour";
 "VGram.HideModButton" = "Hide the VGRAM button";
 "VGram.WhatsNew.Button" = "What's new in this version?";
+"VGram.FpsMeter" = "Frame rate counter (FPS)";
+"VGram.NoJsMiniApps" = "Mini apps without JavaScript";
+"VGram.HideCommentButton" = "Hide the comments button in channels";
+"VGram.OpenPrivacy" = "Privacy and Security";
+"VGram.OpenSessions" = "Active sessions";
+"VGram.MusicTab" = "Music tab at the bottom";
+"VGram.VideoMaxQuality" = "Videos open in the best quality";
+"VGram.CallbackData" = "Holding a bot button copies its data";
+"VGram.FolderAfterJoin" = "Offer a folder after joining";
+"VGram.SpendingLock" = "Lock on spending Stars";
+"VGram.NoSwipeReply" = "Turn off swipe to reply";
+"VGram.RoundCountdown" = "3-2-1 countdown before a round video";
+"VGram.UnsendByDefault" = "Delete for both by default";
+"VGram.HidePaymentRows" = "Hide Premium, Stars and gifts in Settings";
+
+"VGram.ResetSettings" = "Reset VGRAM settings";
+"VGram.HideContactBar" = "Hide the Add contact / Block bar";
+"VGram.WallpaperLabel" = "VGRAM lettering on the wallpaper";

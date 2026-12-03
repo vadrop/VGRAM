@@ -956,6 +956,12 @@ open class ChatMessageItemView: ListViewItemNode, ChatMessageItemNodeProtocol {
             switch button.action {
                 case let .url(url):
                     item.controllerInteraction.longTap(.url(url), ChatControllerInteraction.LongTapParams(message: item.message))
+                case let .callback(_, data):
+                    // MARK: VGRAM — holding a bot's button copies the data it sends (a switch in the menu, off by default)
+                    if UserDefaults.standard.bool(forKey: "vadogram.callbackData") {
+                        let bytes = data.makeData()
+                        item.controllerInteraction.copyText(String(data: bytes, encoding: .utf8) ?? bytes.base64EncodedString())
+                    }
                 default:
                     break
             }

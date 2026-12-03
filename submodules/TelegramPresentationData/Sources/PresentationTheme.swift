@@ -614,7 +614,7 @@ public final class PresentationThemeChatList {
     // MARK: VGram — the story ring colours can be replaced in VGRAM settings (item 134)
     public let vgThemeStoryUnseenColors: PresentationThemeGradientColors
     public var storyUnseenColors: PresentationThemeGradientColors {
-        return vgStoryRingOverride(accent: self.unreadBadgeActiveBackgroundColor) ?? self.vgThemeStoryUnseenColors
+        return vgStoryRingOverride(accent: self.unreadBadgeActiveBackgroundColor, background: self.itemBackgroundColor) ?? self.vgThemeStoryUnseenColors
     }
     public let storyUnseenPrivateColors: PresentationThemeGradientColors
     public let storySeenColors: PresentationThemeGradientColors
@@ -1691,7 +1691,7 @@ public let vgStoryRingPresets: [String: (UInt32, UInt32)] = [
     "mono": (0xA1A1A6, 0x48484A)
 ]
 
-public func vgStoryRingOverride(accent: UIColor) -> PresentationThemeGradientColors? {
+public func vgStoryRingOverride(accent: UIColor, background: UIColor = .white) -> PresentationThemeGradientColors? {
     guard let value = UserDefaults.standard.string(forKey: "vadogram.storyRingColor"), !value.isEmpty, value != "default" else {
         return nil
     }
@@ -1706,11 +1706,24 @@ public func vgStoryRingOverride(accent: UIColor) -> PresentationThemeGradientCol
     } else {
         return nil
     }
-    // One colour becomes a soft two-tone ring: a lighter top, the colour itself at the bottom.
+    // One colour becomes a two-tone ring. MARK: VGRAM — it must stand out from the background and from the avatar
+    // glow (which takes the same accent): on a light background the ring goes deeper and richer, on a dark one
+    // brighter, and with the glow on it moves further from the glow's soft tint.
     var h: CGFloat = 0.0, sat: CGFloat = 0.0, b: CGFloat = 0.0, a: CGFloat = 1.0
     if base.getHue(&h, saturation: &sat, brightness: &b, alpha: &a) {
-        let top = UIColor(hue: (h + 0.04).truncatingRemainder(dividingBy: 1.0), saturation: sat * 0.8, brightness: min(1.0, b * 1.15 + 0.05), alpha: 1.0)
-        return PresentationThemeGradientColors(topColor: top, bottomColor: base)
+        var bgWhite: CGFloat = 1.0
+        var bgAlpha: CGFloat = 1.0
+        if !background.getWhite(&bgWhite, alpha: &bgAlpha) {
+            bgWhite = 1.0
+        }
+        let darkBackground = bgWhite < 0.5
+        let glow = UserDefaults.standard.bool(forKey: "vadogram.avatarGlow")
+        let extra: CGFloat = glow ? 0.12 : 0.0
+        let ringSaturation = sat < 0.08 ? sat : min(1.0, sat * 1.15 + 0.1 + extra)
+        let ringBrightness = darkBackground ? min(1.0, b * 1.1 + 0.12 + extra) : max(0.25, b * 0.82 - extra)
+        let bottom = UIColor(hue: h, saturation: ringSaturation, brightness: ringBrightness, alpha: 1.0)
+        let top = UIColor(hue: (h + 0.07).truncatingRemainder(dividingBy: 1.0), saturation: min(1.0, ringSaturation * 0.9), brightness: darkBackground ? min(1.0, ringBrightness + 0.1) : min(1.0, ringBrightness + 0.12), alpha: 1.0)
+        return PresentationThemeGradientColors(topColor: top, bottomColor: bottom)
     }
     return PresentationThemeGradientColors(topColor: base, bottomColor: base)
 }
