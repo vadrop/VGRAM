@@ -678,6 +678,8 @@ public final class ChatMessageInteractiveMediaNode: ASDisplayNode, GalleryItemTr
         super.didLoad()
         
         self.imageNode.view.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(self.imageTap(_:))))
+        // MARK: VGRAM — hide by flipping: photos and videos in chats turn into dots too (item 137)
+        VGFlipToHide.track(self.imageNode.layer, radius: 8.0)
     }
     
     private func progressPressed(canActivate: Bool) {

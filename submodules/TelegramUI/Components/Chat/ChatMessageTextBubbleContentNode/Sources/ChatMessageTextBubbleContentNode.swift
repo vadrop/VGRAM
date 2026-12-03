@@ -174,6 +174,17 @@ public class ChatMessageTextBubbleContentNode: ChatMessageBubbleContentNode {
         }
     }
 
+    // MARK: VGRAM — hide by flipping: the message text turns into lines of dots (item 137)
+    override public func didLoad() {
+        super.didLoad()
+        DispatchQueue.main.async { [weak self] in
+            guard let self else {
+                return
+            }
+            VGFlipToHide.track(self.textNode.textNode.layer, radius: 5.0)
+        }
+    }
+
     required public init?(coder aDecoder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }

@@ -30,6 +30,12 @@ public enum VGFlipToHide {
 
     /// Keeps a layer blurred whenever the mode is on, from now until the layer goes away. Main thread.
     public static func track(_ layer: CALayer, radius: CGFloat = 8.0) {
+        if !Thread.isMainThread {
+            DispatchQueue.main.async {
+                track(layer, radius: radius)
+            }
+            return
+        }
         layer.setValue(radius as NSNumber, forKey: "vgFlipRadius")
         if !tracked.contains(layer) {
             tracked.add(layer)
@@ -106,26 +112,21 @@ public enum VGFlipToHide {
         motionManager = manager
     }
 
-    // MARK: VGRAM — hidden things look like Telegram's hidden text: the layer itself goes transparent and a cloud of
-    // drifting dots stands in its place (no frosted blur, no seams). The cloud is a sibling layer kept on the hidden
-    // layer's frame; while the mode is on, frames are re-checked 8 times a second (only while on).
+    // MARK: VGRAM — hidden things look like Telegram's hidden text (item 137). The layer is cut out with an empty mask
+    // (so the app's own fades and layouts can't bring it back), and a dust layer stands in its place: dots drawn only
+    // where the layer has something, so text becomes lines of dots and an avatar a round cloud. The dots come from one
+    // small snapshot per layer; they twinkle by cross-fading three ready frames at a low frame rate, so nothing is
+    // simulated per particle and the GPU barely works. While the mode is on, frames and contents are re-checked
+    // 6 times a second (only while on), and a layer is redrawn only when its size or contents change.
     private static let overlayKey = "vgFlipDust"
     private static let opacityKey = "vgFlipOpacity"
+    private static let maskKey = "vgFlipMask"
+    private static let signatureKey = "vgFlipSignature"
+    private static let maskName = "vgFlipEmptyMask"
     private static var syncLink: CADisplayLink?
     private static let linkTarget = VGFlipLinkTarget()
 
-    private static let dotImage: CGImage? = {
-        let size = CGSize(width: 4.0, height: 4.0)
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 2.0
-        let image = UIGraphicsImageRenderer(size: size, format: format).image { context in
-            UIColor.white.setFill()
-            context.cgContext.fillEllipse(in: CGRect(origin: .zero, size: size))
-        }
-        return image.cgImage
-    }()
-
-    /// Hides a layer behind drifting dots while the mode is on, shows it otherwise.
+    /// Hides a layer behind dots while the mode is on, shows it otherwise.
     public static func apply(to layer: CALayer, radius: CGFloat) {
         if isActive {
             hide(layer)
@@ -136,73 +137,211 @@ public enum VGFlipToHide {
     }
 
     private static func hide(_ layer: CALayer) {
-        if layer.opacity != 0.0 {
-            layer.setValue(layer.opacity as NSNumber, forKey: opacityKey)
-            layer.opacity = 0.0
+        // A leftover from the older way (transparent layer) comes back first.
+        if let opacity = layer.value(forKey: opacityKey) as? NSNumber {
+            layer.opacity = opacity.floatValue
+            layer.setValue(nil, forKey: opacityKey)
         }
-        // Something the app itself keeps invisible gets no cloud.
-        guard let superlayer = layer.superlayer, let original = layer.value(forKey: opacityKey) as? NSNumber, original.floatValue > 0.01 else {
-            (layer.value(forKey: overlayKey) as? CAEmitterLayer)?.removeFromSuperlayer()
-            layer.setValue(nil, forKey: overlayKey)
+        if layer.mask?.name != maskName {
+            layer.setValue(layer.mask ?? NSNull(), forKey: maskKey)
+            let empty = CALayer()
+            empty.name = maskName
+            layer.mask = empty
+        }
+        // Something the app itself keeps invisible gets no dots.
+        guard let superlayer = layer.superlayer, layer.bounds.width > 1.0, layer.bounds.height > 1.0 else {
+            removeDust(layer)
             return
         }
-        let emitter: CAEmitterLayer
-        if let existing = layer.value(forKey: overlayKey) as? CAEmitterLayer {
-            emitter = existing
-            if emitter.superlayer !== superlayer {
-                emitter.removeFromSuperlayer()
-                superlayer.insertSublayer(emitter, above: layer)
+        let dust: CALayer
+        if let existing = layer.value(forKey: overlayKey) as? CALayer {
+            dust = existing
+            if dust.superlayer !== superlayer {
+                dust.removeFromSuperlayer()
+                superlayer.insertSublayer(dust, above: layer)
             }
         } else {
-            emitter = CAEmitterLayer()
-            emitter.emitterShape = .rectangle
-            emitter.emitterMode = .surface
-            emitter.renderMode = .unordered
-            let cell = CAEmitterCell()
-            cell.contents = dotImage
-            cell.contentsScale = 2.0
-            cell.scale = 0.35
-            cell.scaleRange = 0.2
-            cell.lifetime = 1.6
-            cell.lifetimeRange = 0.6
-            cell.velocity = 6.0
-            cell.velocityRange = 6.0
-            cell.emissionRange = .pi * 2.0
-            cell.alphaRange = 0.3
-            cell.alphaSpeed = -0.55
-            cell.color = UIColor(white: 0.55, alpha: 0.95).cgColor
-            emitter.emitterCells = [cell]
-            layer.setValue(emitter, forKey: overlayKey)
-            superlayer.insertSublayer(emitter, above: layer)
+            dust = CALayer()
+            dust.name = "vgFlipDustLayer"
+            layer.setValue(dust, forKey: overlayKey)
+            superlayer.insertSublayer(dust, above: layer)
         }
-        place(emitter, over: layer)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        if dust.frame != layer.frame {
+            dust.frame = layer.frame
+        }
+        dust.isHidden = layer.isHidden
+        dust.opacity = layer.opacity
+        CATransaction.commit()
+        let signature = contentSignature(layer)
+        if (layer.value(forKey: signatureKey) as? String) != signature || dust.animation(forKey: "vgTwinkle") == nil {
+            layer.setValue(signature, forKey: signatureKey)
+            redraw(dust, for: layer)
+        }
     }
 
-    private static func place(_ emitter: CAEmitterLayer, over layer: CALayer) {
-        let frame = layer.frame
-        if emitter.frame == frame {
+    private static func removeDust(_ layer: CALayer) {
+        (layer.value(forKey: overlayKey) as? CALayer)?.removeFromSuperlayer()
+        layer.setValue(nil, forKey: overlayKey)
+        layer.setValue(nil, forKey: signatureKey)
+    }
+
+    /// Size plus the identity of the pictures in the layer and a little below it: when a list reuses a row for
+    /// another chat, the pictures change and the dots are drawn again.
+    private static func contentSignature(_ layer: CALayer) -> String {
+        var parts: [String] = ["\(Int(layer.bounds.width))x\(Int(layer.bounds.height))"]
+        var count = 0
+        func visit(_ l: CALayer, depth: Int) {
+            if count > 24 {
+                return
+            }
+            if l.name == maskName || l.name == "vgFlipDustLayer" {
+                return
+            }
+            if let contents = l.contents {
+                parts.append("\(UInt(bitPattern: ObjectIdentifier(contents as AnyObject).hashValue))")
+                count += 1
+            }
+            if depth < 3, let sublayers = l.sublayers {
+                for sub in sublayers where !sub.isHidden {
+                    visit(sub, depth: depth + 1)
+                }
+            }
+        }
+        visit(layer, depth: 0)
+        return parts.joined(separator: ",")
+    }
+
+    /// Where the layer has something drawn, at half resolution (alpha only). Masks are not drawn by a snapshot, so a
+    /// layer that shows nothing (all masked) counts as filled to its shape.
+    private static func coverage(of layer: CALayer) -> (data: [UInt8], width: Int, height: Int, scale: CGFloat)? {
+        let size = layer.bounds.size
+        var scale: CGFloat = 0.5
+        let maxPixels: CGFloat = 60000.0
+        if size.width * size.height * scale * scale > maxPixels {
+            scale = sqrt(maxPixels / (size.width * size.height))
+        }
+        let width = max(1, Int(ceil(size.width * scale)))
+        let height = max(1, Int(ceil(size.height * scale)))
+        var data = [UInt8](repeating: 0, count: width * height)
+        let ok = data.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue) else {
+                return false
+            }
+            context.translateBy(x: 0.0, y: CGFloat(height))
+            context.scaleBy(x: scale, y: -scale)
+            context.translateBy(x: -layer.bounds.minX, y: -layer.bounds.minY)
+            layer.render(in: context)
+            return true
+        }
+        if !ok {
+            return nil
+        }
+        return (data, width, height, scale)
+    }
+
+    private static func redraw(_ dust: CALayer, for layer: CALayer) {
+        let size = layer.bounds.size
+        guard size.width > 1.0, size.height > 1.0, size.width * size.height < 2_000_000.0 else {
+            return
+        }
+        let isRound = abs(size.width - size.height) < 2.0
+        let roundRadius = isRound ? size.width / 2.0 : max(layer.cornerRadius, 0.0)
+        var mask = coverage(of: layer)
+        if let current = mask, !current.data.contains(where: { $0 > 40 }) {
+            mask = nil
+        }
+        func covered(_ x: CGFloat, _ y: CGFloat) -> Bool {
+            guard let mask else {
+                // Nothing to read: fill the layer's own shape.
+                if roundRadius > 0.0 {
+                    let rect = CGRect(origin: .zero, size: size)
+                    return UIBezierPath(roundedRect: rect, cornerRadius: roundRadius).contains(CGPoint(x: x, y: y))
+                }
+                return true
+            }
+            let px = Int(x * mask.scale)
+            let py = Int(y * mask.scale)
+            for dy in -1 ... 1 {
+                for dx in -1 ... 1 {
+                    let sx = px + dx
+                    let sy = py + dy
+                    if sx >= 0 && sy >= 0 && sx < mask.width && sy < mask.height && mask.data[sy * mask.width + sx] > 40 {
+                        return true
+                    }
+                }
+            }
+            return false
+        }
+        // The places for dots, once; each frame keeps a different random part of them, slightly moved.
+        let step: CGFloat = 2.6
+        var spots: [CGPoint] = []
+        var rowY = step / 2.0
+        while rowY < size.height {
+            var columnX = step / 2.0
+            while columnX < size.width {
+                if covered(columnX, rowY) {
+                    spots.append(CGPoint(x: columnX, y: rowY))
+                }
+                columnX += step
+            }
+            rowY += step
+        }
+        if spots.isEmpty {
+            dust.contents = nil
+            dust.removeAnimation(forKey: "vgTwinkle")
+            return
+        }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 2.0
+        format.opaque = false
+        let renderer = UIGraphicsImageRenderer(size: size, format: format)
+        var frames: [CGImage] = []
+        for _ in 0 ..< 3 {
+            let image = renderer.image { context in
+                let cg = context.cgContext
+                for spot in spots where Double.random(in: 0.0 ..< 1.0) < 0.62 {
+                    let d = CGFloat.random(in: 1.1 ... 1.9)
+                    let jx = CGFloat.random(in: -1.0 ... 1.0)
+                    let jy = CGFloat.random(in: -1.0 ... 1.0)
+                    cg.setFillColor(UIColor(white: 0.55, alpha: CGFloat.random(in: 0.55 ... 1.0)).cgColor)
+                    cg.fillEllipse(in: CGRect(x: spot.x + jx - d / 2.0, y: spot.y + jy - d / 2.0, width: d, height: d))
+                }
+            }
+            if let cgImage = image.cgImage {
+                frames.append(cgImage)
+            }
+        }
+        guard let first = frames.first else {
             return
         }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        emitter.frame = frame
-        emitter.emitterPosition = CGPoint(x: frame.width / 2.0, y: frame.height / 2.0)
-        emitter.emitterSize = frame.size
-        let isRound = abs(frame.width - frame.height) < 2.0 && frame.width > 0.0
-        emitter.cornerRadius = isRound ? frame.width / 2.0 : layer.cornerRadius
-        emitter.masksToBounds = true
-        // About one dot per 90 square points, so rows and avatars look evenly filled; capped for big areas.
-        let area = max(0.0, frame.width * frame.height)
-        emitter.birthRate = 1.0
-        emitter.emitterCells?.first?.birthRate = Float(min(900.0, area / 90.0))
+        dust.contents = first
+        dust.contentsScale = 2.0
+        dust.removeAnimation(forKey: "vgTwinkle")
+        let animation = CAKeyframeAnimation(keyPath: "contents")
+        animation.values = frames + [first]
+        animation.duration = 2.4
+        animation.calculationMode = .linear
+        animation.repeatCount = .infinity
+        animation.isRemovedOnCompletion = false
+        animation.beginTime = CACurrentMediaTime() - Double.random(in: 0.0 ..< 2.4)
+        if #available(iOS 15.0, *) {
+            animation.preferredFrameRateRange = CAFrameRateRange(minimum: 8.0, maximum: 20.0, preferred: 15.0)
+        }
+        dust.add(animation, forKey: "vgTwinkle")
         CATransaction.commit()
     }
 
     private static func show(_ layer: CALayer) {
-        if let emitter = layer.value(forKey: overlayKey) as? CAEmitterLayer {
-            emitter.removeFromSuperlayer()
-            layer.setValue(nil, forKey: overlayKey)
+        removeDust(layer)
+        if layer.mask?.name == maskName {
+            let original = layer.value(forKey: maskKey)
+            layer.mask = original as? CALayer
         }
+        layer.setValue(nil, forKey: maskKey)
         if let opacity = layer.value(forKey: opacityKey) as? NSNumber {
             layer.opacity = opacity.floatValue
             layer.setValue(nil, forKey: opacityKey)
@@ -221,7 +360,7 @@ public enum VGFlipToHide {
         if isActive {
             if syncLink == nil {
                 let link = CADisplayLink(target: linkTarget, selector: #selector(VGFlipLinkTarget.tick))
-                link.preferredFramesPerSecond = 8
+                link.preferredFramesPerSecond = 6
                 link.add(to: .main, forMode: .common)
                 syncLink = link
             }
@@ -231,7 +370,7 @@ public enum VGFlipToHide {
         }
     }
 
-    /// Keeps each cloud on its layer as lists scroll and rows are reused.
+    /// Keeps each dust layer on its layer as lists scroll and rows are reused.
     fileprivate static func syncAll() {
         guard isActive else {
             updateSyncLink()
@@ -239,14 +378,11 @@ public enum VGFlipToHide {
         }
         for layer in tracked.allObjects {
             if layer.superlayer == nil {
-                // A row taken off screen: its cloud goes with it.
-                (layer.value(forKey: overlayKey) as? CAEmitterLayer)?.removeFromSuperlayer()
+                // A row taken off screen: its dots go with it.
+                removeDust(layer)
                 continue
             }
             hide(layer)
-            if let emitter = layer.value(forKey: overlayKey) as? CAEmitterLayer {
-                emitter.isHidden = layer.isHidden
-            }
         }
     }
 }

@@ -300,6 +300,8 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
         let tapRecognizer = UITapGestureRecognizer(target: self, action: #selector(self.fileTap(_:)))
         self.view.addGestureRecognizer(tapRecognizer)
         self.tapRecognizer = tapRecognizer
+        // MARK: VGRAM — hide by flipping: file names in chats (item 137)
+        VGFlipToHide.track(self.titleNode.layer, radius: 5.0)
     }
     
     @objc private func cacheProgressPressed() {
