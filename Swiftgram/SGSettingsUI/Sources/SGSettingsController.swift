@@ -755,7 +755,7 @@ private func SGControllerEntries(presentationData: PresentationData, callListSet
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgMusicBeatHaptics, value: VadoGramSettings.musicBeatHaptics, text: i18n("VGram.MusicBeatHaptics", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgGiftsDance, value: VadoGramSettings.giftsDance, text: i18n("VGram.GiftsDance", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgBtRecordBuiltInMic, value: VadoGramSettings.btRecordBuiltInMic, text: i18n("VGram.BtRecordBuiltInMic", lang), enabled: true))
-    entries.append(.oneFromManySelector(id: id.count, section: .vgSending, settingName: .vgLyricsModel, text: vgT("Модель для слов песен", "Lyrics recognition model").string(lang), value: vgLyricsModelTitle(UserDefaults.standard.string(forKey: "vadogram.lyricsModel") ?? (VadoGramSettings.whisperSmall ? "small" : "base"), lang, short: true), enabled: true))
+    entries.append(.oneFromManySelector(id: id.count, section: .vgSending, settingName: .vgLyricsModel, text: vgT("Модель для слов песен", "Lyrics recognition model").string(lang), value: vgLyricsModelTitle(VadoGramSettings.lyricsModel, lang, short: true), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgKeepDeletedChats, value: VadoGramSettings.keepDeletedChats, text: i18n("VGram.KeepDeletedChats", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgCleanLinks, value: VadoGramSettings.cleanLinks, text: i18n("VGram.CleanLinks", lang), enabled: true))
     entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.CleanLinks.Notice", lang)))
@@ -2018,10 +2018,10 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
             // MARK: VGRAM — which model recognises song words (item 210)
             case .vgLyricsModel:
                 let lang = presentationData.strings.baseLanguageCode
-                let current = UserDefaults.standard.string(forKey: "vadogram.lyricsModel") ?? (VadoGramSettings.whisperSmall ? "small" : "base")
-                for value in ["tiny", "base", "small", "turbo", "apple"] {
+                let current = VadoGramSettings.lyricsModel
+                for value in VadoGramSettings.lyricsModels {
                     options.append(SGOneFromManyOption(title: vgLyricsModelTitle(value, lang, short: false), isSelected: current == value, action: {
-                        UserDefaults.standard.set(value, forKey: "vadogram.lyricsModel")
+                        VadoGramSettings.lyricsModel = value
                         simplePromise.set(true)
                     }))
                 }
@@ -2747,7 +2747,7 @@ private let vgRowDescriptions: [VGRow: VGText] = [
     .bool(.vgReactionGlow): vgT("Мягкое свечение цвета реакции вокруг её плашки под сообщением, у твоей реакции ярче. Видно в новых и заново открытых чатах.", "A soft glow of the reaction's colour round its pill under a message, brighter on yours. Shows in chats opened again."),
     .bool(.vgMemberJoinDates): vgT("В списке участников группы под именем видно, с какого дня человек в группе, вместо «был(а) в сети».", "In a group's member list, the day each person joined shows under their name instead of their last seen."),
     .bool(.vgMusicTab): vgT("Вкладка «Музыка» внизу, сразу после «Контактов»: твои плейлисты и песни из чатов. Включена сразу.", "The Music tab at the bottom, right after Contacts: your playlists and songs from chats. On from the start."),
-    .many(.vgLyricsModel): vgT("Чем распознавать слова песен, для которых нет готового текста, и по чему подстраивать готовый текст под голос. Всё работает на телефоне, песня никуда не отправляется. Модель Whisper скачивается один раз: Tiny — самая быстрая, но ошибается чаще; Base — быстрая; Small — точная; Large v3 Turbo — самая точная, но большая и медленная. «iPhone» — встроенное распознавание Apple, без скачивания, но песни слышит хуже.", "What recognises the words of songs without ready lyrics, and what found lyrics are matched to the voice with. All on the phone; the song is not sent anywhere. A Whisper model is downloaded once: Tiny is the fastest but errs more; Base is fast; Small is accurate; Large v3 Turbo is the most accurate but big and slow. \"iPhone\" is Apple's built-in recognition, no download, but it hears songs worse."),
+    .many(.vgLyricsModel): vgT("Чем распознавать слова песен, для которых нет готового текста, и по чему подстраивать готовый текст под голос. Всё работает на телефоне, песня никуда не отправляется. Модель Whisper скачивается один раз: Tiny — самая быстрая, но ошибается чаще; Base — быстрая; Small — точная; Large v3 Turbo — очень точная; Large v3 — самая лучшая, слышит слова до мелочей, но весит ≈1,1 ГБ и распознаёт дольше. По умолчанию стоит самая сильная, которую тянет телефон. «iPhone» — встроенное распознавание Apple, без скачивания, но песни слышит хуже.", "What recognises the words of songs without ready lyrics, and what found lyrics are matched to the voice with. All on the phone; the song is not sent anywhere. A Whisper model is downloaded once: Tiny is the fastest but errs more; Base is fast; Small is accurate; Large v3 Turbo is very accurate; Large v3 is the best, hears every word, but weighs ≈1.1 GB and takes longer. The strongest one the phone can carry is chosen by default. \"iPhone\" is Apple's built-in recognition, no download, but it hears songs worse."),
     .bool(.vgWhisperSmall): vgT("Слова песен, которых нет ни в одной базе текстов, распознаёт нейросеть Whisper прямо на телефоне, песня никуда не отправляется. Включено: точная модель (≈190 МБ, скачивается один раз). Выключено: быстрая и лёгкая (≈60 МБ), но ошибается чаще.", "Words of songs that no lyrics library has are recognised by the Whisper neural network right on the phone; the song is not sent anywhere. On: the accurate model (≈190 MB, downloaded once). Off: the fast, light one (≈60 MB), with more mistakes."),
     .bool(.vgMusicBeatHaptics): vgT("Пока открыт плеер, телефон слегка вибрирует на сильных долях песни, а фон пульсирует в такт. Такт определяется на телефоне по самому файлу песни.", "While the player is open, the phone taps lightly on the song's strong beats and the background pulses with them. The beat is found on the phone from the song file itself."),
     .link(.vgResetSettings): vgT("Все переключатели VGRAM — как после установки. Заметки, плейлисты, закладки и журнал не трогаются.", "Every VGRAM switch back to how it came. Notes, playlists, bookmarks and the journal are not touched."),
@@ -4087,7 +4087,9 @@ private func vgLyricsModelTitle(_ value: String, _ lang: String, short: Bool) ->
     case "base":
         return short ? "Whisper Base" : vgT("Whisper Base — быстрая (≈60 МБ)", "Whisper Base — fast (≈60 MB)").string(lang)
     case "turbo":
-        return short ? "Whisper Turbo" : vgT("Whisper Large v3 Turbo — самая точная (≈570 МБ)", "Whisper Large v3 Turbo — most accurate (≈570 MB)").string(lang)
+        return short ? "Whisper Turbo" : vgT("Whisper Large v3 Turbo — очень точная (≈570 МБ)", "Whisper Large v3 Turbo — very accurate (≈570 MB)").string(lang)
+    case "large":
+        return short ? "Whisper Large v3" : vgT("Whisper Large v3 — самая лучшая (≈1,1 ГБ)", "Whisper Large v3 — the best (≈1.1 GB)").string(lang)
     case "apple":
         return short ? "iPhone" : vgT("Распознавание iPhone (Apple)", "iPhone recognition (Apple)").string(lang)
     default:

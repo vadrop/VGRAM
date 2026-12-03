@@ -6,6 +6,7 @@ import Foundation
 import AVFoundation
 import SwiftSignalKit
 import VGWhisper
+import SGSimpleSettings
 
 enum VGWhisperModel {
     static let changed = Notification.Name("vadogram.whisperModelChanged")
@@ -13,10 +14,7 @@ enum VGWhisperModel {
     /// MARK: VGRAM — which model hears the words (item 210): Whisper Tiny, Base, Small (default), Large v3 Turbo, or
     /// the iPhone's own recognition. Before the choice existed, a switch picked Small or Base.
     static var choice: String {
-        if let value = UserDefaults.standard.string(forKey: "vadogram.lyricsModel"), ["tiny", "base", "small", "turbo", "apple"].contains(value) {
-            return value
-        }
-        return ((UserDefaults.standard.object(forKey: "vadogram.whisperSmall") as? Bool) ?? true) ? "small" : "base"
+        return VadoGramSettings.lyricsModel
     }
 
     /// The iPhone's own recognition instead of Whisper.
@@ -32,6 +30,8 @@ enum VGWhisperModel {
             return "ggml-base-q5_1.bin"
         case "turbo":
             return "ggml-large-v3-turbo-q5_0.bin"
+        case "large":
+            return "ggml-large-v3-q5_0.bin"
         default:
             return "ggml-small-q5_1.bin"
         }
@@ -45,6 +45,8 @@ enum VGWhisperModel {
             return "60"
         case "turbo":
             return "570"
+        case "large":
+            return "1100"
         default:
             return "190"
         }
@@ -174,6 +176,31 @@ func vgDecodeSongForWhisper(path: String) -> [Float]? {
     }
     if reader.status == .failed || samples.isEmpty {
         return nil
+    }
+    // MARK: VGRAM — the voice stands out more for the model (item 215): bass and kick drum below ~120 Hz are taken
+    // away (a 2nd-order Butterworth high-pass), the sung words lie above them
+    do {
+        let rate: Double = 16000.0
+        let cutoff: Double = 120.0
+        let w0 = 2.0 * Double.pi * cutoff / rate
+        let alpha = sin(w0) / (2.0 * 0.7071)
+        let cosW0 = cos(w0)
+        let a0 = 1.0 + alpha
+        let b0 = Float(((1.0 + cosW0) / 2.0) / a0)
+        let b1 = Float(-(1.0 + cosW0) / a0)
+        let b2 = b0
+        let a1 = Float((-2.0 * cosW0) / a0)
+        let a2 = Float((1.0 - alpha) / a0)
+        var x1: Float = 0.0, x2: Float = 0.0, y1: Float = 0.0, y2: Float = 0.0
+        for i in 0 ..< samples.count {
+            let x0 = samples[i]
+            let y0 = b0 * x0 + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2
+            x2 = x1
+            x1 = x0
+            y2 = y1
+            y1 = y0
+            samples[i] = y0
+        }
     }
     // Louder quiet recordings help the model; the loudest point goes to 0.9
     var peak: Float = 0.0
