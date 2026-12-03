@@ -215,10 +215,10 @@ private struct RequestingFramesContext {
     let takeFrame: () -> MediaTrackFrameResult
 }
 
-private /// MARK: VGRAM — the loudness of whatever is playing, for the chat's bubbles to move in time with the music
+/// MARK: VGRAM — the loudness of whatever is playing, for the chat's bubbles to move in time with the music
 public let vgPlaybackLevelPipe = ValuePipe<Float>()
 
-final class AudioPlayerRendererContext {
+private final class AudioPlayerRendererContext {
     let audioStreamDescription: AudioStreamBasicDescription
     let bufferSizeInSeconds: Int = 5
     let lowWaterSizeInSeconds: Int = 2
