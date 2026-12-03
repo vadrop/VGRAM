@@ -913,6 +913,11 @@ public func legacyAssetPickerEnqueueMessages(
                                 if abs(finalDimensions.width - finalDimensions.height) < CGFloat.ulpOfOne {
                                     cropRect = cropRect.insetBy(dx: 13.0, dy: 13.0)
                                     cropRect = cropRect.offsetBy(dx: 2.0, dy: 3.0)
+                                } else if strongAdjustments.cropApplied(forAvatar: false) {
+                                    // MARK: VGRAM — the round comes from the area the user picked with the crop tool (item 198),
+                                    // squared around its middle, not from the middle of the whole video
+                                    let side = min(cropRect.width, cropRect.height)
+                                    cropRect = CGRect(x: floor(cropRect.midX - side / 2.0), y: floor(cropRect.midY - side / 2.0), width: side, height: side)
                                 } else {
                                 // Need to make a square
                                     let shortestSide = min(size.width, size.height)

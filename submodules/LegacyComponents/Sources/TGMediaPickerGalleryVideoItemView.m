@@ -1619,8 +1619,20 @@
     }
     
     bool sendAsTelescope = !adjustments.sendAsTelescope;
+    CGFloat lockedAspectRatio = adjustments.cropLockedAspectRatio;
     if (canSendAsTelescope) {
-        TGVideoEditAdjustments *updatedAdjustments = [TGVideoEditAdjustments editAdjustmentsWithOriginalSize:_videoDimensions cropRect:cropRect cropOrientation:adjustments.cropOrientation cropRotation:adjustments.cropRotation cropLockedAspectRatio:adjustments.cropLockedAspectRatio cropMirrored:adjustments.cropMirrored trimStartValue:trimStartValue trimEndValue:trimEndValue toolValues:adjustments.toolValues paintingData:adjustments.paintingData sendAsGif:false sendAsTelescope:sendAsTelescope preset:adjustments.preset];
+        // MARK: VGRAM — the round is a square crop of the frame that the crop tool can move and zoom (item 198):
+        // turning the round on makes the crop square (in the middle of the current crop), turning it off frees it
+        if (sendAsTelescope) {
+            CGFloat side = MIN(cropRect.size.width, cropRect.size.height);
+            if (side > 1.0f && fabs(cropRect.size.width - cropRect.size.height) > 1.0f) {
+                cropRect = CGRectMake(floor(CGRectGetMidX(cropRect) - side / 2.0f), floor(CGRectGetMidY(cropRect) - side / 2.0f), side, side);
+            }
+            lockedAspectRatio = 1.0f;
+        } else {
+            lockedAspectRatio = 0.0f;
+        }
+        TGVideoEditAdjustments *updatedAdjustments = [TGVideoEditAdjustments editAdjustmentsWithOriginalSize:_videoDimensions cropRect:cropRect cropOrientation:adjustments.cropOrientation cropRotation:adjustments.cropRotation cropLockedAspectRatio:lockedAspectRatio cropMirrored:adjustments.cropMirrored trimStartValue:trimStartValue trimEndValue:trimEndValue toolValues:adjustments.toolValues paintingData:adjustments.paintingData sendAsGif:false sendAsTelescope:sendAsTelescope preset:adjustments.preset];
         [self.item.editingContext setAdjustments:updatedAdjustments forItem:self.item.editableMediaItem];
 
         [_editableItemVariable set:[SSignal single:[self editableMediaItem]]];
@@ -1664,7 +1676,7 @@
             [parentView addSubview:_tooltipContainerView];
             
             NSMutableArray *actions = [[NSMutableArray alloc] init];
-            NSString *text = @"Send as Round Video (Telescope),\n60 seconds limit.";
+            NSString *text = [[[NSLocale preferredLanguages] firstObject] hasPrefix:@"ru"] ? @"Кружок до 60 секунд. Зону кружка выбери кнопкой обрезки:\nдвигай кадр пальцем и масштабируй щипком." : @"Round video, up to 60 seconds. Pick its area with the crop button:\ndrag the frame and pinch to zoom.";
             [actions addObject:@{@"title":text}];
             _tooltipContainerView.menuView.forceArrowOnTop = false;
             _tooltipContainerView.menuView.multiline = true;

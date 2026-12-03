@@ -25,9 +25,6 @@ cc_library(
         "-D_DARWIN_C_SOURCE",
         "-pthread",
     ],
-    conlyopts = [
-        "-std=c11",
-    ],
     cxxopts = [
         "-std=c++17",
     ],
