@@ -7828,7 +7828,7 @@ private final class ChatListLocationContext {
                             let _ = parentController.context.engine.messages.vgMarkAllChatsAsReadLocally().start()
                             parentController.present(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: ru ? "Счётчики убраны только у тебя. Отметки о прочтении не отправлены." : "Counters cleared on this phone only. No read receipts were sent.", timeout: 3.0, customUndoText: nil), elevatedLayout: false, action: { _ in return false }), in: .current)
                         })
-                        menuEntries.append((title: isRussian ? "Прочитать локально" : "Read locally", symbol: "eye.slash.circle", button: readLocallyButton))
+                        menuEntries.append((title: isRussian ? "Прочитать всё локально" : "Read all locally", symbol: "eye.slash.circle", button: readLocallyButton))
                         // MARK: VGRAM — hidden chats behind Face ID (item 168)
                         if VadoGramSettings.hiddenChatsEnabled {
                             let hiddenChatsButton = NavigationBarComponent.Button(id: "vgHiddenChats", content: .image(vgSymbolButtonIcon("eye.slash")), action: { [weak self] _ in
