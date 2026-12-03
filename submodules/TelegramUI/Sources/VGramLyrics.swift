@@ -530,7 +530,6 @@ final class VGPlayerViewController: UIViewController {
         self.view.addSubview(self.nextButton)
 
         self.volumeView.tintColor = .white
-        self.volumeView.setRouteButtonImage(UIImage(), for: .normal)
         self.volumeView.setVolumeThumbImage(self.thumbImage(side: 8.0), for: .normal)
         self.view.addSubview(self.volumeView)
         self.volumeLow.image = UIImage(systemName: "speaker.fill")
@@ -630,6 +629,10 @@ final class VGPlayerViewController: UIViewController {
         self.backgroundImageView.frame = bounds
         self.backgroundBlur.frame = bounds
         self.tintLayer.frame = bounds
+        // The volume slider's own AirPlay button is hidden: AirPlay has its own button at the bottom
+        for subview in self.volumeView.subviews where subview is UIButton {
+            subview.isHidden = true
+        }
         if self.blobsView.frame != bounds {
             self.blobsView.frame = bounds
             self.layoutBlobs()
