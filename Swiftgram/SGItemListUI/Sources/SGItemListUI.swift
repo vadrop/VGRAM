@@ -209,7 +209,7 @@ public enum SGItemListUIEntry<Section: SGItemListSection, BoolSetting: Hashable,
                     arguments.context.sharedContext.mainWindow?.present(alert, on: .root)
                 }
             }
-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: vgRowIcon(for: title), title: title, text: description == nil ? nil : (isRussian ? "Подробнее" : "More"), textColor: .accent, value: value, type: .regular, enabled: enabled, maximumNumberOfLines: 1, sectionId: self.section, style: .blocks, updated: { value in
+            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: vgRowIcon(for: title), title: title, text: description == nil ? nil : (isRussian ? "Подробнее" : "More"), textColor: .accent, value: value, type: .regular, enabled: enabled, maximumNumberOfLines: 2, sectionId: self.section, style: .blocks, updated: { value in
                 arguments.setBoolValue(setting, value)
             }, action: moreAction)
         case let .notice(_, _, string):

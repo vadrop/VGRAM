@@ -2607,20 +2607,35 @@ private func vgArrangeEntries(_ entries: [SGControllerEntry], page: VadoGramSett
             return nil
         }
     }
-    func emit(header: String?, keys: [VGRow], footer: String?) {
+    // MARK: VGRAM — `into` puts the rows into a card group that is already open (no gap between them, item 136);
+    // `footerAsDescription` moves a one-row block's footer into that row's "More". Returns false when it had to end the
+    // group with a grey note, so the next rows start a new one.
+    @discardableResult
+    func emit(header: String?, keys: [VGRow], footer: String?, into existing: SGControllerSection? = nil, footerAsDescription: Bool = false) -> Bool {
         let present = keys.filter { rows[$0] != nil }
         if present.isEmpty {
-            return
+            return true
         }
-        let section = SGControllerSection.block(blockIndex)
-        blockIndex += 1
-        if let header, !header.isEmpty {
-            result.append(.header(id: nextId, section: section, text: header.uppercased(), badge: nil))
-            nextId += 1
+        let section: SGControllerSection
+        if let existing {
+            section = existing
+        } else {
+            section = SGControllerSection.block(blockIndex)
+            blockIndex += 1
+            if let header, !header.isEmpty {
+                result.append(.header(id: nextId, section: section, text: header.uppercased(), badge: nil))
+                nextId += 1
+            }
         }
+        var footer = footer
         var leftoverNotes: [String] = []
         for key in present {
-            let description = (notes[key] ?? []).joined(separator: "\n\n")
+            var parts = notes[key] ?? []
+            if footerAsDescription, let text = footer, !text.isEmpty, key == present.first {
+                parts.append(text)
+                footer = nil
+            }
+            let description = parts.joined(separator: "\n\n")
             var placed = description.isEmpty
             for rawEntry in rows[key] ?? [] {
                 var entry = vgRelabel(rawEntry, id: nextId, section: section)
@@ -2641,7 +2656,9 @@ private func vgArrangeEntries(_ entries: [SGControllerEntry], page: VadoGramSett
         if !leftoverNotes.isEmpty {
             result.append(.notice(id: nextId, section: section, text: leftoverNotes.joined(separator: "\n\n")))
             nextId += 1
+            return false
         }
+        return true
     }
 
     if page == .search {
@@ -2725,17 +2742,25 @@ private func vgArrangeEntries(_ entries: [SGControllerEntry], page: VadoGramSett
     // MARK: VGRAM — a setting that is a single switch stays right on the page (no extra screen to flip one switch);
     // only groups of several settings open on their own screen, and their row is just the group's name.
     if vgSubpagesEnabled() && presentBlocks.count >= 4 && blocks.count <= 16 {
+        // MARK: VGRAM — the whole page is one card group: single switches and the rows of groups follow each other
+        // without gaps (item 136); only a grey note under a row that can't hold its own "More" ends a group.
         var groupSection: SGControllerSection?
+        func openSection() -> SGControllerSection {
+            if let groupSection {
+                return groupSection
+            }
+            let section = SGControllerSection.block(blockIndex)
+            blockIndex += 1
+            groupSection = section
+            return section
+        }
         for (index, block) in presentBlocks {
             let presentKeys = block.keys.filter { rows[$0] != nil }
-            if presentKeys.count <= 1 {
-                groupSection = nil
-                emit(header: block.header, keys: block.keys, footer: block.footer)
-                continue
-            }
-            guard let link = SGDisclosureLink(rawValue: "vgSub\(index)") else {
-                groupSection = nil
-                emit(header: block.header, keys: block.keys, footer: block.footer)
+            guard presentKeys.count > 1, let link = SGDisclosureLink(rawValue: "vgSub\(index)") else {
+                let section = openSection()
+                if !emit(header: nil, keys: block.keys, footer: block.footer, into: section, footerAsDescription: true) {
+                    groupSection = nil
+                }
                 continue
             }
             let names = presentKeys.compactMap { rows[$0]?.first }.map { sgSplitRowTitle(vgRowTitle($0)) }.filter { !$0.isEmpty }
@@ -2743,14 +2768,7 @@ private func vgArrangeEntries(_ entries: [SGControllerEntry], page: VadoGramSett
             if title.isEmpty {
                 title = names.first ?? vgT("Основное", "Main").string(lang)
             }
-            let section: SGControllerSection
-            if let groupSection {
-                section = groupSection
-            } else {
-                section = SGControllerSection.block(blockIndex)
-                blockIndex += 1
-                groupSection = section
-            }
+            let section = openSection()
             result.append(.disclosure(id: nextId, section: section, link: link, text: title))
             nextId += 1
         }
