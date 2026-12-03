@@ -353,7 +353,13 @@ private func vgMusicController(context: AccountContext, playlistIndex: Int?, que
         tracksPromise.set(vgPlaylistChanges()
         |> mapToSignal { _ -> Signal<[EngineRawMessage], NoError> in
             let current = (VGPlaylistStore.load(accountId)[safe: playlistIndex]?.ids ?? []).compactMap(VGPlaylistStore.messageId)
-            return context.engine.messages.getMessagesLoadIfNecessary(current.isEmpty ? ids : current)
+            // MARK: VGRAM — an empty playlist («Избранное» with no songs) closed the app: Telegram's loader reads the
+            // first id without checking (item 225)
+            let load = current.isEmpty ? ids : current
+            if load.isEmpty {
+                return .single([])
+            }
+            return context.engine.messages.getMessagesLoadIfNecessary(load)
             |> map { result -> [EngineRawMessage] in
                 if case let .result(messages) = result {
                     let byId = Dictionary(messages.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })

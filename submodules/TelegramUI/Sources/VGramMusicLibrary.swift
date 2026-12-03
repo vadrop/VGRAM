@@ -310,6 +310,9 @@ private func vgBotResultsController(context: AccountContext, bot: String, query:
         let _ = (enqueueMessages(account: context.account, peerId: savedId, messages: [message])
         |> mapToSignal { ids -> Signal<[EngineRawMessage], NoError> in
             let messageIds = ids.compactMap { $0 }
+            if messageIds.isEmpty {
+                return .single([])
+            }
             return context.engine.messages.getMessagesLoadIfNecessary(messageIds, strategy: .local)
             |> map { result -> [EngineRawMessage] in
                 if case let .result(messages) = result {
