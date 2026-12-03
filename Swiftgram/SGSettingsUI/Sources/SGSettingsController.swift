@@ -3989,7 +3989,7 @@ private final class VGSettingsSearchScreen: ViewController, UITableViewDataSourc
                 let row = Row(title: item.title, crumb: item.crumb, open: { [weak self] in
                     // A setting that shares its group with others opens on the group's screen, a lone one on its section
                     let subBlock: Int? = item.blockSize > 1 ? item.blockIndex : nil
-                    self?.push(sgSettingsPageController(context: context, page: item.page, subBlock: subBlock, focus: AnyHashable(item.key)))
+                    self?.openScreen(sgSettingsPageController(context: context, page: item.page, subBlock: subBlock, focus: AnyHashable(item.key)))
                 })
                 if let last = sections.indices.last, sections[last].title == pageTitle {
                     sections[last].rows.append(row)
@@ -4007,7 +4007,7 @@ private final class VGSettingsSearchScreen: ViewController, UITableViewDataSourc
                         return
                     }
                     item.open(context, self.navigationController as? NavigationController, { [weak self] controller in
-                        self?.push(controller)
+                        self?.openScreen(controller)
                     }, { [weak self] controller in
                         self?.present(controller, in: .window(.root))
                     })
@@ -4035,7 +4035,7 @@ private final class VGSettingsSearchScreen: ViewController, UITableViewDataSourc
         }
     }
 
-    private func push(_ controller: ViewController) {
+    private func openScreen(_ controller: ViewController) {
         self.field.resignFirstResponder()
         (self.navigationController as? NavigationController)?.pushViewController(controller)
     }
