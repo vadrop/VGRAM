@@ -1514,6 +1514,13 @@ private func vgSongInfo(_ message: EngineRawMessage, ru: Bool) -> VGSong? {
         base = base.replacingOccurrences(of: "_", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
         title = vgIsMachineName(base) ? "" : base
     }
+    // MARK: VGRAM — the name Shazam heard in the song itself, when the file's own tags are only a file name (item 228)
+    if let match = VGShazamCache.match(fileId: file.fileId.id), title.isEmpty || artist.isEmpty || vgLooksLikeFileName(title) {
+        title = match.title
+        if !match.artist.isEmpty {
+            artist = match.artist
+        }
+    }
     if title.isEmpty && artist.isEmpty && duration < 1 {
         // An empty entry ("— 0:00"): nothing to play or show
         return nil

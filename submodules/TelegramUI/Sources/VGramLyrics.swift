@@ -881,10 +881,19 @@ final class VGPlayerViewController: UIViewController {
             if case let .telegramFile(reference, _, _) = state.item.playbackData?.source {
                 fileReference = reference
             }
-            self.titleLabel.text = title.isEmpty ? (self.ru ? "Без названия" : "Untitled") : title
+            // MARK: VGRAM — the name Shazam heard, for a song whose tags are only a file name (item 228)
+            var shownTitle = title
+            var shownArtist = artist
+            if let fileId = fileReference?.media.fileId.id, let match = VGShazamCache.match(fileId: fileId), title.isEmpty || artist.isEmpty || vgLooksLikeFileName(title) {
+                shownTitle = match.title
+                if !match.artist.isEmpty {
+                    shownArtist = match.artist
+                }
+            }
+            self.titleLabel.text = shownTitle.isEmpty ? (self.ru ? "Без названия" : "Untitled") : shownTitle
             self.currentFileReference = fileReference
             if !self.recognizedLyrics || self.loadedKey != "\(title)|\(artist)" {
-                self.artistLabel.text = artist
+                self.artistLabel.text = shownArtist
             }
             self.updateStar()
             let key = "\(title)|\(artist)"
@@ -1227,6 +1236,55 @@ final class VGPlayerViewController: UIViewController {
             self.vgAlignToVoice(saved, title: title, artist: artist, key: key)
             return
         }
+        // MARK: VGRAM — the built-in Shazam (item 228): the song's own sound tells its real name first, so a file
+        // called "New Recording 4" or a long id gets the right lyrics (and the wrong song's words aren't picked)
+        if let fileReference = self.currentFileReference, let fileId = self.currentFileId {
+            if case let .some(cached) = VGShazamCache.load(fileId: fileId) {
+                self.vgFindLyrics(title: cached?.title ?? title, artist: cached.flatMap { $0.artist.isEmpty ? nil : $0.artist } ?? artist, duration: duration, key: key, useSaved: useSaved)
+                return
+            }
+            self.statusLabel.text = self.ru ? "Узнаю песню…" : "Identifying the song…"
+            self.view.setNeedsLayout()
+            let holder = MetaDisposable()
+            self.recognitionDisposable = holder
+            holder.set(vgSongFilePath(context: self.context, fileReference: fileReference, completion: { [weak self] path in
+                vgShazamIdentify(path: path, fileId: fileId, completion: { [weak self] match in
+                    guard let self, self.loadedKey == key else {
+                        return
+                    }
+                    if let match {
+                        self.applyShazamMatch(match, title: title, artist: artist, fileId: fileId, key: key)
+                    }
+                    self.vgFindLyrics(title: match?.title ?? title, artist: match.flatMap { $0.artist.isEmpty ? nil : $0.artist } ?? artist, duration: duration, key: key, useSaved: useSaved)
+                })
+            }))
+            return
+        }
+        self.vgFindLyrics(title: title, artist: artist, duration: duration, key: key, useSaved: useSaved)
+    }
+
+    /// Shows the name Shazam heard where the song's tags had none, and its cover where the song has none.
+    private func applyShazamMatch(_ match: VGShazamMatch, title: String, artist: String, fileId: Int64, key: String) {
+        if title.isEmpty || artist.isEmpty || vgLooksLikeFileName(title) {
+            self.titleLabel.text = match.title
+            if !match.artist.isEmpty {
+                self.artistLabel.text = match.artist
+            }
+            self.view.setNeedsLayout()
+        }
+        let accountId = self.accountId
+        if self.bigCover.image == nil && VGCustomCovers.cover(fileId: fileId, accountId) == nil && VGDownloads.cover(fileId: fileId, accountId) == nil {
+            vgShazamArtwork(match, completion: { [weak self] image in
+                guard let self, let image, self.loadedKey == key, self.bigCover.image == nil else {
+                    return
+                }
+                VGDownloads.saveCover(image, fileId: fileId, accountId)
+                self.applyArt(image, seed: key)
+            })
+        }
+    }
+
+    private func vgFindLyrics(title: String, artist: String, duration: Double, key: String, useSaved: Bool) {
         if title.isEmpty {
             // A voice message or a file without a title: only the words of the recording itself
             self.vgRecognize(title: title, artist: artist, key: key, useCache: useSaved)
