@@ -151,7 +151,19 @@ private func vgTracksInPage(_ html: String) -> (String?, [VGImportTrack]) {
             if type == "MusicRecording" {
                 add(object["name"] as? String, artistName(object["byArtist"]))
             } else if let title = object["title"] as? String, let artist = object["artistName"] as? String {
+                // Apple Music
                 add(title, artist)
+            } else if let uri = object["uri"] as? String, uri.hasPrefix("spotify:track:"), let title = (object["title"] as? String) ?? (object["name"] as? String) {
+                // Spotify's embedded player
+                add(title, (object["subtitle"] as? String) ?? artistName(object["artists"]))
+            } else if (object["kind"] as? String) == "track", let title = object["title"] as? String {
+                // SoundCloud
+                let publisher = object["publisher_metadata"] as? [String: Any]
+                let user = object["user"] as? [String: Any]
+                add(title, (publisher?["artist"] as? String) ?? (user?["username"] as? String))
+            } else if let title = object["title"] as? String, let artists = object["artists"] as? [[String: Any]], !artists.isEmpty {
+                // Zvuk, Deezer-like and other pages: a title with a list of artists
+                add(title, artists.compactMap { ($0["name"] as? String) ?? ($0["title"] as? String) }.joined(separator: ", "))
             } else if (type == "MusicPlaylist" || type == "MusicAlbum"), name == nil {
                 name = object["name"] as? String
             }
@@ -172,6 +184,10 @@ private func vgTracksInPage(_ html: String) -> (String?, [VGImportTrack]) {
             walk(json, depth: 0)
         }
     }
+    // SoundCloud keeps its data in a script that assigns it
+    if let range = html.range(of: "window.__sc_hydration = "), let end = html.range(of: ";</script>", range: range.upperBound ..< html.endIndex), let data = String(html[range.upperBound ..< end.lowerBound]).data(using: .utf8), let json = try? JSONSerialization.jsonObject(with: data) {
+        walk(json, depth: 0)
+    }
     if let value = name {
         name = value.replacingOccurrences(of: "&amp;", with: "&").replacingOccurrences(of: "&quot;", with: "\"").replacingOccurrences(of: "&#39;", with: "'")
     }
@@ -184,6 +200,21 @@ func vgReadPlaylistLink(_ link: String, completion: @escaping (String?, [VGImpor
         completion(nil, [])
         return
     }
+    // Short share links (spotify.link, deezer.page.link, on.soundcloud.com…) first lead to the real address
+    if host.hasSuffix("spotify.link") || host.hasSuffix("page.link") || host == "on.soundcloud.com" || host == "link.deezer.com" || host == "zvuk.link" {
+        var request = URLRequest(url: url, timeoutInterval: 20.0)
+        request.setValue(vgImportUserAgent, forHTTPHeaderField: "User-Agent")
+        URLSession.shared.dataTask(with: request, completionHandler: { _, response, _ in
+            DispatchQueue.main.async {
+                if let final = response?.url, final.host?.lowercased() != host {
+                    vgReadPlaylistLink(final.absoluteString, completion: completion)
+                } else {
+                    completion(nil, [])
+                }
+            }
+        }).resume()
+        return
+    }
     let readPage: () -> Void = {
         vgImportGet(url, completion: { data in
             guard let data, let html = String(data: data, encoding: .utf8) else {
@@ -193,6 +224,39 @@ func vgReadPlaylistLink(_ link: String, completion: @escaping (String?, [VGImpor
             let (name, tracks) = vgTracksInPage(html)
             completion(name, tracks)
         })
+    }
+    // Spotify: the public embedded player lists the playlist's songs without signing in
+    if host.contains("spotify.com"), let groups = vgFirstMatch("/(playlist|album)/([A-Za-z0-9]+)", in: url.path), let embed = URL(string: "https://open.spotify.com/embed/\(groups[0])/\(groups[1])") {
+        vgImportGet(embed, completion: { data in
+            if let data, let html = String(data: data, encoding: .utf8) {
+                let (name, tracks) = vgTracksInPage(html)
+                if !tracks.isEmpty {
+                    completion(name, tracks)
+                    return
+                }
+            }
+            readPage()
+        })
+        return
+    }
+    // Deezer: its open API, no key needed
+    if host.contains("deezer.com"), let groups = vgFirstMatch("/(playlist|album)/(\\d+)", in: url.path), let api = URL(string: "https://api.deezer.com/\(groups[0])/\(groups[1])") {
+        vgImportGet(api, completion: { data in
+            if let data, let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], let items = (root["tracks"] as? [String: Any])?["data"] as? [[String: Any]] {
+                let tracks: [VGImportTrack] = items.compactMap { item in
+                    guard let title = item["title"] as? String else {
+                        return nil
+                    }
+                    return VGImportTrack(title: title, artist: ((item["artist"] as? [String: Any])?["name"] as? String) ?? "")
+                }
+                if !tracks.isEmpty {
+                    completion(root["title"] as? String, tracks)
+                    return
+                }
+            }
+            readPage()
+        })
+        return
     }
     if host.contains("music.yandex.") {
         var api: URL?
@@ -318,7 +382,7 @@ final class VGPlaylistImportController: UIViewController, PHPickerViewController
         self.view.backgroundColor = .systemGroupedBackground
         self.navigationItem.leftBarButtonItem = UIBarButtonItem(barButtonSystemItem: .close, target: self, action: #selector(self.closePressed))
 
-        self.hint.text = ru ? "Вставь ссылку на открытый плейлист Яндекс Музыки или Apple Music, или список песен текстом: одна песня в строке, «Исполнитель — Название». Для ВК Музыки выбери скриншоты плейлиста." : "Paste a link to a public Yandex Music or Apple Music playlist, or the songs as text: one a line, \"Artist — Title\". For VK Music, pick screenshots of the playlist."
+        self.hint.text = ru ? "Вставь ссылку на открытый плейлист: Яндекс Музыка, Apple Music, Spotify, SoundCloud, Deezer, Звук и другие. Или список песен текстом: одна песня в строке, «Исполнитель — Название». Если ссылка не читается (например, ВК Музыка, YouTube Music, Tidal), выбери скриншоты плейлиста." : "Paste a link to a public playlist: Yandex Music, Apple Music, Spotify, SoundCloud, Deezer, Zvuk and others. Or the songs as text: one a line, \"Artist — Title\". If a link can't be read (VK Music, YouTube Music, Tidal), pick screenshots of the playlist."
         self.hint.font = .systemFont(ofSize: 13.0)
         self.hint.textColor = .secondaryLabel
         self.hint.numberOfLines = 0
