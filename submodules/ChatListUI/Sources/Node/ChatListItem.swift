@@ -1980,9 +1980,6 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
             let avatarTapRecognizer = UITapGestureRecognizer(target: self, action: #selector(self.avatarStoryTapGesture(_:)))
             self.avatarTapRecognizer = avatarTapRecognizer
             self.avatarNode.view.addGestureRecognizer(avatarTapRecognizer)
-            // MARK: VGRAM — hide by flipping: the whole row (avatar, name, preview, date) blurs with the mode
-            VGFlipToHide.track(self.mainContentContainerNode.layer, radius: 7.0)
-            VGFlipToHide.track(self.avatarContainerNode.layer, radius: 9.0)
         }
     }
 

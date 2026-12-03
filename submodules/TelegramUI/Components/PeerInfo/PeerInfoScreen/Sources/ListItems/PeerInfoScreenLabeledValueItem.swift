@@ -444,9 +444,6 @@ private final class PeerInfoScreenLabeledValueItemNode: PeerInfoScreenItemNode {
     
     override func didLoad() {
         super.didLoad()
-        // MARK: VGRAM — hide by flipping: names, avatars and statuses blur with the mode
-        VGFlipToHide.track(self.textNode.layer, radius: 6.0)
-        VGFlipToHide.track(self.additionalTextNode.layer, radius: 5.0)
         
         let recognizer = TapLongTapOrDoubleTapGestureRecognizer(target: self, action: #selector(self.tapLongTapOrDoubleTapGesture(_:)))
         recognizer.tapActionAtPoint = { [weak self] point in

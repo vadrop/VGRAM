@@ -176,15 +176,8 @@ public class ChatMessageReplyInfoNode: ASDisplayNode {
         self.addSubnode(self.contentNode)
     }
 
-    // MARK: VGRAM — hide by flipping: the quoted message in a reply (item 137)
     override public func didLoad() {
         super.didLoad()
-        DispatchQueue.main.async { [weak self] in
-            guard let self else {
-                return
-            }
-            VGFlipToHide.track(self.contentNode.layer, radius: 5.0)
-        }
     }
     
     deinit {

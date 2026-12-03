@@ -89,7 +89,6 @@ public final class ChatAvatarNavigationNode: ASDisplayNode {
     
     override public func didLoad() {
         super.didLoad()
-        VGFlipToHide.track(self.layer, radius: 8.0) // MARK: VGRAM — hide by flipping: the chat's avatar
         self.view.isOpaque = false
     }
     

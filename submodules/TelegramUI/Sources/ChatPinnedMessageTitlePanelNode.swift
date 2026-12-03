@@ -247,7 +247,6 @@ final class ChatPinnedMessageTitlePanelNode: ChatTitleAccessoryPanelNode {
     
     override func didLoad() {
         super.didLoad()
-        VGFlipToHide.track(self.contentContainer.layer, radius: 6.0) // MARK: VGRAM — hide by flipping: the pinned message
     }
 
     deinit {

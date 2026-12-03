@@ -1096,9 +1096,6 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
     }
     
     deinit {
-        if let vgFlipToHideObserver = self.vgFlipToHideObserver {
-            NotificationCenter.default.removeObserver(vgFlipToHideObserver)
-        }
         self.vgLiveBackgroundTimer?.invalidate()
         self.interactiveEmojisDisposable?.dispose()
         self.openStickersDisposable?.dispose()
@@ -1335,17 +1332,6 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
         }
     }
 
-    // MARK: VGRAM — hide by flipping: the messages are blurred while the mode is on; the input and the buttons stay sharp
-    private var vgFlipToHideObserver: NSObjectProtocol?
-
-    private func vgUpdateFlipToHide() {
-        if self.vgFlipToHideObserver == nil {
-            self.vgFlipToHideObserver = NotificationCenter.default.addObserver(forName: VGFlipToHide.changedNotification, object: nil, queue: .main, using: { [weak self] _ in
-                self?.vgUpdateFlipToHide()
-            })
-        }
-        VGFlipToHide.apply(to: self.historyNode.layer, radius: 14.0)
-    }
 
     // MARK: VGram — BananaGram's snow over the wallpaper, behind the messages
     private func updateBananaSnow(size: CGSize) {
@@ -1399,7 +1385,6 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
         transition.updateFrame(node: self.wrappingNode, frame: CGRect(origin: CGPoint(x: -self.sideListOffset, y: 0.0), size: layout.size))
         self.wrappingNode.update(size: layout.size, cornerRadius: layout.deviceMetrics.screenCornerRadius, transition: ComponentTransition(transition))
         self.updateBananaSnow(size: layout.size) // MARK: VGram
-        self.vgUpdateFlipToHide() // MARK: VGRAM
         
         if let statusBar = self.statusBar {
             switch self.chatPresentationInterfaceState.mode {

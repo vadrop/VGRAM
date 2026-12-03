@@ -719,10 +719,6 @@ public class ContactsPeerItemNode: ItemListRevealOptionsItemNode {
     
     override public func didLoad() {
         super.didLoad()
-        // MARK: VGRAM — hide by flipping: names, avatars and statuses blur with the mode
-        VGFlipToHide.track(self.avatarNodeContainer.layer, radius: 8.0)
-        VGFlipToHide.track(self.titleNode.layer, radius: 6.0)
-        VGFlipToHide.track(self.statusNode.textNode.layer, radius: 5.0)
         
         self.updateEnableGestures()
     }

@@ -209,7 +209,6 @@ private enum SGBoolSetting: String {
     case vgCamera60
     case vgOfflineDot
     case vgTripleTapDelete
-    case vgFlipToHide
     case vgSoundInSilentMode
     case vgShowProfileActions
     case vgParticlesEverywhere
@@ -628,7 +627,6 @@ private func SGControllerEntries(presentationData: PresentationData, callListSet
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgParticlesEverywhere, value: VadoGramSettings.particlesEverywhere, text: i18n("VGram.ParticlesEverywhere", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgShowProfileActions, value: VadoGramSettings.showProfileActions, text: i18n("VGram.ShowProfileActions", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgSoundInSilentMode, value: VadoGramSettings.soundInSilentMode, text: i18n("VGram.SoundInSilentMode", lang), enabled: true))
-    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgFlipToHide, value: VadoGramSettings.flipToHide, text: i18n("VGram.FlipToHide", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgTripleTapDelete, value: VadoGramSettings.tripleTapDelete, text: i18n("VGram.TripleTapDelete", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgOfflineDot, value: VadoGramSettings.offlineDot, text: i18n("VGram.OfflineDot", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgCamera60, value: VadoGramSettings.camera60, text: i18n("VGram.Camera60", lang), enabled: true))
@@ -1426,8 +1424,6 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
             VadoGramSettings.showProfileActions = value
         case .vgSoundInSilentMode:
             VadoGramSettings.soundInSilentMode = value
-        case .vgFlipToHide:
-            VadoGramSettings.flipToHide = value
         case .vgTripleTapDelete:
             VadoGramSettings.tripleTapDelete = value
         case .vgOfflineDot:
@@ -2302,7 +2298,6 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
         ]
     case .privacy:
         return [
-            VGBlock([.bool(.vgFlipToHide)]),
             VGBlock([.bool(.vgShowProfileActions)]),
             VGBlock(vgT("Режим стримера", "Streamer mode"), [.bool(.hidePhoneInSettings), .bool(.vgHideAllPhones)], footer: vgT("Режим стримера: скрывает номер телефона в Настройках и в чужих профилях.", "Streamer mode: hides phone numbers in Settings and in other profiles.")),
             VGBlock([.bool(.hideAccountInNotifications)]),
@@ -2625,7 +2620,6 @@ private let vgRowDescriptions: [VGRow: VGText] = [
     .bool(.vgParticlesEverywhere): vgT("Снег и другие эффекты идут на всех экранах VGRAM: в настройках, профилях, меню и везде, а не только в чатах и списке чатов.", "Snow and the other effects fall on every VGRAM screen: settings, profiles, menus and everywhere else, not only in chats and the chat list."),
     .bool(.vgShowProfileActions): vgT("Блок в Настройках под профилем: эмодзи-статус, цвет профиля, фото, имя пользователя и ID. Выключен, включи, чтобы вернуть.", "The block in Settings under your profile: emoji status, profile colour, photo, username and ID. Off, turn on to bring it back."),
     .bool(.vgSoundInSilentMode): vgT("Видео, кружки, голосовые и всё остальное в VGRAM играет со звуком, даже когда на айфоне включён беззвучный режим.", "Videos, round videos, voice messages and everything else in VGRAM play with sound even when the iPhone is set to silent."),
-    .bool(.vgFlipToHide): vgT("Положи телефон экраном вниз и переверни обратно: размоются имена, аватарки, номера, юзернеймы, превью и сообщения — в списке чатов, шапке чата, профилях, контактах, звонках и Настройках. Кнопки и поле ввода остаются чёткими. Ещё раз так же — всё снова видно.", "Put the phone face down and turn it back: names, avatars, numbers, usernames, previews and messages blur in the chat list, chat header, profiles, contacts, calls and Settings. Buttons and the input field stay sharp. Do it again to show everything."),
     .bool(.vgRecordVideoCalls): vgT("В видеозвонке запись идёт в видеофайл со звуком: собеседник на весь кадр, ты в маленьком окне в углу. Пока VGRAM свёрнут или экран заблокирован, iOS не даёт видео, и в эти минуты в записи чёрный кадр, а звук пишется дальше.", "In a video call the recording is a video file with sound: the other person fills the frame, you are in a small window in the corner. While VGRAM is in the background or the screen is locked, iOS gives no video, so those minutes are a black frame while the sound keeps recording."),
     .bool(.vgRecordCallsOwnVoice): vgT("Выключи, чтобы в записи был только собеседник.", "Turn off to record only the other person."),
     .bool(.vgRoundInstantSwitch): vgT("Обе камеры работают сразу, смена без паузы. Если телефон не тянет две камеры в 60 FPS, кружок пишется в 30 FPS.", "Both cameras run at once, switching with no pause. If the phone can't run two cameras at 60 FPS, the round records at 30 FPS."),

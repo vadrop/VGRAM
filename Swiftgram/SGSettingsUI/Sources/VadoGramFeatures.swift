@@ -17,7 +17,6 @@ public func vadoGramStartFeatures(context: AccountContext) {
     VadoGramPushRelay.renew(context: context)
     vgStartLastOnlineTracking()
     // MARK: VGRAM — face down and back blurs messages (a switch in the menu, off by default)
-    VGFlipToHide.start()
     // MARK: VGRAM — frame rate counter in the corner (a switch in the menu, off by default)
     VGFpsMeter.shared.start(window: context.sharedContext.mainWindow)
     // MARK: VGRAM — what changed in this build, shown once after an update

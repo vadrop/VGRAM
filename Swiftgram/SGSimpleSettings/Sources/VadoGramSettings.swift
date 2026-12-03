@@ -556,11 +556,6 @@ public enum VadoGramSettings {
         set { set("vadogram.soundInSilentMode", newValue) }
     }
 
-    public static var flipToHide: Bool {
-        get { return bool("vadogram.flipToHide", false) }
-        set { set("vadogram.flipToHide", newValue) }
-    }
-
     public static var tripleTapDelete: Bool {
         get { return bool("vadogram.tripleTapDelete", false) }
         set { set("vadogram.tripleTapDelete", newValue) }

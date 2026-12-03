@@ -387,10 +387,6 @@ public final class ReplyAccessoryPanelNode: AccessoryPanelNode {
     
     override public func didLoad() {
         super.didLoad()
-        // MARK: VGRAM — hide by flipping: the quoted name, text and picture above the input blur with the mode
-        VGFlipToHide.track(self.titleNode.layer, radius: 6.0)
-        VGFlipToHide.track(self.textNode.layer, radius: 5.0)
-        VGFlipToHide.track(self.imageNode.layer, radius: 6.0)
         
         self.view.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(self.tapGesture(_:))))
         self.view.addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(self.longPressGesture(_:))))

@@ -573,7 +573,6 @@ public final class StoryPeerListItemComponent: Component {
             self.indicatorShapeUnseenLayer = SimpleShapeLayer()
             
             super.init(frame: frame)
-            VGFlipToHide.track(self.layer, radius: 7.0) // MARK: VGRAM — hide by flipping: story avatars and names
             
             self.layer.allowsGroupOpacity = true
             
