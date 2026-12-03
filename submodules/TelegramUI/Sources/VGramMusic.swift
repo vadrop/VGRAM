@@ -1289,7 +1289,7 @@ final class VGMusicLibraryController: ViewController, UICollectionViewDataSource
             let message = self.recent[indexPath.item]
             let song = vgSongInfo(message, ru: self.ru)
             cell.title.text = song?.title ?? vgMessageTitleArtist(message).0
-            cell.subtitle.text = song?.artist ?? 
+            cell.subtitle.text = song?.artist ?? vgMessageTitleArtist(message).1
             cell.title.textColor = theme.list.itemPrimaryTextColor
             cell.subtitle.textColor = theme.list.itemSecondaryTextColor
             cell.cover.backgroundColor = theme.list.itemPrimaryTextColor.withAlphaComponent(0.07)
@@ -1979,7 +1979,7 @@ private final class VGSongsScreen: VGLibraryListScreen, UITextFieldDelegate {
     private var botStatus: String?
     private var botQuery = ""
     private var botDisposable: Disposable?
-    private var botTimer: Timer?
+    private var botTimer: Foundation.Timer?
 
     init(context: AccountContext, kind: Kind) {
         self.kind = kind
@@ -2239,7 +2239,7 @@ private final class VGSongsScreen: VGLibraryListScreen, UITextFieldDelegate {
         self.applyFilter()
         // The bot is asked once typing pauses, so every letter doesn't send a request
         self.botTimer?.invalidate()
-        self.botTimer = Timer.scheduledTimer(withTimeInterval: 0.6, repeats: false, block: { [weak self] _ in
+        self.botTimer = Foundation.Timer.scheduledTimer(withTimeInterval: 0.6, repeats: false, block: { [weak self] _ in
             self?.searchBot()
         })
     }
