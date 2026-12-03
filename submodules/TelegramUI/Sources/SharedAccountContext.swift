@@ -5448,6 +5448,14 @@ extension SharedAccountContextImpl {
         return vgNotesController(context: context)
     }
 
+    public func makeVGBookmarksController(context: AccountContext) -> ViewController {
+        return vgBookmarksController(context: context)
+    }
+
+    public func makeVGCallRecordingsController(context: AccountContext) -> ViewController {
+        return vgCallRecordingsController(context: context)
+    }
+
     public func makeVGAssistantController(context: AccountContext) -> ViewController {
         return ayuGramAssistantController(context: context)
     }

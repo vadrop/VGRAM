@@ -102,7 +102,10 @@ private struct VadoGramListEntry: ItemListNodeEntry {
             return VadoGramLogoItem(color: presentationData.theme.list.itemPrimaryTextColor, sectionId: self.section)
         case let .richLink(id, icon, title, subtitle):
             let attributedTitle = NSAttributedString(string: title, font: Font.semibold(presentationData.fontSize.itemListBaseFontSize), textColor: presentationData.theme.list.itemPrimaryTextColor)
-            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: vadoGramPlainIcon(icon, color: presentationData.theme.list.itemPrimaryTextColor), title: title, attributedTitle: attributedTitle, label: subtitle, labelStyle: .multilineDetailText, sgLabelMaximumNumberOfLines: 2, sectionId: self.section, style: .blocks, action: {
+            // MARK: VGRAM — wide buttons stay, but in one line: the name only (the user asked for no extra text here);
+            // short handles like @VGRAM_iOS still show at the right.
+            let shortLabel = subtitle.hasPrefix("@") ? subtitle : ""
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: vadoGramPlainIcon(icon, color: presentationData.theme.list.itemPrimaryTextColor), title: title, attributedTitle: attributedTitle, label: shortLabel, sectionId: self.section, style: .blocks, action: {
                 args.tap(id)
             })
         }

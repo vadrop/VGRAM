@@ -7085,6 +7085,8 @@ private final class ChatListLocationContext {
     var activityButton: NavigationBarComponent.Button? // MARK: VGram — deleted and edited
     var notesButton: NavigationBarComponent.Button? // MARK: VGRAM — notes
     var feedButton: NavigationBarComponent.Button? // MARK: VGRAM — feed of unread posts
+    var bookmarksButton: NavigationBarComponent.Button? // MARK: VGRAM — bookmarks
+    var callRecordingsButton: NavigationBarComponent.Button? // MARK: VGRAM — call recordings
     var assistantButton: NavigationBarComponent.Button? // MARK: VGram — AI assistant
     
     var rightButtons: [NavigationBarComponent.Button] {
@@ -7111,6 +7113,12 @@ private final class ChatListLocationContext {
         }
         if let feedButton = self.feedButton { // MARK: VGRAM
             result.append(feedButton)
+        }
+        if let bookmarksButton = self.bookmarksButton { // MARK: VGRAM
+            result.append(bookmarksButton)
+        }
+        if let callRecordingsButton = self.callRecordingsButton { // MARK: VGRAM
+            result.append(callRecordingsButton)
         }
         if let assistantButton = self.assistantButton { // MARK: VGram
             result.append(assistantButton)
@@ -7557,6 +7565,8 @@ private final class ChatListLocationContext {
                 self.activityButton = nil
                 self.notesButton = nil
                 self.feedButton = nil
+                self.bookmarksButton = nil
+                self.callRecordingsButton = nil
                 self.assistantButton = nil
                 self.proxyButton = nil
             }
@@ -7578,6 +7588,8 @@ private final class ChatListLocationContext {
                 self.activityButton = nil
                 self.notesButton = nil
                 self.feedButton = nil
+                self.bookmarksButton = nil
+                self.callRecordingsButton = nil
                 self.assistantButton = nil
                 self.proxyButton = nil
             }
@@ -7763,6 +7775,36 @@ private final class ChatListLocationContext {
                     )
                 } else {
                     self.feedButton = nil
+                }
+                // MARK: VGRAM — bookmarks from the chat list header
+                if case .chatList(.root) = self.location, VadoGramSettings.bookmarksButton {
+                    self.bookmarksButton = NavigationBarComponent.Button(id: "vgBookmarks",
+                        content: .image(vgBookmarksButtonIcon()),
+                        action: { [weak self] _ in
+                            guard let self, let parentController = self.parentController else {
+                                return
+                            }
+                            let controller = parentController.context.sharedContext.makeVGBookmarksController(context: parentController.context)
+                            (parentController.navigationController as? NavigationController)?.pushViewController(controller)
+                        }
+                    )
+                } else {
+                    self.bookmarksButton = nil
+                }
+                // MARK: VGRAM — call recordings from the chat list header
+                if case .chatList(.root) = self.location, VadoGramSettings.callRecordingsButton {
+                    self.callRecordingsButton = NavigationBarComponent.Button(id: "vgCallRecordings",
+                        content: .image(vgSymbolButtonIcon("waveform.circle")),
+                        action: { [weak self] _ in
+                            guard let self, let parentController = self.parentController else {
+                                return
+                            }
+                            let controller = parentController.context.sharedContext.makeVGCallRecordingsController(context: parentController.context)
+                            (parentController.navigationController as? NavigationController)?.pushViewController(controller)
+                        }
+                    )
+                } else {
+                    self.callRecordingsButton = nil
                 }
                 
                 // MARK: Swiftgram

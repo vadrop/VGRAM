@@ -907,6 +907,20 @@ extension ChatControllerImpl {
                 return
             }
             self.layoutActionOnViewTransitionAction = f
+            // MARK: VGRAM — a ghost-delayed message goes to the scheduled list, so the chat never shows it and the
+            // usual "clear the input when the bubble appears" step would never run. Clear it here instead.
+            self.vgSendActionToken += 1
+            if self.vgGhostDelayWillApply() {
+                let token = self.vgSendActionToken
+                Queue.mainQueue().after(0.4, { [weak self] in
+                    guard let self, self.vgSendActionToken == token, self.layoutActionOnViewTransitionAction != nil else {
+                        return
+                    }
+                    self.layoutActionOnViewTransitionAction = nil
+                    self.chatDisplayNode.historyNode.layoutActionOnViewTransition = nil
+                    f()
+                })
+            }
             
             if !enableSendAnimationV2 {
                 self.chatDisplayNode.historyNode.pinToTopStableId = nil

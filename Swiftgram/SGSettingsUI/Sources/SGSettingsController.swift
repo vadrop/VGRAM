@@ -169,6 +169,8 @@ private enum SGBoolSetting: String {
     case vgConfirmUnpin
     case vgRoundFromGallery
     case vgViewOnceActions
+    case vgCallRecordingsButton
+    case vgBookmarksButton
     case vgVkStyle
     case vgVgramAfterProfile
     case vgHideAccountsBlock
@@ -540,7 +542,6 @@ private func SGControllerEntries(presentationData: PresentationData, callListSet
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgAvatarGlow, value: VadoGramSettings.avatarGlow, text: i18n("VGram.AvatarGlow", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgGhostSendDelay, value: VadoGramSettings.ghostSendDelay, text: i18n("VGram.GhostSendDelay", lang), enabled: true))
     entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.GhostSendDelay.Notice", lang)))
-    entries.append(.oneFromManySelector(id: id.count, section: .vgSending, settingName: .vgGhostSendDelaySeconds, text: i18n("VGram.GhostSendDelay.Seconds", lang), value: "\(VadoGramSettings.ghostSendDelaySeconds) " + i18n("VGram.Seconds", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgDimAdPosts, value: VadoGramSettings.dimAdPosts, text: i18n("VGram.DimAdPosts", lang), enabled: true))
     entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.DimAdPosts.Notice", lang)))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgConfirmTelegramLinks, value: VadoGramSettings.confirmTelegramLinks, text: i18n("VGram.ConfirmTelegramLinks", lang), enabled: true))
@@ -615,6 +616,8 @@ private func SGControllerEntries(presentationData: PresentationData, callListSet
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgHideAccountsBlock, value: VadoGramSettings.hideAccountsBlock, text: i18n("VGram.HideAccountsBlock", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgVgramAfterProfile, value: VadoGramSettings.vgramAfterProfile, text: i18n("VGram.VgramAfterProfile", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgVkStyle, value: VadoGramSettings.vkStyle, text: i18n("VGram.VkStyle", lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgBookmarksButton, value: VadoGramSettings.bookmarksButton, text: i18n("VGram.BookmarksButton", lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgCallRecordingsButton, value: VadoGramSettings.callRecordingsButton, text: i18n("VGram.CallRecordingsButton", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgCleanLinks, value: VadoGramSettings.cleanLinks, text: i18n("VGram.CleanLinks", lang), enabled: true))
     entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.CleanLinks.Notice", lang)))
     entries.append(.disclosure(id: id.count, section: .vgSending, link: .stopWords, text: i18n("VGram.StopWords", lang)))
@@ -1412,6 +1415,10 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
                 SGSimpleSettings.shared.showTabNames = !value
                 askForRestart?()
             }
+        case .vgBookmarksButton:
+            VadoGramSettings.bookmarksButton = value
+        case .vgCallRecordingsButton:
+            VadoGramSettings.callRecordingsButton = value
         case .vgCleanLinks:
             VadoGramSettings.cleanLinks = value
         case .vgHideViaBot:
@@ -2105,7 +2112,7 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
             VGBlock([.bool(.saveEditHistory)]),
             VGBlock([.bool(.vgPrefetchAllMedia)]),
             VGBlock([.bool(.ignoreProtectedContent)]),
-            VGBlock([.bool(.stealthViewOnce), .bool(.vgViewOnceActions)]),
+            VGBlock([.bool(.vgViewOnceActions)]),
             VGBlock(vgT("Метка удалённого", "Deleted mark"), [.bool(.showDeletedBadge), .many(.deletedBadgeText), .many(.deletedBadgeColor), .many(.vgDeletedMarkStyle), .bool(.vgDimDeleted)]),
             VGBlock(vgT("Метка изменённого", "Edited mark"), [.many(.vgEditedMarkStyle)]),
             VGBlock([.bool(.hideSponsoredMessages), .bool(.vgDimAdPosts), .bool(.vgHideForeignAgentLabel)]),
@@ -2120,10 +2127,10 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
             VGBlock([.bool(.vgReadOnSend)]),
             VGBlock(vgT("По отдельности (когда общий пункт выключен)", "Separately (when the general item is off)"), [.bool(.vgGhostHideTyping), .bool(.vgGhostHideRecording), .bool(.vgGhostHideUploading)]),
             VGBlock([.bool(.vgGhostHideListened)], footer: vgT("Голосовые и кружки играют у тебя, а у собеседника остаются непрослушанными.", "Voice and round messages play for you and stay unlistened for the sender.")),
-            VGBlock([.bool(.vgGhostSendDelay), .many(.vgGhostSendDelaySeconds)]),
+            VGBlock([.bool(.vgGhostSendDelay)]),
             VGBlock([.bool(.vgGhostSilentSend)]),
             VGBlock([.bool(.warnOnStoriesOpen)]),
-            VGBlock([.bool(.storyStealthMode)]),
+            VGBlock([.bool(.storyStealthMode), .bool(.stealthViewOnce)]),
             VGBlock([.bool(.vgGhostButton)]),
             VGBlock([.bool(.vgAlwaysOnline)]),
             VGBlock([.bool(.vgShowOwnLastSeen)])
@@ -2227,9 +2234,9 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
             VGBlock([.bool(.rememberLastFolder)]),
             VGBlock([.bool(.vgHideBirthdays)]),
             VGBlock([.bool(.vgHideArchive)]),
-            VGBlock([.bool(.vgDisableStoryCreation)]),
             VGBlock([.bool(.vgHideFolderBadges), .bool(.vgHideListTyping), .bool(.vgOfflineDot)]),
-            VGBlock([.bool(.vgNotesButton), .bool(.vgFeedButton), .bool(.vgFeedIncludeChats)]),
+            VGBlock(vgT("Кнопки в шапке", "Header buttons"), [.bool(.vgFeedButton), .bool(.vgNotesButton), .bool(.vgActivityButton), .bool(.vgBookmarksButton), .bool(.vgCallRecordingsButton), .bool(.vgAssistantButton), .bool(.vgDisableStoryCreation)], footer: vgT("Какие кнопки показывать рядом с «Изм.» над списком чатов. Кнопка призрака — в разделе «Невидимка».", "Which buttons sit next to Edit above the chat list. The ghost button is under Ghost mode.")),
+            VGBlock([.bool(.vgFeedIncludeChats)]),
             VGBlock([.bool(.vgHideMentionBadges)]),
             VGBlock([.bool(.disableChatSwipeOptions), .bool(.disableDeleteChatSwipeOption)]),
             VGBlock([.bool(.vgHideSimilarChannels)])
@@ -2626,22 +2633,36 @@ private func vgArrangeEntries(_ entries: [SGControllerEntry], page: VadoGramSett
         return result
     }
     let presentBlocks = blocks.enumerated().filter { item in item.element.keys.contains(where: { key in rows[key] != nil }) }
+    // MARK: VGRAM — a setting that is a single switch stays right on the page (no extra screen to flip one switch);
+    // only groups of several settings open on their own screen, and their row is just the group's name.
     if vgSubpagesEnabled() && presentBlocks.count >= 4 && blocks.count <= 16 {
-        let section = SGControllerSection.block(0)
+        var groupSection: SGControllerSection?
         for (index, block) in presentBlocks {
-            guard let link = SGDisclosureLink(rawValue: "vgSub\(index)") else {
+            let presentKeys = block.keys.filter { rows[$0] != nil }
+            if presentKeys.count <= 1 {
+                groupSection = nil
+                emit(header: block.header, keys: block.keys, footer: block.footer)
                 continue
             }
-            let names = block.keys.compactMap { rows[$0]?.first }.map { sgSplitRowTitle(vgRowTitle($0)) }.filter { !$0.isEmpty }
+            guard let link = SGDisclosureLink(rawValue: "vgSub\(index)") else {
+                groupSection = nil
+                emit(header: block.header, keys: block.keys, footer: block.footer)
+                continue
+            }
+            let names = presentKeys.compactMap { rows[$0]?.first }.map { sgSplitRowTitle(vgRowTitle($0)) }.filter { !$0.isEmpty }
             var title = block.header ?? ""
             if title.isEmpty {
                 title = names.first ?? vgT("Основное", "Main").string(lang)
             }
-            var summary = names.prefix(3).joined(separator: ", ")
-            if names.count > 3 {
-                summary += "…"
+            let section: SGControllerSection
+            if let groupSection {
+                section = groupSection
+            } else {
+                section = SGControllerSection.block(blockIndex)
+                blockIndex += 1
+                groupSection = section
             }
-            result.append(.disclosure(id: nextId, section: section, link: link, text: title + sgRowDescriptionSeparator + summary))
+            result.append(.disclosure(id: nextId, section: section, link: link, text: title))
             nextId += 1
         }
         return result

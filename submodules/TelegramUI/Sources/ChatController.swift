@@ -684,6 +684,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
     }
     
     var layoutActionOnViewTransitionAction: (() -> Void)?
+    var vgSendActionToken = 0 // MARK: VGRAM — clears the input after a ghost-delayed send
     
     var lastPostedScheduledMessagesToastTimestamp: Double = 0.0
     var postedScheduledMessagesEventsDisposable: Disposable?
@@ -9398,7 +9399,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         // MARK: VGram — in ghost mode a message goes out as a scheduled one about 12 seconds later, so sending it
         // never shows you online (from AyuGram by mapix and BananaGram). Not in secret chats or the scheduled list.
         var scheduleTime = scheduleTimeIn
-        if scheduleTime == nil, !postpone, !vgGhostExcepted, UserDefaults.standard.bool(forKey: "vadogram.ghostSendDelay"), SGSimpleSettings.shared.ghostOnlineStatus, case .peer = self.chatLocation, self.chatLocation.peerId?.namespace != Namespaces.Peer.SecretChat, self.presentationInterfaceState.subject != .scheduledMessages, self.presentationInterfaceState.sendPaidMessageStars == nil {
+        if scheduleTime == nil, !postpone, self.vgGhostDelayWillApply() {
             scheduleTime = self.context.account.network.getApproximateRemoteTimestamp() + Int32(VadoGramSettings.ghostSendDelaySeconds)
         }
         var defaultThreadId: Int64?
@@ -11915,7 +11916,7 @@ extension ChatControllerImpl {
         }
         actionSheet.setItemGroups([
             ActionSheetItemGroup(items: [
-                ActionSheetTextItem(title: ru ? "Текстовый файл со всеми сообщениями, которые есть на этом телефоне. Импорт переписки из WhatsApp встроен в Telegram: в WhatsApp «Экспорт чата» → Telegram." : "A text file with every message kept on this phone. Importing a WhatsApp chat is built into Telegram: in WhatsApp, Export chat → Telegram."),
+                ActionSheetTextItem(title: ru ? "Текстовый файл со всеми сообщениями, которые есть на этом телефоне. Можно открыть и прочитать выгрузку VGRAM или Telegram Desktop (JSON). Импорт переписки из WhatsApp встроен в Telegram: в WhatsApp «Экспорт чата» → Telegram." : "A text file with every message kept on this phone. You can also open and read a VGRAM or Telegram Desktop (JSON) export. Importing a WhatsApp chat is built into Telegram: in WhatsApp, Export chat → Telegram."),
                 ActionSheetButtonItem(title: ru ? "Весь чат" : "Whole chat", action: { [weak actionSheet] in
                     actionSheet?.dismissAnimated()
                     export(false)
@@ -11923,6 +11924,13 @@ extension ChatControllerImpl {
                 ActionSheetButtonItem(title: ru ? "Только удалённые" : "Only deleted", action: { [weak actionSheet] in
                     actionSheet?.dismissAnimated()
                     export(true)
+                }),
+                ActionSheetButtonItem(title: ru ? "Открыть выгрузку (.txt или JSON)" : "Open an export (.txt or JSON)", action: { [weak actionSheet, weak self] in
+                    actionSheet?.dismissAnimated()
+                    guard let self, let host = self.view.window?.rootViewController else {
+                        return
+                    }
+                    VGChatImportPicker.present(presentationData: presentationData, host: host.presentedViewController ?? host)
                 })
             ]),
             ActionSheetItemGroup(items: [ActionSheetButtonItem(title: presentationData.strings.Common_Cancel, action: { [weak actionSheet] in
@@ -11930,5 +11938,20 @@ extension ChatControllerImpl {
             })])
         ])
         self.present(actionSheet, in: .window(.root))
+    }
+}
+
+
+// MARK: VGRAM — whether a message sent now goes out as a ghost-mode scheduled one
+extension ChatControllerImpl {
+    func vgGhostDelayWillApply() -> Bool {
+        let excepted = self.chatLocation.peerId.flatMap { VGGhostExceptions.contains($0.toInt64()) } ?? false
+        guard !excepted, UserDefaults.standard.bool(forKey: "vadogram.ghostSendDelay"), SGSimpleSettings.shared.ghostOnlineStatus else {
+            return false
+        }
+        guard case .peer = self.chatLocation, self.chatLocation.peerId?.namespace != Namespaces.Peer.SecretChat else {
+            return false
+        }
+        return self.presentationInterfaceState.subject != .scheduledMessages && self.presentationInterfaceState.sendPaidMessageStars == nil
     }
 }

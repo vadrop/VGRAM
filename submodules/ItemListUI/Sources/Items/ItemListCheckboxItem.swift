@@ -42,9 +42,11 @@ public class ItemListCheckboxItem: ListViewItem, ItemListItem {
     public let sectionId: ItemListSectionId
     let action: () -> Void
     let deleteAction: (() -> Void)?
+    let vgEditAction: (() -> Void)? // MARK: VGRAM — a second swipe action (notes)
+    public let vgEditTitle: String
     public let tag: Any?
     
-    public init(presentationData: ItemListPresentationData, systemStyle: ItemListSystemStyle = .legacy, icon: UIImage? = nil, iconSize: CGSize? = nil, iconPlacement: IconPlacement = .default, title: String, subtitle: String? = nil, style: ItemListCheckboxItemStyle, color: ItemListCheckboxItemColor = .accent, textColor: TextColor = .primary, checked: Bool, enabled: Bool = true, zeroSeparatorInsets: Bool, sectionId: ItemListSectionId, action: @escaping () -> Void, deleteAction: (() -> Void)? = nil, tag: Any? = nil) {
+    public init(presentationData: ItemListPresentationData, systemStyle: ItemListSystemStyle = .legacy, icon: UIImage? = nil, iconSize: CGSize? = nil, iconPlacement: IconPlacement = .default, title: String, subtitle: String? = nil, style: ItemListCheckboxItemStyle, color: ItemListCheckboxItemColor = .accent, textColor: TextColor = .primary, checked: Bool, enabled: Bool = true, zeroSeparatorInsets: Bool, sectionId: ItemListSectionId, action: @escaping () -> Void, deleteAction: (() -> Void)? = nil, tag: Any? = nil, vgEditAction: (() -> Void)? = nil, vgEditTitle: String = "") {
         self.presentationData = presentationData
         self.systemStyle = systemStyle
         self.icon = icon
@@ -61,6 +63,8 @@ public class ItemListCheckboxItem: ListViewItem, ItemListItem {
         self.sectionId = sectionId
         self.action = action
         self.deleteAction = deleteAction
+        self.vgEditAction = vgEditAction
+        self.vgEditTitle = vgEditTitle
         self.tag = tag
     }
     
@@ -395,7 +399,12 @@ public class ItemListCheckboxItemNode: ItemListRevealOptionsItemNode {
                     strongSelf.updateLayout(size: layout.contentSize, leftInset: params.leftInset, rightInset: params.rightInset)
                     
                     if item.deleteAction != nil {
-                        strongSelf.setRevealOptions((left: [], right: [ItemListRevealOption(key: 0, title: item.presentationData.strings.Common_Delete, icon: .none, color: item.presentationData.theme.list.itemDisclosureActions.destructive.fillColor, iconColor: item.presentationData.theme.list.itemDisclosureActions.destructive.foregroundColor, textColor: item.presentationData.theme.list.itemSecondaryTextColor, isDestructive: true)]))
+                        var options: [ItemListRevealOption] = []
+                        if item.vgEditAction != nil {
+                            options.append(ItemListRevealOption(key: 1, title: item.vgEditTitle, icon: .none, color: item.presentationData.theme.list.itemDisclosureActions.accent.fillColor, iconColor: item.presentationData.theme.list.itemDisclosureActions.accent.foregroundColor, textColor: item.presentationData.theme.list.itemDisclosureActions.accent.foregroundColor, isDestructive: false))
+                        }
+                        options.append(ItemListRevealOption(key: 0, title: item.presentationData.strings.Common_Delete, icon: .none, color: item.presentationData.theme.list.itemDisclosureActions.destructive.fillColor, iconColor: item.presentationData.theme.list.itemDisclosureActions.destructive.foregroundColor, textColor: item.presentationData.theme.list.itemSecondaryTextColor, isDestructive: true))
+                        strongSelf.setRevealOptions((left: [], right: options))
                     } else {
                         strongSelf.setRevealOptions((left: [], right: []))
                     }
@@ -436,7 +445,11 @@ public class ItemListCheckboxItemNode: ItemListRevealOptionsItemNode {
         self.revealOptionsInteractivelyClosed()
         
         if let item = self.item {
-            item.deleteAction?()
+            if option.key == 1, let vgEditAction = item.vgEditAction {
+                vgEditAction()
+            } else {
+                item.deleteAction?()
+            }
         }
     }
     

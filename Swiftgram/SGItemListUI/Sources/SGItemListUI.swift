@@ -199,10 +199,19 @@ public enum SGItemListUIEntry<Section: SGItemListSection, BoolSetting: Hashable,
         case let .toggle(_, _, setting, value, text, enabled):
             // MARK: VGRAM — the iOS switch (the user asked for the switches back instead of ON/OFF pills); bold title and
             // the description stay inside the card
+            // MARK: VGRAM — a short row: the name and the switch, with a small "More" line under the name. A tap on the row
+            // shows the description in a window (the user asked for short rows instead of wide ones with long text).
             let (title, description) = sgSplitRowText(text)
-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: vgRowIcon(for: title), title: title, text: description, value: value, type: .regular, enabled: enabled, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { value in
+            let isRussian = presentationData.strings.baseLanguageCode == "ru"
+            let moreAction: (() -> Void)? = description.map { description in
+                return {
+                    let alert = textAlertController(context: arguments.context, title: title, text: description, actions: [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})])
+                    arguments.context.sharedContext.mainWindow?.present(alert, on: .root)
+                }
+            }
+            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: vgRowIcon(for: title), title: title, text: description == nil ? nil : (isRussian ? "Подробнее" : "More"), textColor: .accent, value: value, type: .regular, enabled: enabled, maximumNumberOfLines: 1, sectionId: self.section, style: .blocks, updated: { value in
                 arguments.setBoolValue(setting, value)
-            })
+            }, action: moreAction)
         case let .notice(_, _, string):
             return ItemListTextItem(presentationData: presentationData, text: .markdown(string), sectionId: self.section)
         case let .disclosure(_, _, link, text):

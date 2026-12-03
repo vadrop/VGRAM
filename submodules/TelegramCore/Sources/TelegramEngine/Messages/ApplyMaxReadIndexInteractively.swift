@@ -2,6 +2,7 @@ import Foundation
 import Postbox
 internal import TelegramApi
 import SwiftSignalKit
+import SGSimpleSettings
 
 
 func _internal_applyMaxReadIndexInteractively(postbox: Postbox, stateManager: AccountStateManager, index: MessageIndex) -> Signal<Void, NoError> {
@@ -219,11 +220,11 @@ func _internal_toggleForumThreadUnreadMarkInteractively(transaction: Transaction
             
             if peer.isForum {
                 if let inputPeer = apiInputPeer(peer) {
-                    let _ = network.request(Api.functions.messages.readDiscussion(peer: inputPeer, msgId: Int32(clamping: threadId), readMaxId: messageIndex.id.id)).start()
+                    if !vgGhostHidesRead(peerId) { let _ = network.request(Api.functions.messages.readDiscussion(peer: inputPeer, msgId: Int32(clamping: threadId), readMaxId: messageIndex.id.id)).start() }
                 }
             } else if peer.isMonoForum {
                 if let inputPeer = apiInputPeer(peer), let subPeer = transaction.getPeer(PeerId(threadId)).flatMap(apiInputPeer) {
-                    let _ = network.request(Api.functions.messages.readSavedHistory(parentPeer: inputPeer, peer: subPeer, maxId: messageIndex.id.id)).start()
+                    if !vgGhostHidesRead(peerId) { let _ = network.request(Api.functions.messages.readSavedHistory(parentPeer: inputPeer, peer: subPeer, maxId: messageIndex.id.id)).start() }
                 }
             }
         }
@@ -255,11 +256,11 @@ func _internal_markForumThreadAsReadInteractively(transaction: Transaction, netw
         
         if peer.isForum {
             if let inputPeer = apiInputPeer(peer) {
-                let _ = network.request(Api.functions.messages.readDiscussion(peer: inputPeer, msgId: Int32(clamping: threadId), readMaxId: messageIndex.id.id)).start()
+                if !vgGhostHidesRead(peerId) { let _ = network.request(Api.functions.messages.readDiscussion(peer: inputPeer, msgId: Int32(clamping: threadId), readMaxId: messageIndex.id.id)).start() }
             }
         } else if peer.isMonoForum {
             if let inputPeer = apiInputPeer(peer), let subPeer = transaction.getPeer(PeerId(threadId)).flatMap(apiInputPeer) {
-                let _ = network.request(Api.functions.messages.readSavedHistory(parentPeer: inputPeer, peer: subPeer, maxId: messageIndex.id.id)).start()
+                if !vgGhostHidesRead(peerId) { let _ = network.request(Api.functions.messages.readSavedHistory(parentPeer: inputPeer, peer: subPeer, maxId: messageIndex.id.id)).start() }
             }
         }
     }
@@ -297,11 +298,11 @@ func _internal_togglePeerUnreadMarkInteractively(transaction: Transaction, netwo
                 
                 if peer.isForum {
                     if let inputPeer = apiInputPeer(peer) {
-                        let _ = network.request(Api.functions.messages.readDiscussion(peer: inputPeer, msgId: Int32(clamping: item.threadId), readMaxId: messageIndex.id.id)).start()
+                        if !vgGhostHidesRead(peerId) { let _ = network.request(Api.functions.messages.readDiscussion(peer: inputPeer, msgId: Int32(clamping: item.threadId), readMaxId: messageIndex.id.id)).start() }
                     }
                 } else if peer.isMonoForum {
                     if let inputPeer = apiInputPeer(peer), let subPeer = transaction.getPeer(PeerId(item.threadId)).flatMap(apiInputPeer) {
-                        let _ = network.request(Api.functions.messages.readSavedHistory(parentPeer: inputPeer, peer: subPeer, maxId: messageIndex.id.id)).start()
+                        if !vgGhostHidesRead(peerId) { let _ = network.request(Api.functions.messages.readSavedHistory(parentPeer: inputPeer, peer: subPeer, maxId: messageIndex.id.id)).start() }
                     }
                 }
             }
@@ -399,4 +400,11 @@ func _internal_markAllChatsAsReadInteractively(transaction: Transaction, network
     for peerId in transaction.getUnreadChatListPeerIds(groupId: groupId, filterPredicate: filterPredicate, additionalFilter: nil, stopOnFirstMatch: false) {
         _internal_togglePeerUnreadMarkInteractively(transaction: transaction, network: network, viewTracker: viewTracker, peerId: peerId, setToValue: false)
     }
+}
+
+
+// MARK: VGRAM — ghost mode also keeps comment threads, forum topics and channel direct messages unread on the
+// server (the same way as ordinary chats), unless the chat is in the ghost exceptions.
+func vgGhostHidesRead(_ peerId: PeerId) -> Bool {
+    return SGSimpleSettings.shared.ghostReadReceipts && !VGGhostExceptions.contains(peerId.toInt64())
 }

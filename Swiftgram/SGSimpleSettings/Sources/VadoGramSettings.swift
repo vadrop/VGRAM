@@ -382,11 +382,11 @@ public enum VadoGramSettings {
         set { set("vadogram.avatarGlowFromPhoto", newValue) }
     }
 
-    /// Seconds a ghost-mode message is scheduled ahead (VGram). AyuGram uses 12.
+    /// Seconds a ghost-mode message is scheduled ahead (VGram). Automatic, as in AyuGram (12 s): the user asked for no
+    /// manual choice, so an older stored value is ignored.
     public static var ghostSendDelaySeconds: Int {
         get {
-            let value = UserDefaults.standard.integer(forKey: "vadogram.ghostSendDelaySeconds")
-            return value > 0 ? value : 12
+            return 12
         }
         set { UserDefaults.standard.set(newValue, forKey: "vadogram.ghostSendDelaySeconds") }
     }
@@ -649,6 +649,16 @@ public enum VadoGramSettings {
     public static var vkStyle: Bool {
         get { return bool("vadogram.vkStyle", false) }
         set { set("vadogram.vkStyle", newValue) }
+    }
+
+    public static var bookmarksButton: Bool {
+        get { return bool("vadogram.bookmarksButton", true) }
+        set { set("vadogram.bookmarksButton", newValue) }
+    }
+
+    public static var callRecordingsButton: Bool {
+        get { return bool("vadogram.callRecordingsButton", false) }
+        set { set("vadogram.callRecordingsButton", newValue) }
     }
 
     public static var viewOnceActions: Bool {

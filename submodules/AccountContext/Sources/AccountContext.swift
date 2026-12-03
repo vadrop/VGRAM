@@ -1508,6 +1508,8 @@ public protocol SharedAccountContext: AnyObject {
     func makeSGUpdateIOSController() -> ViewController
     func makeVGActivityLogController(context: AccountContext) -> ViewController // MARK: VGram — deleted and edited
     func makeVGNotesController(context: AccountContext) -> ViewController // MARK: VGRAM — notes
+    func makeVGBookmarksController(context: AccountContext) -> ViewController // MARK: VGRAM — bookmarks
+    func makeVGCallRecordingsController(context: AccountContext) -> ViewController // MARK: VGRAM — call recordings
     func vgOpenFeed(context: AccountContext, navigationController: NavigationController) // MARK: VGRAM — feed of unread posts
     func makeVGAssistantController(context: AccountContext) -> ViewController // MARK: VGram — AI assistant
 

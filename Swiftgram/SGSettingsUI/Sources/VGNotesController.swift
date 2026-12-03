@@ -106,13 +106,17 @@ private final class VGNotesArguments {
     let openNote: (VGNote) -> Void
     let addNote: () -> Void
     let removeSection: () -> Void
+    let toggleNote: (VGNote) -> Void
+    let deleteNote: (VGNote) -> Void
 
-    init(openSection: @escaping (String) -> Void, addSection: @escaping () -> Void, openNote: @escaping (VGNote) -> Void, addNote: @escaping () -> Void, removeSection: @escaping () -> Void) {
+    init(openSection: @escaping (String) -> Void, addSection: @escaping () -> Void, openNote: @escaping (VGNote) -> Void, addNote: @escaping () -> Void, removeSection: @escaping () -> Void, toggleNote: @escaping (VGNote) -> Void = { _ in }, deleteNote: @escaping (VGNote) -> Void = { _ in }) {
         self.openSection = openSection
         self.addSection = addSection
         self.openNote = openNote
         self.addNote = addNote
         self.removeSection = removeSection
+        self.toggleNote = toggleNote
+        self.deleteNote = deleteNote
     }
 }
 
@@ -174,7 +178,8 @@ private enum VGNotesEntry: ItemListNodeEntry {
         let arguments = arguments as! VGNotesArguments
         switch self {
         case let .section(_, name, label):
-            return ItemListDisclosureItem(presentationData: presentationData, title: name, label: label, sectionId: self.section, style: .blocks, action: {
+            let title = name == vgNotesCompletedSectionId ? (presentationData.strings.baseLanguageCode == "ru" ? "✓ Завершено" : "✓ Completed") : name
+            return ItemListDisclosureItem(presentationData: presentationData, title: title, label: label, sectionId: self.section, style: .blocks, action: {
                 arguments.openSection(name)
             })
         case let .addSection(text):
@@ -182,9 +187,16 @@ private enum VGNotesEntry: ItemListNodeEntry {
                 arguments.addSection()
             })
         case let .note(_, note, label):
-            return ItemListTextWithLabelItem(presentationData: presentationData, label: label, text: note.done ? "✓ " + note.text : note.text, style: .blocks, enabledEntityTypes: [], multiline: true, sectionId: self.section, action: {
+            // MARK: VGRAM — like Apple Reminders: a round check on the right marks the note done (it is struck through
+            // and moves to "Completed"); unchecking it there brings it back. Swipe for Edit and Delete.
+            let isRussian = presentationData.strings.baseLanguageCode == "ru"
+            return ItemListCheckboxItem(presentationData: presentationData, title: note.done ? vgStruckThrough(note.text) : note.text, subtitle: label, style: .right, checked: note.done, zeroSeparatorInsets: false, sectionId: self.section, action: {
+                arguments.toggleNote(note)
+            }, deleteAction: {
+                arguments.deleteNote(note)
+            }, vgEditAction: {
                 arguments.openNote(note)
-            })
+            }, vgEditTitle: isRussian ? "Изменить" : "Edit")
         case let .addNote(text):
             return ItemListActionItem(presentationData: presentationData, title: text, kind: .generic, alignment: .natural, sectionId: self.section, style: .blocks, action: {
                 arguments.addNote()
@@ -198,6 +210,21 @@ private enum VGNotesEntry: ItemListNodeEntry {
         }
     }
 }
+
+/// Text with a line through every character (Apple Notes style for finished items).
+private func vgStruckThrough(_ text: String) -> String {
+    var result = ""
+    for character in text {
+        result.append(character)
+        if !character.isWhitespace {
+            result.append("\u{0336}")
+        }
+    }
+    return result
+}
+
+/// The automatic folder that holds finished notes from every section.
+let vgNotesCompletedSectionId = "\u{1F}completed"
 
 private func vgDueText(_ due: Double?, ru: Bool) -> String {
     guard let due else {
@@ -307,6 +334,7 @@ private func vgPresentDuePicker(from controller: ViewController?, note: VGNote, 
 }
 
 private func vgNotesSectionController(context: AccountContext, section: String) -> ViewController {
+    let isCompletedFolder = section == vgNotesCompletedSectionId
     var presentControllerImpl: ((ViewController) -> Void)?
     var popImpl: (() -> Void)?
     weak var controllerRef: ViewController?
@@ -375,16 +403,25 @@ private func vgNotesSectionController(context: AccountContext, section: String) 
                 popImpl?()
             })
         ]))
+    }, toggleNote: { note in
+        // Done: struck through and off to "Completed"; unchecked there: back to its own section, not done.
+        var updated = note
+        updated.done = !note.done
+        VGNotesStore.save(updated)
+    }, deleteNote: { note in
+        VGNotesStore.remove(id: note.id)
     })
 
     let signal = combineLatest(queue: .mainQueue(), context.sharedContext.presentationData, vgNotesChanges())
     |> map { presentationData, _ -> (ItemListControllerState, (ItemListNodeState, Any)) in
         let ru = presentationData.strings.baseLanguageCode == "ru"
         var entries: [VGNotesEntry] = []
-        let notes = VGNotesStore.notes.filter { $0.section == section }.sorted { a, b in
-            if a.done != b.done {
-                return !a.done
+        let notes = VGNotesStore.notes.filter { note in
+            if isCompletedFolder {
+                return note.done
             }
+            return note.section == section && !note.done
+        }.sorted { a, b in
             switch (a.due, b.due) {
             case let (l?, r?):
                 return l < r
@@ -397,12 +434,17 @@ private func vgNotesSectionController(context: AccountContext, section: String) 
             }
         }
         for (index, note) in notes.enumerated() {
-            entries.append(.note(index: index, note: note, label: vgDueText(note.due, ru: ru)))
+            entries.append(.note(index: index, note: note, label: isCompletedFolder ? note.section : vgDueText(note.due, ru: ru)))
         }
-        entries.append(.addNote(ru ? "Новая заметка" : "New note"))
-        entries.append(.info(ru ? "Нажми на заметку, чтобы изменить её, поставить срок с напоминанием или отметить сделанной." : "Tap a note to edit it, set a due date with a reminder, or mark it done."))
-        entries.append(.removeSection(ru ? "Удалить раздел" : "Delete section"))
-        let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(section), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
+        if isCompletedFolder {
+            entries.append(.info(notes.isEmpty ? (ru ? "Здесь появятся выполненные заметки." : "Finished notes show up here.") : (ru ? "Сними галочку, и заметка вернётся в свой раздел. Смахни влево, чтобы изменить или удалить." : "Uncheck a note to send it back to its section. Swipe left to edit or delete.")))
+        } else {
+            entries.append(.addNote(ru ? "Новая заметка" : "New note"))
+            entries.append(.info(ru ? "Галочка справа — выполнено: заметка зачёркивается и уходит в «Завершено». Смахни влево, чтобы изменить, поставить срок или удалить." : "The check on the right marks a note done: it is struck through and moves to Completed. Swipe left to edit, set a due date or delete."))
+            entries.append(.removeSection(ru ? "Удалить раздел" : "Delete section"))
+        }
+        let sectionTitle = isCompletedFolder ? (ru ? "Завершено" : "Completed") : section
+        let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(sectionTitle), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
         let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks)
         return (controllerState, (listState, arguments))
     }
@@ -448,8 +490,12 @@ public func vgNotesController(context: AccountContext) -> ViewController {
             let open = notes.filter { $0.section == section && !$0.done }.count
             entries.append(.section(index: index, name: section, label: open > 0 ? "\(open)" : ""))
         }
+        let doneCount = notes.filter { $0.done }.count
+        if doneCount > 0 {
+            entries.append(.section(index: VGNotesStore.sections.count, name: vgNotesCompletedSectionId, label: "\(doneCount)"))
+        }
         entries.append(.addSection(ru ? "Новый раздел" : "New section"))
-        entries.append(.info(ru ? "Свои разделы с заметками. У заметки может быть срок: VGRAM напомнит уведомлением. Всё хранится только на этом телефоне." : "Your own sections with notes. A note can have a due date: VGRAM reminds you with a notification. Everything stays on this phone."))
+        entries.append(.info(ru ? "Выполненные заметки собираются в «Завершено». Свои разделы с заметками. У заметки может быть срок: VGRAM напомнит уведомлением. Всё хранится только на этом телефоне." : "Your own sections with notes. A note can have a due date: VGRAM reminds you with a notification. Everything stays on this phone."))
         let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(ru ? "Заметки" : "Notes"), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
         let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks)
         return (controllerState, (listState, arguments))

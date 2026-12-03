@@ -189,8 +189,9 @@ private enum VGActivityLogEntry: ItemListNodeEntry {
                 arguments.open(chat, messageId)
             })
         case let .chat(_, peer, messageIds, text, label):
-            return ItemListPeerItem(presentationData: presentationData, dateTimeFormat: PresentationDateTimeFormat(), nameDisplayOrder: .firstLast, context: arguments.context, peer: peer, presence: nil, text: .text(text, .secondary), label: .badge(label), // MARK: VGRAM — a counter badge, like unread messages
+            return ItemListPeerItem(presentationData: presentationData, dateTimeFormat: PresentationDateTimeFormat(), nameDisplayOrder: .firstLast, context: arguments.context, peer: peer, presence: nil, text: .text(text, .secondary), label: label.isEmpty ? .none : .badge(label), // MARK: VGRAM — new since last opened, like unread messages
  editing: ItemListPeerItemEditing(editable: true, editing: false, revealed: nil), switchValue: nil, enabled: true, selectable: true, sectionId: self.section, action: {
+                vgMarkJournalChatSeen(accountPeerId: arguments.context.account.peerId.toInt64(), peerId: peer.id.toInt64())
                 arguments.openTrashChat(peer, messageIds, peer.debugDisplayTitle)
             }, setPeerIdWithRevealedOptions: { _, _ in }, removePeer: { _ in
                 // MARK: VGram — swipe left on a chat to clear its journal
@@ -204,7 +205,45 @@ private enum VGActivityLogEntry: ItemListNodeEntry {
     }
 }
 
-private func vgActivityLogEntries(presentationData: PresentationData, deleted: [SGDeletedMessageLogItem], edited: [VGEditLogItem], clearedExpanded: Bool) -> [VGActivityLogEntry] {
+// MARK: VGRAM — what was already looked at in each chat's journal, per account: the badge counts only what was
+// deleted or changed after that, like unread messages, and goes down once the chat's journal is opened.
+private func vgJournalSeenKey(_ accountPeerId: Int64) -> String {
+    return "vadogram.journalSeen.\(accountPeerId)"
+}
+
+private func vgJournalSeen(accountPeerId: Int64) -> [String: Int32] {
+    let raw = UserDefaults.standard.dictionary(forKey: vgJournalSeenKey(accountPeerId)) ?? [:]
+    var result: [String: Int32] = [:]
+    for (key, value) in raw {
+        if let number = value as? NSNumber {
+            result[key] = number.int32Value
+        }
+    }
+    return result
+}
+
+private let vgJournalSeenChanged = Notification.Name("vadogram.journalSeenChanged")
+
+private func vgMarkJournalChatSeen(accountPeerId: Int64, peerId: Int64) {
+    var raw = UserDefaults.standard.dictionary(forKey: vgJournalSeenKey(accountPeerId)) ?? [:]
+    raw["\(peerId)"] = NSNumber(value: Int32(Date().timeIntervalSince1970))
+    UserDefaults.standard.set(raw, forKey: vgJournalSeenKey(accountPeerId))
+    NotificationCenter.default.post(name: vgJournalSeenChanged, object: nil)
+}
+
+private func vgJournalSeenSignal(accountPeerId: Int64) -> Signal<[String: Int32], NoError> {
+    return Signal { subscriber in
+        subscriber.putNext(vgJournalSeen(accountPeerId: accountPeerId))
+        let observer = NotificationCenter.default.addObserver(forName: vgJournalSeenChanged, object: nil, queue: .main, using: { _ in
+            subscriber.putNext(vgJournalSeen(accountPeerId: accountPeerId))
+        })
+        return ActionDisposable {
+            NotificationCenter.default.removeObserver(observer)
+        }
+    }
+}
+
+private func vgActivityLogEntries(presentationData: PresentationData, deleted: [SGDeletedMessageLogItem], edited: [VGEditLogItem], clearedExpanded: Bool, seen: [String: Int32] = [:]) -> [VGActivityLogEntry] {
     let strings = presentationData.strings
     let lang = strings.baseLanguageCode
     let ru = lang.hasPrefix("ru")
@@ -280,6 +319,7 @@ private func vgActivityLogEntries(presentationData: PresentationData, deleted: [
         var expired = 0
         var lastDate: Int32 = 0
         var lastText = ""
+        var unseen = 0
     }
     var chatGroups: [Int64: ChatGroup] = [:]
     func note(_ peer: EnginePeer?, peerId: Int64, id: EngineMessage.Id, date: Int32, text: String, isEdit: Bool, isExpired: Bool = false) {
@@ -289,6 +329,9 @@ private func vgActivityLogEntries(presentationData: PresentationData, deleted: [
         }
         if !group.ids.contains(id) {
             group.ids.append(id)
+        }
+        if date > (seen["\(peerId)"] ?? 0) {
+            group.unseen += 1
         }
         if isEdit {
             group.edited += 1
@@ -342,8 +385,7 @@ private func vgActivityLogEntries(presentationData: PresentationData, deleted: [
             let preview = short(group.lastText.replacingOccurrences(of: "\n", with: " "))
             // MARK: VGRAM — the badge shows how many messages were deleted in this chat (or changed, if none were deleted)
             let text = timeFormatter.string(from: Date(timeIntervalSince1970: Double(group.lastDate))) + " · " + counts.joined(separator: ", ") + " · " + preview
-            let badgeCount = group.deleted > 0 ? group.deleted : group.edited + group.expired
-            entries.append(.chat(index: index, peer: peer, messageIds: group.ids, text: text, label: "\(badgeCount)"))
+            entries.append(.chat(index: index, peer: peer, messageIds: group.ids, text: text, label: group.unseen > 0 ? "\(group.unseen)" : ""))
         }
         entries.append(.clear(i18n("DeletedLog.Clear", lang)))
     }
@@ -406,23 +448,6 @@ public func vgActivityLogController(context: AccountContext) -> ViewController {
         }
         navigationController.pushViewController(vgActivityLogController(context: otherContexts[index]))
     }
-    let otherAccounts: Signal<[(AccountContext, EnginePeer?, Int)], NoError> = context.sharedContext.activeAccountContexts
-    |> map { _, accounts, _ -> [AccountContext] in
-        // Hidden accounts stay out of sight here too.
-        return accounts.filter { !VGHiddenAccounts.isHidden($0.0.int64) }.map { $0.1 }.filter { $0.account.id != context.account.id }
-    }
-    |> mapToSignal { contexts -> Signal<[(AccountContext, EnginePeer?, Int)], NoError> in
-        if contexts.isEmpty {
-            return .single([])
-        }
-        return combineLatest(contexts.map { other -> Signal<(AccountContext, EnginePeer?, Int), NoError> in
-            return combineLatest(sgDeletedMessagesLog(account: other.account), other.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: other.account.peerId)))
-            |> map { items, peer -> (AccountContext, EnginePeer?, Int) in
-                return (other, peer, items.count)
-            }
-        })
-    }
-
     // MARK: VGRAM — the wiped chats start folded
     let clearedExpandedPromise = ValuePromise<Bool>(false, ignoreRepeated: true)
     var clearedExpandedValue = false
@@ -431,20 +456,14 @@ public func vgActivityLogController(context: AccountContext) -> ViewController {
         clearedExpandedPromise.set(clearedExpandedValue)
     }
 
-    let signal = combineLatest(queue: Queue.mainQueue(), context.sharedContext.presentationData, sgDeletedMessagesLog(account: context.account), vgEditLog(account: context.account), otherAccounts, clearedExpandedPromise.get())
-    |> map { presentationData, deleted, edited, others, clearedExpanded -> (ItemListControllerState, (ItemListNodeState, Any)) in
+    // MARK: VGRAM — the journal belongs to the account that is open now; switching accounts shows that account's journal
+    // (the user asked not to see the other accounts here)
+    let signal = combineLatest(queue: Queue.mainQueue(), context.sharedContext.presentationData, sgDeletedMessagesLog(account: context.account), vgEditLog(account: context.account), clearedExpandedPromise.get(), vgJournalSeenSignal(accountPeerId: context.account.peerId.toInt64()))
+    |> map { presentationData, deleted, edited, clearedExpanded, seen -> (ItemListControllerState, (ItemListNodeState, Any)) in
         let presentationData = vadoGramMonochrome(presentationData)
         let ru = presentationData.strings.baseLanguageCode.hasPrefix("ru")
-        otherContexts = others.map { $0.0 }
-        var entries = vgActivityLogEntries(presentationData: presentationData, deleted: deleted, edited: edited, clearedExpanded: clearedExpanded)
-        if !others.isEmpty {
-            entries.append(.accountsHeader(ru ? "ДРУГИЕ АККАУНТЫ" : "OTHER ACCOUNTS"))
-            for (index, other) in others.enumerated() {
-                if let peer = other.1 {
-                    entries.append(.account(index: index, peer: peer, count: other.2))
-                }
-            }
-        }
+        otherContexts = []
+        let entries = vgActivityLogEntries(presentationData: presentationData, deleted: deleted, edited: edited, clearedExpanded: clearedExpanded, seen: seen)
         let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(ru ? "Удалённые и изменённые" : "Deleted and edited"), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
         let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks)
         return (controllerState, (listState, arguments))

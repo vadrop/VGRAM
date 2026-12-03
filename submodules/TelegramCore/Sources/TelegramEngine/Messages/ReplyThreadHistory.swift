@@ -388,6 +388,10 @@ private class ReplyThreadHistoryContextImpl {
                 }
             }
 
+            // MARK: VGRAM — ghost mode: the thread is read here only; the server is not told
+            if vgGhostHidesRead(peerId) {
+                return
+            }
             if let subPeerId {
                 let signal = strongSelf.account.network.request(Api.functions.messages.readSavedHistory(parentPeer: inputPeer, peer: subPeerId, maxId: messageIndex.id.id))
                 |> `catch` { _ -> Signal<Api.Bool, NoError> in

@@ -784,7 +784,7 @@
 "VGram.Hidden.Show" = "Show again";
 "VGram.Hidden.Open" = "Open this account";
 "VGram.GhostSendDelay" = "Send delay in ghost mode";
-"VGram.GhostSendDelay.Notice" = "A message, photo or video goes out as a scheduled one: the server publishes it after the chosen seconds, and you never show online. Works while online is hidden. AyuGram uses 12 seconds; test a lower value yourself: if the server publishes at once, your online status flashes.";
+"VGram.GhostSendDelay.Notice" = "A message, photo or video goes out as scheduled: the server posts it by itself a few seconds later (automatic, as in AyuGram), so you never show up online. Works while online status is hidden.";
 "VGram.DimAdPosts" = "Dim ad posts";
 "VGram.DimAdPosts.Notice" = "Posts marked as ads (erid, «на правах рекламы», #реклама) turn translucent, like filtered ones.";
 "VGram.ConfirmTelegramLinks" = "Confirm Telegram links";
@@ -932,3 +932,5 @@
 "VGram.VgramAfterProfile" = "VGRAM under «My Profile»";
 "VGram.VkStyle" = "VK-style interface";
 "VGram.MenuEditor" = "Long-press menus";
+"VGram.BookmarksButton" = "Bookmarks button in the header";
+"VGram.CallRecordingsButton" = "Call recordings button in the header";

@@ -1036,8 +1036,17 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
             })))
         }
         // MARK: VGram — change a message's text on this device only (idea from AorusGram)
+        // MARK: VGRAM — every local change sits under one "Edit locally" item that opens its own list, so the menu
+        // stays shorter than the screen (the user asked for it grouped)
         if messages.count == 1, VadoGramSettings.localEditMenu, message.id.namespace == Namespaces.Message.Cloud, !message.media.contains(where: { $0 is TelegramMediaAction }) {
-            actions.append(.action(ContextMenuActionItem(text: i18n("VGram.EditLocally", chatPresentationInterfaceState.strings.baseLanguageCode), icon: { theme in
+            var vgLocalItems: [ContextMenuItem] = []
+            vgLocalItems.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Common_Back, textColor: .primary, icon: { theme in
+                return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Back"), color: theme.actionSheet.primaryTextColor)
+            }, iconSource: nil, iconPosition: .left, action: { c, _ in
+                c?.popItems()
+            })))
+            vgLocalItems.append(.separator)
+            vgLocalItems.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.baseLanguageCode.hasPrefix("ru") ? "Изменить текст" : "Edit text", icon: { theme in
                 generateTintedImage(image: UIImage(systemName: "pencil.and.outline"), color: theme.actionSheet.primaryTextColor)
             }, action: { _, f in
                 f(.default)
@@ -1053,7 +1062,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
             do {
                 let lang = chatPresentationInterfaceState.strings.baseLanguageCode
                 let ru = lang.hasPrefix("ru")
-                actions.append(.action(ContextMenuActionItem(text: i18n("VGram.ReplaceMediaLocally", lang), icon: { theme in
+                vgLocalItems.append(.action(ContextMenuActionItem(text: i18n("VGram.ReplaceMediaLocally", lang), icon: { theme in
                     generateTintedImage(image: UIImage(systemName: "photo.on.rectangle.angled"), color: theme.actionSheet.primaryTextColor)
                 }, action: { _, f in
                     f(.default)
@@ -1061,7 +1070,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                         vgPresentLocalMediaReplace(context: context, messageId: message.id, round: false, source: .library)
                     }
                 })))
-                actions.append(.action(ContextMenuActionItem(text: i18n("VGram.ReplaceRoundLocally", lang), icon: { theme in
+                vgLocalItems.append(.action(ContextMenuActionItem(text: i18n("VGram.ReplaceRoundLocally", lang), icon: { theme in
                     generateTintedImage(image: UIImage(systemName: "circle.dashed"), color: theme.actionSheet.primaryTextColor)
                 }, action: { _, f in
                     f(.default)
@@ -1070,7 +1079,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                     }
                 })))
                 if vgCanRecordRound() {
-                    actions.append(.action(ContextMenuActionItem(text: i18n("VGram.RecordRoundLocally", lang), icon: { theme in
+                    vgLocalItems.append(.action(ContextMenuActionItem(text: i18n("VGram.RecordRoundLocally", lang), icon: { theme in
                         generateTintedImage(image: UIImage(systemName: "video.circle"), color: theme.actionSheet.primaryTextColor)
                     }, action: { _, f in
                         f(.default)
@@ -1080,7 +1089,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                     })))
                 }
                 if !message.media.isEmpty {
-                    actions.append(.action(ContextMenuActionItem(text: ru ? "Заменить на текст" : "Replace with text", icon: { theme in
+                    vgLocalItems.append(.action(ContextMenuActionItem(text: ru ? "Заменить на текст" : "Replace with text", icon: { theme in
                         generateTintedImage(image: UIImage(systemName: "text.bubble"), color: theme.actionSheet.primaryTextColor)
                     }, action: { _, f in
                         f(.default)
@@ -1093,13 +1102,19 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                 }
             }
             if vgHasLocalEditOriginal(id: message.id) {
-                actions.append(.action(ContextMenuActionItem(text: i18n("VGram.EditLocally.Restore", chatPresentationInterfaceState.strings.baseLanguageCode), icon: { theme in
+                vgLocalItems.append(.action(ContextMenuActionItem(text: i18n("VGram.EditLocally.Restore", chatPresentationInterfaceState.strings.baseLanguageCode), icon: { theme in
                     generateTintedImage(image: UIImage(systemName: "arrow.uturn.backward"), color: theme.actionSheet.primaryTextColor)
                 }, action: { _, f in
                     f(.default)
                     let _ = context.engine.messages.vgRestoreLocallyEditedMessage(id: message.id).startStandalone()
                 })))
             }
+            let vgLocalSubItems = vgLocalItems
+            actions.append(.action(ContextMenuActionItem(text: i18n("VGram.EditLocally", chatPresentationInterfaceState.strings.baseLanguageCode), icon: { theme in
+                generateTintedImage(image: UIImage(systemName: "pencil.and.outline"), color: theme.actionSheet.primaryTextColor)
+            }, action: { c, _ in
+                c?.pushItems(items: .single(ContextController.Items(content: .list(vgLocalSubItems))))
+            })))
         }
         // MARK: VGram — media info: type, size, resolution, duration, codec type (from BananaGram / AorusGram)
         if messages.count == 1, VadoGramSettings.mediaInfoMenu, let vgInfo = vgMediaInfoText(message: EngineMessage(message), lang: chatPresentationInterfaceState.strings.baseLanguageCode) {

@@ -289,7 +289,9 @@ public func vgEditLog(account: Account) -> Signal<[VGEditLogItem], NoError> {
     |> distinctUntilChanged
     |> mapToSignal { entries -> Signal<[VGEditLogItem], NoError> in
         return postbox.transaction { transaction -> [VGEditLogItem] in
-            return entries.map { entry in
+            // MARK: VGRAM — edits are kept in one list for all accounts; each account shows only the ones whose message
+            // is in its own chats
+            return entries.filter { transaction.getMessage($0.messageId) != nil }.map { entry in
                 let chat = transaction.getPeer(entry.messageId.peerId).flatMap { EnginePeer($0) }
                 let author = entry.authorId.flatMap { transaction.getPeer($0) }.flatMap { EnginePeer($0) }
                 return VGEditLogItem(entry: entry, chat: chat, author: author)

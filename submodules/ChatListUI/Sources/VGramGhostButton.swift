@@ -140,7 +140,6 @@ func vgPresentGhostQuickSettings(presentationData: PresentationData, present: @e
     let lang = presentationData.strings.baseLanguageCode
     let settings = SGSimpleSettings.shared
     let actionSheet = ActionSheetController(presentationData: presentationData)
-    let delayTitle = i18n("VGram.GhostSendDelay.Seconds", lang) + ": \(VadoGramSettings.ghostSendDelaySeconds) " + i18n("VGram.Seconds", lang)
     actionSheet.setItemGroups([
         ActionSheetItemGroup(items: [
             ActionSheetTextItem(title: i18n("VGram.GhostQuick.Title", lang)),
@@ -181,26 +180,6 @@ func vgPresentGhostQuickSettings(presentationData: PresentationData, present: @e
             ActionSheetSwitchItem(title: i18n("VGram.GhostQuick.Scheduled", lang), isOn: VadoGramSettings.ghostSendDelay, action: { value in
                 VadoGramSettings.ghostSendDelay = value
                 vgGhostChanged()
-            }),
-            ActionSheetButtonItem(title: delayTitle, action: { [weak actionSheet] in
-                actionSheet?.dismissAnimated()
-                let delaySheet = ActionSheetController(presentationData: presentationData)
-                var items: [ActionSheetItem] = [ActionSheetTextItem(title: i18n("VGram.GhostSendDelay.Seconds", lang))]
-                for value in [5, 8, 10, 12, 15] {
-                    let mark = VadoGramSettings.ghostSendDelaySeconds == value ? " ✓" : ""
-                    items.append(ActionSheetButtonItem(title: "\(value) " + i18n("VGram.Seconds", lang) + mark, action: { [weak delaySheet] in
-                        delaySheet?.dismissAnimated()
-                        VadoGramSettings.ghostSendDelaySeconds = value
-                        vgGhostChanged()
-                    }))
-                }
-                delaySheet.setItemGroups([
-                    ActionSheetItemGroup(items: items),
-                    ActionSheetItemGroup(items: [ActionSheetButtonItem(title: presentationData.strings.Common_Cancel, action: { [weak delaySheet] in
-                        delaySheet?.dismissAnimated()
-                    })])
-                ])
-                present(delaySheet)
             }),
             ActionSheetSwitchItem(title: i18n("VGram.GhostSilentSend", lang), isOn: VadoGramSettings.ghostSilentSend, action: { value in
                 VadoGramSettings.ghostSilentSend = value
@@ -270,5 +249,45 @@ func vgFeedButtonIcon() -> UIImage {
         }
     }.withRenderingMode(.alwaysTemplate)
     vgFeedIconCache = image
+    return image
+}
+
+// MARK: VGRAM — the bookmarks button in the chat list header
+private var vgBookmarksIconCache: UIImage?
+
+func vgBookmarksButtonIcon() -> UIImage {
+    if let image = vgBookmarksIconCache {
+        return image
+    }
+    let size = CGSize(width: 30.0, height: 30.0)
+    let configuration = UIImage.SymbolConfiguration(pointSize: 17.0, weight: .regular)
+    let glyph = UIImage(systemName: "bookmark", withConfiguration: configuration)
+    let image = UIGraphicsImageRenderer(size: size).image { _ in
+        if let glyph {
+            let glyphSize = glyph.size
+            glyph.withTintColor(.black, renderingMode: .alwaysOriginal).draw(in: CGRect(x: floor((size.width - glyphSize.width) / 2.0), y: floor((size.height - glyphSize.height) / 2.0), width: glyphSize.width, height: glyphSize.height))
+        }
+    }.withRenderingMode(.alwaysTemplate)
+    vgBookmarksIconCache = image
+    return image
+}
+
+// MARK: VGRAM — a header button drawn from an SF Symbol
+private var vgSymbolIconCache: [String: UIImage] = [:]
+
+func vgSymbolButtonIcon(_ name: String) -> UIImage {
+    if let image = vgSymbolIconCache[name] {
+        return image
+    }
+    let size = CGSize(width: 30.0, height: 30.0)
+    let configuration = UIImage.SymbolConfiguration(pointSize: 17.0, weight: .regular)
+    let glyph = UIImage(systemName: name, withConfiguration: configuration)
+    let image = UIGraphicsImageRenderer(size: size).image { _ in
+        if let glyph {
+            let glyphSize = glyph.size
+            glyph.withTintColor(.black, renderingMode: .alwaysOriginal).draw(in: CGRect(x: floor((size.width - glyphSize.width) / 2.0), y: floor((size.height - glyphSize.height) / 2.0), width: glyphSize.width, height: glyphSize.height))
+        }
+    }.withRenderingMode(.alwaysTemplate)
+    vgSymbolIconCache[name] = image
     return image
 }
