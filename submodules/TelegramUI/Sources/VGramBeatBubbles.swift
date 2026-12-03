@@ -16,7 +16,8 @@ final class VGBeatBubbles {
     private var active = false
 
     static func enabled() -> Bool {
-        return UserDefaults.standard.bool(forKey: "vadogram.beatBubbles")
+        // Removed at the user's request (item 183): the dance moved to the profile gifts
+        return false
     }
 
     static func strength() -> CGFloat {

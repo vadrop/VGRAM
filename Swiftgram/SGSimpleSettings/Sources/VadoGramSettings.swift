@@ -828,6 +828,11 @@ public enum VadoGramSettings {
         set { set("vadogram.musicBeatHaptics", newValue) }
     }
 
+    public static var giftsDance: Bool {
+        get { return bool("vadogram.giftsDance", true) }
+        set { set("vadogram.giftsDance", newValue) }
+    }
+
     public static var viewOnceActions: Bool {
         get { return bool("vadogram.viewOnceActions", true) }
         set { set("vadogram.viewOnceActions", newValue) }

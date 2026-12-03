@@ -15,6 +15,7 @@ import TextFormat
 import HierarchyTrackingLayer
 import PeerInfoPaneNode
 import TelegramStringFormatting
+import UniversalMediaPlayer
 
 public final class PeerInfoGiftsCoverComponent: Component {
     public let context: AccountContext
@@ -131,6 +132,16 @@ public final class PeerInfoGiftsCoverComponent: Component {
         private var vgAvatarCenter = CGPoint()
         private var vgAvatarRadius: CGFloat = 50.0
         private let vgLinesLayer = CAShapeLayer()
+        // MARK: VGRAM — gifts dance to the music (item 183): while a song plays they hop, sway and spin with its loudness
+        private var vgDanceDisposable: Disposable?
+        private var vgDanceLevel: CGFloat = 0.0
+        private var vgDanceLastApply: Double = 0.0
+        private var vgDanceLastLevelTime: Double = 0.0
+        private var vgDanceSpin: [AnyHashable: CGFloat] = [:]
+        private var vgDanceIndex: [AnyHashable: Int] = [:]
+        private var vgDancePipeLevel: CGFloat = 0.0
+        private var vgDancePlayingDisposable: Disposable?
+        private var vgDanceTimer: Timer?
 
         private var currentSize: CGSize?
         private var component: PeerInfoGiftsCoverComponent?
@@ -167,6 +178,7 @@ public final class PeerInfoGiftsCoverComponent: Component {
                 self.isCurrentlyInHierarchy = true
                 self.updateAnimations()
                 self.vgUpdateDisplayLink()
+                self.vgStartDance()
             }
             
             self.trackingLayer.didExitHierarchy = { [weak self] in
@@ -175,6 +187,7 @@ public final class PeerInfoGiftsCoverComponent: Component {
                 }
                 self.isCurrentlyInHierarchy = false
                 self.vgUpdateDisplayLink()
+                self.vgStopDance()
             }
             
             self.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(self.tapped(_:))))
@@ -485,7 +498,102 @@ public final class PeerInfoGiftsCoverComponent: Component {
             fatalError("init(coder:) has not been implemented")
         }
         
+        private func vgStartDance() {
+            guard self.vgDanceDisposable == nil, let component = self.component, (UserDefaults.standard.object(forKey: "vadogram.giftsDance") as? Bool) ?? true else {
+                return
+            }
+            // The real loudness of what is playing, when the player reports it
+            self.vgDanceDisposable = (vgPlaybackLevelPipe.signal()
+            |> deliverOnMainQueue).start(next: { [weak self] level in
+                guard let self else {
+                    return
+                }
+                self.vgDancePipeLevel = CGFloat(level)
+                self.vgDanceLastLevelTime = CACurrentMediaTime()
+            })
+            // While a song plays the gifts move on a steady clock; without the loudness they keep a beat of their own
+            self.vgDancePlayingDisposable = (component.context.sharedContext.mediaManager.globalMediaPlayerState
+            |> map { value -> Bool in
+                guard let value, value.2 == .music, case let .state(state) = value.1, case .playing = state.status.status else {
+                    return false
+                }
+                return true
+            }
+            |> distinctUntilChanged
+            |> deliverOnMainQueue).start(next: { [weak self] playing in
+                guard let self else {
+                    return
+                }
+                self.vgDanceTimer?.invalidate()
+                self.vgDanceTimer = nil
+                if playing {
+                    let timer = Timer(timeInterval: 1.0 / 30.0, repeats: true, block: { [weak self] _ in
+                        self?.vgDanceTick()
+                    })
+                    RunLoop.main.add(timer, forMode: .common)
+                    self.vgDanceTimer = timer
+                } else {
+                    self.vgDanceLevel = 0.0
+                    for (_, layer) in self.iconLayers {
+                        layer.vgDance(level: 0.0, time: 0.0, index: 0, spin: 0.0)
+                    }
+                }
+            })
+        }
+
+        private func vgDanceTick() {
+            let now = CACurrentMediaTime()
+            let level: CGFloat
+            if now - self.vgDanceLastLevelTime < 0.3 {
+                level = self.vgDancePipeLevel
+            } else {
+                // 120 beats a minute: a sharp hit on each beat that fades before the next
+                let phase = (now * 2.0).truncatingRemainder(dividingBy: 1.0)
+                level = CGFloat(0.75 * pow(1.0 - phase, 3.0))
+            }
+            self.vgDance(level: level)
+        }
+
+        private func vgStopDance() {
+            self.vgDanceDisposable?.dispose()
+            self.vgDanceDisposable = nil
+            self.vgDancePlayingDisposable?.dispose()
+            self.vgDancePlayingDisposable = nil
+            self.vgDanceTimer?.invalidate()
+            self.vgDanceTimer = nil
+            self.vgDanceLevel = 0.0
+            for (_, layer) in self.iconLayers {
+                layer.vgDance(level: 0.0, time: 0.0, index: 0, spin: 0.0)
+            }
+        }
+
+        private func vgDance(level: CGFloat) {
+            let now = CACurrentMediaTime()
+            // Quick rise on a beat, slower fall, like a level meter
+            let target = min(1.0, max(0.0, level) * 1.6)
+            self.vgDanceLevel = target > self.vgDanceLevel ? target : self.vgDanceLevel * 0.86 + target * 0.14
+            guard now - self.vgDanceLastApply > 1.0 / 40.0 else {
+                return
+            }
+            self.vgDanceLastApply = now
+            for (id, layer) in self.iconLayers {
+                let index: Int
+                if let value = self.vgDanceIndex[id] {
+                    index = value
+                } else {
+                    index = self.vgDanceIndex.count
+                    self.vgDanceIndex[id] = index
+                }
+                let spin = (self.vgDanceSpin[id] ?? 0.0) + self.vgDanceLevel * 0.09 * (index % 2 == 0 ? 1.0 : -1.0)
+                self.vgDanceSpin[id] = spin.truncatingRemainder(dividingBy: CGFloat.pi * 2.0)
+                layer.vgDance(level: self.vgDanceLevel, time: CGFloat(now), index: index, spin: self.vgDanceSpin[id] ?? 0.0)
+            }
+        }
+
         deinit {
+            self.vgDanceDisposable?.dispose()
+            self.vgDancePlayingDisposable?.dispose()
+            self.vgDanceTimer?.invalidate()
             self.giftsDisposable?.dispose()
         }
         
@@ -612,6 +720,9 @@ public final class PeerInfoGiftsCoverComponent: Component {
             
             let previousComponent = self.component
             self.component = component
+            if self.isCurrentlyInHierarchy {
+                self.vgStartDance()
+            }
             self.state = state
             
             let previousCurrentSize = self.currentSize
@@ -1176,6 +1287,27 @@ private class GiftIconLayer: SimpleLayer {
         self.animationLayer.position = CGPoint(x: self.bounds.width / 2.0, y: self.bounds.height / 2.0)
     }
     
+    // MARK: VGRAM — one dance step: a hop, a sway and a turn, scaled by the music's loudness
+    func vgDance(level: CGFloat, time: CGFloat, index: Int, spin: CGFloat) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        if level <= 0.001 {
+            CATransaction.setDisableActions(false)
+            CATransaction.setAnimationDuration(0.4)
+            self.sublayerTransform = CATransform3DIdentity
+        } else {
+            let phase = CGFloat(index) * 1.7
+            let hop = -abs(sin(time * 7.0 + phase)) * 10.0 * level
+            let sway = sin(time * 4.0 + phase) * 0.35 * level
+            let scale = 1.0 + 0.22 * level
+            var transform = CATransform3DMakeTranslation(sin(time * 3.0 + phase) * 4.0 * level, hop, 0.0)
+            transform = CATransform3DRotate(transform, sway + spin, 0.0, 0.0, 1.0)
+            transform = CATransform3DScale(transform, scale, scale, 1.0)
+            self.sublayerTransform = transform
+        }
+        CATransaction.commit()
+    }
+
     func updateRotation(_ angle: CGFloat, transition: ComponentTransition) {
         self.animationLayer.transform = CATransform3DMakeRotation(angle, 0.0, 0.0, 1.0)
     }

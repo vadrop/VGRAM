@@ -169,6 +169,7 @@ private enum SGBoolSetting: String {
     case vgConfirmUnpin
     case vgRoundFromGallery
     case vgViewOnceActions
+    case vgGiftsDance
     case vgMusicBeatHaptics
     case vgHiddenChatsEnabled
     case vgReactionGlow
@@ -689,6 +690,7 @@ private func SGControllerEntries(presentationData: PresentationData, callListSet
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgReactionGlow, value: VadoGramSettings.reactionGlow, text: i18n("VGram.ReactionGlow", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgHiddenChatsEnabled, value: VadoGramSettings.hiddenChatsEnabled, text: i18n("VGram.HiddenChatsEnabled", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgMusicBeatHaptics, value: VadoGramSettings.musicBeatHaptics, text: i18n("VGram.MusicBeatHaptics", lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgGiftsDance, value: VadoGramSettings.giftsDance, text: i18n("VGram.GiftsDance", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgCleanLinks, value: VadoGramSettings.cleanLinks, text: i18n("VGram.CleanLinks", lang), enabled: true))
     entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.CleanLinks.Notice", lang)))
     entries.append(.disclosure(id: id.count, section: .vgSending, link: .stopWords, text: i18n("VGram.StopWords", lang)))
@@ -1549,6 +1551,8 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
             VadoGramSettings.hiddenChatsEnabled = value
         case .vgMusicBeatHaptics:
             VadoGramSettings.musicBeatHaptics = value
+        case .vgGiftsDance:
+            VadoGramSettings.giftsDance = value
         case .vgCleanLinks:
             VadoGramSettings.cleanLinks = value
         case .vgHideViaBot:
@@ -2431,7 +2435,7 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
         return [
             VGBlock(vgT("Сведения в профиле", "Profile details"), [.bool(.showDC), .bool(.showRegDate), .bool(.showProfileId), .bool(.vgExactLastSeen), .bool(.vgMemberJoinDates)], footer: vgT("Показывает дополнительные сведения в профилях.", "Shows extra details in profiles.")),
             VGBlock(vgT("Профиль", "Profile"), [.bool(.vgShowProfileActions), .bool(.showCreationDate), .bool(.vgHideEmojiStatuses), .bool(.vgHideVerification), .bool(.vgNoProfileMusic), .bool(.vgStaticAvatars)]),
-            VGBlock(vgT("Эффекты", "Effects"), [.bool(.vgGiftOrbits), .many(.vgGiftStyle), .many(.vgGiftShell), .bool(.vgRestoreDeletedGifts), .many(.vgProfileEffect), .slider(.accountColorsSaturation), .colors]),
+            VGBlock(vgT("Эффекты", "Effects"), [.bool(.vgGiftOrbits), .many(.vgGiftStyle), .many(.vgGiftShell), .bool(.vgGiftsDance), .bool(.vgRestoreDeletedGifts), .many(.vgProfileEffect), .slider(.accountColorsSaturation), .colors]),
             VGBlock(vgT("Истории", "Stories"), [.bool(.hideStories), .bool(.disableSwipeToRecordStory), .bool(.showRepostToStory)])
         ]
     case .network:
@@ -2461,7 +2465,7 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
             VGBlock(vgT("Эффекты: сколько", "Effects: amount"), [.slider(.vgParticlesDensitySlider)]),
             VGBlock(vgT("Эффекты: размер", "Effects: size"), [.slider(.vgParticlesSizeSlider)]),
             VGBlock(vgT("Эффекты: скорость", "Effects: speed"), [.slider(.vgParticlesSpeedSlider)]),
-            VGBlock(vgT("Живость", "Motion"), [.bool(.vgLiveBackground), .bool(.vgBeatBubbles), .bool(.vgHaptics)]),
+            VGBlock(vgT("Живость", "Motion"), [.bool(.vgLiveBackground), .bool(.vgHaptics)]),
             VGBlock(vgT("Шрифт и текст", "Font and text"), [.many(.vgAppFont), .many(.vgChatFont), .many(.vgChatTextSize), .many(.vgMenuTextSize)]),
             VGBlock(vgT("Пузыри", "Bubbles"), [.bool(.vgBubbleGradient), .bool(.vgBubbleGlow), .bool(.vgBubbleOutline), .many(.vgBubbleAccentColor), .many(.vgBubbleRadius), .many(.vgBubbleTails)]),
             VGBlock(vgT("Прозрачность пузырей", "Bubble opacity"), [.slider(.vgBubbleOpacitySlider)]),
@@ -2579,7 +2583,7 @@ private let vgRowDescriptions: [VGRow: VGText] = [
     .link(.vgMenuEditor): vgT("Включай и выключай пункты в меню по удержанию сообщения, чата и вкладки «Чаты» и поднимай нужные выше.", "Turn items of the long-press menus (message, chat, Chats tab) on or off and lift the ones you need higher."),
     .bool(.vgHideAccountsBlock): vgT("На экране Настроек не видно других аккаунтов и строки «Добавить аккаунт». Переключаться можно долгим нажатием на «Настройки» внизу.", "The Settings screen doesn't show your other accounts or «Add account». Switch accounts by holding «Settings» at the bottom."),
     .bool(.vgVgramAfterProfile): vgT("Строка VGRAM в Настройках стоит не первой, а сразу под «Мой профиль».", "The VGRAM row in Settings sits right under «My Profile» instead of at the top."),
-    .bool(.vgBeatBubbles): vgT("Пока играет музыка, пузыри сообщений в открытом чате пульсируют и чуть покачиваются в такт её громкости. Включается при следующем открытии чата.", "While music plays, the message bubbles in the open chat pulse and sway a little with its loudness. Takes effect next time you open a chat."),
+    .bool(.vgGiftsDance): vgT("Пока играет музыка, подарки вокруг аватарки в профиле прыгают, покачиваются и кружатся в такт её громкости.", "While music plays, the gifts around the profile picture hop, sway and spin with its loudness."),
     .bool(.vgLyrics): vgT("В музыкальном плеере нажми на обложку или на кнопку с кавычками: откроются слова песни, которые подсвечиваются в такт, как в Apple Music. Нажатие на строку перематывает песню туда. Слова берутся из открытой библиотеки LRCLIB, туда уходит только название, исполнитель и длина песни. Если там текста нет, слова распознаются из самой песни на телефоне.", "In the music player tap the cover or the quote button: the song's words open and light up in time, like Apple Music. Tap a line to jump there. Words come from the open LRCLIB library; only the title, artist and length are sent there. If the words aren't there, they are recognised from the song itself on the phone."),
     .bool(.vgSubpages): vgT("Большой раздел меню открывается коротким списком групп, как в Leadgram: нажал на группу — видишь только её настройки. Выключено — всё на одном длинном экране.", "A big menu section opens as a short list of groups, like Leadgram: tap a group to see only its settings. Off: everything on one long screen."),
     .bool(.vgRowIcons): vgT("У каждого пункта меню VGRAM слева цветной значок по смыслу, как в Leadgram.", "Every row of the VGRAM menu gets a coloured icon by its meaning, like in Leadgram."),

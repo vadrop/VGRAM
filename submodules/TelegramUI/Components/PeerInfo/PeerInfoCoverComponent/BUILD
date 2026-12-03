@@ -27,6 +27,7 @@ swift_library(
         "//submodules/Components/BundleIconComponent",
         "//submodules/TelegramUI/Components/PeerInfo/PeerInfoPaneNode",
         "//submodules/TelegramStringFormatting",
+        "//submodules/MediaPlayer:UniversalMediaPlayer",
     ],
     visibility = [
         "//visibility:public",
