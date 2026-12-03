@@ -93,3 +93,6 @@ submodules/TelegramApi/Tests/SwiftPMGenerated/
 build/accessibility/
 *.log
 third-party/libxray/LibXray.xcframework/
+
+# The Lean sync core's SwiftPM copy of its generated sources (submodules/TelegramCore/SyncCore/generate-swiftpm.sh).
+submodules/TelegramCore/Sources/State/Core/SwiftPMGenerated/

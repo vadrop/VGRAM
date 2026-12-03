@@ -806,6 +806,12 @@ public struct PresentationThemeSettings: Codable {
         return PresentationThemeSettings(theme: .builtin(.day), themePreferredBaseTheme: self.themePreferredBaseTheme, themeSpecificAccentColors: accents, themeSpecificChatWallpapers: wallpapers, useSystemFont: self.useSystemFont, fontSize: self.fontSize, listsFontSize: self.listsFontSize, chatBubbleSettings: self.chatBubbleSettings, automaticThemeSwitchSetting: AutomaticThemeSwitchSetting(force: false, trigger: .system, theme: .builtin(.night)), largeEmoji: self.largeEmoji, reduceMotion: self.reduceMotion)
     }
 
+    #if targetEnvironment(macCatalyst)
+    private static let defaultUseSystemFont = false
+    #else
+    private static let defaultUseSystemFont = true
+    #endif
+
     public static var defaultSettings: PresentationThemeSettings {
         let base = PresentationThemeSettings(theme: .builtin(.day), themePreferredBaseTheme: [:], themeSpecificAccentColors: [:], themeSpecificChatWallpapers: [:], useSystemFont: true, fontSize: .regular, listsFontSize: .regular, chatBubbleSettings: .default, automaticThemeSwitchSetting: AutomaticThemeSwitchSetting(force: false, trigger: .system, theme: .builtin(.night)), largeEmoji: true, reduceMotion: false)
         return base.withVGramDefaultThemes()
@@ -858,7 +864,7 @@ public struct PresentationThemeSettings: Codable {
         }
         self.themeSpecificAccentColors = mappedThemeSpecificAccentColors
         
-        self.useSystemFont = (try container.decodeIfPresent(Int32.self, forKey: "useSystemFont") ?? 1) != 0
+        self.useSystemFont = try container.decodeIfPresent(Int32.self, forKey: "useSystemFont").map { $0 != 0 } ?? Self.defaultUseSystemFont
 
         let fontSize = PresentationFontSize(rawValue: try container.decodeIfPresent(Int32.self, forKey: "f") ?? PresentationFontSize.regular.rawValue) ?? .regular
         self.fontSize = fontSize
