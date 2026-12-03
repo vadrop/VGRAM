@@ -636,7 +636,7 @@ final class VGPlayerViewController: UIViewController {
     private var playlistLocation: PeerMessagesPlaylistLocation?
     private var currentMessageId: EngineMessage.Id?
 
-    private let progressSlider = UISlider()
+    private let progressSlider = VGMediaSlider()
     private let elapsedLabel = UILabel()
     private let remainingLabel = UILabel()
     private let previousButton = UIButton(type: .system)
@@ -772,10 +772,6 @@ final class VGPlayerViewController: UIViewController {
         self.queueTable.isHidden = true
         self.view.addSubview(self.queueTable)
 
-        self.progressSlider.minimumTrackTintColor = UIColor(white: 1.0, alpha: 0.85)
-        self.progressSlider.maximumTrackTintColor = UIColor(white: 1.0, alpha: 0.25)
-        self.progressSlider.setThumbImage(self.thumbImage(side: 8.0), for: .normal)
-        self.progressSlider.setThumbImage(self.thumbImage(side: 18.0), for: .highlighted)
         self.progressSlider.addTarget(self, action: #selector(self.scrubBegan), for: .touchDown)
         self.progressSlider.addTarget(self, action: #selector(self.scrubEnded), for: [.touchUpInside, .touchUpOutside, .touchCancel])
         self.progressSlider.addTarget(self, action: #selector(self.scrubChanged), for: .valueChanged)
@@ -798,7 +794,10 @@ final class VGPlayerViewController: UIViewController {
         self.view.addSubview(self.nextButton)
 
         self.volumeView.tintColor = .white
-        self.volumeView.setVolumeThumbImage(self.thumbImage(side: 8.0), for: .normal)
+        // MARK: VGRAM — the volume is a thin bar without a knob, like Apple Music (item 223)
+        self.volumeView.setVolumeThumbImage(UIGraphicsImageRenderer(size: CGSize(width: 2.0, height: 14.0)).image { _ in }, for: .normal)
+        self.volumeView.setMinimumVolumeSliderImage(vgTrackImage(UIColor(white: 1.0, alpha: 0.85)), for: .normal)
+        self.volumeView.setMaximumVolumeSliderImage(vgTrackImage(UIColor(white: 1.0, alpha: 0.25)), for: .normal)
         self.view.addSubview(self.volumeView)
         self.volumeLow.image = UIImage(systemName: "speaker.fill")
         self.volumeHigh.image = UIImage(systemName: "speaker.wave.3.fill")
@@ -1553,8 +1552,13 @@ final class VGPlayerViewController: UIViewController {
         guard let status = self.status else {
             return
         }
-        let time = self.currentTime() ?? 0.0
         let duration = max(status.duration, 0.0)
+        // MARK: VGRAM — while the bar is dragged, the words follow it (item 224): the line at that second shows, so the
+        // place to let go is seen by its words, like Apple Music
+        let time = (self.isScrubbing && duration > 0.0) ? Double(self.progressSlider.value) * duration : (self.currentTime() ?? 0.0)
+        if self.isScrubbing {
+            self.userScrolledAt = 0.0
+        }
         if !self.isScrubbing, duration > 0.0 {
             self.progressSlider.value = Float(min(1.0, max(0.0, time / duration)))
             self.elapsedLabel.text = vgFormatTime(time)
@@ -2159,6 +2163,92 @@ func vgAverageColor(_ image: UIImage, rect: CGRect) -> UIColor? {
     context.interpolationQuality = .medium
     context.draw(cropped, in: CGRect(x: 0.0, y: 0.0, width: 1.0, height: 1.0))
     return UIColor(red: CGFloat(pixel[0]) / 255.0, green: CGFloat(pixel[1]) / 255.0, blue: CGFloat(pixel[2]) / 255.0, alpha: 1.0)
+}
+
+/// A thin rounded bar for the volume slider.
+private func vgTrackImage(_ color: UIColor) -> UIImage {
+    let image = UIGraphicsImageRenderer(size: CGSize(width: 8.0, height: 6.0)).image { context in
+        color.setFill()
+        UIBezierPath(roundedRect: CGRect(x: 0.0, y: 0.0, width: 8.0, height: 6.0), cornerRadius: 3.0).fill()
+    }
+    return image.resizableImage(withCapInsets: UIEdgeInsets(top: 0.0, left: 3.0, bottom: 0.0, right: 3.0))
+}
+
+/// MARK: VGRAM — the playback bar like Apple Music's (item 223): a thin line with no knob; under the finger it grows
+/// thicker and a little wider, and the finger moves the position from wherever it touches down.
+final class VGMediaSlider: UIControl {
+    var value: Float = 0.0 {
+        didSet {
+            self.setNeedsLayout()
+        }
+    }
+    private let track = UIView()
+    private let fill = UIView()
+    private var startValue: Float = 0.0
+    private var startX: CGFloat = 0.0
+    private var expanded = false
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        self.track.isUserInteractionEnabled = false
+        self.track.backgroundColor = UIColor(white: 1.0, alpha: 0.25)
+        self.track.clipsToBounds = true
+        self.fill.backgroundColor = UIColor(white: 1.0, alpha: 0.85)
+        self.track.addSubview(self.fill)
+        self.addSubview(self.track)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let height: CGFloat = self.expanded ? 12.0 : 6.0
+        let inset: CGFloat = self.expanded ? -6.0 : 0.0
+        let width = self.bounds.width - inset * 2.0
+        self.track.frame = CGRect(x: inset, y: (self.bounds.height - height) / 2.0, width: width, height: height)
+        self.track.layer.cornerRadius = height / 2.0
+        self.fill.frame = CGRect(x: 0.0, y: 0.0, width: width * CGFloat(max(0.0, min(1.0, self.value))), height: height)
+    }
+
+    private func setExpanded(_ expanded: Bool) {
+        guard self.expanded != expanded else {
+            return
+        }
+        self.expanded = expanded
+        UIView.animate(withDuration: 0.25, delay: 0.0, usingSpringWithDamping: 0.8, initialSpringVelocity: 0.0, options: [.allowUserInteraction, .beginFromCurrentState], animations: {
+            self.layoutIfNeeded()
+            self.fill.backgroundColor = UIColor(white: 1.0, alpha: expanded ? 1.0 : 0.85)
+        })
+    }
+
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        return self.bounds.insetBy(dx: -8.0, dy: -14.0).contains(point)
+    }
+
+    override func beginTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
+        self.startValue = self.value
+        self.startX = touch.location(in: self).x
+        self.setExpanded(true)
+        return true
+    }
+
+    override func continueTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
+        let width = max(1.0, self.bounds.width)
+        let delta = Float((touch.location(in: self).x - self.startX) / width)
+        self.value = max(0.0, min(1.0, self.startValue + delta))
+        self.sendActions(for: .valueChanged)
+        return true
+    }
+
+    override func endTracking(_ touch: UITouch?, with event: UIEvent?) {
+        self.setExpanded(false)
+    }
+
+    override func cancelTracking(with event: UIEvent?) {
+        self.setExpanded(false)
+    }
 }
 
 /// The cover shrunk to a few pixels and stretched back: a soft, blurred backdrop that costs nothing to show.
