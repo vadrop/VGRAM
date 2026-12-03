@@ -4656,3 +4656,38 @@ private func presentSetupBirthday(context: AccountContext, present: @escaping (S
     )
     present(.push, controller)
 }
+
+// MARK: VGRAM — Telegram's own settings for the search in the VGRAM menu (item 186): each item with its words and
+// the way it opens, so one search finds both the mod's and Telegram's settings. The VGRAM menu reaches it through
+// `vgTelegramSettingsSearchProvider` (AccountContext), set by the app at start.
+public func vgTelegramSettingsItems(context: AccountContext) -> Signal<[VGTelegramSearchItem], NoError> {
+    return settingsSearchableItems(context: context)
+    |> take(1)
+    |> map { items -> [VGTelegramSearchItem] in
+        var seen = Set<String>()
+        var result: [VGTelegramSearchItem] = []
+        for item in items where item.isVisible && !item.title.isEmpty {
+            let key = item.title + "|" + item.breadcrumbs.joined(separator: "|")
+            if seen.contains(key) {
+                continue
+            }
+            seen.insert(key)
+            result.append(VGTelegramSearchItem(id: item.id, title: item.title, alternate: item.alternate, breadcrumbs: item.breadcrumbs, open: { context, navigationController, push, present in
+                item.present(context, navigationController, { presentation, controller in
+                    guard let controller else {
+                        return
+                    }
+                    switch presentation {
+                    case .push:
+                        push(controller)
+                    case .modal, .immediate:
+                        present(controller)
+                    case .dismiss:
+                        break
+                    }
+                })
+            }))
+        }
+        return result
+    }
+}

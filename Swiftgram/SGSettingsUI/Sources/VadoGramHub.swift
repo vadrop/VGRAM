@@ -30,6 +30,10 @@ private func vadoGramHubListController(context: AccountContext) -> ViewControlle
             VadoGramListSection([
                 .logo
             ]),
+            // MARK: VGRAM — search back at the top (item 186): VGRAM and Telegram settings, by name, explanation and similar words
+            VadoGramListSection([
+                .richLink(id: "search", icon: "magnifyingglass", title: locale.hasPrefix("ru") ? "Поиск по настройкам" : "Search settings", subtitle: locale.hasPrefix("ru") ? "Любая настройка VGRAM и Telegram" : "Any VGRAM or Telegram setting")
+            ]),
             // MARK: VGRAM — sections grouped by subject (item 169): everything about chats in one place
             VadoGramListSection([
                 .header(locale.hasPrefix("ru") ? "Чаты" : "Chats"),
@@ -138,5 +142,5 @@ private func vadoGramHubListController(context: AccountContext) -> ViewControlle
             break
         }
     }, toggle: { _, _ in
-    }) // MARK: VGRAM — no settings search: removed at the user's request (item 55)
+    })
 }

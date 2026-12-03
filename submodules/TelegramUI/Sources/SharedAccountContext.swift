@@ -347,6 +347,10 @@ public final class SharedAccountContextImpl: SharedAccountContext {
 
         precondition(!testHasInstance)
         testHasInstance = true
+        // MARK: VGRAM — Telegram's settings for the VGRAM menu search (item 186)
+        vgTelegramSettingsSearchProvider = { context in
+            return vgTelegramSettingsItems(context: context)
+        }
         
         self.appDelegate = appDelegate
         self.mainWindow = mainWindow

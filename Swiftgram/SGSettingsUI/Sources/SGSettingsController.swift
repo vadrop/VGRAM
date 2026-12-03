@@ -415,7 +415,65 @@ private struct PeerNameColorScreenState: Equatable {
 
 private struct SGSettingsControllerState: Equatable {
     var searchQuery: String?
+    var telegramItemsVersion: Int = 0
 }
+
+// MARK: VGRAM — Telegram's own settings, loaded once for the search page (item 186)
+private var vgTelegramItemsCache: [VGTelegramSearchItem] = []
+
+// MARK: VGRAM — search that forgives word endings, "ё" and case: «удалённые» finds «удалённое», «подарки» finds
+// «подарков». Every word typed must match the start of some word of the setting (or most of it for long words).
+private func vgSearchWords(_ text: String, lang: String) -> [String] {
+    let folded = text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: lang)).lowercased().replacingOccurrences(of: "ё", with: "е")
+    return folded.components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }
+}
+
+private func vgSearchMatches(_ words: [String], query: [String]) -> Bool {
+    if query.isEmpty {
+        return false
+    }
+    return query.allSatisfy { q in
+        return words.contains { word in
+            if word.hasPrefix(q) {
+                return true
+            }
+            if q.count >= 4 {
+                var common = 0
+                for (a, b) in zip(word, q) {
+                    if a != b {
+                        break
+                    }
+                    common += 1
+                }
+                if common >= max(3, q.count - 2) {
+                    return true
+                }
+            }
+            return q.count >= 5 && word.contains(q)
+        }
+    }
+}
+
+// Words people type for each section, besides its name and the names of its settings
+private let vgPageSynonyms: [VadoGramSettingsPage: String] = [
+    .ninja: "удаленные удаленное удалил удалили антиудаление стертые сохранить сохранение журнал история правки изменения изменил отредактировал метка ниндзя deleted removed edited history log anti delete",
+    .ghost: "призрак невидимка невидимый скрытность прочитано прочтение онлайн оффлайн печатает статус истории тайно ghost invisible offline typing read stories",
+    .privacy: "приватность конфиденциальность скрыть спрятать номер телефон стример скриншот запись экрана аккаунт аккаунты скрытые чаты privacy hide account accounts streamer screenshot",
+    .security: "безопасность защита пароль код face id замок блокировка мошенники обман ссылки security password lock scam",
+    .messages: "сообщения чат реакции ответы пересылка копировать перевод messages reactions reply forward copy",
+    .calls: "звонки звонок вызов запись звонков видео плеер calls record video player",
+    .voiceAndRound: "голосовые кружки кружок видеосообщения музыка песни песня трек плеер текст песни слова вибрация такт загрузки скачать voice round video message music songs lyrics player vibration download",
+    .messageSending: "отправка отправить задержка стиль текста жирный курсив шаблоны send sending delay text style bold",
+    .messageActions: "меню сообщения действия копировать переслать сохранить удалить бесследно menu message actions copy forward save delete",
+    .profile: "профиль подарки подарок аватарка аватар эффекты дата регистрации айди id дата центр profile gifts avatar effects",
+    .network: "сеть интернет прокси vless впн скорость загрузка соединение подключение network proxy vpn speed download connection",
+    .chatList: "список чатов папки архив шапка закрепленные вкладки chat list folders archive pinned",
+    .tabBar: "вкладки нижняя панель таббар контакты tabs tab bar bottom contacts",
+    .appearance: "оформление тема темы цвет цвета шрифт шрифты обои пузыри анимации иконка внешний вид appearance theme colors font wallpaper bubbles icon look",
+    .ai: "ии ai нейросеть ассистент gemini groq openrouter перевод ассистент",
+    .backup: "резервная копия бэкап экспорт импорт сброс восстановить backup export import reset restore"
+]
+
 
 // MARK: VadoGram — the mod settings are split into pages that open from the VadoGram hub
 // MARK: VGram — the pages of the settings, laid out like BananaGram (Extras: Sections and Interface)
@@ -1032,7 +1090,7 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
     var openTelegramUrlImpl: ((String) -> Void)? // MARK: VadoGram
     var presentOneFromManyImpl: ((SGOneFromManySetting, [SGOneFromManyOption]) -> Void)?
 //    var getRootControllerImpl: (() -> UIViewController?)?
-//    var getNavigationControllerImpl: (() -> NavigationController?)?
+    var getNavigationControllerImpl: (() -> NavigationController?)?
     var askForRestart: (() -> Void)?
     
     let initialState = SGSettingsControllerState()
@@ -2207,6 +2265,16 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
                     strongContext.sharedContext.applicationBindings.openUrl(url)
                 })
         }
+    }, action: { actionType in
+        // MARK: VGRAM — a Telegram setting found by the search opens where Telegram itself opens it
+        guard let value = actionType.base as? String, value.hasPrefix("tg:"), let index = Int(value.dropFirst(3)), index < vgTelegramItemsCache.count else {
+            return
+        }
+        vgTelegramItemsCache[index].open(context, getNavigationControllerImpl?(), { controller in
+            pushControllerImpl?(controller)
+        }, { controller in
+            presentControllerImpl?(controller, nil)
+        })
     }, searchInput: { searchQuery in
         updateState { state in
             var updatedState = state
@@ -2214,6 +2282,16 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
             return updatedState
         }
     })
+    if page == .search, let provider = vgTelegramSettingsSearchProvider {
+        let _ = (provider(context) |> deliverOnMainQueue).start(next: { items in
+            vgTelegramItemsCache = items
+            updateState { state in
+                var updatedState = state
+                updatedState.telegramItemsVersion += 1
+                return updatedState
+            }
+        })
+    }
     
     let sharedData = context.sharedContext.accountManager.sharedData(keys: [ApplicationSpecificSharedDataKeys.callListSettings, ApplicationSpecificSharedDataKeys.experimentalUISettings])
     let preferences = context.engine.data.subscribe(TelegramEngine.EngineData.Item.Configuration.App())
@@ -2287,9 +2365,9 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
 //    getRootControllerImpl = { [weak controller] in
 //        return controller?.view.window?.rootViewController
 //    }
-//    getNavigationControllerImpl = { [weak controller] in
-//        return controller?.navigationController as? NavigationController
-//    }
+    getNavigationControllerImpl = { [weak controller] in
+        return controller?.navigationController as? NavigationController
+    }
     askForRestart = { [weak context] in
         guard let context = context else {
             return
@@ -2865,51 +2943,98 @@ private func vgArrangeEntries(_ entries: [SGControllerEntry], page: VadoGramSett
             result.append(vgRelabel(searchEntry, id: nextId, section: .search))
             nextId += 1
         }
-        // MARK: VGram — case, "ё" and accents do not matter
-        func normalized(_ text: String) -> String {
-            return text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: lang)).lowercased().replacingOccurrences(of: "ё", with: "е")
-        }
-        let trimmed = normalized((query ?? "").trimmingCharacters(in: .whitespacesAndNewlines))
-        if trimmed.isEmpty {
-            result.append(.notice(id: nextId, section: .search, text: vgT("Начни вводить название настройки, и список ниже сузится: например «призрак», «кружок» или «скрыть».", "Start typing a setting's name and the list below narrows: for example \"ghost\", \"round\" or \"hide\".").string(lang)))
+        // MARK: VGRAM — item 186: the search forgives endings, "ё" and case, looks at names, descriptions, group and
+        // section names and the words people use for each section, and also finds Telegram's own settings
+        let rawQuery = (query ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let queryWords = vgSearchWords(rawQuery, lang: lang)
+        if queryWords.isEmpty {
+            result.append(.notice(id: nextId, section: .search, text: vgT("Начни вводить: например «призрак», «удалённые», «шрифт», «подарки», «музыка» или «аккаунт». Ищутся настройки VGRAM и Telegram — по названию, пояснению и похожим словам.", "Start typing: for example \"ghost\", \"deleted\", \"font\", \"gifts\", \"music\" or \"account\". VGRAM and Telegram settings are searched by name, explanation and similar words.").string(lang)))
             nextId += 1
+            return result
         }
         var found = false
         var shownKeys = Set<VGRow>()
+        var pageResults: [(VadoGramSettingsPage, [VGRow])] = []
+        var placedKeys = Set<VGRow>()
         for resultPage in VadoGramSettingsPage.allCases where resultPage != .search {
-            // A query that names the section itself (its title or the grey line under it in the menu) shows the
-            // whole section; otherwise a setting matches by its name, its value or its description.
-            let pageTitle = normalized(i18n(resultPage.titleKey, lang))
+            var keys: [VGRow] = []
+            for block in vgLayout(resultPage) {
+                placedKeys.formUnion(block.rows)
+                let headerWords = vgSearchWords(block.header?.string(lang) ?? "", lang: lang)
+                for key in block.rows {
+                    guard let list = rows[key], !shownKeys.contains(key) else {
+                        continue
+                    }
+                    let ownWords = vgSearchWords(list.map { vgRowTitle($0) }.joined(separator: " ") + " " + (notes[key] ?? []).joined(separator: " "), lang: lang)
+                    // A setting matches by its own words or its group's name (or both together, for two-word queries)
+                    if vgSearchMatches(ownWords, query: queryWords) || vgSearchMatches(headerWords, query: queryWords) || (queryWords.count > 1 && vgSearchMatches(ownWords + headerWords, query: queryWords)) {
+                        keys.append(key)
+                        shownKeys.insert(key)
+                    }
+                }
+            }
+            pageResults.append((resultPage, keys))
+        }
+        // Settings that sit in no group ("Other" on the Appearance page) are searched too
+        var otherKeys: [VGRow] = []
+        for key in order where !placedKeys.contains(key) && !vgHubOnlyRows.contains(key) && !shownKeys.contains(key) {
+            guard let list = rows[key] else {
+                continue
+            }
+            let ownWords = vgSearchWords(list.map { vgRowTitle($0) }.joined(separator: " ") + " " + (notes[key] ?? []).joined(separator: " "), lang: lang)
+            if vgSearchMatches(ownWords, query: queryWords) {
+                otherKeys.append(key)
+                shownKeys.insert(key)
+            }
+        }
+        // The query names a section ("Сеть"), or nothing matched by name but the words people use for a section do
+        // ("ниндзя"): that whole section
+        let nothingByName = shownKeys.isEmpty
+        for index in pageResults.indices {
+            let resultPage = pageResults[index].0
+            let titleWords = vgSearchWords(i18n(resultPage.titleKey, lang), lang: lang)
             let hubSubtitleKey = "VGram.Hub.Sub.\(resultPage)"
             let hubSubtitle = i18n(hubSubtitleKey, lang)
-            let pageMatches = !trimmed.isEmpty && (pageTitle.contains(trimmed) || (hubSubtitle != hubSubtitleKey && normalized(hubSubtitle).contains(trimmed)))
-            let keys = vgLayout(resultPage).flatMap { block -> [VGRow] in
-                if !trimmed.isEmpty, let header = block.header, normalized(header.string(lang)).contains(trimmed) {
-                    return block.rows
-                }
-                return block.rows.filter { key in
-                    guard let list = rows[key] else {
-                        return false
+            let pageWords = titleWords + vgSearchWords((hubSubtitle != hubSubtitleKey ? hubSubtitle : "") + " " + (vgPageSynonyms[resultPage] ?? ""), lang: lang)
+            do {
+                if vgSearchMatches(titleWords, query: queryWords) || (nothingByName && vgSearchMatches(pageWords, query: queryWords)) {
+                    for block in vgLayout(resultPage) {
+                        for key in block.rows where rows[key] != nil && !shownKeys.contains(key) {
+                            pageResults[index].1.append(key)
+                            shownKeys.insert(key)
+                        }
                     }
-                    if trimmed.isEmpty || pageMatches {
-                        return true
-                    }
-                    if list.contains(where: { normalized(vgRowTitle($0)).contains(trimmed) }) {
-                        return true
-                    }
-                    return (notes[key] ?? []).contains(where: { normalized($0).contains(trimmed) })
                 }
-            }.filter { key in
-                // A setting that sits on two pages is listed once.
-                if rows[key] == nil || shownKeys.contains(key) {
-                    return false
-                }
-                shownKeys.insert(key)
-                return true
             }
-            if !keys.isEmpty {
-                found = true
-                emit(header: i18n(resultPage.titleKey, lang), keys: keys, footer: "")
+        }
+        for (resultPage, keys) in pageResults where !keys.isEmpty {
+            found = true
+            emit(header: i18n(resultPage.titleKey, lang), keys: keys, footer: "")
+        }
+        if !otherKeys.isEmpty {
+            found = true
+            emit(header: vgT("Прочее", "Other").string(lang), keys: otherKeys, footer: "")
+        }
+        // Telegram's own settings: tap opens them where Telegram opens them
+        var telegramFound = 0
+        let telegramSection = SGControllerSection.block(blockIndex)
+        blockIndex += 1
+        for (index, item) in vgTelegramItemsCache.enumerated() {
+            let words = vgSearchWords(([item.title] + item.alternate + item.breadcrumbs).joined(separator: " "), lang: lang)
+            guard vgSearchMatches(words, query: queryWords) else {
+                continue
+            }
+            if telegramFound == 0 {
+                result.append(.header(id: nextId, section: telegramSection, text: "TELEGRAM", badge: nil))
+                nextId += 1
+            }
+            let path = item.breadcrumbs.isEmpty ? "" : "  ·  " + item.breadcrumbs.joined(separator: " › ")
+            result.append(.action(id: nextId, section: telegramSection, actionType: AnyHashable("tg:\(index)"), text: item.title + path, kind: .generic))
+            nextId += 1
+            telegramFound += 1
+            found = true
+            if telegramFound >= 30 {
+                break
             }
         }
         if !found {

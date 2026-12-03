@@ -2348,3 +2348,23 @@ public extension SharedAccountContext {
         return self.makeWalletScreen(context: context, opensCollectibles: false)
     }
 }
+
+// MARK: VGRAM — one Telegram setting for the search in the VGRAM menu (item 186). Filled by SettingsUI, read by the
+// VGRAM menu, which can't depend on SettingsUI directly.
+public struct VGTelegramSearchItem {
+    public let id: AnyHashable
+    public let title: String
+    public let alternate: [String]
+    public let breadcrumbs: [String]
+    public let open: (AccountContext, NavigationController?, @escaping (ViewController) -> Void, @escaping (ViewController) -> Void) -> Void
+
+    public init(id: AnyHashable, title: String, alternate: [String], breadcrumbs: [String], open: @escaping (AccountContext, NavigationController?, @escaping (ViewController) -> Void, @escaping (ViewController) -> Void) -> Void) {
+        self.id = id
+        self.title = title
+        self.alternate = alternate
+        self.breadcrumbs = breadcrumbs
+        self.open = open
+    }
+}
+
+public var vgTelegramSettingsSearchProvider: ((AccountContext) -> Signal<[VGTelegramSearchItem], NoError>)?
