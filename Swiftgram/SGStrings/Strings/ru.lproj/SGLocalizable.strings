@@ -38,7 +38,7 @@
 "Settings.Stories.DisableSwipeToRecord" = "Отключить свайп для записи";
 
 "Settings.Translation.QuickTranslateButton" = "Кнопка быстрого перевода";
-"Settings.Translation.Backend" = "Сервис";
+"Settings.Translation.Backend" = "Сервис перевода";
 /* Do not translate */
 "Settings.Translation.Backend.default" = "Telegram";
 /* Do not translate */
@@ -47,7 +47,7 @@
 "Settings.Translation.Backend.Notice" = "VGRAM будет использовать %@, если выбранный сервис перевода недоступен.";
 
 "Settings.Transcription.Header" = "ГОЛОС В ТЕКСТ";
-"Settings.Transcription.Backend" = "Сервис";
+"Settings.Transcription.Backend" = "Сервис расшифровки";
 /* Do not translate */
 "Settings.Transcription.Backend.default" = "Telegram";
 /* Do not translate */
@@ -97,7 +97,7 @@
 "ProxySettings.UseSystemDNS.Notice" = "Используйте системный DNS, чтобы избежать задержки, если у вас нет доступа к DNS Google";
 
 /* Preserve markdown asterisks! Example: You **don't** need Telegram Premium! */
-"Common.NoTelegramPremiumNeeded" = "Вам **не нужен** %@!";
+"Common.NoTelegramPremiumNeeded" = "Вам не нужен %@!";
 "Common.RestartRequired" = "Необходим перезапуск";
 "Common.RestartNow" = "Перезапустить Сейчас";
 "Common.OpenTelegram" = "Открыть Telegram";

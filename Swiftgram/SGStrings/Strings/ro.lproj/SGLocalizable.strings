@@ -79,7 +79,7 @@
 "ProxySettings.UseSystemDNS.Notice" = "Utilizați DNS pentru a ocoli timeout-ul dacă nu aveți acces la Google DNS";
 
 /* Preserve markdown asterisks! Example: You **don't** need Telegram Premium! */
-"Common.NoTelegramPremiumNeeded" = "Nu ai nevoie de ** %@!";
+"Common.NoTelegramPremiumNeeded" = "Nu ai nevoie de  %@!";
 "Common.RestartRequired" = "Repornire necesară";
 "Common.RestartNow" = "Repornește acum";
 "Common.OpenTelegram" = "Deschide telegrama";

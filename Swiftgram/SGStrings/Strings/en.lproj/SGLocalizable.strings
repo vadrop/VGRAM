@@ -45,7 +45,7 @@
 "Settings.Stories.DisableSwipeToRecord" = "Disable Swipe to Record";
 
 "Settings.Translation.QuickTranslateButton" = "Quick Translate button";
-"Settings.Translation.Backend" = "Service";
+"Settings.Translation.Backend" = "Translation service";
 /* Do not translate */
 "Settings.Translation.Backend.default" = "Telegram";
 /* Do not translate */
@@ -54,7 +54,7 @@
 "Settings.Translation.Backend.Notice" = "VGRAM will fallback to %@ if selected translation service is not available.";
 
 "Settings.Transcription.Header" = "VOICE-TO-TEXT";
-"Settings.Transcription.Backend" = "Service";
+"Settings.Transcription.Backend" = "Transcription service";
 /* Do not translate */
 "Settings.Transcription.Backend.default" = "Telegram";
 /* Do not translate */
@@ -104,7 +104,7 @@
 "ProxySettings.UseSystemDNS.Notice" = "Use system DNS to bypass timeout if you don't have access to Google DNS";
 
 /* Preserve markdown asterisks! Example: You **don't** need Telegram Premium! */
-"Common.NoTelegramPremiumNeeded" = "You **don't need** %@!";
+"Common.NoTelegramPremiumNeeded" = "You don't need %@!";
 "Common.RestartRequired" = "Restart required";
 "Common.RestartNow" = "Restart Now";
 "Common.OpenTelegram" = "Open Telegram";

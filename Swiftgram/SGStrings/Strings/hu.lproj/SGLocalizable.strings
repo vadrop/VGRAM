@@ -79,7 +79,7 @@
 "ProxySettings.UseSystemDNS.Notice" = "Használja a rendszer DNS-t, ha nem fér hozzá a Google DNS-hez";
 
 /* Preserve markdown asterisks! Example: You **don't** need Telegram Premium! */
-"Common.NoTelegramPremiumNeeded" = "Nem **szükséges** %@!";
+"Common.NoTelegramPremiumNeeded" = "Nem szükséges %@!";
 "Common.RestartRequired" = "Újraindítás szükséges";
 "Common.RestartNow" = "Újraindítás most";
 "Common.OpenTelegram" = "Telegram megnyitása";

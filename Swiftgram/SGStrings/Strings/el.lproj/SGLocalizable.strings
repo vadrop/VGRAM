@@ -79,7 +79,7 @@
 "ProxySettings.UseSystemDNS.Notice" = "Χρησιμοποιήστε το σύστημα DNS για να παρακάμψετε το χρονικό όριο αν δεν έχετε πρόσβαση στο Google DNS";
 
 /* Preserve markdown asterisks! Example: You **don't** need Telegram Premium! */
-"Common.NoTelegramPremiumNeeded" = "Du **brauchst kein** %@!";
+"Common.NoTelegramPremiumNeeded" = "Du brauchst kein %@!";
 "Common.RestartRequired" = "Απαιτείται επανεκκίνηση";
 "Common.RestartNow" = "Επανεκκίνηση Τώρα";
 "Common.OpenTelegram" = "Άνοιγμα Telegram";

@@ -79,7 +79,7 @@
 "ProxySettings.UseSystemDNS.Notice" = "Sử dụng DNS hệ thống để bỏ qua thời gian chờ nếu bạn không có quyền truy cập vào DNS của Google";
 
 /* Preserve markdown asterisks! Example: You **don't** need Telegram Premium! */
-"Common.NoTelegramPremiumNeeded" = "Bạn **không cần** %@!";
+"Common.NoTelegramPremiumNeeded" = "Bạn không cần %@!";
 "Common.RestartRequired" = "Yêu cầu khởi động lại";
 "Common.RestartNow" = "Khởi động lại";
 "Common.OpenTelegram" = "Mở Telegram";

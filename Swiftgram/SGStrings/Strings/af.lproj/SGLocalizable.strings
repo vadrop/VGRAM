@@ -79,7 +79,7 @@
 "ProxySettings.UseSystemDNS.Notice" = "Gebruik stelsel DNS om uitvaltyd te omseil as jy nie toegang tot Google DNS het nie";
 
 /* Preserve markdown asterisks! Example: You **don't** need Telegram Premium! */
-"Common.NoTelegramPremiumNeeded" = "Jy **het nie nodig** %@ nie!";
+"Common.NoTelegramPremiumNeeded" = "Jy het nie nodig %@ nie!";
 "Common.RestartRequired" = "Herbegin benodig";
 "Common.RestartNow" = "Herbegin Nou";
 "Common.OpenTelegram" = "Maak Telegram oop";

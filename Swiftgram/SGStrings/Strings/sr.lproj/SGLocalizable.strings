@@ -79,7 +79,7 @@
 "ProxySettings.UseSystemDNS.Notice" = "Користи системски DNS да заобиђеш временски лимит ако немаш приступ Google DNS-у";
 
 /* Preserve markdown asterisks! Example: You **don't** need Telegram Premium! */
-"Common.NoTelegramPremiumNeeded" = "Не треба вам **%@**!";
+"Common.NoTelegramPremiumNeeded" = "Не треба вам %@!";
 "Common.RestartRequired" = "Потребно поновно покретање";
 "Common.RestartNow" = "Поново покрени сада";
 "Common.OpenTelegram" = "Отвори Телеграм";

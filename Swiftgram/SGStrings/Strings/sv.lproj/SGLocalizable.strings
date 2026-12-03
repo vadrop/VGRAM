@@ -79,7 +79,7 @@
 "ProxySettings.UseSystemDNS.Notice" = "Använd system-DNS för att kringgå timeout om du inte har tillgång till Google DNS";
 
 /* Preserve markdown asterisks! Example: You **don't** need Telegram Premium! */
-"Common.NoTelegramPremiumNeeded" = "Du **behöver inte** %@!";
+"Common.NoTelegramPremiumNeeded" = "Du behöver inte %@!";
 "Common.RestartRequired" = "Omstart krävs";
 "Common.RestartNow" = "Starta om Nu";
 "Common.OpenTelegram" = "Öppna Telegram";

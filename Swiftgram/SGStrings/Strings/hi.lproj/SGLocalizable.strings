@@ -79,7 +79,7 @@
 "ProxySettings.UseSystemDNS.Notice" = "यदि आपके पास Google DNS तक पहुँच नहीं है तो टाइमआउट से बचने के लिए सिस्टम DNS का उपयोग करें";
 
 /* Preserve markdown asterisks! Example: You **don't** need Telegram Premium! */
-"Common.NoTelegramPremiumNeeded" = "आपको %@ की **आवश्यकता नहीं** है!";
+"Common.NoTelegramPremiumNeeded" = "आपको %@ की आवश्यकता नहीं है!";
 "Common.RestartRequired" = "पुनः आरंभ की आवश्यकता";
 "Common.RestartNow" = "अभी रीस्टार्ट करें";
 "Common.OpenTelegram" = "टेलीग्राम खोलें";

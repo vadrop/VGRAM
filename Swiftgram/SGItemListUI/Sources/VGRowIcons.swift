@@ -9,6 +9,8 @@ private var vgRowIconCache: [String: UIImage] = [:]
 // that no rule knows gets its own steady colour and symbol from its words, so neighbours rarely look the same.
 private let vgRowIconRules: [([String], String, UInt32)] = [
     (["сброс", "reset"], "arrow.counterclockwise", 0xff3b30),
+    (["сервис перевода", "translation service"], "globe", 0x007aff),
+    (["сервис расшифровки", "transcription service"], "waveform.and.mic", 0xff9500),
     (["удалять и у", "delete for both"], "trash.slash.fill", 0xff3b30),
     (["скриншот", "screenshot", "записи экрана", "screen record"], "camera.viewfinder", 0x5856d6),
     (["ограничен", "restriction"], "lock.open.fill", 0x007aff),

@@ -79,7 +79,7 @@
 "ProxySettings.UseSystemDNS.Notice" = "Käytä järjestelmän DNS:ää ohittaaksesi aikakatkaisun, jos sinulla ei ole pääsyä Google DNS:ään";
 
 /* Preserve markdown asterisks! Example: You **don't** need Telegram Premium! */
-"Common.NoTelegramPremiumNeeded" = "Et **tarvitse** %@!";
+"Common.NoTelegramPremiumNeeded" = "Et tarvitse %@!";
 "Common.RestartRequired" = "Uudelleenkäynnistys vaaditaan";
 "Common.RestartNow" = "Käynnistä uudelleen nyt";
 "Common.OpenTelegram" = "Avaa Telegram";

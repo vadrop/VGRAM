@@ -79,7 +79,7 @@
 "ProxySettings.UseSystemDNS.Notice" = "Použít systémové DNS k obejití časového limitu, pokud nemáte přístup k Google DNS";
 
 /* Preserve markdown asterisks! Example: You **don't** need Telegram Premium! */
-"Common.NoTelegramPremiumNeeded" = "Nepotřebujete **%@**!";
+"Common.NoTelegramPremiumNeeded" = "Nepotřebujete %@!";
 "Common.RestartRequired" = "Vyžadován restart";
 "Common.RestartNow" = "Restartovat nyní";
 "Common.OpenTelegram" = "Otevřít Telegram";

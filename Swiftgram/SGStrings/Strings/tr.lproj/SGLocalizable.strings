@@ -79,7 +79,7 @@
 "ProxySettings.UseSystemDNS.Notice" = "Google DNS'ye erişiminiz yoksa, zaman aşımını aşmak için sistem DNS'sini kullanın";
 
 /* Preserve markdown asterisks! Example: You **don't** need Telegram Premium! */
-"Common.NoTelegramPremiumNeeded" = "%@ **gerekmez**!";
+"Common.NoTelegramPremiumNeeded" = "%@ gerekmez!";
 "Common.RestartRequired" = "Yeniden başlatma gerekli";
 "Common.RestartNow" = "Şimdi Yeniden Başlat";
 "Common.OpenTelegram" = "Telegram'ı Aç";

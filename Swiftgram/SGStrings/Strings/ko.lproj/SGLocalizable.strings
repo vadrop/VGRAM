@@ -79,7 +79,7 @@
 "ProxySettings.UseSystemDNS.Notice" = "Google DNS에 접근할 수 없는 경우 시스템 DNS를 사용하여 타임아웃 우회";
 
 /* Preserve markdown asterisks! Example: You **don't** need Telegram Premium! */
-"Common.NoTelegramPremiumNeeded" = "%@이(가) **필요하지 않습니다**!";
+"Common.NoTelegramPremiumNeeded" = "%@이(가) 필요하지 않습니다!";
 "Common.RestartRequired" = "재시작 필요";
 "Common.RestartNow" = "지금 재시작";
 "Common.OpenTelegram" = "텔레그램 열기";
