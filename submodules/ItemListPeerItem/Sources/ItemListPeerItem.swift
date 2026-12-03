@@ -1702,6 +1702,9 @@ public class ItemListPeerItemNode: ItemListRevealOptionsItemNode, ItemListItemNo
                     
                     let avatarFrame = CGRect(origin: CGPoint(x: params.leftInset + additionalLeftInset + revealOffset + editingOffset + 15.0, y: floorToScreenPixels((layout.contentSize.height - avatarSize) / 2.0)), size: CGSize(width: avatarSize, height: avatarSize))
                     transition.updateFrame(node: strongSelf.avatarNode, frame: avatarFrame)
+                    // MARK: VGRAM — the avatar glow stays a soft circle inside the row, so neighbouring rows and the
+                    // rounded group don't cut it into a seam
+                    strongSelf.avatarNode.glowRowMargin = max(0.0, min(avatarFrame.minY, layout.contentSize.height - avatarFrame.maxY, additionalLeftInset + 15.0))
                     if item.threadInfo == nil, case .community = item.peer, let shadowImage = UIImage(bundleImageName: "Components/CommunityShadow") {
                         strongSelf.avatarShadowNode.isHidden = false
                         strongSelf.avatarShadowNode.image = generateTintedImage(image: shadowImage, color: item.presentationData.theme.list.itemSecondaryTextColor)

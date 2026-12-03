@@ -7773,7 +7773,7 @@ private final class ChatListLocationContext {
                     let isRussian = presentationData.strings.baseLanguageCode == "ru"
                     var menuEntries: [(title: String, symbol: String, button: NavigationBarComponent.Button)] = []
                     if let button = self.activityButton {
-                        menuEntries.append((title: (isRussian ? "Удалённые и изменённые" : "Deleted and edited") + (vgActivityHasUnseen() ? " •" : ""), symbol: "clock.arrow.circlepath", button: button))
+                        menuEntries.append((title: isRussian ? "Удалённые и изменённые" : "Deleted and edited", symbol: "clock.arrow.circlepath", button: button))
                     }
                     if let button = self.notesButton {
                         menuEntries.append((title: isRussian ? "Заметки" : "Notes", symbol: "note.text", button: button))
