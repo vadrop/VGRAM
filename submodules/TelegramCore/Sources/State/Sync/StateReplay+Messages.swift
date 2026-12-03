@@ -277,7 +277,19 @@ extension ReplayContext {
     func applyDeleteMessagesWithGlobalIds(_ ids: [Int32]) {
         // MARK: VadoGram — anti-revoke: keep server-deleted cloud messages, flagged for the deleted marker
         if SGSimpleSettings.shared.keepDeletedMessages {
-            sgMarkMessagesAsDeleted(transaction: transaction, ids: transaction.messageIdsForGlobalIds(ids))
+            // MARK: VGram — chat types the user turned off are deleted as usual
+            let all = transaction.messageIdsForGlobalIds(ids)
+            let kept = all.filter { vgKeepsDeletedMessages(transaction: transaction, peerId: $0.peerId) }
+            sgMarkMessagesAsDeleted(transaction: transaction, ids: kept)
+            if kept.count == all.count {
+                return
+            }
+            let keptSet = Set(kept)
+            let rest = all.filter { !keptSet.contains($0) }
+            _internal_deleteMessages(transaction: transaction, mediaBox: mediaBox, ids: rest, manualAddMessageThreadStatsDifference: { id, add, remove in
+                self.addMessageThreadStatsDifference(threadKey: id, remove: remove, addedMessagePeer: nil, addedMessageId: nil, isOutgoing: false)
+            })
+            deletedMessageIds.append(contentsOf: rest.map { .messageId($0) })
             return
         }
         var resourceIds: [MediaResourceId] = []
@@ -294,9 +306,10 @@ extension ReplayContext {
         // MARK: VadoGram — anti-revoke for private chats, groups and channels. Only cloud messages are
         // kept: scheduled messages and quick replies are removed by the server for normal reasons.
         if SGSimpleSettings.shared.keepDeletedMessages {
-            let kept = ids.filter { $0.namespace == Namespaces.Message.Cloud }
+            let kept = ids.filter { $0.namespace == Namespaces.Message.Cloud && vgKeepsDeletedMessages(transaction: transaction, peerId: $0.peerId) }
             sgMarkMessagesAsDeleted(transaction: transaction, ids: kept)
-            let rest = ids.filter { $0.namespace != Namespaces.Message.Cloud }
+            let keptSet = Set(kept)
+            let rest = ids.filter { !keptSet.contains($0) }
             if rest.isEmpty {
                 return
             }
@@ -552,6 +565,28 @@ extension ReplayContext {
 
 // MARK: VadoGram — anti-revoke: flag a kept message with SGDeletedMessageAttribute and log it.
 // Runs inside the replay transaction; idempotent when a replay re-delivers the same deletion.
+// MARK: VGram — which kinds of chats keep deleted messages (Ninja → "Сохранять удалённое"): private chats,
+// groups, channels and bots each have their own switch, all on by default.
+func vgKeepsDeletedMessages(transaction: Transaction, peerId: PeerId) -> Bool {
+    let defaults = UserDefaults.standard
+    func isOn(_ key: String) -> Bool {
+        return (defaults.object(forKey: key) as? Bool) ?? true
+    }
+    guard let peer = transaction.getPeer(peerId) else {
+        return true
+    }
+    if let user = peer as? TelegramUser {
+        return user.botInfo != nil ? isOn("vadogram.keepDeletedBots") : isOn("vadogram.keepDeletedPrivate")
+    }
+    if peer is TelegramSecretChat {
+        return isOn("vadogram.keepDeletedPrivate")
+    }
+    if let channel = peer as? TelegramChannel, case .broadcast = channel.info {
+        return isOn("vadogram.keepDeletedChannels")
+    }
+    return isOn("vadogram.keepDeletedGroups")
+}
+
 func sgMarkMessagesAsDeleted(transaction: Transaction, ids: [MessageId]) {
     if ids.isEmpty {
         return
@@ -596,9 +631,10 @@ public func vgNotificationServiceDeleteMessages(transaction: Transaction, mediaB
             }
             vgAddPushDeletedLogEntry(transaction: transaction, id: id, text: text, date: push.date, deletedDate: now)
         }
-        let kept = ids.filter { $0.namespace == Namespaces.Message.Cloud }
+        let kept = ids.filter { $0.namespace == Namespaces.Message.Cloud && vgKeepsDeletedMessages(transaction: transaction, peerId: $0.peerId) }
         sgMarkMessagesAsDeleted(transaction: transaction, ids: kept)
-        let rest = ids.filter { $0.namespace != Namespaces.Message.Cloud }
+        let keptSet = Set(kept)
+        let rest = ids.filter { !keptSet.contains($0) }
         if !rest.isEmpty {
             _internal_deleteMessages(transaction: transaction, mediaBox: mediaBox, ids: rest, deleteMedia: true)
         }

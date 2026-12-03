@@ -168,7 +168,7 @@ func deleteMessagesInteractively(transaction: Transaction, stateManager: Account
     var vgRemoveIds = messageIds.map(\.messageId)
     if SGSimpleSettings.shared.keepDeletedMessages && ((UserDefaults.standard.object(forKey: "vadogram.keepOwnDeleted") as? Bool) ?? true) {
         var kept: [MessageId] = []
-        for id in vgRemoveIds where id.namespace == Namespaces.Message.Cloud && (id.peerId.namespace == Namespaces.Peer.CloudUser || id.peerId.namespace == Namespaces.Peer.CloudGroup || id.peerId.namespace == Namespaces.Peer.CloudChannel) {
+        for id in vgRemoveIds where id.namespace == Namespaces.Message.Cloud && !vgIsTracelessDelete(id) && (id.peerId.namespace == Namespaces.Peer.CloudUser || id.peerId.namespace == Namespaces.Peer.CloudGroup || id.peerId.namespace == Namespaces.Peer.CloudChannel) {
             if let message = transaction.getMessage(id), !message.attributes.contains(where: { $0 is SGDeletedMessageAttribute }), !message.media.contains(where: { $0 is TelegramMediaAction }) {
                 kept.append(id)
             }
@@ -323,4 +323,18 @@ func _internal_clearAuthorHistory(account: Account, peerId: PeerId, memberId: Pe
             return .complete()
         }
     } |> switchToLatest
+}
+
+// MARK: VGram — "Delete without a trace" (message menu): these messages are deleted for everyone and are not kept
+// in the journal or as "you deleted", even with keeping your own deleted messages on.
+private let vgTracelessDeleteIds = Atomic<Set<MessageId>>(value: Set())
+
+public func vgMarkTracelessDelete(_ ids: [MessageId]) {
+    let _ = vgTracelessDeleteIds.modify { current in
+        return current.union(ids)
+    }
+}
+
+func vgIsTracelessDelete(_ id: MessageId) -> Bool {
+    return vgTracelessDeleteIds.with { $0.contains(id) }
 }

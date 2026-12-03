@@ -78,6 +78,8 @@ public class ItemListDisclosureItem: ListViewItem, ItemListItem, ListItemCompone
     public let shimmeringIndex: Int?
     /// MARK: VGRAM — the description under the title wraps onto as many lines as it needs
     public let vgMultilineDetail: Bool
+    // MARK: VGRAM — a tap on the detail line ("More") runs this instead of the row's own action
+    public let vgDetailAction: (() -> Void)?
     
     public init(
         presentationData: ItemListPresentationData,
@@ -106,7 +108,8 @@ public class ItemListDisclosureItem: ListViewItem, ItemListItem, ListItemCompone
         clearHighlightAutomatically: Bool = true,
         tag: ItemListItemTag? = nil,
         shimmeringIndex: Int? = nil,
-        vgMultilineDetail: Bool = false
+        vgMultilineDetail: Bool = false,
+        vgDetailAction: (() -> Void)? = nil
     ) {
         self.presentationData = presentationData
         self.systemStyle = systemStyle
@@ -137,6 +140,7 @@ public class ItemListDisclosureItem: ListViewItem, ItemListItem, ListItemCompone
         self.tag = tag
         self.shimmeringIndex = shimmeringIndex
         self.vgMultilineDetail = vgMultilineDetail
+        self.vgDetailAction = vgDetailAction
     }
     
     public func nodeConfiguredForParams(async: @escaping (@escaping () -> Void) -> Void, params: ListViewItemLayoutParams, synchronousLoads: Bool, neighbors: ListViewItemNeighbors, completion: @escaping (ListViewItemNode, @escaping () -> (Signal<Void, NoError>?, (ListViewItemApply) -> Void)) -> Void) {
@@ -222,6 +226,7 @@ public class ItemListDisclosureItemNode: ListViewItemNode, ItemListItemNode {
     let titleIconNode: ASImageNode
     public let labelNode: TextNode
     var additionalDetailLabelNode: TextNode?
+    private let vgDetailTapNode = ASDisplayNode()
     let arrowNode: ASImageNode
     let labelBadgeNode: ASImageNode
     let labelImageNode: ASImageNode
@@ -302,6 +307,17 @@ public class ItemListDisclosureItemNode: ListViewItemNode, ItemListItemNode {
         self.addSubnode(self.arrowNode)
         
         self.addSubnode(self.activateArea)
+        self.vgDetailTapNode.isHidden = true
+        self.addSubnode(self.vgDetailTapNode)
+    }
+
+    override public func didLoad() {
+        super.didLoad()
+        self.vgDetailTapNode.view.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(self.vgDetailTapped)))
+    }
+
+    @objc private func vgDetailTapped() {
+        self.item?.vgDetailAction?()
     }
 
     override public func updateAbsoluteRect(_ rect: CGRect, within containerSize: CGSize) {
@@ -515,7 +531,7 @@ public class ItemListDisclosureItemNode: ListViewItemNode, ItemListItemNode {
                 if labelLayout.size.width != 0 {
                     detailRightInset += labelLayout.size.width + 7.0
                 }
-                let additionalDetailColor: UIColor
+                var additionalDetailColor: UIColor
                 switch item.additionalDetailLabelColor {
                 case .generic:
                     additionalDetailColor = item.presentationData.theme.list.itemSecondaryTextColor
@@ -523,6 +539,9 @@ public class ItemListDisclosureItemNode: ListViewItemNode, ItemListItemNode {
                     additionalDetailColor = item.presentationData.theme.list.itemDisclosureActions.constructive.fillColor
                 case .destructive:
                     additionalDetailColor = item.presentationData.theme.list.itemDestructiveColor
+                }
+                if item.vgDetailAction != nil {
+                    additionalDetailColor = item.presentationData.theme.list.itemAccentColor
                 }
                 additionalDetailLabelInfo = makeAdditionalDetailLabelLayout(TextNodeLayoutArguments(attributedString: NSAttributedString(string: additionalDetailLabel, font: detailFont, textColor: additionalDetailColor), backgroundColor: nil, maximumNumberOfLines: item.vgMultilineDetail ? 0 : 1, truncationType: .end, constrainedSize: CGSize(width: params.width - leftInset - detailRightInset, height: CGFloat.greatestFiniteMagnitude), alignment: .natural, cutout: nil, insets: UIEdgeInsets()))
             }
@@ -792,7 +811,14 @@ public class ItemListDisclosureItemNode: ListViewItemNode, ItemListItemNode {
                         }
                         
                         additionalDetailLabelNode.frame = CGRect(origin: CGPoint(x: leftInset, y: titleFrame.maxY + titleSpacing), size: additionalDetailLabelInfo.0.size)
+                        strongSelf.vgDetailTapNode.isHidden = item.vgDetailAction == nil
+                        if item.vgDetailAction != nil {
+                            additionalDetailLabelNode.isUserInteractionEnabled = false
+                            strongSelf.addSubnode(strongSelf.vgDetailTapNode)
+                        }
+                        strongSelf.vgDetailTapNode.frame = additionalDetailLabelNode.frame.insetBy(dx: -10.0, dy: -8.0)
                     } else if let additionalDetailLabelNode = strongSelf.additionalDetailLabelNode {
+                        strongSelf.vgDetailTapNode.isHidden = true
                         strongSelf.additionalDetailLabelNode = nil
                         additionalDetailLabelNode.removeFromSupernode()
                     }

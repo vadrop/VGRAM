@@ -131,3 +131,18 @@ private func sgFetchAllBlockedPeerIds(network: Network) -> Signal<Set<PeerId>, N
     }
     return fetchPage(offset: 0, collected: Set())
 }
+
+// MARK: VGRAM — "Check the connection" (Network): how long one light request to the server takes, in milliseconds,
+// or nil when it did not answer.
+public func vgMeasureServerPing(network: Network) -> Signal<Double?, NoError> {
+    return deferred { () -> Signal<Double?, NoError> in
+        let start = CFAbsoluteTimeGetCurrent()
+        return network.request(Api.functions.help.getConfig())
+        |> map { _ -> Double? in
+            return (CFAbsoluteTimeGetCurrent() - start) * 1000.0
+        }
+        |> `catch` { _ -> Signal<Double?, NoError> in
+            return .single(nil)
+        }
+    }
+}

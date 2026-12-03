@@ -929,18 +929,43 @@ private class GiftIconLayer: SimpleLayer {
     let vgSphereBackLayer = SimpleLayer()
     let vgSphereFrontLayer = SimpleLayer()
     private var vgOrbitKey: String?
+    // MARK: VGram — how big the shell is next to the gift (item 159: each shell has its own size)
+    private var vgShellScale: CGFloat = 1.5
 
     func vgSetupSphere(color: UIColor) {
         guard vgGiftOrbitsEnabled() else {
             return
         }
-        let side = floor(self.size.width * 1.5)
-        let images = vgGlassSphereImages(side: side, tint: color)
+        let shell = vgGiftShell()
+        var tint = color
+        // A gift without a backdrop has no colour of its own (white): it takes one from a soft palette instead,
+        // the same for the same gift, so the glow never disappears on a light header.
+        var r: CGFloat = 1.0, g: CGFloat = 1.0, b: CGFloat = 1.0, a: CGFloat = 1.0
+        if tint.getRed(&r, green: &g, blue: &b, alpha: &a), r > 0.92, g > 0.92, b > 0.92 {
+            let palette: [UInt32] = [0xff6b8b, 0x5ac8fa, 0xffb340, 0x34c759, 0xaf52de, 0xff9f0a, 0x30b0c7, 0xff375f]
+            var hash: Int64 = 0
+            switch self.gift.gift {
+            case let .generic(gift):
+                hash = gift.id
+            case let .unique(gift):
+                hash = gift.id
+            }
+            tint = UIColor(rgb: palette[Int(UInt64(bitPattern: hash) % UInt64(palette.count))])
+        }
+        self.vgShellScale = vgGiftShellScale(shell)
+        let side = floor(self.size.width * self.vgShellScale)
+        let images: (back: UIImage?, front: UIImage?)
+        if shell == "glass" {
+            images = vgGlassSphereImages(side: side, tint: color)
+        } else {
+            images = vgGiftShellImages(shell: shell, side: side, giftSide: self.size.width, tint: tint)
+        }
         self.vgSphereBackLayer.contents = images.back?.cgImage
         self.vgSphereFrontLayer.contents = images.front?.cgImage
         self.insertSublayer(self.vgSphereBackLayer, below: self.animationLayer)
         self.addSublayer(self.vgSphereFrontLayer)
-        self.starsLayer.isHidden = false
+        // Sparkles belong to the glass bubble and the glow shells; the bare and frame shells stay clean.
+        self.starsLayer.isHidden = shell == "bare" || shell == "frame"
     }
 
     /// Moves the layer along an ellipse with Core Animation (no work per frame on the CPU). The phase follows the
@@ -1142,7 +1167,7 @@ private class GiftIconLayer: SimpleLayer {
     }
     
     override func layoutSublayers() {
-        let vgSphereSide = floor(self.bounds.width * 1.5)
+        let vgSphereSide = floor(self.bounds.width * self.vgShellScale)
         let vgSphereFrame = CGRect(x: (self.bounds.width - vgSphereSide) / 2.0, y: (self.bounds.height - vgSphereSide) / 2.0, width: vgSphereSide, height: vgSphereSide)
         self.vgSphereBackLayer.frame = vgSphereFrame
         self.vgSphereFrontLayer.frame = vgSphereFrame
@@ -1556,5 +1581,202 @@ private func vgGlassSphereImages(side: CGFloat, tint: UIColor) -> (back: UIImage
     })
     let result = (back: back, front: front)
     vgGlassSphereCache[key] = result
+    return result
+}
+
+// MARK: VGram — gift shells (item 159): what the gifts in the profile header sit in instead of the glass bubble.
+// Most of them let the gift's own colour flow out into the header, so neighbouring gifts blend into one gradient.
+let vgGiftShellValues = ["glass", "aura", "flood", "halo", "neon", "nebula", "rays", "pedestal", "crystal", "frame", "bare"]
+
+func vgGiftShell() -> String {
+    let value = UserDefaults.standard.string(forKey: "vadogram.giftShell") ?? "glass"
+    return vgGiftShellValues.contains(value) ? value : "glass"
+}
+
+/// The shell image's side next to the gift's side.
+private func vgGiftShellScale(_ shell: String) -> CGFloat {
+    switch shell {
+    case "aura":
+        return 3.2
+    case "flood":
+        return 6.0
+    case "nebula":
+        return 3.6
+    case "rays":
+        return 3.0
+    case "halo", "neon":
+        return 1.9
+    case "pedestal":
+        return 2.0
+    case "crystal", "frame":
+        return 1.45
+    default:
+        return 1.5
+    }
+}
+
+private var vgGiftShellCache: [String: (back: UIImage?, front: UIImage?)] = [:]
+
+private func vgGiftShellImages(shell: String, side: CGFloat, giftSide: CGFloat, tint: UIColor) -> (back: UIImage?, front: UIImage?) {
+    var r: CGFloat = 1.0, g: CGFloat = 1.0, b: CGFloat = 1.0, a: CGFloat = 1.0
+    tint.getRed(&r, green: &g, blue: &b, alpha: &a)
+    let key = "\(shell):\(Int(side)):\(Int(r * 255.0)):\(Int(g * 255.0)):\(Int(b * 255.0))"
+    if let cached = vgGiftShellCache[key] {
+        return cached
+    }
+    let size = CGSize(width: side, height: side)
+    let rect = CGRect(origin: .zero, size: size)
+    let center = CGPoint(x: side / 2.0, y: side / 2.0)
+    let colorSpace = CGColorSpaceCreateDeviceRGB()
+    func color(_ alpha: CGFloat) -> CGColor {
+        return UIColor(red: r, green: g, blue: b, alpha: alpha).cgColor
+    }
+    func radial(_ context: CGContext, _ colors: [CGColor], _ locations: [CGFloat], radius: CGFloat, at point: CGPoint? = nil) {
+        if let gradient = CGGradient(colorsSpace: colorSpace, colors: colors as CFArray, locations: locations) {
+            let c = point ?? center
+            context.drawRadialGradient(gradient, startCenter: c, startRadius: 0.0, endCenter: c, endRadius: radius, options: [])
+        }
+    }
+    var back: UIImage?
+    var front: UIImage?
+    switch shell {
+    case "aura":
+        // Colour glow: a soft cloud of the gift's colour that fades out well past the gift.
+        back = generateImage(size, rotatedContext: { _, context in
+            context.clear(rect)
+            radial(context, [color(0.55), color(0.28), color(0.0)], [0.0, 0.45, 1.0], radius: side / 2.0)
+        })
+    case "flood":
+        // Colour flood: a very wide, faint wash, so the colours of all gifts run to the edges of the header and mix.
+        back = generateImage(size, rotatedContext: { _, context in
+            context.clear(rect)
+            radial(context, [color(0.42), color(0.22), color(0.08), color(0.0)], [0.0, 0.25, 0.6, 1.0], radius: side / 2.0)
+        })
+    case "halo":
+        // Halo: a thin bright ring of the gift's colour with a little glow on both sides.
+        back = generateImage(size, rotatedContext: { _, context in
+            context.clear(rect)
+            radial(context, [color(0.0), color(0.0), color(0.35), color(0.9), color(0.35), color(0.0)], [0.0, 0.62, 0.74, 0.8, 0.86, 1.0], radius: side / 2.0)
+        })
+    case "neon":
+        // Neon: a coloured tube with a white core and a strong glow around it.
+        back = generateImage(size, rotatedContext: { _, context in
+            context.clear(rect)
+            radial(context, [color(0.0), color(0.0), color(0.5), color(0.0)], [0.0, 0.55, 0.78, 1.0], radius: side / 2.0)
+            let ringRect = rect.insetBy(dx: side * 0.13, dy: side * 0.13)
+            context.setShadow(offset: .zero, blur: side * 0.08, color: color(1.0))
+            context.setStrokeColor(color(1.0))
+            context.setLineWidth(max(2.0, side * 0.035))
+            context.strokeEllipse(in: ringRect)
+            context.setShadow(offset: .zero, blur: 0.0, color: nil)
+            context.setStrokeColor(UIColor(white: 1.0, alpha: 0.9).cgColor)
+            context.setLineWidth(max(1.0, side * 0.012))
+            context.strokeEllipse(in: ringRect)
+        })
+    case "nebula":
+        // Nebula: three soft clouds of the gift's colour, a lighter and a deeper shade, drifting off-centre.
+        back = generateImage(size, rotatedContext: { _, context in
+            context.clear(rect)
+            radial(context, [color(0.45), color(0.0)], [0.0, 1.0], radius: side * 0.34, at: CGPoint(x: side * 0.4, y: side * 0.42))
+            radial(context, [UIColor(red: min(1.0, r + 0.25), green: min(1.0, g + 0.25), blue: min(1.0, b + 0.25), alpha: 0.4).cgColor, UIColor(red: r, green: g, blue: b, alpha: 0.0).cgColor], [0.0, 1.0], radius: side * 0.3, at: CGPoint(x: side * 0.62, y: side * 0.55))
+            radial(context, [UIColor(red: r * 0.7, green: g * 0.7, blue: b * 0.7, alpha: 0.35).cgColor, UIColor(red: r, green: g, blue: b, alpha: 0.0).cgColor], [0.0, 1.0], radius: side * 0.28, at: CGPoint(x: side * 0.48, y: side * 0.66))
+        })
+    case "rays":
+        // Rays: a sunburst of the gift's colour fading out from the middle.
+        back = generateImage(size, rotatedContext: { _, context in
+            context.clear(rect)
+            context.saveGState()
+            let count = 12
+            for i in 0 ..< count {
+                let angle = CGFloat(i) / CGFloat(count) * 2.0 * CGFloat.pi
+                let spread = CGFloat.pi / CGFloat(count) * 0.55
+                context.move(to: center)
+                context.addLine(to: CGPoint(x: center.x + cos(angle - spread) * side, y: center.y + sin(angle - spread) * side))
+                context.addLine(to: CGPoint(x: center.x + cos(angle + spread) * side, y: center.y + sin(angle + spread) * side))
+                context.closePath()
+            }
+            context.clip()
+            radial(context, [color(0.55), color(0.18), color(0.0)], [0.0, 0.5, 1.0], radius: side / 2.0)
+            context.restoreGState()
+            radial(context, [color(0.35), color(0.0)], [0.0, 1.0], radius: side * 0.25)
+        })
+    case "pedestal":
+        // Pedestal: the gift stands on a glowing disc of its colour, lit from below.
+        back = generateImage(size, rotatedContext: { _, context in
+            context.clear(rect)
+            radial(context, [color(0.3), color(0.0)], [0.0, 1.0], radius: side * 0.45, at: CGPoint(x: center.x, y: side * 0.62))
+            let disc = CGRect(x: side * 0.2, y: side * 0.7, width: side * 0.6, height: side * 0.12)
+            context.saveGState()
+            context.addEllipse(in: disc)
+            context.clip()
+            if let gradient = CGGradient(colorsSpace: colorSpace, colors: [UIColor(white: 1.0, alpha: 0.85).cgColor, color(0.85)] as CFArray, locations: [0.0, 1.0]) {
+                context.drawLinearGradient(gradient, start: CGPoint(x: 0.0, y: disc.minY), end: CGPoint(x: 0.0, y: disc.maxY), options: [])
+            }
+            context.restoreGState()
+        })
+    case "crystal":
+        // Crystal: a faceted hexagon of tinted glass with light edges.
+        let hexagon = CGMutablePath()
+        for i in 0 ..< 6 {
+            let angle = CGFloat(i) / 6.0 * 2.0 * CGFloat.pi - CGFloat.pi / 2.0
+            let point = CGPoint(x: center.x + cos(angle) * side * 0.48, y: center.y + sin(angle) * side * 0.48)
+            if i == 0 {
+                hexagon.move(to: point)
+            } else {
+                hexagon.addLine(to: point)
+            }
+        }
+        hexagon.closeSubpath()
+        back = generateImage(size, rotatedContext: { _, context in
+            context.clear(rect)
+            context.addPath(hexagon)
+            context.clip()
+            if let gradient = CGGradient(colorsSpace: colorSpace, colors: [color(0.38), color(0.12), color(0.3)] as CFArray, locations: [0.0, 0.5, 1.0]) {
+                context.drawLinearGradient(gradient, start: CGPoint(x: 0.0, y: 0.0), end: CGPoint(x: side, y: side), options: [])
+            }
+        })
+        front = generateImage(size, rotatedContext: { _, context in
+            context.clear(rect)
+            context.addPath(hexagon)
+            context.setStrokeColor(UIColor(white: 1.0, alpha: 0.75).cgColor)
+            context.setLineWidth(1.2)
+            context.strokePath()
+            context.setStrokeColor(UIColor(white: 1.0, alpha: 0.3).cgColor)
+            context.setLineWidth(0.8)
+            context.move(to: CGPoint(x: center.x, y: center.y - side * 0.48))
+            context.addLine(to: center)
+            context.addLine(to: CGPoint(x: center.x - side * 0.415, y: center.y + side * 0.24))
+            context.move(to: center)
+            context.addLine(to: CGPoint(x: center.x + side * 0.415, y: center.y + side * 0.24))
+            context.strokePath()
+        })
+    case "frame":
+        // Frame: a rounded tile filled with a gradient of the gift's colour, like a collectible card.
+        back = generateImage(size, rotatedContext: { _, context in
+            context.clear(rect)
+            let tile = UIBezierPath(roundedRect: rect.insetBy(dx: side * 0.04, dy: side * 0.04), cornerRadius: side * 0.24).cgPath
+            context.addPath(tile)
+            context.clip()
+            if let gradient = CGGradient(colorsSpace: colorSpace, colors: [UIColor(red: min(1.0, r + 0.2), green: min(1.0, g + 0.2), blue: min(1.0, b + 0.2), alpha: 0.9).cgColor, color(0.95)] as CFArray, locations: [0.0, 1.0]) {
+                context.drawLinearGradient(gradient, start: CGPoint(x: 0.0, y: 0.0), end: CGPoint(x: 0.0, y: side), options: [])
+            }
+        })
+        front = generateImage(size, rotatedContext: { _, context in
+            context.clear(rect)
+            let tile = UIBezierPath(roundedRect: rect.insetBy(dx: side * 0.04, dy: side * 0.04), cornerRadius: side * 0.24).cgPath
+            context.addPath(tile)
+            context.setStrokeColor(UIColor(white: 1.0, alpha: 0.6).cgColor)
+            context.setLineWidth(1.0)
+            context.strokePath()
+        })
+    default:
+        // Bare: no shell at all, only a soft coloured shadow under the gift.
+        back = generateImage(size, rotatedContext: { _, context in
+            context.clear(rect)
+            radial(context, [color(0.3), color(0.0)], [0.0, 1.0], radius: side * 0.42, at: CGPoint(x: center.x, y: side * 0.56))
+        })
+    }
+    let result = (back: back, front: front)
+    vgGiftShellCache[key] = result
     return result
 }

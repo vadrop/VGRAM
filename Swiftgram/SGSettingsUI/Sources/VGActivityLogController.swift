@@ -25,6 +25,7 @@ private final class VGActivityLogArguments {
     var removeChat: (EnginePeer) -> Void = { _ in }
     var chatMenu: (EnginePeer, [EngineMessage.Id]) -> Void = { _, _ in }
     var toggleCleared: () -> Void = {}
+    var export: () -> Void = {}
 
     init(context: AccountContext, open: @escaping (EnginePeer?, EngineMessage.Id?) -> Void, openTrashChat: @escaping (EnginePeer, [EngineMessage.Id], String) -> Void, clear: @escaping () -> Void) {
         self.context = context
@@ -54,6 +55,7 @@ private enum VGActivityLogEntryId: Hashable {
     case deleted(EngineMessage.Id)
     case edited(EngineMessage.Id, Int32)
     case chat(EnginePeer.Id)
+    case export
     case clear
 }
 
@@ -67,6 +69,8 @@ private enum VGActivityLogEntry: ItemListNodeEntry {
     case empty(String)
     case row(index: Int, id: VGActivityLogEntryId, chat: EnginePeer?, messageId: EngineMessage.Id?, label: String, text: String)
     case chat(index: Int, peer: EnginePeer, messageIds: [EngineMessage.Id], text: String, label: String)
+    // MARK: VGRAM — save the whole journal as a text file (share sheet)
+    case export(String)
     case clear(String)
     // MARK: VGRAM — the journal of every account in one place: your other accounts with how much was deleted there
     case accountsHeader(String)
@@ -80,7 +84,7 @@ private enum VGActivityLogEntry: ItemListNodeEntry {
             return VGActivityLogSection.cleared.rawValue
         case .listHeader, .empty, .row, .chat:
             return VGActivityLogSection.list.rawValue
-        case .clear:
+        case .export, .clear:
             return VGActivityLogSection.actions.rawValue
         case .accountsHeader, .account:
             return VGActivityLogSection.accounts.rawValue
@@ -105,6 +109,8 @@ private enum VGActivityLogEntry: ItemListNodeEntry {
             return id
         case let .chat(_, peer, _, _, _):
             return .chat(peer.id)
+        case .export:
+            return .export
         case .clear:
             return .clear
         case .accountsHeader:
@@ -132,6 +138,8 @@ private enum VGActivityLogEntry: ItemListNodeEntry {
             return 100002 + index
         case let .chat(index, _, _, _, _):
             return 100002 + index
+        case .export:
+            return Int.max - 1
         case .clear:
             return Int.max
         case .accountsHeader:
@@ -147,7 +155,7 @@ private enum VGActivityLogEntry: ItemListNodeEntry {
 
     static func ==(lhs: VGActivityLogEntry, rhs: VGActivityLogEntry) -> Bool {
         switch (lhs, rhs) {
-        case let (.info(l), .info(r)), let (.clearedHeader(l), .clearedHeader(r)), let (.listHeader(l), .listHeader(r)), let (.empty(l), .empty(r)), let (.clear(l), .clear(r)):
+        case let (.info(l), .info(r)), let (.clearedHeader(l), .clearedHeader(r)), let (.listHeader(l), .listHeader(r)), let (.empty(l), .empty(r)), let (.clear(l), .clear(r)), let (.export(l), .export(r)):
             return l == r
         case let (.cleared(li, lid, lc, lm, ll, lt), .cleared(ri, rid, rc, rm, rl, rt)):
             return li == ri && lid == rid && lc == rc && lm == rm && ll == rl && lt == rt
@@ -202,6 +210,10 @@ private enum VGActivityLogEntry: ItemListNodeEntry {
             }, contextAction: { _, _ in
                 // MARK: VGRAM — press and hold a chat: open it or delete just this chat from the journal
                 arguments.chatMenu(peer, messageIds)
+            })
+        case let .export(text):
+            return ItemListActionItem(presentationData: presentationData, title: text, kind: .generic, alignment: .natural, sectionId: self.section, style: .blocks, action: {
+                arguments.export()
             })
         case let .clear(text):
             return ItemListActionItem(presentationData: presentationData, title: text, kind: .destructive, alignment: .natural, sectionId: self.section, style: .blocks, action: {
@@ -399,6 +411,7 @@ private func vgActivityLogEntries(presentationData: PresentationData, deleted: [
             let text = timeFormatter.string(from: Date(timeIntervalSince1970: Double(group.lastDate))) + " · " + counts.joined(separator: ", ") + " · " + preview
             entries.append(.chat(index: index, peer: peer, messageIds: group.ids, text: text, label: group.unseen > 0 ? "\(group.unseen)" : ""))
         }
+        entries.append(.export(ru ? "Сохранить журнал в файл" : "Save the journal to a file"))
         entries.append(.clear(i18n("DeletedLog.Clear", lang)))
     }
     return entries
@@ -487,6 +500,47 @@ public func vgActivityLogController(context: AccountContext) -> ViewController {
         }
     }
 
+    // MARK: VGRAM — "Save the journal to a file": every deleted and edited message as plain text, newest first
+    var latestDeleted: [SGDeletedMessageLogItem] = []
+    var latestEdited: [VGEditLogItem] = []
+    var exportHost: (() -> UIViewController?)?
+    arguments.export = {
+        let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+        let ru = presentationData.strings.baseLanguageCode.hasPrefix("ru")
+        let formatter = DateFormatter()
+        formatter.dateStyle = .short
+        formatter.timeStyle = .medium
+        func title(_ chat: EnginePeer?) -> String {
+            return chat?.displayTitle(strings: presentationData.strings, displayOrder: presentationData.nameDisplayOrder) ?? "?"
+        }
+        var lines: [(Int32, String)] = []
+        for item in latestDeleted {
+            var line = formatter.string(from: Date(timeIntervalSince1970: Double(item.entry.deletedDate))) + " · " + (ru ? "УДАЛЕНО" : "DELETED") + " · " + title(item.chat)
+            if let author = item.author, author.id != item.chat?.id {
+                line += " · " + title(author)
+            }
+            line += "\n" + (item.entry.text.isEmpty ? "[" + item.entry.mediaKind + "]" : item.entry.text)
+            lines.append((item.entry.deletedDate, line))
+        }
+        for item in latestEdited {
+            var line = formatter.string(from: Date(timeIntervalSince1970: Double(item.entry.date))) + " · " + (ru ? "ИЗМЕНЕНО" : "EDITED") + " · " + title(item.chat)
+            line += "\n" + (ru ? "Было: " : "Was: ") + item.entry.oldText + "\n" + (ru ? "Стало: " : "Now: ") + item.entry.newText
+            lines.append((item.entry.date, line))
+        }
+        lines.sort(by: { $0.0 > $1.0 })
+        let text = (ru ? "VGRAM · удалённые и изменённые\n\n" : "VGRAM · deleted and edited\n\n") + lines.map { $0.1 }.joined(separator: "\n\n")
+        let dayFormatter = DateFormatter()
+        dayFormatter.dateFormat = "yyyy-MM-dd"
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("VGRAM-journal-\(dayFormatter.string(from: Date())).txt")
+        guard (try? text.data(using: .utf8)?.write(to: url, options: .atomic)) != nil, let host = exportHost?() else {
+            return
+        }
+        let activity = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+        activity.popoverPresentationController?.sourceView = host.view
+        activity.popoverPresentationController?.sourceRect = CGRect(x: host.view.bounds.midX, y: host.view.bounds.midY, width: 1.0, height: 1.0)
+        host.present(activity, animated: true)
+    }
+
     // MARK: VGRAM — the journal belongs to the account that is open now; switching accounts shows that account's journal
     // (the user asked not to see the other accounts here)
     let signal = combineLatest(queue: Queue.mainQueue(), context.sharedContext.presentationData, sgDeletedMessagesLog(account: context.account), vgEditLog(account: context.account), clearedExpandedPromise.get(), vgJournalSeenSignal(accountPeerId: context.account.peerId.toInt64()))
@@ -494,6 +548,8 @@ public func vgActivityLogController(context: AccountContext) -> ViewController {
         let presentationData = vadoGramMonochrome(presentationData)
         let ru = presentationData.strings.baseLanguageCode.hasPrefix("ru")
         otherContexts = []
+        latestDeleted = deleted
+        latestEdited = edited
         let entries = vgActivityLogEntries(presentationData: presentationData, deleted: deleted, edited: edited, clearedExpanded: clearedExpanded, seen: seen)
         // MARK: VGRAM — search the journal by text
         let searchButton = ItemListNavigationButton(content: .icon(.search), style: .regular, enabled: true, action: {
@@ -515,6 +571,9 @@ public func vgActivityLogController(context: AccountContext) -> ViewController {
     }
     navigationControllerImpl = { [weak controller] in
         return controller?.navigationController as? NavigationController
+    }
+    exportHost = { [weak controller] in
+        return controller?.view.window?.rootViewController
     }
     return controller
 }

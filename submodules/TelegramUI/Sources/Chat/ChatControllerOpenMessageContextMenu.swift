@@ -628,7 +628,10 @@ extension ChatControllerImpl {
                         }
                         
                         vgHapticTap(.reaction) // MARK: VGram
-                        let _ = updateMessageReactionsInteractively(account: self.context.account, messageIds: [message.id], reactions: mappedUpdatedReactions, isLarge: isLarge, storeAsRecentlyUsed: true).startStandalone()
+                        let vgAccount = self.context.account
+                        self.vgConfirmReactionIfNeeded(adding: !mappedUpdatedReactions.isEmpty, send: {
+                            let _ = updateMessageReactionsInteractively(account: vgAccount, messageIds: [message.id], reactions: mappedUpdatedReactions, isLarge: isLarge, storeAsRecentlyUsed: true).startStandalone()
+                        })
                     }
                 }
 
@@ -704,5 +707,23 @@ final class ChatControllerContextReferenceContentSource: ContextReferenceContent
     
     func transitionInfo() -> ContextControllerReferenceViewInfo? {
         return ContextControllerReferenceViewInfo(referenceView: self.sourceView, contentAreaInScreenSpace: mainWindowScreenBounds.inset(by: self.insets), insets: self.contentInsets, actionsPosition: self.actionsOnTop ? .top : .bottom)
+    }
+}
+
+// MARK: VGram — "Ask before reacting where you haven't joined": a reaction in a channel you aren't subscribed to
+// waits for a yes first (the channel owner sees it).
+extension ChatControllerImpl {
+    func vgConfirmReactionIfNeeded(adding: Bool, send: @escaping () -> Void) {
+        guard adding, UserDefaults.standard.bool(forKey: "vadogram.confirmReactionsNotJoined"), let channel = self.presentationInterfaceState.renderedPeer?.peer as? TelegramChannel, channel.participationStatus != .member else {
+            send()
+            return
+        }
+        let ru = self.presentationData.strings.baseLanguageCode.hasPrefix("ru")
+        self.present(textAlertController(context: self.context, title: nil, text: ru ? "Ты не подписан на «\(channel.title)». Поставить реакцию?" : "You haven't joined «\(channel.title)». React anyway?", actions: [
+            TextAlertAction(type: .genericAction, title: self.presentationData.strings.Common_Cancel, action: {}),
+            TextAlertAction(type: .defaultAction, title: ru ? "Поставить" : "React", action: {
+                send()
+            })
+        ]), in: .window(.root))
     }
 }

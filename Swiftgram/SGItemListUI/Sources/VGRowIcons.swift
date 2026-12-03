@@ -112,7 +112,19 @@ private func vgRowIconStyle(for title: String) -> (symbol: String, color: UInt32
             break
         }
     }
+    // MARK: VGRAM — the rows of one group share its colour (item 165): the colour follows the group
+    if let groupColor = vgRowIconColorOverrides[title.lowercased()] {
+        color = groupColor
+    }
     return (symbol, color)
+}
+
+/// Group colours set by the settings screen: lowercased row title → colour of the group the row belongs to.
+public var vgRowIconColorOverrides: [String: UInt32] = [:]
+
+/// The colour a row's icon gets from its own rules (and its group, if one was set).
+public func vgRowIconColor(for title: String) -> UInt32 {
+    return vgRowIconStyle(for: title).color
 }
 
 // MARK: VGRAM — the place of a row's colour in the list: red first, then pink, orange, yellow, green, teal, blue,

@@ -5596,8 +5596,35 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                     // Markdown conversion, trim, the 4096 split and each piece's entities:
                     // `chatComposerTextMessages` (TextFormat), shared with the composer harness's send-path oracle.
                     let textMessages = chatComposerTextMessages(effectiveInputText: effectiveInputText, businessLinkSetup: isBusinessLinkSetup)
-                    for (text, entities) in textMessages.pieces {
+                    for (text, pieceEntities) in textMessages.pieces {
                         do {
+                            var entities = pieceEntities
+                            // MARK: VGram — "Default text style": a message typed without any formatting goes out
+                            // bold, italic, monospace, underlined or struck through, as picked in Messages → Input panel
+                            let vgDefaultStyle = UserDefaults.standard.integer(forKey: "vadogram.defaultTextStyle")
+                            if vgDefaultStyle > 0, !text.isEmpty, !entities.contains(where: { entity in
+                                switch entity.type {
+                                case .Bold, .Italic, .Code, .Pre, .Underline, .Strikethrough, .Spoiler, .BlockQuote:
+                                    return true
+                                default:
+                                    return false
+                                }
+                            }) {
+                                let styleType: MessageTextEntityType
+                                switch vgDefaultStyle {
+                                case 1:
+                                    styleType = .Bold
+                                case 2:
+                                    styleType = .Italic
+                                case 3:
+                                    styleType = .Code
+                                case 4:
+                                    styleType = .Underline
+                                default:
+                                    styleType = .Strikethrough
+                                }
+                                entities.append(MessageTextEntity(range: 0 ..< (text as NSString).length, type: styleType))
+                            }
                             var attributes: [MessageAttribute] = []
                             if !entities.isEmpty {
                                 attributes.append(TextEntitiesMessageAttribute(entities: entities))

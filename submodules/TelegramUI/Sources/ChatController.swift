@@ -2384,7 +2384,10 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                         }
                         
                         vgHapticTap(.reaction) // MARK: VGram
-                        let _ = updateMessageReactionsInteractively(account: strongSelf.context.account, messageIds: [message.id], reactions: mappedUpdatedReactions, isLarge: false, storeAsRecentlyUsed: false).startStandalone()
+                        let vgAccount = strongSelf.context.account
+                        strongSelf.vgConfirmReactionIfNeeded(adding: !mappedUpdatedReactions.isEmpty, send: {
+                            let _ = updateMessageReactionsInteractively(account: vgAccount, messageIds: [message.id], reactions: mappedUpdatedReactions, isLarge: false, storeAsRecentlyUsed: false).startStandalone()
+                        })
                     }
                 }
             })

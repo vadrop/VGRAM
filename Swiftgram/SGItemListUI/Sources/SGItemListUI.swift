@@ -215,10 +215,17 @@ public enum SGItemListUIEntry<Section: SGItemListSection, BoolSetting: Hashable,
         case let .notice(_, _, string):
             return ItemListTextItem(presentationData: presentationData, text: .markdown(string), sectionId: self.section)
         case let .disclosure(_, _, link, text):
+            // MARK: VGRAM — like the switches: only the name shows, the description waits behind "More" (item 164)
             let (title, description) = sgSplitRowText(text)
-            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: vgRowIcon(for: title), title: title, titleFont: description == nil ? .regular : .bold, label: "", additionalDetailLabel: description, sectionId: self.section, style: .blocks, action: {
+            let isRussian = presentationData.strings.baseLanguageCode == "ru"
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: vgRowIcon(for: title), title: title, titleFont: .regular, label: "", additionalDetailLabel: description == nil ? nil : (isRussian ? "Подробнее" : "More"), sectionId: self.section, style: .blocks, action: {
                 arguments.openDisclosureLink(link)
-            }, vgMultilineDetail: true)
+            }, vgDetailAction: description.map { description in
+                return {
+                    let alert = textAlertController(context: arguments.context, title: title, text: description, actions: [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})])
+                    arguments.context.sharedContext.mainWindow?.present(alert, on: .root)
+                }
+            })
         case let .percentageSlider(_, _, setting, value):
             return SliderPercentageItem(
                 theme: presentationData.theme,
@@ -237,10 +244,16 @@ public enum SGItemListUIEntry<Section: SGItemListSection, BoolSetting: Hashable,
         
         case let .oneFromManySelector(_, _, settingName, text, value, enabled):
             let (title, description) = sgSplitRowText(text)
-            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: vgRowIcon(for: title), title: title, enabled: enabled, titleFont: description == nil ? .regular : .bold, label: value, sgLabelMaximumNumberOfLines: 2, additionalDetailLabel: description, sectionId: self.section, style: .blocks, disclosureStyle: .optionArrows, action: {
+            let isRussian = presentationData.strings.baseLanguageCode == "ru"
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: vgRowIcon(for: title), title: title, enabled: enabled, titleFont: .regular, label: value, sgLabelMaximumNumberOfLines: 2, additionalDetailLabel: description == nil ? nil : (isRussian ? "Подробнее" : "More"), sectionId: self.section, style: .blocks, disclosureStyle: .optionArrows, action: {
                 UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) // Closing search keyboard if active
                 arguments.setOneFromManyValue(settingName)
-            }, tag: SGOneFromManyTag(setting: settingName), vgMultilineDetail: true)
+            }, tag: SGOneFromManyTag(setting: settingName), vgDetailAction: description.map { description in
+                return {
+                    let alert = textAlertController(context: arguments.context, title: title, text: description, actions: [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})])
+                    arguments.context.sharedContext.mainWindow?.present(alert, on: .root)
+                }
+            })
         case let .action(_, _, actionType, text, kind):
             return ItemListActionItem(presentationData: presentationData, systemStyle: .glass, title: text, kind: kind, alignment: .natural, sectionId: self.section, style: .blocks, action: {
                 UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) // Closing search keyboard if active

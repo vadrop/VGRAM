@@ -761,6 +761,36 @@ public enum VadoGramSettings {
         set { set("vadogram.wallpaperLabel", newValue) }
     }
 
+    public static var keepDeletedPrivate: Bool {
+        get { return bool("vadogram.keepDeletedPrivate", true) }
+        set { set("vadogram.keepDeletedPrivate", newValue) }
+    }
+
+    public static var keepDeletedGroups: Bool {
+        get { return bool("vadogram.keepDeletedGroups", true) }
+        set { set("vadogram.keepDeletedGroups", newValue) }
+    }
+
+    public static var keepDeletedChannels: Bool {
+        get { return bool("vadogram.keepDeletedChannels", true) }
+        set { set("vadogram.keepDeletedChannels", newValue) }
+    }
+
+    public static var keepDeletedBots: Bool {
+        get { return bool("vadogram.keepDeletedBots", true) }
+        set { set("vadogram.keepDeletedBots", newValue) }
+    }
+
+    public static var confirmReactionsNotJoined: Bool {
+        get { return bool("vadogram.confirmReactionsNotJoined", false) }
+        set { set("vadogram.confirmReactionsNotJoined", newValue) }
+    }
+
+    public static var cleanDeleteMenu: Bool {
+        get { return bool("vadogram.cleanDeleteMenu", true) }
+        set { set("vadogram.cleanDeleteMenu", newValue) }
+    }
+
     public static var viewOnceActions: Bool {
         get { return bool("vadogram.viewOnceActions", true) }
         set { set("vadogram.viewOnceActions", newValue) }

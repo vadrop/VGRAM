@@ -1008,6 +1008,24 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                 let _ = enqueueMessages(account: context.account, peerId: message.id.peerId, messages: [.forward(source: message.id, threadId: chatPresentationInterfaceState.chatLocation.threadId, grouping: .auto, attributes: [ForwardOptionsMessageAttribute(hideNames: true, hideCaptions: false)], correlationId: nil)]).startStandalone()
             })))
         }
+        // MARK: VGram — "Delete without a trace": your own message goes for everyone and isn't kept on this phone either
+        if messages.count == 1, VadoGramSettings.cleanDeleteMenu, SGSimpleSettings.shared.keepDeletedMessages, message.id.namespace == Namespaces.Message.Cloud, message.id.peerId.namespace != Namespaces.Peer.SecretChat, !message.flags.contains(.Incoming), !message.attributes.contains(where: { $0 is SGDeletedMessageAttribute }) {
+            let lang = chatPresentationInterfaceState.strings.baseLanguageCode
+            let ru = lang.hasPrefix("ru")
+            actions.append(.action(ContextMenuActionItem(text: ru ? "Удалить бесследно" : "Delete without a trace", textColor: .destructive, icon: { theme in
+                generateTintedImage(image: UIImage(systemName: "trash.slash"), color: theme.actionSheet.destructiveActionTextColor)
+            }, action: { _, f in
+                f(.default)
+                let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+                controllerInteraction.presentControllerInCurrent(textAlertController(context: context, title: nil, text: ru ? "Удалить сообщение у всех и не сохранять его в журнале?" : "Delete the message for everyone and keep no copy in the journal?", actions: [
+                    TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {}),
+                    TextAlertAction(type: .destructiveAction, title: ru ? "Удалить" : "Delete", action: {
+                        vgMarkTracelessDelete([message.id])
+                        let _ = context.engine.messages.deleteMessagesInteractively(messageIds: [message.id], type: .forEveryone).startStandalone()
+                    })
+                ]), nil)
+            })))
+        }
         // MARK: VGram — bookmarks (from AyuGram by mapix)
         if messages.count == 1, VadoGramSettings.bookmarks, message.id.namespace == Namespaces.Message.Cloud {
             let lang = chatPresentationInterfaceState.strings.baseLanguageCode
