@@ -2268,10 +2268,9 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
         return []
     case .ninja:
         return [
-            VGBlock(vgT("Сохранять удалённое", "Keep deleted"), [.bool(.keepDeletedMessages), .bool(.vgNotifyDeletedEdited), .bool(.vgKeepExpiredMedia), .bool(.vgKeepExpiredStories), .bool(.vgKeepOwnDeleted)]),
+            VGBlock(vgT("Сохранять удалённое", "Keep deleted"), [.bool(.keepDeletedMessages), .bool(.vgNotifyDeletedEdited), .bool(.vgKeepExpiredMedia), .bool(.vgKeepExpiredStories), .bool(.vgKeepOwnDeleted), .bool(.vgKeepRemovedChats), .bool(.vgPrefetchAllMedia)]),
             VGBlock(vgT("Журнал удалённых", "Deleted log"), [.link(.deletedMessagesLog), .many(.vgDeletedLogLimit), .link(.clearDeletedLog)]),
             VGBlock([.bool(.saveEditHistory)]),
-            VGBlock([.bool(.vgPrefetchAllMedia)]),
             VGBlock([.bool(.ignoreProtectedContent)]),
             VGBlock([.bool(.vgViewOnceActions)]),
             VGBlock(vgT("Метка удалённого", "Deleted mark"), [.bool(.showDeletedBadge), .many(.deletedBadgeText), .many(.deletedBadgeColor), .many(.vgDeletedMarkStyle), .bool(.vgDimDeleted)]),
@@ -2298,19 +2297,17 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
         ]
     case .privacy:
         return [
-            VGBlock([.bool(.vgShowProfileActions)]),
             VGBlock(vgT("Режим стримера", "Streamer mode"), [.bool(.hidePhoneInSettings), .bool(.vgHideAllPhones)], footer: vgT("Режим стримера: скрывает номер телефона в Настройках и в чужих профилях.", "Streamer mode: hides phone numbers in Settings and in other profiles.")),
             VGBlock([.bool(.hideAccountInNotifications)]),
             VGBlock(vgT("Скрытые аккаунты", "Hidden accounts"), [.link(.hiddenAccounts)]),
             VGBlock([.bool(.vgHideSecretScreenshots)]),
             VGBlock([.bool(.vgAllowScreenshots)]),
             VGBlock([.bool(.vgHideOnScreenRecording)]),
-            VGBlock([.bool(.vgKeepRemovedChats)]),
-            VGBlock([.bool(.vgCleanLinks)])
         ]
     case .security:
         return [
             VGBlock(vgT("Защита от обмана", "Scam protection"), [.bool(.vgBlockQrLogin), .bool(.vgGuardLoginCodes), .bool(.vgBlockPhoneSharing), .bool(.vgWarnMiniApps), .bool(.vgConfirmWebsiteLinks), .bool(.vgNoLinkWarning), .bool(.vgWarnImpersonators)], footer: vgT("Telegram никогда не просит код, пароль или номер в чате, на сайте или в боте. Любая такая просьба — попытка угона.", "Telegram never asks for a code, password or number in a chat, on a website or in a bot. Any such request is an attempt to steal the account.")),
+            VGBlock([.bool(.vgCleanLinks)]),
             VGBlock([.bool(.vgSpendingLock)], footer: vgT("Перед каждой оплатой звёздами — Face ID или код телефона. Если телефон в чужих руках, звёзды не потратят.", "Face ID or the phone passcode before every payment with Stars, so nobody else can spend them.")),
             VGBlock([.bool(.vgNoJsMiniApps)], footer: vgT("Защита от дыр в движке браузера на старых iOS. Большинство мини-приложений и ботов-игр без JavaScript не работают.", "Protection from browser engine holes on an old iOS. Most mini apps and bot games do not work without JavaScript.")),
             VGBlock(vgT("Аккаунт", "Account"), [.link(.vgOpenPrivacy), .link(.vgOpenSessions)], footer: vgT("Двухэтапная аутентификация, код-пароль и устройства, где открыт твой аккаунт. Чужое устройство — заверши сеанс сразу.", "Two-step verification, passcode and the devices where your account is open. A device you don't know: end its session at once."))
@@ -2318,11 +2315,11 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
     case .messages:
         return [
             VGBlock([.link(.pageMessageSending), .link(.pageMessageActions)]),
-            VGBlock(vgT("Отображение", "Display"), [.bool(.secondsInMessages), .bool(.vgStayOnLast)]),
+            VGBlock(vgT("Отображение", "Display"), [.bool(.secondsInMessages), .bool(.vgForwardDate), .bool(.vgStayOnLast)]),
             VGBlock(vgT("Счётчики", "Counters"), [.bool(.vgExactCounters), .bool(.vgForwardCounter), .bool(.vgHideViews)]),
             VGBlock([.bool(.wideChannelPosts)]),
             VGBlock(vgT("Размер стикеров", "Sticker size"), [.slider(.stickerSize)]),
-            VGBlock(vgT("Реакции и подарки", "Reactions and gifts"), [.bool(.vgHidePaidReactions), .bool(.vgHideGiftButton), .bool(.hideReactions), .bool(.vgForwardDate)]),
+            VGBlock(vgT("Реакции", "Reactions"), [.bool(.vgHidePaidReactions), .bool(.hideReactions)]),
             VGBlock(vgT("Вид чата", "Chat view"), [.bool(.vgPlainReplies), .bool(.vgHideHeaderTyping), .bool(.vgHideReplyEmoji), .bool(.vgIgnoreChatWallpapers), .bool(.vgHideShareButton), .bool(.hideChannelBottomButton), .bool(.vgHidePinBar), .bool(.vgHideChannelReactions), .bool(.vgHideCommentButton), .bool(.vgHideContactBar)]),
             VGBlock(vgT("Свайп к следующему", "Swipe to next"), [.bool(.disableScrollToNextChannel), .bool(.disableScrollToNextTopic)]),
             VGBlock([.bool(.vgHashtagInChat)]),
@@ -2333,7 +2330,7 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
         ]
     case .messageSending:
         return [
-            VGBlock(vgT("Панель ввода", "Input panel"), [.bool(.vgHideTelegramAI), .bool(.hideRecordingButton), .bool(.disableSendAsButton), .bool(.disableGalleryCamera), .bool(.disableGalleryCameraPreview)]),
+            VGBlock(vgT("Панель ввода", "Input panel"), [.bool(.vgHideTelegramAI), .bool(.vgHideGiftButton), .bool(.hideRecordingButton), .bool(.disableSendAsButton), .bool(.disableGalleryCamera), .bool(.disableGalleryCameraPreview)]),
             VGBlock(vgT("Отправка и правка", "Sending and editing"), [.bool(.sendWithReturnKey)]),
             VGBlock([.bool(.vgCommaAfterMention)]),
             VGBlock([.bool(.vgConfirmStickers)]),
@@ -2347,7 +2344,7 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
         return [
             VGBlock(vgT("Касания", "Taps"), [.bool(.vgDoubleTapCopy), .bool(.messageDoubleTapActionOutgoingEdit), .bool(.vgTripleTapDelete), .bool(.vgNoSwipeReply), .bool(.vgUnsendByDefault)]),
             VGBlock([.bool(.vgForwardSenderLink)]),
-            VGBlock(vgT("Пункты меню", "Menu items"), [.bool(.vgMessageIdMenu), .bool(.vgRevealSpoilers), .bool(.vgRepeatMenu)]),
+            VGBlock(vgT("Пункты меню", "Menu items"), [.bool(.vgMessageIdMenu), .bool(.vgRevealSpoilers), .bool(.vgRepeatMenu), .bool(.vgSaveStickerMenu), .bool(.vgMediaInfoMenu)]),
             VGBlock([.bool(.quickTranslateButton)]),
             VGBlock([.bool(.contextShowSaveToCloud)]),
             VGBlock([.bool(.contextShowSelectFromUser)]),
@@ -2365,8 +2362,7 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
             VGBlock(vgT("Запись звонков", "Call recording"), [.bool(.vgRecordCalls), .bool(.vgRecordCallsOwnVoice), .bool(.vgRecordVideoCalls), .link(.callRecordingsList)]),
             VGBlock([.bool(.forceBuiltInMic)]),
             VGBlock(vgT("Качество звонков", "Call quality"), [.bool(.vgNoCallRating), .bool(.enableVoipTcp)]),
-            VGBlock(vgT("Видео и плеер", "Video and player"), [.bool(.vgPauseMedia), .bool(.swipeForVideoPIP), .bool(.videoControlsInFooter), .bool(.combinedMediaViewer), .bool(.vgVideoMaxQuality)]),
-            VGBlock(vgT("Ссылки и медиа", "Links and media"), [.bool(.vgSaveStickerMenu), .bool(.vgMediaInfoMenu)])
+            VGBlock(vgT("Видео и плеер", "Video and player"), [.bool(.vgPauseMedia), .bool(.swipeForVideoPIP), .bool(.videoControlsInFooter), .bool(.combinedMediaViewer), .bool(.vgVideoMaxQuality)])
         ]
     case .voiceAndRound:
         return [
@@ -2376,9 +2372,9 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
         ]
     case .profile:
         return [
-            VGBlock(vgT("Сведения в профиле", "Profile details"), [.bool(.showDC), .bool(.showRegDate), .bool(.showProfileId), .bool(.vgExactLastSeen), .bool(.vgRestoreDeletedGifts)], footer: vgT("Показывает дополнительные сведения в профилях.", "Shows extra details in profiles.")),
-            VGBlock(vgT("Профиль", "Profile"), [.bool(.showCreationDate), .bool(.vgHideEmojiStatuses), .bool(.vgHideVerification), .bool(.vgNoProfileMusic), .bool(.vgStaticAvatars)]),
-            VGBlock(vgT("Эффекты", "Effects"), [.bool(.vgGiftOrbits), .many(.vgGiftStyle), .many(.vgProfileEffect), .slider(.accountColorsSaturation), .colors]),
+            VGBlock(vgT("Сведения в профиле", "Profile details"), [.bool(.showDC), .bool(.showRegDate), .bool(.showProfileId), .bool(.vgExactLastSeen)], footer: vgT("Показывает дополнительные сведения в профилях.", "Shows extra details in profiles.")),
+            VGBlock(vgT("Профиль", "Profile"), [.bool(.vgShowProfileActions), .bool(.showCreationDate), .bool(.vgHideEmojiStatuses), .bool(.vgHideVerification), .bool(.vgNoProfileMusic), .bool(.vgStaticAvatars)]),
+            VGBlock(vgT("Эффекты", "Effects"), [.bool(.vgGiftOrbits), .many(.vgGiftStyle), .bool(.vgRestoreDeletedGifts), .many(.vgProfileEffect), .slider(.accountColorsSaturation), .colors]),
             VGBlock(vgT("Истории", "Stories"), [.bool(.hideStories), .bool(.disableSwipeToRecordStory), .bool(.showRepostToStory)])
         ]
     case .network:
@@ -2815,11 +2811,69 @@ private func vgArrangeEntries(_ entries: [SGControllerEntry], page: VadoGramSett
         let leftover = order.filter { !placed.contains($0) && !vgHubOnlyRows.contains($0) }
         blocks.append((vgT("Прочее", "Other").string(lang), leftover, nil))
     }
+    // MARK: VGRAM — rows stand together by the colour of their icon (red, then pink, orange, yellow, green, teal,
+    // blue, indigo, purple), so colours don't jump around a screen; the colour follows the meaning (item 158).
+    // A row with no title of its own (a slider, the colour palette) keeps the colour of the row before it.
+    func vgKeyRanks(_ keys: [VGRow]) -> [VGRow: Int] {
+        var ranks: [VGRow: Int] = [:]
+        var previous = 9
+        for key in keys {
+            var title = ""
+            if let entry = rows[key]?.first {
+                switch entry {
+                case let .toggle(_, _, _, _, text, _):
+                    title = text
+                case let .oneFromManySelector(_, _, _, text, _, _):
+                    title = text
+                case let .disclosure(_, _, _, text):
+                    title = text
+                case let .action(_, _, _, text, _):
+                    title = text
+                default:
+                    break
+                }
+            }
+            title = sgSplitRowTitle(title)
+            if !title.isEmpty {
+                previous = vgRowIconColorRank(for: title)
+            }
+            ranks[key] = previous
+        }
+        return ranks
+    }
+    func vgColorRuns(_ keys: [VGRow]) -> [[VGRow]] {
+        let present = keys.filter { rows[$0] != nil }
+        let ranks = vgKeyRanks(present)
+        let sorted = present.enumerated().sorted { lhs, rhs in
+            let l = ranks[lhs.element] ?? 9
+            let r = ranks[rhs.element] ?? 9
+            return l != r ? l < r : lhs.offset < rhs.offset
+        }.map { $0.element }
+        var runs: [[VGRow]] = []
+        var lastRank: Int?
+        for key in sorted {
+            let rank = ranks[key] ?? 9
+            if let lastRank, lastRank == rank, !runs.isEmpty {
+                runs[runs.count - 1].append(key)
+            } else {
+                runs.append([key])
+            }
+            lastRank = rank
+        }
+        return runs
+    }
+    func emitByColor(header: String?, keys: [VGRow], footer: String?) {
+        let runs = vgColorRuns(keys)
+        for (index, run) in runs.enumerated() {
+            emit(header: index == 0 ? header : nil, keys: run, footer: index == runs.count - 1 ? footer : nil)
+        }
+    }
+
     // MARK: VGRAM — a big section opens as a short list of its groups (like Leadgram); each opens on its own screen
     if let subBlock {
         if subBlock >= 0 && subBlock < blocks.count {
             let block = blocks[subBlock]
-            emit(header: nil, keys: block.keys, footer: block.footer)
+            emitByColor(header: nil, keys: block.keys, footer: block.footer)
         }
         return result
     }
@@ -2827,8 +2881,8 @@ private func vgArrangeEntries(_ entries: [SGControllerEntry], page: VadoGramSett
     // MARK: VGRAM — a setting that is a single switch stays right on the page (no extra screen to flip one switch);
     // only groups of several settings open on their own screen, and their row is just the group's name.
     if vgSubpagesEnabled() && presentBlocks.count >= 4 && blocks.count <= 16 {
-        // MARK: VGRAM — the whole page is one card group: single switches and the rows of groups follow each other
-        // without gaps (item 136); only a grey note under a row that can't hold its own "More" ends a group.
+        // MARK: VGRAM — one card group per colour: single switches and the rows of groups of that colour follow each
+        // other without gaps (item 136); only a grey note under a row that can't hold its own "More" ends a group.
         var groupSection: SGControllerSection?
         func openSection() -> SGControllerSection {
             if let groupSection {
@@ -2839,8 +2893,11 @@ private func vgArrangeEntries(_ entries: [SGControllerEntry], page: VadoGramSett
             groupSection = section
             return section
         }
+        // Each item is either rows shown right here or one row that opens a group on its own screen
+        var items: [(rank: Int, keys: [VGRow], footer: String?, groupLink: SGDisclosureLink?, title: String)] = []
         for (index, block) in presentBlocks {
             let presentKeys = block.keys.filter { rows[$0] != nil }
+            let ranks = vgKeyRanks(presentKeys)
             // MARK: VGRAM — a group of links to other screens stays on the page as those links (item 144): a screen
             // that only holds links would repeat the section it came from.
             let onlyLinks = presentKeys.allSatisfy { key in
@@ -2849,26 +2906,45 @@ private func vgArrangeEntries(_ entries: [SGControllerEntry], page: VadoGramSett
                 }
                 return false
             }
-            guard presentKeys.count > 1, !onlyLinks, let link = SGDisclosureLink(rawValue: "vgSub\(index)") else {
+            if presentKeys.count > 1, !onlyLinks, let link = SGDisclosureLink(rawValue: "vgSub\(index)") {
+                let names = presentKeys.compactMap { rows[$0]?.first }.map { sgSplitRowTitle(vgRowTitle($0)) }.filter { !$0.isEmpty }
+                var title = block.header ?? ""
+                if title.isEmpty {
+                    title = names.first ?? vgT("Основное", "Main").string(lang)
+                }
+                items.append((rank: vgRowIconColorRank(for: title), keys: [], footer: nil, groupLink: link, title: title))
+            } else if presentKeys.count > 1 && onlyLinks {
+                for (keyIndex, key) in presentKeys.enumerated() {
+                    items.append((rank: ranks[key] ?? 9, keys: [key], footer: keyIndex == presentKeys.count - 1 ? block.footer : nil, groupLink: nil, title: ""))
+                }
+            } else {
+                items.append((rank: presentKeys.first.flatMap { ranks[$0] } ?? 9, keys: block.keys, footer: block.footer, groupLink: nil, title: ""))
+            }
+        }
+        let sortedItems = items.enumerated().sorted { lhs, rhs in
+            return lhs.element.rank != rhs.element.rank ? lhs.element.rank < rhs.element.rank : lhs.offset < rhs.offset
+        }.map { $0.element }
+        var lastRank: Int?
+        for item in sortedItems {
+            if let lastRank, lastRank != item.rank {
+                groupSection = nil
+            }
+            lastRank = item.rank
+            if let link = item.groupLink {
                 let section = openSection()
-                if !emit(header: nil, keys: block.keys, footer: block.footer, into: section, footerAsDescription: true) {
+                result.append(.disclosure(id: nextId, section: section, link: link, text: item.title))
+                nextId += 1
+            } else {
+                let section = openSection()
+                if !emit(header: nil, keys: item.keys, footer: item.footer, into: section, footerAsDescription: true) {
                     groupSection = nil
                 }
-                continue
             }
-            let names = presentKeys.compactMap { rows[$0]?.first }.map { sgSplitRowTitle(vgRowTitle($0)) }.filter { !$0.isEmpty }
-            var title = block.header ?? ""
-            if title.isEmpty {
-                title = names.first ?? vgT("Основное", "Main").string(lang)
-            }
-            let section = openSection()
-            result.append(.disclosure(id: nextId, section: section, link: link, text: title))
-            nextId += 1
         }
         return result
     }
     for block in blocks {
-        emit(header: block.header, keys: block.keys, footer: block.footer)
+        emitByColor(header: block.header, keys: block.keys, footer: block.footer)
     }
     return result
 }

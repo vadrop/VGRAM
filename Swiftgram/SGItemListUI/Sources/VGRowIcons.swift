@@ -10,6 +10,8 @@ private var vgRowIconCache: [String: UIImage] = [:]
 private let vgRowIconRules: [([String], String, UInt32)] = [
     (["сброс", "reset"], "arrow.counterclockwise", 0xff3b30),
     (["удалять и у", "delete for both"], "trash.slash.fill", 0xff3b30),
+    (["скриншот", "screenshot", "записи экрана", "screen record"], "camera.viewfinder", 0x5856d6),
+    (["ограничен", "restriction"], "lock.open.fill", 0x007aff),
     (["удал", "delet", "корзин", "журнал"], "trash.fill", 0xff3b30),
     (["измен", "edit", "правк"], "pencil", 0xff9500),
     (["призрак", "ghost", "невидим"], "theatermasks.fill", 0x5e5ce6),
@@ -59,7 +61,7 @@ private let vgRowIconRules: [([String], String, UInt32)] = [
     (["меню", "menu", "пункт"], "list.bullet.rectangle.fill", 0xaf52de),
     (["вкладк", "tab"], "rectangle.split.3x1.fill", 0xff2d55),
     (["значк", "badge", "статус", "status"], "app.badge.fill", 0xff3b30),
-    (["скорост", "speed", "загруз", "download", "upload"], "bolt.fill", 0xffcc00),
+    (["скорост", "speed", "загруз", "скачив", "download", "upload"], "bolt.fill", 0xffcc00),
     (["служебн", "service", "подтвержд", "confirm", "вступ", "join"], "checkmark.seal.fill", 0x34c759),
     (["закреп", "pin"], "pin.fill", 0xff9500),
     (["отображен", "display", "вид ", "view", "широк", "wide"], "rectangle.on.rectangle", 0x5ac8fa),
@@ -94,10 +96,7 @@ public func vgRowIconsEnabled() -> Bool {
     return (UserDefaults.standard.object(forKey: "vadogram.rowIcons") as? Bool) ?? true
 }
 
-public func vgRowIcon(for title: String) -> UIImage? {
-    guard vgRowIconsEnabled() else {
-        return nil
-    }
+private func vgRowIconStyle(for title: String) -> (symbol: String, color: UInt32) {
     let lower = " " + title.lowercased() + " "
     // A steady number from the title (not Swift's hashValue, which changes between launches)
     var seed: UInt32 = 5381
@@ -113,6 +112,31 @@ public func vgRowIcon(for title: String) -> UIImage? {
             break
         }
     }
+    return (symbol, color)
+}
+
+// MARK: VGRAM — the place of a row's colour in the list: red first, then pink, orange, yellow, green, teal, blue,
+// indigo, purple. Rows of one colour stand together, so colours don't jump around a screen (item 158).
+public func vgRowIconColorRank(for title: String) -> Int {
+    switch vgRowIconStyle(for: title).color {
+    case 0xff3b30: return 0
+    case 0xff2d55: return 1
+    case 0xff9500, 0xff9f0a: return 2
+    case 0xffcc00: return 3
+    case 0x34c759: return 4
+    case 0x30b0c7, 0x5ac8fa: return 5
+    case 0x007aff: return 6
+    case 0x5856d6, 0x5e5ce6: return 7
+    case 0xaf52de: return 8
+    default: return 9
+    }
+}
+
+public func vgRowIcon(for title: String) -> UIImage? {
+    guard vgRowIconsEnabled() else {
+        return nil
+    }
+    let (symbol, color) = vgRowIconStyle(for: title)
     let key = "\(symbol)-\(color)"
     if let cached = vgRowIconCache[key] {
         return cached
