@@ -43,8 +43,11 @@
 #import "PGPhotoEditor.h"
 #import "TGPaintFaceDetector.h"
 
-@interface TGMediaPickerGalleryVideoItemView() <TGMediaPickerGalleryVideoScrubberDataSource, TGMediaPickerGalleryVideoScrubberDelegate>
+@interface TGMediaPickerGalleryVideoItemView() <TGMediaPickerGalleryVideoScrubberDataSource, TGMediaPickerGalleryVideoScrubberDelegate, UIGestureRecognizerDelegate>
 {
+    UIPanGestureRecognizer *_vgRoundPanGestureRecognizer; // MARK: VGRAM — the round's area moves under the finger (item 216)
+    UIPinchGestureRecognizer *_vgRoundPinchGestureRecognizer;
+    CGRect _vgRoundGestureStartCrop;
     TGMediaPickerGalleryFetchResultItem *_fetchItem;
     
     UIView *_containerView;
@@ -256,6 +259,16 @@
         
         _tapGestureRecognizer = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(singleTap)];
         [_videoContentView addGestureRecognizer:_tapGestureRecognizer];
+        
+        // MARK: VGRAM — with the round on, the circle's area is picked right here (item 216): drag the picture to move
+        // it under the circle, pinch to zoom in; the crop tool shows and keeps the same area
+        _vgRoundPanGestureRecognizer = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(vgRoundPan:)];
+        _vgRoundPanGestureRecognizer.delegate = self;
+        _vgRoundPanGestureRecognizer.maximumNumberOfTouches = 2;
+        [_videoContentView addGestureRecognizer:_vgRoundPanGestureRecognizer];
+        _vgRoundPinchGestureRecognizer = [[UIPinchGestureRecognizer alloc] initWithTarget:self action:@selector(vgRoundPinch:)];
+        _vgRoundPinchGestureRecognizer.delegate = self;
+        [_videoContentView addGestureRecognizer:_vgRoundPinchGestureRecognizer];
     }
     return self;
 }
@@ -1676,7 +1689,7 @@
             [parentView addSubview:_tooltipContainerView];
             
             NSMutableArray *actions = [[NSMutableArray alloc] init];
-            NSString *text = [[[NSLocale preferredLanguages] firstObject] hasPrefix:@"ru"] ? @"Кружок до 60 секунд. Зону кружка выбери кнопкой обрезки:\nдвигай кадр пальцем и масштабируй щипком." : @"Round video, up to 60 seconds. Pick its area with the crop button:\ndrag the frame and pinch to zoom.";
+            NSString *text = [[[NSLocale preferredLanguages] firstObject] hasPrefix:@"ru"] ? @"Кружок до 60 секунд. Двигай кадр пальцем прямо в круге,\nщипком приближай." : @"Round video, up to 60 seconds. Drag the picture inside the circle,\npinch to zoom in.";
             [actions addObject:@{@"title":text}];
             _tooltipContainerView.menuView.forceArrowOnTop = false;
             _tooltipContainerView.menuView.multiline = true;
@@ -1758,6 +1771,93 @@
         
         [self.item.editingContext setAdjustments:updatedAdjustments forItem:self.item.editableMediaItem];
     }
+}
+
+#pragma mark VGRAM round area
+
+- (bool)vgRoundAreaEditable
+{
+    TGVideoEditAdjustments *adjustments = (TGVideoEditAdjustments *)[self.item.editingContext adjustmentsForItem:self.item.editableMediaItem];
+    if (adjustments == nil || !adjustments.sendAsTelescope)
+        return false;
+    if (adjustments.cropOrientation != UIImageOrientationUp || fabs(adjustments.cropRotation) > 0.001f)
+        return false;
+    return _videoDimensions.width > 1.0f && _videoDimensions.height > 1.0f;
+}
+
+- (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)gestureRecognizer
+{
+    if (gestureRecognizer == _vgRoundPanGestureRecognizer || gestureRecognizer == _vgRoundPinchGestureRecognizer)
+        return [self vgRoundAreaEditable];
+    return true;
+}
+
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)otherGestureRecognizer
+{
+    // Moving and zooming the area together, with two fingers
+    return (gestureRecognizer == _vgRoundPanGestureRecognizer && otherGestureRecognizer == _vgRoundPinchGestureRecognizer) || (gestureRecognizer == _vgRoundPinchGestureRecognizer && otherGestureRecognizer == _vgRoundPanGestureRecognizer);
+}
+
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldBeRequiredToFailByGestureRecognizer:(UIGestureRecognizer *)otherGestureRecognizer
+{
+    // While the area is being moved, the gallery doesn't page to the next item
+    if (gestureRecognizer == _vgRoundPanGestureRecognizer || gestureRecognizer == _vgRoundPinchGestureRecognizer)
+        return [otherGestureRecognizer.view isKindOfClass:[UIScrollView class]];
+    return false;
+}
+
+- (void)vgApplyRoundCrop:(CGRect)cropRect
+{
+    TGVideoEditAdjustments *adjustments = (TGVideoEditAdjustments *)[self.item.editingContext adjustmentsForItem:self.item.editableMediaItem];
+    if (adjustments == nil)
+        return;
+    CGFloat maxSide = MIN(_videoDimensions.width, _videoDimensions.height);
+    CGFloat side = MAX(MIN(cropRect.size.width, maxSide), maxSide * 0.2f);
+    CGFloat x = MAX(0.0f, MIN(_videoDimensions.width - side, CGRectGetMidX(cropRect) - side / 2.0f));
+    CGFloat y = MAX(0.0f, MIN(_videoDimensions.height - side, CGRectGetMidY(cropRect) - side / 2.0f));
+    CGRect clamped = CGRectMake(floor(x), floor(y), floor(side), floor(side));
+    TGVideoEditAdjustments *updatedAdjustments = [TGVideoEditAdjustments editAdjustmentsWithOriginalSize:_videoDimensions cropRect:clamped cropOrientation:adjustments.cropOrientation cropRotation:adjustments.cropRotation cropLockedAspectRatio:1.0f cropMirrored:adjustments.cropMirrored trimStartValue:adjustments.trimStartValue trimEndValue:adjustments.trimEndValue toolValues:adjustments.toolValues paintingData:adjustments.paintingData sendAsGif:false sendAsTelescope:true preset:adjustments.preset];
+    [self.item.editingContext setAdjustments:updatedAdjustments forItem:self.item.editableMediaItem];
+    [self _layoutPlayerView];
+}
+
+- (CGRect)vgCurrentRoundCrop
+{
+    TGVideoEditAdjustments *adjustments = (TGVideoEditAdjustments *)[self.item.editingContext adjustmentsForItem:self.item.editableMediaItem];
+    CGRect cropRect = adjustments != nil ? adjustments.cropRect : CGRectMake(0.0f, 0.0f, _videoDimensions.width, _videoDimensions.height);
+    CGFloat side = MIN(cropRect.size.width, cropRect.size.height);
+    return CGRectMake(CGRectGetMidX(cropRect) - side / 2.0f, CGRectGetMidY(cropRect) - side / 2.0f, side, side);
+}
+
+- (void)vgRoundPan:(UIPanGestureRecognizer *)gestureRecognizer
+{
+    if (gestureRecognizer.state == UIGestureRecognizerStateBegan) {
+        _vgRoundGestureStartCrop = [self vgCurrentRoundCrop];
+        [gestureRecognizer setTranslation:CGPointZero inView:_videoContentView];
+        return;
+    }
+    if (gestureRecognizer.state != UIGestureRecognizerStateChanged)
+        return;
+    // Points on the screen to pixels of the video: the circle on screen shows the crop's side
+    CGRect current = [self vgCurrentRoundCrop];
+    CGFloat shown = MAX(1.0f, _playerWrapperView.frame.size.width);
+    CGFloat ratio = current.size.width / shown;
+    CGPoint translation = [gestureRecognizer translationInView:_videoContentView];
+    [gestureRecognizer setTranslation:CGPointZero inView:_videoContentView];
+    // The picture follows the finger, so the area moves the other way
+    CGRect moved = CGRectOffset(current, -translation.x * ratio, -translation.y * ratio);
+    [self vgApplyRoundCrop:moved];
+}
+
+- (void)vgRoundPinch:(UIPinchGestureRecognizer *)gestureRecognizer
+{
+    if (gestureRecognizer.state != UIGestureRecognizerStateChanged || gestureRecognizer.scale <= 0.01f)
+        return;
+    CGRect current = [self vgCurrentRoundCrop];
+    CGFloat side = current.size.width / gestureRecognizer.scale;
+    gestureRecognizer.scale = 1.0f;
+    CGRect zoomed = CGRectMake(CGRectGetMidX(current) - side / 2.0f, CGRectGetMidY(current) - side / 2.0f, side, side);
+    [self vgApplyRoundCrop:zoomed];
 }
 
 #pragma mark Thumbnails
