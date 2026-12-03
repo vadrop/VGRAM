@@ -2382,7 +2382,7 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
         return [
             VGBlock(vgT("Режим стримера", "Streamer mode"), [.bool(.hidePhoneInSettings), .bool(.vgHideAllPhones), .bool(.hideAccountInNotifications)], footer: vgT("Режим стримера: скрывает номер телефона в Настройках, в чужих профилях и аккаунт в уведомлениях.", "Streamer mode: hides phone numbers in Settings and in other profiles, and the account in notifications.")),
             VGBlock(vgT("Скриншоты и запись экрана", "Screenshots and screen recording"), [.bool(.vgAllowScreenshots), .bool(.vgHideSecretScreenshots), .bool(.vgHideOnScreenRecording)]),
-            VGBlock(vgT("Скрытые чаты и аккаунты", "Hidden chats and accounts"), [.bool(.vgHiddenChatsEnabled), .link(.hiddenAccounts)])
+            VGBlock(vgT("Скрытые чаты и аккаунты", "Hidden chats and accounts"), [.bool(.vgHiddenChatsEnabled), .link(.hiddenAccounts), .bool(.vgHideAccountsBlock)])
         ]
     case .security:
         return [

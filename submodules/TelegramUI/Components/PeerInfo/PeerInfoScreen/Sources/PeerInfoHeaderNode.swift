@@ -2633,7 +2633,8 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             )
             if let giftsCoverView = self.giftsCover.view as? PeerInfoGiftsCoverComponent.View {
                 if giftsCoverView.superview == nil {
-                    self.view.insertSubview(giftsCoverView, aboveSubview: self.backgroundBannerView)
+                    // MARK: VGRAM — above the avatar, so gifts can pass in front of it (item 184); the ones behind get a hole
+                    self.view.insertSubview(giftsCoverView, aboveSubview: self.regularContentNode.view)
                 }
                 if additive {
                     transition.updateFrameAdditive(view: giftsCoverView, frame: CGRect(origin: CGPoint(x: 0.0, y: 0.0), size: giftsCoverSize))

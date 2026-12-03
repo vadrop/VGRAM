@@ -139,6 +139,10 @@ public final class PeerInfoGiftsCoverComponent: Component {
         private var vgDanceLastLevelTime: Double = 0.0
         private var vgDanceSpin: [AnyHashable: CGFloat] = [:]
         private var vgDanceIndex: [AnyHashable: Int] = [:]
+        // MARK: VGRAM — gifts in layers (item 184): the gifts sit above the avatar, and a gift that is "behind" gets a
+        // round hole where the avatar is, so on a 3D orbit it passes behind and then in front of the avatar
+        private var vgDepthLink: CADisplayLink?
+        private var vgDepthMasks: [AnyHashable: CAShapeLayer] = [:]
         private var vgDancePipeLevel: CGFloat = 0.0
         private var vgDancePlayingDisposable: Disposable?
         private var vgDanceTimer: Timer?
@@ -179,6 +183,7 @@ public final class PeerInfoGiftsCoverComponent: Component {
                 self.updateAnimations()
                 self.vgUpdateDisplayLink()
                 self.vgStartDance()
+                self.vgUpdateDepthLink()
             }
             
             self.trackingLayer.didExitHierarchy = { [weak self] in
@@ -188,6 +193,7 @@ public final class PeerInfoGiftsCoverComponent: Component {
                 self.isCurrentlyInHierarchy = false
                 self.vgUpdateDisplayLink()
                 self.vgStopDance()
+                self.vgUpdateDepthLink()
             }
             
             self.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(self.tapped(_:))))
@@ -498,6 +504,80 @@ public final class PeerInfoGiftsCoverComponent: Component {
             fatalError("init(coder:) has not been implemented")
         }
         
+        private func vgUpdateDepthLink() {
+            let needed = self.isCurrentlyInHierarchy && !self.iconLayers.isEmpty
+            if needed, self.vgDepthLink == nil {
+                let link = CADisplayLink(target: VGDepthLinkTarget(self), selector: #selector(VGDepthLinkTarget.step))
+                link.preferredFrameRateRange = CAFrameRateRange(minimum: 20.0, maximum: 30.0, preferred: 30.0)
+                link.add(to: .main, forMode: .common)
+                self.vgDepthLink = link
+            } else if !needed, let link = self.vgDepthLink {
+                link.invalidate()
+                self.vgDepthLink = nil
+            }
+        }
+
+        fileprivate func vgDepthStep() {
+            let avatarCenter = self.vgAvatarCenter
+            let avatarRadius = self.vgAvatarRadius
+            let layered = vgGiftOrbitsEnabled()
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            for (id, layer) in self.iconLayers {
+                let presentation = layer.presentation() ?? layer
+                let index: Int
+                if let value = self.vgDanceIndex[id] {
+                    index = value
+                } else {
+                    index = self.vgDanceIndex.count
+                    self.vgDanceIndex[id] = index
+                }
+                // In front: nearer on an orbit, or every second gift when the gifts stand still
+                let z = presentation.zPosition
+                let inFront: Bool
+                if !layered {
+                    inFront = false
+                } else if abs(z) > 0.05 {
+                    inFront = z > 0.0
+                } else {
+                    inFront = index % 2 == 1
+                }
+                let transform = presentation.transform
+                let scale = max(0.05, sqrt(transform.m11 * transform.m11 + transform.m12 * transform.m12))
+                let size = layer.bounds.size
+                let reach = max(size.width, size.height) * 0.75 * scale
+                let dx = avatarCenter.x - presentation.position.x
+                let dy = avatarCenter.y - presentation.position.y
+                let overlaps = avatarRadius > 1.0 && sqrt(dx * dx + dy * dy) < avatarRadius + reach
+                if inFront || !overlaps {
+                    if layer.mask != nil {
+                        layer.mask = nil
+                    }
+                    continue
+                }
+                let mask: CAShapeLayer
+                if let current = self.vgDepthMasks[id] {
+                    mask = current
+                } else {
+                    mask = CAShapeLayer()
+                    mask.fillRule = .evenOdd
+                    mask.fillColor = UIColor.white.cgColor
+                    self.vgDepthMasks[id] = mask
+                }
+                let local = CGPoint(x: dx / scale + size.width / 2.0, y: dy / scale + size.height / 2.0)
+                let radius = avatarRadius / scale
+                let path = CGMutablePath()
+                path.addRect(CGRect(origin: .zero, size: size).insetBy(dx: -size.width * 2.0, dy: -size.height * 2.0))
+                path.addEllipse(in: CGRect(x: local.x - radius, y: local.y - radius, width: radius * 2.0, height: radius * 2.0))
+                mask.frame = CGRect(origin: .zero, size: size)
+                mask.path = path
+                if layer.mask !== mask {
+                    layer.mask = mask
+                }
+            }
+            CATransaction.commit()
+        }
+
         private func vgStartDance() {
             guard self.vgDanceDisposable == nil, let component = self.component, (UserDefaults.standard.object(forKey: "vadogram.giftsDance") as? Bool) ?? true else {
                 return
@@ -591,6 +671,7 @@ public final class PeerInfoGiftsCoverComponent: Component {
         }
 
         deinit {
+            self.vgDepthLink?.invalidate()
             self.vgDanceDisposable?.dispose()
             self.vgDancePlayingDisposable?.dispose()
             self.vgDanceTimer?.invalidate()
@@ -722,6 +803,9 @@ public final class PeerInfoGiftsCoverComponent: Component {
             self.component = component
             if self.isCurrentlyInHierarchy {
                 self.vgStartDance()
+            }
+            defer {
+                self.vgUpdateDepthLink()
             }
             self.state = state
             
@@ -1630,6 +1714,20 @@ private final class VGBubbleBody {
 private let vgBubbleSizeFactors: [CGFloat] = [1.35, 0.9, 1.15, 0.8, 1.25, 1.0, 0.85, 1.2, 1.05, 0.9, 1.1, 0.95]
 
 /// The display link holds this, not the view, so the view can go away.
+private final class VGDepthLinkTarget: NSObject {
+    private weak var view: PeerInfoGiftsCoverComponent.View?
+
+    init(_ view: PeerInfoGiftsCoverComponent.View) {
+        self.view = view
+    }
+
+    @objc func step() {
+        if let view = self.view {
+            view.vgDepthStep()
+        }
+    }
+}
+
 private final class VGDisplayLinkTarget: NSObject {
     private weak var view: PeerInfoGiftsCoverComponent.View?
 
