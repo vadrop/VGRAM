@@ -22,6 +22,16 @@ public enum VGCallRecordings {
         return documents.appendingPathComponent("VGram", isDirectory: true).appendingPathComponent("CallRecordings", isDirectory: true)
     }
 
+    /// Item 260: the recordings stay on this phone only: out of iCloud and computer backups, readable once the phone
+    /// has been unlocked after starting (a call can be recorded on the lock screen).
+    static func protectDirectory() {
+        var url = VGCallRecordings.directory
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? url.setResourceValues(values)
+        try? FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: url.path)
+    }
+
     public static var isEnabled: Bool {
         return UserDefaults.standard.bool(forKey: "vadogram.recordCalls")
     }
@@ -192,6 +202,7 @@ final class VGCallRecordingSession {
     private func openFile(sampleRate: Int32) {
         let directory = VGCallRecordings.directory
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        VGCallRecordings.protectDirectory()
         let url = directory.appendingPathComponent(VGCallRecordings.fileName(peerTitle: self.peerTitle, date: Date()))
         let settings: [String: Any] = [
             AVFormatIDKey: kAudioFormatMPEG4AAC,
@@ -321,6 +332,7 @@ final class VGVideoCallRecorder {
 
     private func startWriter() {
         try? FileManager.default.createDirectory(at: VGCallRecordings.directory, withIntermediateDirectories: true)
+        VGCallRecordings.protectDirectory()
         guard let writer = try? AVAssetWriter(outputURL: self.url, fileType: .mp4) else {
             self.failed = true
             return

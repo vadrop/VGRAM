@@ -670,6 +670,10 @@ func ayuGramPluginDomainAllowed(host: String, domains: [String]) -> Bool {
         let rule = domain.lowercased()
         if rule.hasPrefix("*.") {
             let base = String(rule.dropFirst(2))
+            // MARK: VGRAM — item 260: a wildcard must name a site («*.example.com»), never a whole zone like «*.com»
+            if !base.contains(".") {
+                continue
+            }
             if host == base || host.hasSuffix("." + base) {
                 return true
             }

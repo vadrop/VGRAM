@@ -40,8 +40,12 @@ func vgAvatarLogRegister(mediaBox: MediaBox) {
 
 private func vgAvatarLogDirectory() -> URL {
     let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-    let directory = documents.appendingPathComponent("vgram-avatar-log", isDirectory: true)
+    var directory = documents.appendingPathComponent("vgram-avatar-log", isDirectory: true)
     try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    // Item 260: kept photos stay on this phone only, out of iCloud and computer backups
+    var values = URLResourceValues()
+    values.isExcludedFromBackup = true
+    try? directory.setResourceValues(values)
     return directory
 }
 
