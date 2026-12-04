@@ -1,3 +1,6 @@
+// MARK: Swiftgram
+import SGRegDateScheme
+import SGRegDate
 import Foundation
 import UIKit
 import TelegramCore
@@ -411,6 +414,9 @@ private func peerInfoStatusWithHiddenCommunityPrefix(_ status: PeerInfoStatusDat
 }
 
 public final class PeerInfoScreenData {
+    // MARK: Swiftgram — filled after the data is built (registration date of a user, creation date of a channel or group)
+    public var regDate: RegDate? = nil
+    public var channelCreationTimestamp: Int32? = nil
     public let peer: EnginePeer?
     public let chatPeer: EnginePeer?
     public let savedMessagesPeer: EnginePeer?
@@ -1133,7 +1139,92 @@ private func peerInfoFirstWelcomeMessageText(context: AccountContext, peerId: En
     |> distinctUntilChanged
 }
 
+// MARK: Swiftgram — Telegram's profile data plus the registration date (users) or the creation date (channels and groups)
 public func peerInfoScreenData(
+    context: AccountContext,
+    peerId: EnginePeer.Id,
+    strings: PresentationStrings,
+    dateTimeFormat: PresentationDateTimeFormat,
+    isSettings: Bool,
+    isMyProfile: Bool,
+    hintGroupInCommon: EnginePeer.Id?,
+    existingRequestsContext: PeerInvitationImportersContext?,
+    existingProfileGiftsContext: ProfileGiftsContext?,
+    existingProfileGiftsCollectionsContext: ProfileGiftsCollectionsContext?,
+    chatLocation: ChatLocation,
+    chatLocationContextHolder: Atomic<ChatLocationContextHolder?>,
+    sharedMediaFromForumTopic: (EnginePeer.Id, Int64)?,
+    privacySettings: Signal<AccountPrivacySettings?, NoError>,
+    forceHasGifts: Bool,
+    switchToUpgradableGifts: Bool,
+    hidesSavedMessagesChats: Bool,
+    /// true: tabs wait for a story list never cached (today's screen); false: it reads as no stories (v2).
+    waitsForUncachedStories: Bool
+) -> Signal<PeerInfoScreenData, NoError> {
+    let base = vgPeerInfoScreenDataBase(
+        context: context,
+        peerId: peerId,
+        strings: strings,
+        dateTimeFormat: dateTimeFormat,
+        isSettings: isSettings,
+        isMyProfile: isMyProfile,
+        hintGroupInCommon: hintGroupInCommon,
+        existingRequestsContext: existingRequestsContext,
+        existingProfileGiftsContext: existingProfileGiftsContext,
+        existingProfileGiftsCollectionsContext: existingProfileGiftsCollectionsContext,
+        chatLocation: chatLocation,
+        chatLocationContextHolder: chatLocationContextHolder,
+        sharedMediaFromForumTopic: sharedMediaFromForumTopic,
+        privacySettings: privacySettings,
+        forceHasGifts: forceHasGifts,
+        switchToUpgradableGifts: switchToUpgradableGifts,
+        hidesSavedMessagesChats: hidesSavedMessagesChats,
+        waitsForUncachedStories: waitsForUncachedStories
+    )
+    if isSettings {
+        return base
+    }
+    if peerId.namespace == Namespaces.Peer.CloudUser {
+        let regDate: Signal<RegDate?, NoError> = .single(nil) |> then(getRegDate(context: context, peerId: peerId.id._internalGetInt64Value()))
+        return combineLatest(base, regDate)
+        |> map { data, regDate -> PeerInfoScreenData in
+            data.regDate = regDate
+            return data
+        }
+    }
+    if peerId.namespace == Namespaces.Peer.CloudChannel || peerId.namespace == Namespaces.Peer.CloudGroup {
+        let firstMessage: Signal<EngineMessage?, NoError> = .single(nil) |> then(sgGetFirstMessage(context: context, peerId: peerId))
+        return combineLatest(base, firstMessage)
+        |> map { data, firstMessage -> PeerInfoScreenData in
+            var timestamp = firstMessage?.timestamp
+            if peerId.namespace == Namespaces.Peer.CloudChannel, let firstMessage {
+                for media in firstMessage.engineMedia {
+                    if case let .action(action) = media, case let .channelMigratedFromGroup(_, legacyGroupId) = action.action, case let .legacyGroup(legacyGroup)? = firstMessage.enginePeers[legacyGroupId], legacyGroup.creationDate != 0 {
+                        timestamp = legacyGroup.creationDate
+                    }
+                }
+            }
+            data.channelCreationTimestamp = timestamp
+            return data
+        }
+    }
+    return base
+}
+
+private func sgGetFirstMessage(context: AccountContext, peerId: EnginePeer.Id) -> Signal<EngineMessage?, NoError> {
+    return context.engine.messages.getMessagesLoadIfNecessary([EngineMessage.Id(peerId: peerId, namespace: Namespaces.Message.Cloud, id: 1)])
+    |> `catch` { _ in
+        return .single(.result([]))
+    }
+    |> mapToSignal { result -> Signal<EngineMessage?, NoError> in
+        guard case let .result(result) = result else {
+            return .complete()
+        }
+        return .single(result.first.map(EngineMessage.init))
+    }
+}
+
+private func vgPeerInfoScreenDataBase(
     context: AccountContext,
     peerId: EnginePeer.Id,
     strings: PresentationStrings,
