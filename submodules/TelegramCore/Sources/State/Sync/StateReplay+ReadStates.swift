@@ -67,7 +67,7 @@ extension ReplayContext {
             }
         }
         if !ignore {
-            transaction.resetIncomingReadStates([peerId: [namespace: .idBased(maxIncomingReadId: maxIncomingReadId, maxOutgoingReadId: maxOutgoingReadId, maxKnownId: maxKnownId, count: count, markedUnread: markedUnreadValue)]])
+            vgResetIncomingReadStates(transaction: transaction, [peerId: [namespace: .idBased(maxIncomingReadId: maxIncomingReadId, maxOutgoingReadId: maxOutgoingReadId, maxKnownId: maxKnownId, count: count, markedUnread: markedUnreadValue)]]) // MARK: VGRAM — item 237
         }
     }
     

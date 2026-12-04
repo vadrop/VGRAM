@@ -109,29 +109,39 @@ enum VGKeptReads {
     }
 }
 
-/// The server's read states, except where this phone has read further on its own (`VGKeptReads`): there the local
-/// mark and counter stay.
-func vgResetIncomingReadStatesKeepingLocal(transaction: Transaction, _ states: [PeerId: [MessageId.Namespace: PeerReadState]]) {
+/// VGRAM (item 237): the read states the server sends, with this phone's own reads kept (`VGKeptReads`, a chat read
+/// in ghost mode or with "Read locally") wherever the server isn't ahead of them. The server can't know about those
+/// reads, so it keeps counting the messages as unread: with a count that was wrong on the server (a "1" left over
+/// after a deleted message), the badge came back after every chat list update and could not be removed at all, as
+/// the regular rule keeps a local read only when it is further than the server's. Returns the states to write and
+/// the chats whose read is kept, for which nothing is sent to the server.
+func vgKeepLocalReads(transaction: Transaction, _ states: [PeerId: [MessageId.Namespace: PeerReadState]]) -> (states: [PeerId: [MessageId.Namespace: PeerReadState]], kept: Set<PeerId>) {
     var result = states
+    var kept = Set<PeerId>()
     for (peerId, namespaces) in states {
-        guard let kept = VGKeptReads.value(peerId), let server = namespaces[Namespaces.Message.Cloud], case let .idBased(serverMaxIncomingReadId, serverMaxOutgoingReadId, serverMaxKnownId, serverCount, serverMarkedUnread) = server else {
+        guard let keptId = VGKeptReads.value(peerId), let server = namespaces[Namespaces.Message.Cloud], case let .idBased(serverMaxIncomingReadId, serverMaxOutgoingReadId, serverMaxKnownId, serverCount, serverMarkedUnread) = server else {
             continue
         }
-        if serverMaxIncomingReadId >= kept {
-            // The server has caught up
+        if serverMaxIncomingReadId > keptId || (serverMaxIncomingReadId >= keptId && serverCount == 0 && !serverMarkedUnread) {
+            // Read further on another device, or read normally: the server has caught up
             VGKeptReads.remove(peerId)
             continue
         }
-        guard let localStates = transaction.getPeerReadStates(peerId) else {
+        guard let local = transaction.getPeerReadStates(peerId)?.first(where: { $0.0 == Namespaces.Message.Cloud })?.1, case let .idBased(localMaxIncomingReadId, _, localMaxKnownId, localCount, localMarkedUnread) = local else {
             continue
         }
-        for (namespace, local) in localStates where namespace == Namespaces.Message.Cloud {
-            if case let .idBased(localMaxIncomingReadId, _, localMaxKnownId, localCount, localMarkedUnread) = local, localReadMarkIsAheadOfServer(localMaxIncomingReadId: localMaxIncomingReadId, serverMaxIncomingReadId: serverMaxIncomingReadId, serverCount: serverCount, serverMarkedUnread: serverMarkedUnread) {
-                var updated = namespaces
-                updated[Namespaces.Message.Cloud] = .idBased(maxIncomingReadId: localMaxIncomingReadId, maxOutgoingReadId: serverMaxOutgoingReadId, maxKnownId: max(serverMaxKnownId, localMaxKnownId), count: localCount, markedUnread: localMarkedUnread)
-                result[peerId] = updated
-            }
+        if serverCount == 0 && !serverMarkedUnread && localCount == 0 && !localMarkedUnread {
+            continue
         }
+        var updated = namespaces
+        updated[Namespaces.Message.Cloud] = .idBased(maxIncomingReadId: max(localMaxIncomingReadId, keptId, serverMaxIncomingReadId), maxOutgoingReadId: serverMaxOutgoingReadId, maxKnownId: max(serverMaxKnownId, localMaxKnownId), count: localCount, markedUnread: localMarkedUnread)
+        result[peerId] = updated
+        kept.insert(peerId)
     }
-    transaction.resetIncomingReadStates(result)
+    return (result, kept)
+}
+
+/// `transaction.resetIncomingReadStates`, keeping this phone's own reads (`vgKeepLocalReads`).
+func vgResetIncomingReadStates(transaction: Transaction, _ states: [PeerId: [MessageId.Namespace: PeerReadState]]) {
+    transaction.resetIncomingReadStates(vgKeepLocalReads(transaction: transaction, states).states)
 }

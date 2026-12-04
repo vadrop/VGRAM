@@ -476,7 +476,7 @@ extension AccountStateManager.Impl {
                 if let kept = readStateKeepingLocalMark(local: localReadState, server: updatedReadState) {
                     resetIncomingReadStates(transaction: transaction, [peerId: [Namespaces.Message.Cloud: kept]], pushingLocalMarksOf: [peerId], keepingValidation: false)
                 } else {
-                    transaction.resetIncomingReadStates([peerId: [Namespaces.Message.Cloud: updatedReadState]])
+                    vgResetIncomingReadStates(transaction: transaction, [peerId: [Namespaces.Message.Cloud: updatedReadState]]) // MARK: VGRAM — item 237
                 }
             }
             return (.applied, nil)

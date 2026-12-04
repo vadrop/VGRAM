@@ -267,7 +267,7 @@ private func validatePeerReadState(network: Network, postbox: Postbox, stateMana
                 resetIncomingReadStates(transaction: transaction, [peerId: [Namespaces.Message.Cloud: kept]], pushingLocalMarksOf: [peerId], keepingValidation: false)
                 return nil
             }
-            transaction.resetIncomingReadStates([peerId: [Namespaces.Message.Cloud: updatedReadState]])
+            vgResetIncomingReadStates(transaction: transaction, [peerId: [Namespaces.Message.Cloud: updatedReadState]]) // MARK: VGRAM — item 237
             return nil
         }
         |> mapToSignalPromotingError { error -> Signal<Never, PeerReadStateValidationError> in
@@ -511,6 +511,8 @@ func synchronizePeerReadState(network: Network, postbox: Postbox, stateManager: 
 // server on request, even while read receipts are hidden. Errors are dropped: this is a one-off,
 // and the regular synchronizer stays suppressed by the ghost setting either way.
 public func sgPushPeerReadState(account: Account, peerId: PeerId) -> Signal<Never, NoError> {
+    // MARK: VGRAM — the read is sent on purpose: the server takes over this chat's read state again (item 237)
+    VGKeptReads.remove(peerId)
     return pushPeerReadState(network: account.network, postbox: account.postbox, stateManager: account.stateManager, peerId: peerId, willValidate: false)
     |> `catch` { _ -> Signal<Never, NoError> in
         return .complete()

@@ -48,8 +48,11 @@ func resetIncomingReadStatesKeepingLocalMarks(transaction: Transaction, _ states
 /// of the server's. A push already queued keeps its `thenSync`; a queued validation is kept after the push when
 /// `keepingValidation` (false for validation itself, whose answer is what found the server behind).
 func resetIncomingReadStates(transaction: Transaction, _ states: [PeerId: [MessageId.Namespace: PeerReadState]], pushingLocalMarksOf peerIds: Set<PeerId>, keepingValidation: Bool = true) {
+    // MARK: VGRAM — this phone's own reads (ghost mode, "Read locally") are kept and never pushed (item 237)
+    let vgResult = vgKeepLocalReads(transaction: transaction, states)
+    let vgKept = vgResult.kept
     var thenSync: [PeerId: Bool] = [:]
-    for peerId in peerIds {
+    for peerId in peerIds.subtracting(vgKept) {
         switch transaction.getIncomingReadStateSynchronizationOperation(peerId) {
         case let .Push(_, value)?:
             thenSync[peerId] = value
@@ -59,7 +62,7 @@ func resetIncomingReadStates(transaction: Transaction, _ states: [PeerId: [Messa
             thenSync[peerId] = false
         }
     }
-    transaction.resetIncomingReadStates(states)
+    transaction.resetIncomingReadStates(vgResult.states)
     for (peerId, thenSync) in thenSync {
         transaction.setNeedsIncomingReadStatePush(peerId, thenSync: thenSync)
     }
