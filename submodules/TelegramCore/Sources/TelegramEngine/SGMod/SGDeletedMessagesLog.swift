@@ -525,7 +525,7 @@ public func vgRegisterVanishedStoriesHook() {
         }
         let newIds = Set(new.map { $0.id })
         let now = Int32(Date().timeIntervalSince1970)
-        let vanished = old.filter { !newIds.contains($0.id) && $0.expirationTimestamp > now + 30 }
+        let vanished = old.filter { !newIds.contains($0.id) && ($0.expirationTimestamp ?? 0) > now + 30 }
         if vanished.isEmpty || transaction.getPeer(peerId) == nil {
             return
         }
