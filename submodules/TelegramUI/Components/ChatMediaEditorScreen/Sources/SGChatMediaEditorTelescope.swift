@@ -160,6 +160,13 @@ extension ChatMediaEditorScreen.Node {
         let frame = self.previewContainerView.convert(self.previewContainerView.bounds, to: self.view)
         view.frame = frame
         view.layer.cornerRadius = min(frame.width, frame.height) / 2.0
+        // MARK: VGram — item 253: a ring around the area, so it looks like a real round video
+        view.layer.borderWidth = 3.0
+        view.layer.borderColor = UIColor(white: 1.0, alpha: 0.9).cgColor
+        view.layer.shadowColor = UIColor.black.cgColor
+        view.layer.shadowOpacity = 0.45
+        view.layer.shadowRadius = 10.0
+        view.layer.shadowOffset = .zero
     }
 
     @objc func vgTelescopeTapped() {

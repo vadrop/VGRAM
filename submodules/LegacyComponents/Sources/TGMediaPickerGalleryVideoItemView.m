@@ -100,13 +100,18 @@
 
     _dimLayer = [CAShapeLayer layer];
     _dimLayer.fillRule = kCAFillRuleEvenOdd;
-    _dimLayer.fillColor = [UIColor colorWithWhite:0.0f alpha:0.62f].CGColor;
+    // MARK: VGRAM — item 253: almost black around the circle and a bright ring with a soft glow, like a real round video
+    _dimLayer.fillColor = [UIColor colorWithWhite:0.0f alpha:0.86f].CGColor;
     [self.view.layer addSublayer:_dimLayer];
 
     _ringLayer = [CAShapeLayer layer];
     _ringLayer.fillColor = [UIColor clearColor].CGColor;
-    _ringLayer.strokeColor = [UIColor colorWithWhite:1.0f alpha:0.9f].CGColor;
-    _ringLayer.lineWidth = 2.0f;
+    _ringLayer.strokeColor = [UIColor colorWithWhite:1.0f alpha:0.95f].CGColor;
+    _ringLayer.lineWidth = 3.5f;
+    _ringLayer.shadowColor = [UIColor whiteColor].CGColor;
+    _ringLayer.shadowOpacity = 0.35f;
+    _ringLayer.shadowRadius = 8.0f;
+    _ringLayer.shadowOffset = CGSizeZero;
     [self.view.layer addSublayer:_ringLayer];
 
     _hintLabel = [[UILabel alloc] init];

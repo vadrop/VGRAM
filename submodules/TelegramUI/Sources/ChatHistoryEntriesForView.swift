@@ -474,7 +474,21 @@ func chatHistoryEntriesForView(
         }
     }
         
-    if let maxReadIndex = view.maxReadIndex, includeUnreadEntry {
+    // MARK: VGram — item 254: once you answer below the «Unread messages» line, the line goes away. Left in place, it
+    // jumped up and down while your own messages were being sent.
+    var vgAnsweredAfterUnread = false
+    if let maxReadIndex = view.maxReadIndex {
+        for entry in view.entries.reversed() {
+            if entry.message.index <= maxReadIndex {
+                break
+            }
+            if !entry.message.flags.contains(.Incoming) {
+                vgAnsweredAfterUnread = true
+                break
+            }
+        }
+    }
+    if let maxReadIndex = view.maxReadIndex, includeUnreadEntry, !vgAnsweredAfterUnread {
         var i = 0
         let unreadEntry: ChatHistoryEntry = .UnreadEntry(maxReadIndex, presentationData)
         for entry in entries {
