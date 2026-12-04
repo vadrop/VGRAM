@@ -102,6 +102,12 @@ public enum VadoGramSettings {
         set { set("vadogram.hideBirthdays", newValue) }
     }
 
+    /// MARK: VGRAM — a chat opens at its last message instead of the first unread one (item 235)
+    public static var openChatAtBottom: Bool {
+        get { return bool("vadogram.openChatAtBottom", false) }
+        set { set("vadogram.openChatAtBottom", newValue) }
+    }
+
     public static var hideSimilarChannels: Bool {
         get { return bool("vadogram.hideSimilarChannels", false) }
         set { set("vadogram.hideSimilarChannels", newValue) }
@@ -1301,6 +1307,7 @@ public extension VadoGramSettings {
         "vadogram.hideServiceMessages",
         "vadogram.hideShareButton",
         "vadogram.hideSimilarChannels",
+        "vadogram.openChatAtBottom",
         "vadogram.hideStickerTime",
         "vadogram.hideTelegramAI",
         "vadogram.hideVerification",

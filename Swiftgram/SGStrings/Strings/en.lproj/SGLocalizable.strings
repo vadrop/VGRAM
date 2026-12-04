@@ -986,3 +986,4 @@
 "VGram.BtRecordBuiltInMic" = "Record with the phone's mic on Bluetooth";
 "VGram.WhisperSmall" = "Accurate song word recognition";
 "VGram.KeepDeletedChats" = "Keep a chat deleted as a whole";
+"VGram.OpenChatAtBottom" = "Open chats at the last message";

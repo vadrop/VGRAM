@@ -1,3 +1,4 @@
+import SGSimpleSettings // MARK: VGRAM
 import Foundation
 import UIKit
 import Postbox
@@ -183,7 +184,7 @@ func chatHistoryViewForLocation(
                             }
                         }
                         
-                        if let maxReadIndex = view.maxReadIndex, tag == nil, canScrollToRead {
+                        if let maxReadIndex = view.maxReadIndex, tag == nil, canScrollToRead, !VadoGramSettings.openChatAtBottom { // MARK: VGRAM — item 235
                             let aroundIndex = maxReadIndex
                             scrollPosition = .unread(index: maxReadIndex)
                             
