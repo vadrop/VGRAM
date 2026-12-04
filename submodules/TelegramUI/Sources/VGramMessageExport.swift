@@ -16,6 +16,7 @@ import TelegramPresentationData
 import AccountContext
 import ChatMessageItemView
 import ZipArchive
+import AvatarNode
 
 private func vgShareFiles(_ items: [Any], from controller: UIViewController) {
     let activity = UIActivityViewController(activityItems: items, applicationActivities: nil)
@@ -166,23 +167,81 @@ extension ChatControllerImpl {
     }
 
     func vgExportSelectionPicture(ids: [EngineMessage.Id]) {
-        let _ = (self.context.engine.data.get(EngineDataMap(ids.map(TelegramEngine.EngineData.Item.Messages.Message.init)))
+        // The chat's avatar for the header on top of the picture
+        let chatPeer = self.presentationInterfaceState.renderedPeer?.chatMainPeer.flatMap { EnginePeer($0) }
+        let avatar: Signal<UIImage?, NoError>
+        if let chatPeer {
+            avatar = peerAvatarCompleteImage(account: self.context.account, peer: chatPeer, size: CGSize(width: 84.0, height: 84.0), font: avatarPlaceholderFont(size: 30.0))
+            |> take(1)
+            |> timeout(3.0, queue: Queue.mainQueue(), alternate: .single(nil))
+        } else {
+            avatar = .single(nil)
+        }
+        let _ = (combineLatest(self.context.engine.data.get(EngineDataMap(ids.map(TelegramEngine.EngineData.Item.Messages.Message.init)))
         |> map { messages -> [EngineMessage] in
             return messages.values.compactMap { $0 }.sorted(by: { $0.index < $1.index })
-        }
-        |> deliverOnMainQueue).startStandalone(next: { [weak self] messages in
+        }, avatar)
+        |> deliverOnMainQueue).startStandalone(next: { [weak self] messages, avatarImage in
             guard let self, !messages.isEmpty else {
                 return
             }
             self.vgLeaveSelection()
             // The bubbles settle without the selection circles first
             Queue.mainQueue().after(0.6) { [weak self] in
-                self?.vgComposeSelectionPicture(messages: messages)
+                self?.vgComposeSelectionPicture(messages: messages, chatPeer: chatPeer, avatar: avatarImage)
             }
         })
     }
 
-    private func vgComposeSelectionPicture(messages: [EngineMessage]) {
+    /// The header on top of the picture: who the conversation is with, like the top of the chat.
+    private func vgPictureHeader(peer: EnginePeer?, avatar: UIImage?, messages: [EngineMessage], width: CGFloat) -> UIImage {
+        let theme = self.presentationData.theme
+        let ru = self.presentationData.strings.baseLanguageCode == "ru"
+        let height: CGFloat = 68.0
+        let title = peer?.compactDisplayTitle ?? ""
+        var subtitle = ""
+        if let peer, case .user = peer, let username = peer.addressName, !username.isEmpty {
+            subtitle = "@" + username
+        }
+        if let first = messages.first, let last = messages.last {
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: ru ? "ru_RU" : "en_US")
+            formatter.dateFormat = "d MMMM yyyy"
+            let from = formatter.string(from: Date(timeIntervalSince1970: Double(first.timestamp)))
+            let to = formatter.string(from: Date(timeIntervalSince1970: Double(last.timestamp)))
+            let dates = from == to ? from : from + " – " + to
+            subtitle = subtitle.isEmpty ? dates : subtitle + " · " + dates
+        }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = UIScreen.main.scale
+        format.opaque = true
+        return UIGraphicsImageRenderer(size: CGSize(width: width, height: height), format: format).image { context in
+            theme.rootController.navigationBar.opaqueBackgroundColor.setFill()
+            context.fill(CGRect(x: 0.0, y: 0.0, width: width, height: height))
+            theme.rootController.navigationBar.separatorColor.setFill()
+            context.fill(CGRect(x: 0.0, y: height - 0.5, width: width, height: 0.5))
+            let avatarRect = CGRect(x: 16.0, y: (height - 44.0) / 2.0, width: 44.0, height: 44.0)
+            if let avatar {
+                context.cgContext.saveGState()
+                UIBezierPath(ovalIn: avatarRect).addClip()
+                avatar.draw(in: avatarRect)
+                context.cgContext.restoreGState()
+            }
+            let textX = avatar != nil ? avatarRect.maxX + 12.0 : 16.0
+            let textWidth = width - textX - 16.0
+            let titleString = NSAttributedString(string: title, attributes: [.font: UIFont.systemFont(ofSize: 17.0, weight: .semibold), .foregroundColor: theme.rootController.navigationBar.primaryTextColor])
+            let subtitleString = NSAttributedString(string: subtitle, attributes: [.font: UIFont.systemFont(ofSize: 13.0), .foregroundColor: theme.rootController.navigationBar.secondaryTextColor])
+            let titleHeight: CGFloat = 21.0
+            let subtitleHeight: CGFloat = subtitle.isEmpty ? 0.0 : 17.0
+            let top = (height - titleHeight - subtitleHeight) / 2.0
+            titleString.draw(with: CGRect(x: textX, y: top, width: textWidth, height: titleHeight), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], context: nil)
+            if !subtitle.isEmpty {
+                subtitleString.draw(with: CGRect(x: textX, y: top + titleHeight, width: textWidth, height: subtitleHeight), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], context: nil)
+            }
+        }
+    }
+
+    private func vgComposeSelectionPicture(messages: [EngineMessage], chatPeer: EnginePeer?, avatar: UIImage?) {
         let presentationData = self.presentationData
         let ru = presentationData.strings.baseLanguageCode == "ru"
         let accountPeerId = self.context.account.peerId
@@ -229,9 +288,10 @@ extension ChatControllerImpl {
         }
         pieces.sort(by: { $0.0 < $1.0 })
 
+        let header = self.vgPictureHeader(peer: chatPeer, avatar: avatar, messages: messages, width: width)
         let padding: CGFloat = 12.0
         let contentHeight = pieces.reduce(0.0) { $0 + $1.1.size.height }
-        let size = CGSize(width: width, height: contentHeight + padding * 2.0)
+        let size = CGSize(width: width, height: header.size.height + contentHeight + padding * 2.0)
         // Keep the picture within what a phone can hold: at most 16 384 pixels high and 40 million pixels in all
         var scale = UIScreen.main.scale
         scale = min(scale, 16384.0 / size.height)
@@ -261,7 +321,8 @@ extension ChatControllerImpl {
                 let drawSize = CGSize(width: wallpaper.size.width * ratio, height: wallpaper.size.height * ratio)
                 wallpaper.draw(in: CGRect(x: (size.width - drawSize.width) / 2.0, y: (size.height - drawSize.height) / 2.0, width: drawSize.width, height: drawSize.height))
             }
-            var y = padding
+            header.draw(at: .zero)
+            var y = header.size.height + padding
             for (_, image) in pieces {
                 image.draw(in: CGRect(x: 0.0, y: y, width: image.size.width, height: image.size.height))
                 y += image.size.height
