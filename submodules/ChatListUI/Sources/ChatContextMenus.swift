@@ -318,7 +318,7 @@ public func chatContextMenuItems(context: AccountContext, peerId: EnginePeer.Id,
                                                 }
                                                 return generateTintedImage(image: UIImage(bundleImageName: imageName), color: theme.contextMenu.primaryColor)
                                             }, action: { c, f in
-                                                c?.dismiss(completion: {
+                                                (c as ContextControllerProtocol?)?.dismiss(completion: {
                                                     let isPremium = limitsData.0?.isPremium ?? false
                                                     let (_, limits, premiumLimits) = limitsData
                                                     
