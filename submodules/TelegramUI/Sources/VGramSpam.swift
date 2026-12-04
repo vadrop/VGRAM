@@ -1,5 +1,6 @@
 // MARK: VGram — item 245: «Спам». Long press on Send (text) or on a sticker → «Спам» → how many times (or endlessly).
-// Messages go one at a time: the next one starts only after Telegram has accepted the previous one, with a pause between them.
+// Up to 5 messages wait in Telegram's queue at once, so they go as fast as Telegram takes them; «Стоп» takes back the
+// ones still waiting (item 276).
 // If Telegram asks to wait (FLOOD_WAIT), the network layer waits it out by itself and sending goes on after that.
 // A small panel shows the count and has «Стоп» / «Возобновить» and ✕. While sending, the app stays alive in the background.
 import Foundation
@@ -116,11 +117,22 @@ final class VGSpamJob {
         case sticker(FileMediaReference)
     }
 
+    private struct Pending {
+        let correlationId: Int64
+        var localId: EngineMessage.Id?
+        let startedAt: Double
+    }
+
     private static var active: [VGSpamJob] = [] {
         didSet {
             VGSpamState.isSending = VGSpamJob.active.contains(where: { !$0.isPaused })
         }
     }
+
+    /// MARK: VGRAM — item 276: several messages are in Telegram's queue at once (not one by one with a pause), so sending
+    /// goes as fast as Telegram takes it; «Стоп» takes back what is still waiting in the queue at once.
+    private static let maxQueued = 5
+    private static let tick = 0.2
 
     private let context: AccountContext
     private let peerId: EnginePeer.Id
@@ -129,12 +141,14 @@ final class VGSpamJob {
     private let total: Int
     private let ru: Bool
     private var sent = 0
+    private var queued = 0
+    private var pending: [Pending] = []
     private(set) var isPaused = false
     private var isFinished = false
-    private var inFlight = false
-    private var generation = 0
     private var panel: VGSpamPanelView?
-    private var disposable: Disposable?
+    private var timer: SwiftSignalKit.Timer?
+    private var ticks = 0
+    private var lastShownWaiting = false
 
     init(context: AccountContext, peerId: EnginePeer.Id, threadId: Int64?, content: Content, total: Int) {
         self.context = context
@@ -157,6 +171,11 @@ final class VGSpamJob {
         self.panel = panel
         VGSpamPanelView.show(panel)
         self.updatePanel(waiting: false)
+        let timer = SwiftSignalKit.Timer(timeout: VGSpamJob.tick, repeat: true, completion: { [weak self] in
+            self?.step()
+        }, queue: Queue.mainQueue())
+        self.timer = timer
+        timer.start()
         self.step()
     }
 
@@ -169,27 +188,51 @@ final class VGSpamJob {
         guard !self.isFinished else {
             return
         }
-        self.isPaused = !self.isPaused
-        self.refreshState()
-        self.updatePanel(waiting: false)
-        if !self.isPaused && !self.inFlight {
+        if self.isPaused {
+            self.isPaused = false
+            self.refreshState()
+            self.updatePanel(waiting: false)
             self.step()
+        } else {
+            self.pause(note: nil)
         }
     }
 
-    private func pause(note: String) {
+    /// Stops at once: nothing new is queued and what still waits in Telegram's queue is taken back.
+    private func pause(note: String?) {
         self.isPaused = true
+        self.cancelQueued()
         self.refreshState()
         self.updatePanel(waiting: false, note: note)
+    }
+
+    private func cancelQueued() {
+        var toDelete: [EngineMessage.Id] = []
+        for item in self.pending {
+            if self.context.account.pendingMessageManager.synchronouslyLookupCorrelationId(correlationId: item.correlationId) != nil {
+                self.sent += 1
+                continue
+            }
+            // Not in the queue yet (no local id): dropped here, taken back when it lands
+            if let localId = item.localId {
+                toDelete.append(localId)
+            }
+            self.queued -= 1
+        }
+        self.pending = []
+        if !toDelete.isEmpty {
+            let _ = self.context.engine.messages.deleteMessagesInteractively(messageIds: toDelete, type: .forLocalPeer).startStandalone()
+        }
     }
 
     private func finish(note: String?) {
         guard !self.isFinished else {
             return
         }
+        self.cancelQueued()
         self.isFinished = true
-        self.generation += 1
-        self.disposable?.dispose()
+        self.timer?.invalidate()
+        self.timer = nil
         VGSpamJob.active.removeAll(where: { $0 === self })
         self.panel?.dismiss()
         self.panel = nil
@@ -211,7 +254,7 @@ final class VGSpamJob {
         if let note {
             subtitle = note
         } else if self.isPaused {
-            subtitle = self.ru ? "На паузе" : "Paused"
+            subtitle = self.ru ? "Остановлено" : "Stopped"
         } else if waiting {
             subtitle = self.ru ? "Telegram просит подождать, ждём" : "Telegram asks to wait, waiting"
         }
@@ -232,70 +275,90 @@ final class VGSpamJob {
     }
 
     private func step() {
-        guard !self.isFinished, !self.isPaused, !self.inFlight else {
+        guard !self.isFinished else {
             return
         }
-        guard self.sent < self.total else {
-            let note = self.ru ? "Спам закончен: отправлено \(self.sent)" : "Spam is done: \(self.sent) sent"
-            self.finish(note: note)
-            return
-        }
-        self.inFlight = true
-        let generation = self.generation
-        let correlationId = Int64.random(in: 1 ... Int64.max)
-        self.disposable?.dispose()
-        self.disposable = (enqueueMessages(account: self.context.account, peerId: self.peerId, messages: [self.makeMessage(correlationId: correlationId)])
-        |> deliverOnMainQueue).startStrict(next: { [weak self] ids in
-            guard let self, self.generation == generation, !self.isFinished else {
-                return
-            }
-            guard let localId = ids.compactMap({ $0 }).first else {
-                self.inFlight = false
-                self.pause(note: self.ru ? "Не отправилось. Нажми «Возобновить»" : "Not sent. Tap Resume")
-                return
-            }
-            self.waitSent(correlationId: correlationId, localId: localId, attempt: 0, generation: generation)
-        })
-    }
+        self.ticks += 1
+        let now = CFAbsoluteTimeGetCurrent()
 
-    /// Waits until Telegram has accepted the message, then a short pause before the next one.
-    private func waitSent(correlationId: Int64, localId: EngineMessage.Id, attempt: Int, generation: Int) {
-        guard self.generation == generation, !self.isFinished else {
-            return
+        // What Telegram has accepted
+        let before = self.sent
+        var stillPending: [Pending] = []
+        for item in self.pending {
+            if self.context.account.pendingMessageManager.synchronouslyLookupCorrelationId(correlationId: item.correlationId) != nil {
+                self.sent += 1
+            } else {
+                stillPending.append(item)
+            }
         }
-        if self.context.account.pendingMessageManager.synchronouslyLookupCorrelationId(correlationId: correlationId) != nil {
-            self.inFlight = false
-            self.sent += 1
-            self.updatePanel(waiting: false)
-            Queue.mainQueue().after(1.1, { [weak self] in
-                guard let self, self.generation == generation else {
-                    return
-                }
-                self.step()
-            })
-            return
-        }
-        if attempt == 20 {
-            // Over 10 seconds: most likely Telegram asked to wait (FLOOD_WAIT); the network layer waits it out
-            self.updatePanel(waiting: true)
-        }
-        if attempt > 0 && attempt % 6 == 0 {
-            // Every 3 seconds: did Telegram refuse the message (slow mode, no rights, ban)?
+        self.pending = stillPending
+
+        // Every 1.5 s: did Telegram refuse the oldest one (slow mode, no rights, ban)?
+        if self.ticks % 8 == 0, let oldest = self.pending.first, let localId = oldest.localId {
             let _ = (self.context.engine.data.get(TelegramEngine.EngineData.Item.Messages.Message(id: localId))
             |> deliverOnMainQueue).startStandalone(next: { [weak self] message in
-                guard let self, self.generation == generation, !self.isFinished, self.inFlight else {
+                guard let self, !self.isFinished, !self.isPaused else {
                     return
                 }
                 if let message, message.flags.contains(.Failed) {
-                    self.inFlight = false
-                    self.generation += 1
                     self.pause(note: self.ru ? "Telegram не дал отправить. «Возобновить» — попробовать снова" : "Telegram refused it. Resume to try again")
                 }
             })
         }
-        Queue.mainQueue().after(0.5, { [weak self] in
-            self?.waitSent(correlationId: correlationId, localId: localId, attempt: attempt + 1, generation: generation)
-        })
+
+        if !self.isPaused {
+            if self.queued >= self.total {
+                if self.pending.isEmpty {
+                    self.finish(note: self.ru ? "Спам закончен: отправлено \(self.sent)" : "Spam is done: \(self.sent) sent")
+                    return
+                }
+            } else if self.pending.count < VGSpamJob.maxQueued {
+                let correlationId = Int64.random(in: 1 ... Int64.max)
+                self.pending.append(Pending(correlationId: correlationId, localId: nil, startedAt: now))
+                self.queued += 1
+                let _ = (enqueueMessages(account: self.context.account, peerId: self.peerId, messages: [self.makeMessage(correlationId: correlationId)])
+                |> deliverOnMainQueue).startStandalone(next: { [weak self] ids in
+                    guard let self else {
+                        return
+                    }
+                    guard let localId = ids.compactMap({ $0 }).first else {
+                        if let i = self.pending.firstIndex(where: { $0.correlationId == correlationId }) {
+                            self.pending.remove(at: i)
+                            self.queued -= 1
+                        }
+                        if !self.isFinished && !self.isPaused {
+                            self.pause(note: self.ru ? "Не отправилось. Нажми «Возобновить»" : "Not sent. Tap Resume")
+                        }
+                        return
+                    }
+                    if let i = self.pending.firstIndex(where: { $0.correlationId == correlationId }) {
+                        self.pending[i].localId = localId
+                    } else if self.context.account.pendingMessageManager.synchronouslyLookupCorrelationId(correlationId: correlationId) == nil {
+                        // Stopped before it was queued: take it back too
+                        let _ = self.context.engine.messages.deleteMessagesInteractively(messageIds: [localId], type: .forLocalPeer).startStandalone()
+                    }
+                })
+            }
+        }
+
+        // Over 10 s without Telegram taking the oldest one: most likely it asked to wait (FLOOD_WAIT)
+        let waiting = !self.isPaused && (self.pending.first.map { now - $0.startedAt > 10.0 } ?? false)
+        if self.sent != before || waiting != self.lastShownWaiting {
+            self.lastShownWaiting = waiting
+            self.updatePanel(waiting: waiting)
+        }
+    }
+}
+
+/// MARK: VGRAM — item 276: the panel lives in its own small window above the app, so «Стоп» and ✕ always get the touch
+/// (in the app's own window the touches went to the screen below).
+private final class VGSpamWindow: UIWindow {
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        let view = super.hitTest(point, with: event)
+        if view === self || view === self.rootViewController?.view {
+            return nil
+        }
+        return view
     }
 }
 
@@ -350,10 +413,25 @@ private final class VGSpamPanelView: UIView {
         fatalError("init(coder:) has not been implemented")
     }
 
+    private static var hostWindow: VGSpamWindow?
+
     static func show(_ panel: VGSpamPanelView) {
-        let windows = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).flatMap({ $0.windows })
-        guard let window = windows.first(where: { $0.isKeyWindow }) ?? windows.first else {
-            return
+        let window: VGSpamWindow
+        if let current = self.hostWindow {
+            window = current
+        } else {
+            let scenes = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
+            guard let scene = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first else {
+                return
+            }
+            window = VGSpamWindow(windowScene: scene)
+            window.windowLevel = UIWindow.Level.alert + 1.0
+            window.backgroundColor = .clear
+            let root = UIViewController()
+            root.view.backgroundColor = .clear
+            window.rootViewController = root
+            window.isHidden = false
+            self.hostWindow = window
         }
         self.shown.append(panel)
         window.addSubview(panel)
@@ -382,6 +460,10 @@ private final class VGSpamPanelView: UIView {
             self.removeFromSuperview()
             if let window {
                 VGSpamPanelView.layoutAll(in: window)
+            }
+            if VGSpamPanelView.shown.isEmpty, let host = VGSpamPanelView.hostWindow {
+                host.isHidden = true
+                VGSpamPanelView.hostWindow = nil
             }
         })
     }
