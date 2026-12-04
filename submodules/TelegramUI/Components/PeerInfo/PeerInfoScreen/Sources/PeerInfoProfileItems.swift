@@ -199,7 +199,7 @@ func infoItems(
                 interaction.requestLayout(animated)
             }))
         }
-        if let mainUsername = user.addressName {
+        if let mainUsername = user.addressName, !VadoGramSettings.hideUsernamesAndIds { // MARK: VGRAM — item 279
             var additionalUsernames: String?
             let usernames = user.usernames.filter { $0.isActive && $0.username != mainUsername }
             if !usernames.isEmpty {

@@ -24,7 +24,7 @@ func sgPeerInfoProfileItems(nearestChatParticipant: (String?, Int32?), data: Pee
         idText = String(group.id.id._internalGetInt64Value())
     }
 
-    if SGSimpleSettings.shared.showProfileId {
+    if SGSimpleSettings.shared.showProfileId, !VadoGramSettings.hideUsernamesAndIds { // MARK: VGRAM — item 279
         items.append(PeerInfoScreenLabeledValueItem(id: itemId, context: context, label: "\(i18n("Chat.ID", presentationData.strings.baseLanguageCode)): \(idText)", text: "", textColor: .primary, action: { node, _ in
             interaction.openSgContextMenu(node, nil, .copy(text: idText, copyTitle: i18n("Chat.ID.Copy", presentationData.strings.baseLanguageCode), copiedTitle: i18n("Chat.ID.Copied", presentationData.strings.baseLanguageCode)))
         }, longTapAction: nil, contextAction: { node, gesture, _ in
@@ -35,7 +35,7 @@ func sgPeerInfoProfileItems(nearestChatParticipant: (String?, Int32?), data: Pee
         itemId += 1
     }
 
-    if SGSimpleSettings.shared.showDC {
+    if SGSimpleSettings.shared.showDC, !VadoGramSettings.hideUsernamesAndIds { // MARK: VGRAM — item 279
         var dcId: Int? = nil
         var phoneCountryText = ""
         var dcLabel = ""
@@ -146,7 +146,7 @@ func sgPeerInfoProfileItems(nearestChatParticipant: (String?, Int32?), data: Pee
 }
 
 func sgPeerInfoSettingsProfileIdItems(data: PeerInfoScreenData, interaction: PeerInfoInteraction) -> [PeerInfoScreenItem] {
-    guard SGSimpleSettings.shared.showProfileId else {
+    guard SGSimpleSettings.shared.showProfileId, !VadoGramSettings.hideUsernamesAndIds else { // MARK: VGRAM — item 279
         return []
     }
 

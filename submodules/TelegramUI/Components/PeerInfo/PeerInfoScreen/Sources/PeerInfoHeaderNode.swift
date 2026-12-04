@@ -1359,9 +1359,9 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             }
             // MARK: Swiftgram
             if title.isEmpty {
-                if case let .user(user) = peer, let phone = user.phone, !SGSimpleSettings.shared.hidePhoneInSettings {
+                if case let .user(user) = peer, let phone = user.phone, !SGSimpleSettings.shared.hidePhoneInSettings, !VadoGramSettings.hideAllPhones {
                     title = formatPhoneNumber(context: self.context, number: phone)
-                } else if let addressName = peer.addressName {
+                } else if let addressName = peer.addressName, !VadoGramSettings.hideUsernamesAndIds {
                     title = "@\(addressName)"
                 } else {
                     title = "_"
@@ -1382,7 +1382,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
 
                 var subtitle = formattedPhone
 
-                if let mainUsername = user.addressName, !mainUsername.isEmpty {
+                if let mainUsername = user.addressName, !mainUsername.isEmpty, !VadoGramSettings.hideUsernamesAndIds { // MARK: VGRAM — item 279
                     if !subtitle.isEmpty {
                         subtitle = "\(subtitle) • @\(mainUsername)"
                     } else {

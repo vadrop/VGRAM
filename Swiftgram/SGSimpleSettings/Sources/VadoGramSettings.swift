@@ -218,6 +218,12 @@ public enum VadoGramSettings {
         set { set("vadogram.hideListTyping", newValue) }
     }
 
+    /// MARK: VGRAM — item 279: streamer mode also hides usernames, IDs, data centre and country — yours and everyone's
+    public static var hideUsernamesAndIds: Bool {
+        get { return bool("vadogram.hideUsernamesAndIds", false) }
+        set { set("vadogram.hideUsernamesAndIds", newValue) }
+    }
+
     public static var hideAllPhones: Bool {
         get { return bool("vadogram.hideAllPhones", false) }
         set { set("vadogram.hideAllPhones", newValue) }
@@ -1298,6 +1304,7 @@ public extension VadoGramSettings {
         "vadogram.hiddenChatsEnabled",
         "vadogram.hideAccountsBlock",
         "vadogram.hideAllPhones",
+        "vadogram.hideUsernamesAndIds",
         "vadogram.hideAppBadge",
         "vadogram.hideArchive",
         "vadogram.hideBirthdays",

@@ -225,6 +225,7 @@ private let vgWhatsNew4022ru = """
 • «Спам» отправляет намного быстрее (по несколько сообщений в очереди сразу), а «Стоп» и ✕ срабатывают сразу и забирают то, что ещё не ушло
 • Если человек заблокировал тебя или скрыл истории, те его истории, что ты уже смотрел, остаются в чате с ним и в журнале удалённых (VGRAM → Сохранять удалённое → «Сохранять истории, если заблокировали», включено)
 • «Спам» теперь и фото, видео, кружками, гифками и голосовыми: зажми любое сообщение в чате → «Спам» (уходит копией без «Переслано»); у гифок «Спам» есть и в меню гифки на клавиатуре
+• Режим стримера скрывает ещё и юзернеймы и ID: твои (в Настройках и твоём профиле) и чужие (VGRAM → Приватность → «Скрывать юзернеймы и ID»)
 • Плотность стекла интерфейса: VGRAM → Оформление
 • Обои темы VGRAM темнее, сообщения лучше читаются
 • Защита от нагрева: если в фоне телефон долго занят или горячий, фоновая работа ставится на паузу до открытия VGRAM; когда телефон тёплый, анимации идут с меньшей частотой кадров
@@ -249,4 +250,5 @@ private let vgWhatsNew4022en = """
 • Spam sends much faster (several messages queued at once), and Stop and ✕ work at once, taking back what hasn't gone yet
 • If someone blocks you or hides their stories, the ones you already watched stay in your chat with them and in the deleted log (VGRAM → Keep deleted → Keep stories if blocked, on)
 • Spam now works with photos, videos, round videos, GIFs and voice messages: long-press any message in a chat → Spam (sent as a copy, without Forwarded); GIFs also have Spam in the keyboard's GIF menu
+• Streamer mode also hides usernames and IDs: yours (in Settings and your profile) and other people's (VGRAM → Privacy → Hide usernames and IDs)
 """

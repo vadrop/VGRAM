@@ -38,10 +38,12 @@ func vgProfileExtraRows(data: PeerInfoScreenData?, context: AccountContext, stri
     default:
         break
     }
-    if SGSimpleSettings.shared.showProfileId, !idText.isEmpty {
+    // item 279: streamer mode hides IDs, data centre and country
+    let streamerHides = VadoGramSettings.hideUsernamesAndIds
+    if SGSimpleSettings.shared.showProfileId, !idText.isEmpty, !streamerHides {
         rows.append(.vgExtra(key: "id", label: "ID", value: idText))
     }
-    if SGSimpleSettings.shared.showDC {
+    if SGSimpleSettings.shared.showDC, !streamerHides {
         var dcId: Int?
         if let smallProfileImage = peer.smallProfileImage, let cloudResource = smallProfileImage.resource as? CloudPeerPhotoSizeMediaResource {
             dcId = cloudResource.datacenterId
@@ -161,4 +163,24 @@ func vgProfileMoreMenuExtras(context: AccountContext, data: PeerInfoScreenData?,
         })))
     }
     return items
+}
+
+/// MARK: VGRAM — item 279: streamer mode in the new profile: your number (hidePhoneInSettings), other people's numbers
+/// (hideAllPhones) and every username (hideUsernamesAndIds) are left out of the info card.
+func vgStreamerFilteredRows(_ rows: [ProfileInfoRow], isMyProfile: Bool) -> [ProfileInfoRow] {
+    let hidePhone = isMyProfile ? (SGSimpleSettings.shared.hidePhoneInSettings || VadoGramSettings.hideAllPhones) : VadoGramSettings.hideAllPhones
+    let hideUsername = VadoGramSettings.hideUsernamesAndIds
+    if !hidePhone && !hideUsername {
+        return rows
+    }
+    return rows.filter { row in
+        switch row {
+        case .phone:
+            return !hidePhone
+        case .username:
+            return !hideUsername
+        default:
+            return true
+        }
+    }
 }

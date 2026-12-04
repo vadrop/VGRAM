@@ -295,6 +295,7 @@ private enum SGBoolSetting: String {
     case vgForwardDate
     case vgExactLastSeen
     case vgHideAllPhones
+    case vgHideUsernamesAndIds // MARK: VGRAM — item 279
     case vgHideListTyping
     case vgHideWallet
     case vgIgnoreChatWallpapers
@@ -831,6 +832,7 @@ private func SGControllerEntries(presentationData: PresentationData, callListSet
     entries.append(.toggle(id: id.count, section: .vgHide, settingName: .vgHideWallet, value: VadoGramSettings.hideWallet, text: i18n("VGram.HideWallet", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgHide, settingName: .vgHideListTyping, value: VadoGramSettings.hideListTyping, text: i18n("VGram.HideListTyping", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgHide, settingName: .vgHideAllPhones, value: VadoGramSettings.hideAllPhones, text: i18n("VGram.HideAllPhones", lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgHide, settingName: .vgHideUsernamesAndIds, value: VadoGramSettings.hideUsernamesAndIds, text: lang.hasPrefix("ru") ? "Скрывать юзернеймы и ID" : "Hide usernames and IDs", enabled: true))
     entries.append(.toggle(id: id.count, section: .vgHide, settingName: .vgHideBusinessBotPanel, value: VadoGramSettings.hideBusinessBotPanel, text: i18n("VGram.HideBusinessBotPanel", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgHide, settingName: .vgStaticAvatars, value: VadoGramSettings.staticAvatars, text: i18n("VGram.StaticAvatars", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgHide, settingName: .vgHideStickerTime, value: VadoGramSettings.hideStickerTime, text: i18n("VGram.HideStickerTime", lang), enabled: true))
@@ -1400,6 +1402,8 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
             VadoGramSettings.hideListTyping = value
         case .vgHideAllPhones:
             VadoGramSettings.hideAllPhones = value
+        case .vgHideUsernamesAndIds:
+            VadoGramSettings.hideUsernamesAndIds = value
         case .vgExactLastSeen:
             VadoGramSettings.exactLastSeen = value
         case .vgForwardDate:
@@ -2588,7 +2592,7 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
         ]
     case .privacy:
         return [
-            VGBlock(vgT("Режим стримера", "Streamer mode"), [.bool(.hidePhoneInSettings), .bool(.vgHideAllPhones), .bool(.hideAccountInNotifications)], footer: vgT("Режим стримера: скрывает номер телефона в Настройках, в чужих профилях и аккаунт в уведомлениях.", "Streamer mode: hides phone numbers in Settings and in other profiles, and the account in notifications.")),
+            VGBlock(vgT("Режим стримера", "Streamer mode"), [.bool(.hidePhoneInSettings), .bool(.vgHideAllPhones), .bool(.vgHideUsernamesAndIds), .bool(.hideAccountInNotifications)], footer: vgT("Режим стримера: скрывает твой номер, юзернейм и ID (в Настройках и в твоём профиле), номера, юзернеймы и ID в чужих профилях и аккаунт в уведомлениях.", "Streamer mode: hides your number, username and ID (in Settings and your profile), numbers, usernames and IDs in other profiles, and the account in notifications.")),
             VGBlock(vgT("Скриншоты и запись экрана", "Screenshots and screen recording"), [.bool(.vgAllowScreenshots), .bool(.vgHideSecretScreenshots), .bool(.vgHideOnScreenRecording)]),
             VGBlock(vgT("Скрытые чаты и аккаунты", "Hidden chats and accounts"), [.bool(.vgHiddenChatsEnabled), .link(.hiddenAccounts), .bool(.vgHideAccountsBlock)])
         ]
@@ -2853,6 +2857,7 @@ private let vgRowDescriptions: [VGRow: VGText] = [
     .bool(.vgIgnoreChatWallpapers): vgT("Чаты не меняют твои обои и тему на свои.", "Chats don't replace your wallpaper and theme with theirs."),
     .bool(.vgHideWallet): vgT("Убирает TON-кошелёк из настроек и профиля.", "Removes the TON wallet from settings and the profile."),
     .bool(.vgHideListTyping): vgT("В списке чатов не показывается, кто печатает.", "The chat list doesn't show who is typing."),
+    .bool(.vgHideUsernamesAndIds): vgT("Юзернеймы (@…), ID, дата-центр и страна номера не видны — ни у тебя в Настройках и твоём профиле, ни в чужих профилях.", "Usernames (@…), IDs, data centre and the number's country are hidden — in your Settings and profile and in other people's profiles."),
     .bool(.vgHideAllPhones): vgT("Номера телефонов не видны в чужих профилях.", "Phone numbers are hidden in other people's profiles."),
     .bool(.vgHideBusinessBotPanel): vgT("Убирает панель бизнес-бота вверху чата.", "Removes the business bot panel at the top of a chat."),
     .bool(.vgStaticAvatars): vgT("Видеоаватарки не проигрываются, показывается кадр.", "Video avatars don't play; a still frame shows."),

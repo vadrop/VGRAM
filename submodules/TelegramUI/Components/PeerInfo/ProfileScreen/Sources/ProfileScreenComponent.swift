@@ -1363,7 +1363,7 @@ final class ProfileScreenComponent: Component {
                 }
                 // The rows' text is built in the sentinel colours, the same in both looks; the cards draw it in `cardColors`
                 // as layers whose colours animate on the look switch (`ProfileInfoRowView.tinted`).
-                let infoRows = ProfileScreenComponent.infoRows(content.infoRows + vgProfileExtraRows(data: component.data, context: component.context, strings: environment.strings, isMyProfile: snapshot.rowContext.isMyProfile), rowContext: snapshot.rowContext, textContext: textContext, strings: environment.strings, colors: .textSentinels)
+                let infoRows = ProfileScreenComponent.infoRows(vgStreamerFilteredRows(content.infoRows, isMyProfile: snapshot.rowContext.isMyProfile) + vgProfileExtraRows(data: component.data, context: component.context, strings: environment.strings, isMyProfile: snapshot.rowContext.isMyProfile), rowContext: snapshot.rowContext, textContext: textContext, strings: environment.strings, colors: .textSentinels)
                 var infoInteractions = Dictionary(infoRows.map { ($0.row.id, $0.interaction) }, uniquingKeysWith: { first, _ in first })
                 let infoRowHeights = self.infoCardView.measure(rows: infoRows.map(\.row), width: cardWidth, context: component.context, theme: theme, colors: cardColors, transition: transition)
                 let encryptionKeyImage = component.data?.encryptionKeyFingerprint.flatMap { secretChatKeyImage($0, size: CGSize(width: 24.0, height: 24.0)) }
