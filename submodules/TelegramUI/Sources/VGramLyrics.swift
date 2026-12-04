@@ -14,7 +14,6 @@ import AVKit
 import AVFoundation
 import CoreMedia
 import SGSimpleSettings
-import Speech
 import PeerMessagesMediaPlaylist
 
 struct VGLyricsWord: Codable {
@@ -406,83 +405,6 @@ func vgSongFilePath(context: AccountContext, fileReference: FileMediaReference, 
     return ActionDisposable {
         fetch.dispose()
         data.dispose()
-    }
-}
-
-// MARK: VGRAM — words from the song itself when no lyrics are found (item 172): the track is transcribed with
-// Apple's speech recognition (on the phone when the language allows it), and every word keeps its time, so the
-// sung word lights up as with real synced lyrics. Sung words with music are harder than speech, so the result is
-// marked as recognised automatically.
-private func vgRecognizeLyrics(context: AccountContext, fileReference: FileMediaReference, title: String, artist: String, completion: @escaping ([VGLyricsLine]) -> Void) -> Disposable {
-    var finished = false
-    let finish: ([VGLyricsLine]) -> Void = { lines in
-        DispatchQueue.main.async {
-            if !finished {
-                finished = true
-                completion(lines)
-            }
-        }
-    }
-    var task: SFSpeechRecognitionTask?
-    let fileDisposable = vgSongFilePath(context: context, fileReference: fileReference, completion: { songPath in
-        SFSpeechRecognizer.requestAuthorization { status in
-            DispatchQueue.main.async {
-                guard status == .authorized else {
-                    finish([])
-                    return
-                }
-                let sample = title + " " + artist
-                let cyrillic = sample.unicodeScalars.contains(where: { (0x0400 ... 0x04FF).contains($0.value) })
-                let localeId = cyrillic ? "ru-RU" : (Locale.current.identifier.hasPrefix("ru") && sample.trimmingCharacters(in: .whitespaces).isEmpty ? "ru-RU" : "en-US")
-                guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: localeId)), recognizer.isAvailable else {
-                    finish([])
-                    return
-                }
-                let request = SFSpeechURLRecognitionRequest(url: URL(fileURLWithPath: songPath))
-                request.shouldReportPartialResults = false
-                request.taskHint = .dictation
-                if recognizer.supportsOnDeviceRecognition {
-                    request.requiresOnDeviceRecognition = true
-                }
-                if #available(iOS 16.0, *) {
-                    request.addsPunctuation = true
-                }
-                task = recognizer.recognitionTask(with: request, resultHandler: { result, error in
-                    if let result, result.isFinal {
-                        var lines: [VGLyricsLine] = []
-                        var words: [VGLyricsWord] = []
-                        var lineStart: Double = 0.0
-                        var lastEnd: Double = 0.0
-                        func flush() {
-                            if !words.isEmpty {
-                                let text = words.map { $0.text }.joined(separator: " ")
-                                lines.append(VGLyricsLine(time: lineStart, text: text, words: words))
-                                words = []
-                            }
-                        }
-                        for segment in result.bestTranscription.segments {
-                            let start = segment.timestamp
-                            if !words.isEmpty && (start - lastEnd > 0.8 || words.count >= 7) {
-                                flush()
-                            }
-                            if words.isEmpty {
-                                lineStart = start
-                            }
-                            words.append(VGLyricsWord(text: segment.substring, time: start))
-                            lastEnd = start + segment.duration
-                        }
-                        flush()
-                        finish(lines)
-                    } else if error != nil {
-                        finish([])
-                    }
-                })
-            }
-        }
-    })
-    return ActionDisposable {
-        fileDisposable.dispose()
-        task?.cancel()
     }
 }
 
@@ -1227,13 +1149,11 @@ final class VGPlayerViewController: UIViewController {
         if let fileId = self.currentFileId, let own = VGUserLyrics.load(fileId: fileId), !own.isEmpty {
             self.recognizedLyrics = false
             self.showLyrics(own)
-            self.vgAlignToVoice(own, title: title, artist: artist, key: key, own: true)
             return
         }
         // MARK: VGRAM — lyrics kept with a download come first, so they show without the network
         if useSaved, let fileId = self.currentFileId, let saved = VGDownloads.lyrics(fileId: fileId, self.accountId), !saved.isEmpty {
             self.showLyrics(saved)
-            self.vgAlignToVoice(saved, title: title, artist: artist, key: key)
             return
         }
         // MARK: VGRAM — the built-in Shazam (item 228): the song's own sound tells its real name first, so a file
@@ -1286,8 +1206,8 @@ final class VGPlayerViewController: UIViewController {
 
     private func vgFindLyrics(title: String, artist: String, duration: Double, key: String, useSaved: Bool) {
         if title.isEmpty {
-            // A voice message or a file without a title: only the words of the recording itself
-            self.vgRecognize(title: title, artist: artist, key: key, useCache: useSaved)
+            // A voice message or a file without a title: no lyrics to look for (words are never generated, by his choice)
+            self.showLyrics([])
             return
         }
         self.statusLabel.text = self.ru ? "Ищу текст песни…" : "Looking for the lyrics…"
@@ -1297,103 +1217,15 @@ final class VGPlayerViewController: UIViewController {
                 return
             }
             if lines.isEmpty, self.currentFileReference != nil {
-                // Nothing in the library: the words come from the song itself
-                self.vgRecognize(title: title, artist: artist, key: key, useCache: useSaved)
+                // Nothing in the lyrics libraries: the song stays without lyrics
+                self.showLyrics([])
                 return
             }
             if let fileId = self.currentFileId {
                 VGDownloads.saveLyrics(lines, fileId: fileId, self.accountId)
             }
             self.showLyrics(lines)
-            self.vgAlignToVoice(lines, title: title, artist: artist, key: key)
         })
-    }
-
-    // MARK: VGRAM — the found lyrics follow the voice (item 206): Whisper hears the song once, the lyrics' words are
-    // matched to what it heard, and each line and word gets the time it is really sung at. Kept per song afterwards.
-    private func vgAlignToVoice(_ lines: [VGLyricsLine], title: String, artist: String, key: String, own: Bool = false) {
-        guard let fileReference = self.currentFileReference, let fileId = self.currentFileId, !self.recognizedLyrics, !VGWhisperModel.usesApple else {
-            return
-        }
-        let source = lines.first?.time == nil ? lines.filter { !$0.text.trimmingCharacters(in: .whitespaces).isEmpty } : lines
-        if source.count < 2 {
-            return
-        }
-        // Already followed the voice (kept with a download, or earlier)
-        if source.contains(where: { line in line.words.count > 1 && line.words.contains(where: { $0.time != nil && $0.time != line.time }) }) {
-            return
-        }
-        let textKey = vgLyricsTextKey(source)
-        if let aligned = VGRecognizedLyricsCache.loadAligned(fileId: fileId, textKey: textKey) {
-            self.applyAlignedLyrics(aligned)
-            return
-        }
-        let ru = self.ru
-        let accountId = self.accountId
-        let originalArtist = self.artistLabel.text
-        let prompt = source.prefix(12).map { $0.text }.filter { $0 != "♪" }.joined(separator: " ")
-        // The lyrics' own letters tell the language to listen for
-        let lyricsLanguage = prompt.unicodeScalars.contains(where: { (0x0400 ... 0x04FF).contains($0.value) }) ? "ru" : "en"
-        let fileHolder = MetaDisposable()
-        let holder = MetaDisposable()
-        self.recognitionDisposable?.dispose()
-        self.recognitionDisposable = ActionDisposable {
-            fileHolder.dispose()
-            holder.dispose()
-        }
-        let run: () -> Void = { [weak self] in
-            guard let self, self.loadedKey == key else {
-                return
-            }
-            fileHolder.set(vgSongFilePath(context: self.context, fileReference: fileReference, completion: { [weak self] songPath in
-                guard let self, self.loadedKey == key else {
-                    return
-                }
-                holder.set(vgWhisperRecognizeLyrics(path: songPath, title: title, artist: artist, lyricsPrompt: prompt, modelChoice: VGWhisperModel.alignmentChoice, light: true, language: lyricsLanguage, partial: { _ in
-                }, progress: { [weak self] value in
-                    guard let self, self.loadedKey == key else {
-                        return
-                    }
-                    let percent = Int(value * 100.0)
-                    if percent < 100 {
-                        self.artistLabel.text = (artist.isEmpty ? "" : artist + " · ") + (ru ? "подстраиваю текст под голос \(percent)%" : "matching the words to the voice \(percent)%")
-                    }
-                }, completion: { [weak self] heard in
-                    guard let self, self.loadedKey == key else {
-                        return
-                    }
-                    self.artistLabel.text = originalArtist
-                    guard let heard else {
-                        return
-                    }
-                    let alignment = vgAlignLyrics(source, recognized: heard)
-                    guard let aligned = alignment.lines else {
-                        // MARK: VGRAM — the voice sings other words: the found lyrics are of another song (item 212),
-                        // so the words heard are shown instead
-                        let heardWords = heard.reduce(0) { $0 + $1.words.count }
-                        if !own && heardWords >= 25 && alignment.matched < 0.12 {
-                            VGRecognizedLyricsCache.save(heard, fileId: fileId)
-                            VGDownloads.saveLyrics(heard, fileId: fileId, accountId)
-                            self.markRecognized(artist: artist)
-                            self.showLyrics(heard)
-                        }
-                        return
-                    }
-                    VGRecognizedLyricsCache.saveAligned(aligned, fileId: fileId)
-                    VGDownloads.saveLyrics(aligned, fileId: fileId, accountId)
-                    self.applyAlignedLyrics(aligned)
-                }))
-            }))
-        }
-        if VGWhisperModel.isReady(for: VGWhisperModel.alignmentChoice) {
-            run()
-        } else {
-            VGWhisperModel.download(choice: VGWhisperModel.alignmentChoice, progress: { _ in }, completion: { ok in
-                if ok {
-                    run()
-                }
-            })
-        }
     }
 
     private func applyAlignedLyrics(_ aligned: [VGLyricsLine]) {
@@ -1408,133 +1240,9 @@ final class VGPlayerViewController: UIViewController {
         }
     }
 
-    private func vgRecognize(title: String, artist: String, key: String, useCache: Bool = true) {
-        guard let fileReference = self.currentFileReference else {
-            self.showLyrics([])
-            return
-        }
-        // MARK: VGRAM — a song is recognised once; the words are kept on the phone (item 193)
-        if useCache, let fileId = self.currentFileId, let cached = VGRecognizedLyricsCache.load(fileId: fileId), !cached.isEmpty {
-            self.markRecognized(artist: artist)
-            self.showLyrics(cached)
-            return
-        }
-        let ru = self.ru
-        let startWhisper: () -> Void = { [weak self] in
-            guard let self, self.loadedKey == key else {
-                return
-            }
-            self.statusLabel.text = ru ? "Распознаю слова песни нейросетью Whisper…" : "Recognising the words with Whisper…"
-            self.view.setNeedsLayout()
-            let fileHolder = MetaDisposable()
-            let holder = MetaDisposable()
-            self.recognitionDisposable?.dispose()
-            self.recognitionDisposable = ActionDisposable {
-                fileHolder.dispose()
-                holder.dispose()
-            }
-            fileHolder.set(vgSongFilePath(context: self.context, fileReference: fileReference, completion: { [weak self] songPath in
-                guard let self, self.loadedKey == key else {
-                    return
-                }
-                holder.set(vgWhisperRecognizeLyrics(path: songPath, title: title, artist: artist, partial: { [weak self] lines in
-                    guard let self, self.loadedKey == key else {
-                        return
-                    }
-                    self.markRecognized(artist: artist)
-                    self.lines = lines
-                    self.statusLabel.text = nil
-                    self.rebuildLines()
-                    self.view.setNeedsLayout()
-                }, progress: { [weak self] value in
-                    guard let self, self.loadedKey == key else {
-                        return
-                    }
-                    let percent = Int(value * 100.0)
-                    if self.lines.isEmpty {
-                        self.statusLabel.text = (ru ? "Распознаю слова песни нейросетью Whisper… " : "Recognising the words with Whisper… ") + "\(percent)%"
-                        self.view.setNeedsLayout()
-                    } else if percent < 100 {
-                        self.artistLabel.text = (artist.isEmpty ? "" : artist + " · ") + (ru ? "распознаю \(percent)%" : "recognising \(percent)%")
-                    }
-                }, completion: { [weak self] lines in
-                    guard let self, self.loadedKey == key else {
-                        return
-                    }
-                    guard let lines else {
-                        // Whisper could not run here: Apple's recognition as a fallback
-                        self.vgAppleRecognize(title: title, artist: artist, key: key)
-                        return
-                    }
-                    if !lines.isEmpty {
-                        self.markRecognized(artist: artist)
-                        if let fileId = self.currentFileId {
-                            VGRecognizedLyricsCache.save(lines, fileId: fileId)
-                            VGDownloads.saveLyrics(lines, fileId: fileId, self.accountId)
-                        }
-                    }
-                    self.showLyrics(lines)
-                }))
-            }))
-        }
-        if VGWhisperModel.usesApple {
-            // MARK: VGRAM — the iPhone's own recognition was chosen in the settings (item 210)
-            self.vgAppleRecognize(title: title, artist: artist, key: key)
-            return
-        }
-        if VGWhisperModel.isReady {
-            startWhisper()
-            return
-        }
-        self.statusLabel.text = ru ? "Скачиваю нейросеть для распознавания слов (≈\(VGWhisperModel.sizeText) МБ, один раз)…" : "Downloading the recognition model (≈\(VGWhisperModel.sizeText) MB, once)…"
-        self.view.setNeedsLayout()
-        VGWhisperModel.download(progress: { [weak self] fraction in
-            guard let self, self.loadedKey == key else {
-                return
-            }
-            self.statusLabel.text = (ru ? "Скачиваю нейросеть для распознавания слов (≈\(VGWhisperModel.sizeText) МБ, один раз)… " : "Downloading the recognition model (≈\(VGWhisperModel.sizeText) MB, once)… ") + "\(Int(fraction * 100.0))%"
-            self.view.setNeedsLayout()
-        }, completion: { [weak self] ok in
-            guard let self, self.loadedKey == key else {
-                return
-            }
-            if ok {
-                startWhisper()
-            } else {
-                self.vgAppleRecognize(title: title, artist: artist, key: key)
-            }
-        })
-    }
-
-    private func markRecognized(artist: String) {
-        self.recognizedLyrics = true
-        self.artistLabel.text = artist.isEmpty ? (self.ru ? "текст распознан автоматически" : "lyrics recognised automatically") : artist + (self.ru ? " · текст распознан" : " · lyrics recognised")
-    }
-
-    /// Apple's speech recognition, only when Whisper can't run.
-    private func vgAppleRecognize(title: String, artist: String, key: String) {
-        guard let fileReference = self.currentFileReference else {
-            self.showLyrics([])
-            return
-        }
-        self.statusLabel.text = title.isEmpty ? (self.ru ? "Распознаю слова записи…" : "Recognising the words of the recording…") : (self.ru ? "Текста нет в базе. Распознаю слова из песни…" : "No lyrics in the library. Recognising the words from the song…")
-        self.view.setNeedsLayout()
-        self.recognitionDisposable?.dispose()
-        self.recognitionDisposable = vgRecognizeLyrics(context: self.context, fileReference: fileReference, title: title, artist: artist, completion: { [weak self] recognized in
-            guard let self, self.loadedKey == key else {
-                return
-            }
-            self.recognizedLyrics = !recognized.isEmpty
-            if !recognized.isEmpty {
-                self.markRecognized(artist: artist)
-            }
-            self.showLyrics(recognized)
-        })
-    }
-
     private func showLyrics(_ lines: [VGLyricsLine]) {
         self.lines = lines
-        self.statusLabel.text = lines.isEmpty ? (self.ru ? "Слов в этой песне не нашлось и не распозналось" : "No words found or recognised in this song") : nil
+        self.statusLabel.text = lines.isEmpty ? (self.ru ? "Текст этой песни не нашёлся" : "No lyrics found for this song") : nil
         if lines.isEmpty && self.lyricsMode && self.view.bounds.width <= self.view.bounds.height {
             self.lyricsMode = false
             self.updateLyricsMode(animated: true)
