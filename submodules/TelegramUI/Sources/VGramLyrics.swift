@@ -122,8 +122,8 @@ func vgFetchLyrics(title: String, artist: String, duration: Double, completion: 
             attempts.append((t, a))
         }
     }
-    let cleanTitle = vgCleanSongTitle(title)
-    let cleanArtist = vgCleanSongTitle(artist)
+    var cleanTitle = vgCleanSongTitle(title)
+    var cleanArtist = vgCleanSongTitle(artist)
     add(cleanTitle, cleanArtist)
     for separator in [" - ", " – ", " — "] {
         if let range = title.range(of: separator) {
@@ -133,36 +133,96 @@ func vgFetchLyrics(title: String, artist: String, duration: Double, completion: 
             if !cleanArtist.isEmpty {
                 add(right, cleanArtist)
             }
+            if cleanArtist.isEmpty {
+                cleanTitle = right
+                cleanArtist = left
+            }
             break
         }
     }
-    add(cleanTitle, "")
-    // MARK: VGRAM — more places to look (item 211): LRCLIB first (every spelling), then NetEase Cloud Music (lines
-    // with times), then lyrics.ovh (words only, looked up by performer and title). Lyrics with times win over plain ones; plain
-    // lyrics still get their times from the voice afterwards.
+    // MARK: VGRAM — item 263: the title and the performer are also tried in the other alphabet (Vintage — Винтаж,
+    // «Знак Водолея» — Znak Vodoleya), in every pairing, and the title on its own; the found song is then told apart by
+    // its length, so a performer written in another language no longer hides the lyrics
+    let titleVariants = vgUnique([cleanTitle, vgToLatin(cleanTitle), vgToCyrillic(cleanTitle)])
+    let artistVariants = vgUnique([cleanArtist, vgToLatin(cleanArtist), vgToCyrillic(cleanArtist)])
+    for t in titleVariants {
+        for a in artistVariants {
+            add(t, a)
+        }
+    }
+    for t in titleVariants {
+        add(t, "")
+    }
+    // MARK: VGRAM — more places to look (item 211): LRCLIB first (every spelling), then its free-text search, then
+    // NetEase Cloud Music (lines with times), then lyrics.ovh (words only). Lyrics with times win over plain ones.
     var plainFallback: [VGLyricsLine] = []
-    let searchText = (cleanArtist + " " + cleanTitle).trimmingCharacters(in: .whitespaces)
+    var queries: [String] = []
+    for t in titleVariants {
+        for a in artistVariants + [""] {
+            let query = (a + " " + t).trimmingCharacters(in: .whitespaces)
+            if !query.isEmpty && !queries.contains(where: { $0.lowercased() == query.lowercased() }) {
+                queries.append(query)
+            }
+        }
+    }
     func finish() {
         if !plainFallback.isEmpty {
             completion(plainFallback)
             return
         }
-        vgFetchLyricsOvh(title: cleanTitle, artist: cleanArtist, completion: { lines in
-            completion(lines)
-        })
+        var pairs: [(String, String)] = []
+        for t in titleVariants {
+            for a in artistVariants where !a.isEmpty {
+                pairs.append((t, a))
+            }
+        }
+        func ovh(_ index: Int) {
+            guard index < pairs.count, index < 6 else {
+                completion([])
+                return
+            }
+            vgFetchLyricsOvh(title: pairs[index].0, artist: pairs[index].1, completion: { lines in
+                if !lines.isEmpty {
+                    completion(lines)
+                } else {
+                    ovh(index + 1)
+                }
+            })
+        }
+        ovh(0)
     }
-    func otherSources() {
-        vgFetchNetEaseLyrics(query: searchText, expectedArtist: cleanArtist, duration: duration, completion: { lines in
+    func netEase(_ index: Int) {
+        guard index < queries.count, index < 6 else {
+            finish()
+            return
+        }
+        vgFetchNetEaseLyrics(query: queries[index], expectedArtist: cleanArtist, duration: duration, completion: { lines in
             if !lines.isEmpty {
                 completion(lines)
                 return
             }
-            finish()
+            netEase(index + 1)
+        })
+    }
+    func freeText(_ index: Int) {
+        guard index < queries.count, index < 6 else {
+            netEase(0)
+            return
+        }
+        vgFetchLyricsQuery(queries[index], expectedArtist: cleanArtist, duration: duration, completion: { lines in
+            if lines.first?.time != nil {
+                completion(lines)
+                return
+            }
+            if plainFallback.isEmpty && !lines.isEmpty {
+                plainFallback = lines
+            }
+            freeText(index + 1)
         })
     }
     func next(_ index: Int) {
-        guard index < attempts.count else {
-            otherSources()
+        guard index < attempts.count, index < 14 else {
+            freeText(0)
             return
         }
         let expected = attempts[index].1.isEmpty ? cleanArtist : attempts[index].1
@@ -178,6 +238,61 @@ func vgFetchLyrics(title: String, artist: String, duration: Double, completion: 
         })
     }
     next(0)
+}
+
+private func vgUnique(_ values: [String]) -> [String] {
+    var result: [String] = []
+    for value in values {
+        let value = value.trimmingCharacters(in: .whitespaces)
+        if !result.contains(where: { $0.lowercased() == value.lowercased() }) {
+            result.append(value)
+        }
+    }
+    return result
+}
+
+private let vgCyrillicToLatin: [Character: String] = ["а": "a", "б": "b", "в": "v", "г": "g", "д": "d", "е": "e", "ё": "yo", "ж": "zh", "з": "z", "и": "i", "й": "y", "к": "k", "л": "l", "м": "m", "н": "n", "о": "o", "п": "p", "р": "r", "с": "s", "т": "t", "у": "u", "ф": "f", "х": "kh", "ц": "ts", "ч": "ch", "ш": "sh", "щ": "shch", "ъ": "", "ы": "y", "ь": "", "э": "e", "ю": "yu", "я": "ya"]
+
+/// The text in Latin letters (Кино → Kino); unchanged when it has no Cyrillic.
+func vgToLatin(_ text: String) -> String {
+    guard text.unicodeScalars.contains(where: { (0x0400 ... 0x04FF).contains($0.value) }) else {
+        return text
+    }
+    var result = ""
+    for character in text {
+        let lower = Character(character.lowercased())
+        if let latin = vgCyrillicToLatin[lower] {
+            result += character.isUppercase ? latin.capitalized : latin
+        } else {
+            result.append(character)
+        }
+    }
+    return result
+}
+
+/// The text in Cyrillic letters (Vintage → Винтаге): a rough reading, used only to search.
+func vgToCyrillic(_ text: String) -> String {
+    guard !text.unicodeScalars.contains(where: { (0x0400 ... 0x04FF).contains($0.value) }), text.contains(where: { $0.isLetter }) else {
+        return text
+    }
+    let pairs: [(String, String)] = [("shch", "щ"), ("sch", "щ"), ("zh", "ж"), ("kh", "х"), ("ch", "ч"), ("sh", "ш"), ("ts", "ц"), ("yu", "ю"), ("ya", "я"), ("yo", "ё"), ("ye", "е"), ("ee", "и"), ("oo", "у"), ("ph", "ф"), ("th", "т"), ("a", "а"), ("b", "б"), ("c", "к"), ("d", "д"), ("e", "е"), ("f", "ф"), ("g", "г"), ("h", "х"), ("i", "и"), ("j", "дж"), ("k", "к"), ("l", "л"), ("m", "м"), ("n", "н"), ("o", "о"), ("p", "п"), ("q", "к"), ("r", "р"), ("s", "с"), ("t", "т"), ("u", "у"), ("v", "в"), ("w", "в"), ("x", "кс"), ("y", "й"), ("z", "з")]
+    var result = ""
+    var rest = Substring(text)
+    while !rest.isEmpty {
+        let lower = rest.lowercased()
+        var matched = false
+        for (latin, cyrillic) in pairs where lower.hasPrefix(latin) {
+            let isUpper = rest.first?.isUppercase == true
+            result += isUpper ? cyrillic.capitalized : cyrillic
+            rest = rest.dropFirst(latin.count)
+            matched = true
+            break
+        }
+        if !matched {
+            result.append(rest.removeFirst())
+        }
+    }
+    return result
 }
 
 // MARK: VGRAM — found lyrics must be of this very song (item 212): a song with the same name by someone else ("Мастер"
@@ -215,7 +330,29 @@ func vgSameArtist(_ candidate: String, _ expected: String) -> Bool {
     }
     let left = vgArtistParts(candidate)
     let right = vgArtistParts(expected)
-    return left.contains(where: { part in right.contains(part) })
+    if left.contains(where: { part in right.contains(part) }) {
+        return true
+    }
+    // MARK: VGRAM — item 263: the same name read across alphabets (Vintage and «Винтаж» differ by a letter or two)
+    return a.count >= 5 && b.count >= 5 && vgSimilarity(a, b) >= 0.7
+}
+
+/// How alike two names are, 0…1 (by edit distance).
+private func vgSimilarity(_ a: String, _ b: String) -> Double {
+    let x = Array(a)
+    let y = Array(b)
+    if x.isEmpty || y.isEmpty {
+        return 0.0
+    }
+    var previous = Array(0 ... y.count)
+    for i in 1 ... x.count {
+        var current = [i] + Array(repeating: 0, count: y.count)
+        for j in 1 ... y.count {
+            current[j] = min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + (x[i - 1] == y[j - 1] ? 0 : 1))
+        }
+        previous = current
+    }
+    return 1.0 - Double(previous[y.count]) / Double(max(x.count, y.count))
 }
 
 // MARK: VGRAM — item 252: lines light up in time only when the found lyrics are of a version of the same length (±3 s).
@@ -249,6 +386,11 @@ private func vgLyricsMatch(candidateArtist: String, candidateDuration: Double, e
     }
     if lengthKnown && difference > 12.0 {
         return false
+    }
+    // MARK: VGRAM — item 263: found by its title, of the very same length (±2 s): this song, whatever the alphabet of
+    // the performer's name
+    if lengthKnown && difference <= 2.0 {
+        return true
     }
     return vgSameArtist(candidateArtist, expectedArtist)
 }
@@ -377,35 +519,59 @@ private func vgFetchLyricsOnce(title: String, artist: String, expectedArtist: St
             }
         }
         request("/api/search", items, { result in
-            var best: [VGLyricsLine] = []
-            // MARK: VGRAM — of several versions, the synced one closest in length to the file (item 206): another
-            // version (a radio edit, a longer intro) runs early or late all the way through
-            var bestSynced: [VGLyricsLine] = []
-            var bestDifference = Double.greatestFiniteMagnitude
-            if let list = result as? [[String: Any]] {
-                for object in list {
-                    let length = (object["duration"] as? NSNumber)?.doubleValue ?? 0.0
-                    guard vgLyricsMatch(candidateArtist: (object["artistName"] as? String) ?? "", candidateDuration: length, expectedArtist: expectedArtist, duration: duration) else {
-                        continue
-                    }
-                    let lines = vgFitLyrics(vgParseLyrics(synced: object["syncedLyrics"] as? String, plain: object["plainLyrics"] as? String), candidateDuration: length, duration: duration)
-                    if lines.first?.time != nil {
-                        let difference = (duration > 1.0 && length > 1.0) ? abs(length - duration) : 1000.0
-                        if bestSynced.isEmpty || difference < bestDifference {
-                            bestSynced = lines
-                            bestDifference = difference
-                        }
-                    } else if best.isEmpty {
-                        best = lines
-                    }
-                }
-            }
-            if !bestSynced.isEmpty {
-                best = bestSynced
-            }
+            let best = vgPickLrclib(result, expectedArtist: expectedArtist, duration: duration)
             DispatchQueue.main.async { completion(best) }
         })
     })
+}
+
+/// LRCLIB's free-text search (item 263): any words of the title and the performer, in any order and alphabet.
+private func vgFetchLyricsQuery(_ query: String, expectedArtist: String, duration: Double, completion: @escaping ([VGLyricsLine]) -> Void) {
+    var components = URLComponents(string: "https://lrclib.net/api/search")
+    components?.queryItems = [URLQueryItem(name: "q", value: query)]
+    guard let url = components?.url else {
+        completion([])
+        return
+    }
+    var urlRequest = URLRequest(url: url)
+    urlRequest.timeoutInterval = 12.0
+    urlRequest.setValue("VGRAM (https://github.com/vadrop/VGRAM)", forHTTPHeaderField: "User-Agent")
+    URLSession.shared.dataTask(with: urlRequest, completionHandler: { data, _, _ in
+        let result = data.flatMap { try? JSONSerialization.jsonObject(with: $0) }
+        let best = vgPickLrclib(result, expectedArtist: expectedArtist, duration: duration)
+        DispatchQueue.main.async { completion(best) }
+    }).resume()
+}
+
+/// Of LRCLIB's results: the synced version of this song closest in length, else its plain words.
+private func vgPickLrclib(_ result: Any?, expectedArtist: String, duration: Double) -> [VGLyricsLine] {
+    var best: [VGLyricsLine] = []
+    // MARK: VGRAM — of several versions, the synced one closest in length to the file (item 206): another
+    // version (a radio edit, a longer intro) runs early or late all the way through
+    var bestSynced: [VGLyricsLine] = []
+    var bestDifference = Double.greatestFiniteMagnitude
+    if let list = result as? [[String: Any]] {
+        for object in list {
+            let length = (object["duration"] as? NSNumber)?.doubleValue ?? 0.0
+            guard vgLyricsMatch(candidateArtist: (object["artistName"] as? String) ?? "", candidateDuration: length, expectedArtist: expectedArtist, duration: duration) else {
+                continue
+            }
+            let lines = vgFitLyrics(vgParseLyrics(synced: object["syncedLyrics"] as? String, plain: object["plainLyrics"] as? String), candidateDuration: length, duration: duration)
+            if lines.first?.time != nil {
+                let difference = (duration > 1.0 && length > 1.0) ? abs(length - duration) : 1000.0
+                if bestSynced.isEmpty || difference < bestDifference {
+                    bestSynced = lines
+                    bestDifference = difference
+                }
+            } else if best.isEmpty {
+                best = lines
+            }
+        }
+    }
+    if !bestSynced.isEmpty {
+        best = bestSynced
+    }
+    return best
 }
 
 // MARK: VGRAM — the song's file on the phone (downloaded first when needed), for the beat and the recognised words
@@ -850,19 +1016,34 @@ final class VGPlayerViewController: UIViewController {
                     shownArtist = match.artist
                 }
             }
+            // MARK: VGRAM — item 265: the name and performer the user set for this song come first, and its lyrics are
+            // looked for by them
+            var searchTitle = title
+            var searchArtist = artist
+            if let fileId = fileReference?.media.fileId.id, let tag = VGSongTags.get(fileId: fileId) {
+                if !tag.title.isEmpty {
+                    shownTitle = tag.title
+                    searchTitle = tag.title
+                }
+                if !tag.artist.isEmpty {
+                    shownArtist = tag.artist
+                    searchArtist = tag.artist
+                }
+            }
             self.titleLabel.text = shownTitle.isEmpty ? (self.ru ? "Без названия" : "Untitled") : shownTitle
             self.currentFileReference = fileReference
-            if !self.recognizedLyrics || self.loadedKey != "\(title)|\(artist)" {
+            let key = "\(searchTitle)|\(searchArtist)"
+            if !self.recognizedLyrics || self.loadedKey != key {
                 self.artistLabel.text = shownArtist
             }
             self.updateStar()
-            let key = "\(title)|\(artist)"
             if key != self.loadedKey {
                 self.loadedKey = key
                 self.loadBeats(fileReference: fileReference, key: key)
                 self.loadArt(fileReference: fileReference, albumArt: albumArt, seed: key)
-                self.loadLyrics(title: title, artist: artist, duration: state.status.duration)
+                self.loadLyrics(title: searchTitle, artist: searchArtist, duration: state.status.duration)
             }
+            self.lastAlbumArt = albumArt
             self.updatePlayButton()
         })
     }
@@ -1199,7 +1380,7 @@ final class VGPlayerViewController: UIViewController {
         }
         // MARK: VGRAM — the built-in Shazam (item 228): the song's own sound tells its real name first, so a file
         // called "New Recording 4" or a long id gets the right lyrics (and the wrong song's words aren't picked)
-        if let fileReference = self.currentFileReference, let fileId = self.currentFileId {
+        if let fileReference = self.currentFileReference, let fileId = self.currentFileId, VGSongTags.get(fileId: fileId) == nil {
             if case let .some(cached) = VGShazamCache.load(fileId: fileId) {
                 self.vgFindLyrics(title: cached?.title ?? title, artist: cached.flatMap { $0.artist.isEmpty ? nil : $0.artist } ?? artist, duration: duration, key: key, useSaved: useSaved)
                 return
@@ -1327,7 +1508,20 @@ final class VGPlayerViewController: UIViewController {
     }
 
     private func showLyrics(_ lines: [VGLyricsLine]) {
+        self.alignCancel?()
+        self.alignCancel = nil
         self.lines = lines
+        if lines.first?.time != nil {
+            // Item 264: found lyrics with times are fitted to the singing once per song
+            Queue.mainQueue().after(1.0, { [weak self] in
+                self?.alignLyricsByEar(manual: false)
+            })
+        } else if lines.count > 2 {
+            // Item 266: lyrics without times get them from the singing, so the words light up as they are sung
+            Queue.mainQueue().after(1.0, { [weak self] in
+                self?.timeLyricsByEar(lines)
+            })
+        }
         self.statusLabel.text = lines.isEmpty ? (self.ru ? "Текст этой песни не нашёлся" : "No lyrics found for this song") : nil
         if lines.isEmpty && self.lyricsMode && self.view.bounds.width <= self.view.bounds.height {
             self.lyricsMode = false
@@ -1408,6 +1602,7 @@ final class VGPlayerViewController: UIViewController {
         // MARK: VGRAM — while the bar is dragged, the words follow it (item 224): the line at that second shows, so the
         // place to let go is seen by its words, like Apple Music
         let time = (self.isScrubbing && duration > 0.0) ? Double(self.progressSlider.value) * duration : (self.currentTime() ?? 0.0)
+        let lyricsTime = time - self.lyricsOffset // MARK: VGRAM — item 264: the song's own shift of its lyrics
         if self.isScrubbing {
             self.userScrolledAt = 0.0
         }
@@ -1422,7 +1617,7 @@ final class VGPlayerViewController: UIViewController {
         }
         var index = -1
         for (i, line) in self.lines.enumerated() {
-            if let lineTime = line.time, lineTime <= time + 0.2 {
+            if let lineTime = line.time, lineTime <= lyricsTime + 0.2 {
                 index = i
             } else {
                 break
@@ -1492,7 +1687,7 @@ final class VGPlayerViewController: UIViewController {
                 let wordStart = starts[i]
                 let wordEnd = i + 1 < starts.count ? max(wordStart + 0.15, starts[i + 1]) : max(wordStart + 0.3, lineStart + span)
                 let duration = min(wordEnd - wordStart, 2.5)
-                let progress = max(0.0, min(1.0, (time - wordStart) / max(0.12, duration)))
+                let progress = max(0.0, min(1.0, (lyricsTime - wordStart) / max(0.12, duration)))
                 filled += Double(letters) * progress
                 if progress > 0.0 && progress < 1.0 && duration > 0.9 {
                     // A long held word glows a bit while it is sung
@@ -1530,7 +1725,166 @@ final class VGPlayerViewController: UIViewController {
             return
         }
         self.userScrolledAt = 0.0
-        self.context.sharedContext.mediaManager.playlistControl(.seek(time), type: .music)
+        self.context.sharedContext.mediaManager.playlistControl(.seek(max(0.0, time + self.lyricsOffset)), type: .music)
+    }
+
+    // MARK: VGRAM — item 264: lyrics whose times run early or late for this file (another version's timing) get a
+    // shift of their own, kept per song. It is found by ear on the phone (TinyASR hears the first two minutes and the
+    // found lines are matched to the heard words), and can be nudged by hand in the «…» menu.
+    private var lyricsOffset: Double {
+        guard let fileId = self.currentFileId else {
+            return 0.0
+        }
+        return UserDefaults.standard.double(forKey: "vadogram.lyricsOffset.\(fileId)")
+    }
+
+    private func setLyricsOffset(_ value: Double, toast: Bool) {
+        guard let fileId = self.currentFileId else {
+            return
+        }
+        let rounded = (value * 10.0).rounded() / 10.0
+        UserDefaults.standard.set(rounded, forKey: "vadogram.lyricsOffset.\(fileId)")
+        UserDefaults.standard.set(true, forKey: "vadogram.lyricsAligned.\(fileId)")
+        self.currentIndex = -2
+        self.lastWordProgress = -1
+        if toast {
+            let text = rounded == 0.0 ? (self.ru ? "Текст без сдвига" : "No shift") : String(format: self.ru ? "Текст сдвинут на %@%.1f с" : "Lyrics shifted by %@%.1f s", rounded > 0.0 ? "+" : "−", abs(rounded))
+            self.vgToast(text)
+        }
+    }
+
+    private var alignCancel: (() -> Void)?
+    private var lastAlbumArt: SharedMediaPlaybackAlbumArt?
+
+    /// Item 265: the song's own name, performer and cover.
+    private func editSong() {
+        guard let fileId = self.currentFileId else {
+            return
+        }
+        var fileTitle = ""
+        var fileArtist = ""
+        if let file = self.currentFileReference?.media {
+            for attribute in file.attributes {
+                if case let .Audio(_, _, title, performer, _) = attribute {
+                    fileTitle = title ?? ""
+                    fileArtist = performer ?? ""
+                }
+            }
+        }
+        vgPresentSongEditor(from: self, fileId: fileId, accountId: self.accountId, title: fileTitle, artist: fileArtist, shownTitle: self.titleLabel.text ?? fileTitle, shownArtist: self.artistLabel.text ?? fileArtist, cover: self.bigCover.image, ru: self.ru, saved: { [weak self] in
+            guard let self, self.currentFileId == fileId else {
+                return
+            }
+            let tag = VGSongTags.get(fileId: fileId)
+            let title = (tag?.title.isEmpty == false ? tag?.title : nil) ?? fileTitle
+            let artist = (tag?.artist.isEmpty == false ? tag?.artist : nil) ?? fileArtist
+            self.titleLabel.text = title.isEmpty ? (self.ru ? "Без названия" : "Untitled") : title
+            self.artistLabel.text = artist
+            let key = "\(title)|\(artist)"
+            if key != self.loadedKey {
+                self.loadedKey = key
+                self.loadArt(fileReference: self.currentFileReference, albumArt: self.lastAlbumArt, seed: key)
+                self.loadLyrics(title: title, artist: artist, duration: self.status?.duration ?? 0.0, useSaved: false)
+            } else {
+                self.loadArt(fileReference: self.currentFileReference, albumArt: self.lastAlbumArt, seed: key)
+            }
+            self.view.setNeedsLayout()
+        })
+    }
+
+    /// Item 266: plain lyrics (found without times, or the user's own) laid out in time by what the phone hears, then
+    /// kept with the song, so the next time they light up at once.
+    private func timeLyricsByEar(_ plain: [VGLyricsLine]) {
+        guard VGSongRecognition.isSupported, let fileReference = self.currentFileReference, let fileId = self.currentFileId, let key = self.loadedKey, self.lines.count == plain.count, self.lines.first?.time == nil else {
+            return
+        }
+        if UserDefaults.standard.bool(forKey: "vadogram.lyricsTimedFailed.\(fileId)") {
+            return
+        }
+        self.alignCancel?()
+        let ru = self.ru
+        let accountId = self.accountId
+        let holder = MetaDisposable()
+        holder.set(vgSongFilePath(context: self.context, fileReference: fileReference, completion: { [weak self] path in
+            guard let self, self.loadedKey == key else {
+                return
+            }
+            let cancel = VGSongRecognition.start(context: self.context, path: path, ru: ru, maxDuration: VGSongRecognition.defaultMaxDuration, status: { _ in }, words: { [weak self] heard in
+                guard let timed = vgTimeLinesByEar(lines: plain, heard: heard) else {
+                    UserDefaults.standard.set(true, forKey: "vadogram.lyricsTimedFailed.\(fileId)")
+                    return
+                }
+                UserDefaults.standard.set(true, forKey: "vadogram.lyricsAligned.\(fileId)")
+                if VGUserLyrics.load(fileId: fileId) != nil {
+                    VGUserLyrics.save(timed, fileId: fileId)
+                } else {
+                    VGDownloads.saveLyrics(timed, fileId: fileId, accountId)
+                }
+                guard let self, self.loadedKey == key, self.currentFileId == fileId, self.lines.count == timed.count, self.lines.first?.time == nil else {
+                    return
+                }
+                self.showLyrics(timed)
+            })
+            holder.set(ActionDisposable {
+                Queue.mainQueue().async {
+                    cancel()
+                }
+            })
+        }))
+        self.alignCancel = {
+            holder.dispose()
+        }
+    }
+
+    /// Hears the start of the song and shifts the found lyrics to where they are really sung.
+    private func alignLyricsByEar(manual: Bool) {
+        guard self.isSynced, let fileReference = self.currentFileReference, let fileId = self.currentFileId, let key = self.loadedKey else {
+            if manual {
+                self.vgToast(self.ru ? "У этого текста нет времени строк" : "These lyrics have no line times")
+            }
+            return
+        }
+        guard VGSongRecognition.isSupported else {
+            if manual {
+                self.vgToast(self.ru ? "Этот телефон не умеет слушать песню" : "This phone can't listen to the song")
+            }
+            return
+        }
+        if !manual && UserDefaults.standard.bool(forKey: "vadogram.lyricsAligned.\(fileId)") {
+            return
+        }
+        self.alignCancel?()
+        let lines = self.lines
+        let ru = self.ru
+        if manual {
+            self.vgToast(ru ? "Слушаю песню, чтобы подогнать текст…" : "Listening to the song to fit the lyrics…")
+        }
+        let holder = MetaDisposable()
+        holder.set(vgSongFilePath(context: self.context, fileReference: fileReference, completion: { [weak self] path in
+            guard let self, self.loadedKey == key else {
+                return
+            }
+            let cancel = VGSongRecognition.start(context: self.context, path: path, ru: ru, maxDuration: 120.0, status: { _ in }, words: { [weak self] heard in
+                guard let self, self.loadedKey == key, self.currentFileId == fileId else {
+                    return
+                }
+                if let offset = vgLyricsOffsetByEar(lines: lines, heard: heard) {
+                    self.setLyricsOffset(offset, toast: manual || abs(offset) >= 0.5)
+                } else if manual {
+                    self.vgToast(ru ? "Не получилось расслышать слова, сдвинь текст вручную" : "Couldn't hear the words, shift the lyrics by hand")
+                } else {
+                    UserDefaults.standard.set(true, forKey: "vadogram.lyricsAligned.\(fileId)")
+                }
+            })
+            holder.set(ActionDisposable {
+                Queue.mainQueue().async {
+                    cancel()
+                }
+            })
+        }))
+        self.alignCancel = {
+            holder.dispose()
+        }
     }
 
     private func updateLyricsMode(animated: Bool) {
@@ -1671,7 +2025,31 @@ final class VGPlayerViewController: UIViewController {
         let own = UIAction(title: self.ru ? "Свой текст песни" : "My own lyrics", image: UIImage(systemName: "text.quote"), handler: { [weak self] _ in
             self?.editOwnLyrics()
         })
-        self.moreButton.menu = UIMenu(children: [copy, own, reload, queue])
+        // MARK: VGRAM — item 264: the shift of the lyrics' times for this song
+        let earlier = UIAction(title: self.ru ? "Текст раньше на 0,5 с" : "Lyrics 0.5 s earlier", image: UIImage(systemName: "backward"), handler: { [weak self] _ in
+            guard let self else {
+                return
+            }
+            self.setLyricsOffset(self.lyricsOffset - 0.5, toast: true)
+        })
+        let later = UIAction(title: self.ru ? "Текст позже на 0,5 с" : "Lyrics 0.5 s later", image: UIImage(systemName: "forward"), handler: { [weak self] _ in
+            guard let self else {
+                return
+            }
+            self.setLyricsOffset(self.lyricsOffset + 0.5, toast: true)
+        })
+        let byEar = UIAction(title: self.ru ? "Подогнать под пение" : "Fit to the singing", image: UIImage(systemName: "waveform"), handler: { [weak self] _ in
+            self?.alignLyricsByEar(manual: true)
+        })
+        let reset = UIAction(title: self.ru ? "Без сдвига" : "No shift", image: UIImage(systemName: "arrow.uturn.backward"), handler: { [weak self] _ in
+            self?.setLyricsOffset(0.0, toast: true)
+        })
+        let timing = UIMenu(title: self.ru ? "Время текста" : "Lyrics timing", image: UIImage(systemName: "clock.arrow.2.circlepath"), children: [byEar, earlier, later, reset])
+        // MARK: VGRAM — item 265: the song's own name, performer and cover
+        let edit = UIAction(title: self.ru ? "Изменить песню" : "Edit the song", image: UIImage(systemName: "pencil"), handler: { [weak self] _ in
+            self?.editSong()
+        })
+        self.moreButton.menu = UIMenu(children: [edit, copy, own, timing, reload, queue])
     }
 
     // MARK: VGRAM — the song's words typed or pasted by the user (item 220): kept for this song for good, shown before

@@ -1725,6 +1725,15 @@ private func vgSongInfo(_ message: EngineRawMessage, ru: Bool) -> VGSong? {
             artist = match.artist
         }
     }
+    // MARK: VGRAM — item 265: the name and performer the user set for this song
+    if let tag = VGSongTags.get(fileId: file.fileId.id) {
+        if !tag.title.isEmpty {
+            title = tag.title
+        }
+        if !tag.artist.isEmpty {
+            artist = tag.artist
+        }
+    }
     if title.isEmpty && artist.isEmpty && duration < 1 {
         // An empty entry ("— 0:00"): nothing to play or show
         return nil
@@ -1854,11 +1863,24 @@ private func vgPresentSongActions(context: AccountContext, message: EngineRawMes
         }))
     }
     if let file = vgMessageFile(message) {
-        items.append(ActionSheetButtonItem(title: ru ? "Сменить обложку" : "Change the cover", action: { [weak sheet] in
+        // MARK: VGRAM — item 265: name, performer and cover in one place
+        items.append(ActionSheetButtonItem(title: ru ? "Изменить песню" : "Edit the song", action: { [weak sheet] in
             sheet?.dismissAnimated()
-            if let host {
-                vgPickCover(from: host, fileId: file.fileId.id, accountId: accountId)
+            guard let host else {
+                return
             }
+            var fileTitle = ""
+            var fileArtist = ""
+            for attribute in file.attributes {
+                if case let .Audio(_, _, title, performer, _) = attribute {
+                    fileTitle = title ?? ""
+                    fileArtist = performer ?? ""
+                }
+            }
+            let song = vgSongInfo(message, ru: ru)
+            vgPresentSongEditor(from: host, fileId: file.fileId.id, accountId: accountId, title: fileTitle, artist: fileArtist, shownTitle: song?.title ?? fileTitle, shownArtist: song?.artist ?? fileArtist, cover: VGCustomCovers.cover(fileId: file.fileId.id, accountId) ?? VGDownloads.cover(fileId: file.fileId.id, accountId), ru: ru, saved: {
+                NotificationCenter.default.post(name: VGPlaylistStore.changed, object: nil)
+            })
         }))
         if VGCustomCovers.cover(fileId: file.fileId.id, accountId) != nil {
             items.append(ActionSheetButtonItem(title: ru ? "Вернуть обложку песни" : "Restore the song's cover", action: { [weak sheet] in

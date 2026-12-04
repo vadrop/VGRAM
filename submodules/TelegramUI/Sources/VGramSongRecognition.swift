@@ -58,7 +58,7 @@ private func vgReadSongSamples(path: String, maxDuration: Double) -> [Float]? {
     return samples
 }
 
-private struct VGHeardWord {
+struct VGHeardWord {
     var text: String
     var start: Double
     var end: Double
@@ -96,7 +96,8 @@ final class VGSongRecognition {
     private let context: AccountContext
     private let path: String
     private let status: (String) -> Void
-    private let completion: ([VGLyricsLine]) -> Void
+    private let wordsHandler: ([VGHeardWord]) -> Void
+    private let maxDuration: Double
     private let ru: Bool
     private var transcription: ChatInputDictationMessageTranscription?
     private var isCancelled = false
@@ -105,16 +106,24 @@ final class VGSongRecognition {
     private var holdsModels = false
 
     private static let windowLength: Double = 120.0
-    private static let maxDuration: Double = 600.0
+    static let defaultMaxDuration: Double = 600.0
 
     static var isSupported: Bool {
         return DictationDeviceCapability.supportsTinyASR
     }
 
-    /// Starts recognising; returns the cancel.
+    /// Starts recognising; returns the cancel. The heard words become lines.
     static func start(context: AccountContext, path: String, ru: Bool, status: @escaping (String) -> Void, completion: @escaping ([VGLyricsLine]) -> Void) -> () -> Void {
+        return self.start(context: context, path: path, ru: ru, maxDuration: VGSongRecognition.defaultMaxDuration, status: status, words: { heard in
+            let lines = vgLinesFromWords(heard)
+            completion(lines.count >= 2 ? lines : [])
+        })
+    }
+
+    /// Starts recognising the first `maxDuration` seconds; `words` gets every heard word with its time (item 264).
+    static func start(context: AccountContext, path: String, ru: Bool, maxDuration: Double, status: @escaping (String) -> Void, words: @escaping ([VGHeardWord]) -> Void) -> () -> Void {
         self.current?.cancel()
-        let job = VGSongRecognition(context: context, path: path, ru: ru, status: status, completion: completion)
+        let job = VGSongRecognition(context: context, path: path, ru: ru, maxDuration: maxDuration, status: status, words: words)
         self.current = job
         job.run()
         return { [weak job] in
@@ -122,12 +131,13 @@ final class VGSongRecognition {
         }
     }
 
-    private init(context: AccountContext, path: String, ru: Bool, status: @escaping (String) -> Void, completion: @escaping ([VGLyricsLine]) -> Void) {
+    private init(context: AccountContext, path: String, ru: Bool, maxDuration: Double, status: @escaping (String) -> Void, words: @escaping ([VGHeardWord]) -> Void) {
         self.context = context
         self.path = path
         self.ru = ru
+        self.maxDuration = maxDuration
         self.status = status
-        self.completion = completion
+        self.wordsHandler = words
     }
 
     func cancel() {
@@ -154,8 +164,9 @@ final class VGSongRecognition {
         ChatInputDictationModels.holdModelsForStory()
         self.holdsModels = true
         let path = self.path
+        let maxDuration = self.maxDuration
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let samples = vgReadSongSamples(path: path, maxDuration: VGSongRecognition.maxDuration) ?? []
+            let samples = vgReadSongSamples(path: path, maxDuration: maxDuration) ?? []
             DispatchQueue.main.async {
                 guard let self, !self.isCancelled else {
                     return
@@ -220,7 +231,149 @@ final class VGSongRecognition {
         if VGSongRecognition.current === self {
             VGSongRecognition.current = nil
         }
-        let lines = vgLinesFromWords(self.heard)
-        self.completion(lines.count >= 2 ? lines : [])
+        self.wordsHandler(self.heard)
     }
+}
+
+// MARK: VGRAM — items 264 and 266: found or own lyrics fitted to what the phone hears in the song.
+
+/// A word for comparing: lower case, letters and digits only, ё read as е.
+private func vgEarKey(_ text: String) -> String {
+    return String(text.lowercased().replacingOccurrences(of: "ё", with: "е").filter { $0.isLetter || $0.isNumber })
+}
+
+private func vgLineKeys(_ line: VGLyricsLine) -> [String] {
+    let words = line.words.isEmpty ? line.text.split(separator: " ").map(String.init) : line.words.map { $0.text }
+    return words.map(vgEarKey).filter { !$0.isEmpty }
+}
+
+/// How far the lyrics' times are from the singing (seconds to add to them), or nil when too few lines were heard.
+/// Each line's first two words are looked for among the heard words near its time; the shift most lines agree on wins.
+func vgLyricsOffsetByEar(lines: [VGLyricsLine], heard: [VGHeardWord]) -> Double? {
+    let keys = heard.map { vgEarKey($0.text) }
+    var deltas: [Double] = []
+    for line in lines {
+        guard let lineTime = line.time else {
+            continue
+        }
+        let words = vgLineKeys(line)
+        guard let first = words.first, first.count >= 2 else {
+            continue
+        }
+        let second = words.count > 1 ? words[1] : nil
+        for (i, key) in keys.enumerated() where key == first {
+            let delta = heard[i].start - lineTime
+            if abs(delta) > 30.0 {
+                continue
+            }
+            if let second, i + 1 < keys.count, keys[i + 1] != second {
+                continue
+            }
+            deltas.append(delta)
+        }
+    }
+    guard deltas.count >= 3 else {
+        return nil
+    }
+    // The shift most matches agree on (within half a second)
+    var bestCluster: [Double] = []
+    for delta in deltas {
+        let cluster = deltas.filter { abs($0 - delta) <= 0.5 }
+        if cluster.count > bestCluster.count {
+            bestCluster = cluster
+        }
+    }
+    guard bestCluster.count >= 3 else {
+        return nil
+    }
+    let sorted = bestCluster.sorted()
+    let median = sorted[sorted.count / 2]
+    return abs(median) < 0.3 ? 0.0 : median
+}
+
+/// Times for lyrics that have none: each line is found among the heard words, in order; lines in between get times
+/// spread between their heard neighbours. Nil when too few lines were heard.
+func vgTimeLinesByEar(lines: [VGLyricsLine], heard: [VGHeardWord]) -> [VGLyricsLine]? {
+    let keys = heard.map { vgEarKey($0.text) }
+    var times: [Double?] = Array(repeating: nil, count: lines.count)
+    var cursor = 0
+    var matched = 0
+    for (index, line) in lines.enumerated() {
+        let words = Array(vgLineKeys(line).prefix(4))
+        guard !words.isEmpty, cursor < keys.count else {
+            continue
+        }
+        let windowEnd = min(keys.count, cursor + 60)
+        var best: (position: Int, score: Int)?
+        var position = cursor
+        while position < windowEnd {
+            if keys[position] == words[0] || (words.count > 1 && position + 1 < keys.count && keys[position + 1] == words[1] && keys[position].count >= 2 && words[0].hasPrefix(String(keys[position].prefix(2)))) {
+                var score = 0
+                var j = position
+                for word in words {
+                    if j < keys.count && keys[j] == word {
+                        score += 1
+                        j += 1
+                    } else if j + 1 < keys.count && keys[j + 1] == word {
+                        score += 1
+                        j += 2
+                    }
+                }
+                let needed = words.count >= 3 ? 2 : (words[0].count >= 4 ? 1 : words.count)
+                if score >= needed && (best == nil || score > best!.score) {
+                    best = (position, score)
+                    if score == words.count {
+                        break
+                    }
+                }
+            }
+            position += 1
+        }
+        if let best {
+            times[index] = heard[best.position].start
+            cursor = best.position + 1
+            matched += 1
+        }
+    }
+    let wordy = lines.filter { !vgLineKeys($0).isEmpty }.count
+    guard matched >= 3, Double(matched) >= Double(wordy) * 0.4 else {
+        return nil
+    }
+    // Lines not heard: spread between the heard ones around them
+    var known: [(Int, Double)] = []
+    for (index, time) in times.enumerated() {
+        if let time {
+            known.append((index, time))
+        }
+    }
+    let spacing = known.count >= 2 ? max(1.5, (known.last!.1 - known.first!.1) / Double(max(1, known.last!.0 - known.first!.0))) : 3.0
+    var result: [VGLyricsLine] = []
+    for (index, line) in lines.enumerated() {
+        var time = times[index]
+        if time == nil {
+            let before = known.last(where: { $0.0 < index })
+            let after = known.first(where: { $0.0 > index })
+            if let before, let after {
+                time = before.1 + (after.1 - before.1) * Double(index - before.0) / Double(after.0 - before.0)
+            } else if let before {
+                time = before.1 + spacing * Double(index - before.0)
+            } else if let after {
+                time = max(0.0, after.1 - spacing * Double(after.0 - index))
+            }
+        }
+        let words = line.words.isEmpty ? line.text.split(separator: " ").map { VGLyricsWord(text: String($0), time: nil) } : line.words.map { VGLyricsWord(text: $0.text, time: nil) }
+        result.append(VGLyricsLine(time: time, text: line.text, words: words))
+    }
+    // Times only go forward
+    var last = 0.0
+    for i in 0 ..< result.count {
+        if let time = result[i].time {
+            let fixed = max(time, last)
+            if fixed != time {
+                result[i] = VGLyricsLine(time: fixed, text: result[i].text, words: result[i].words)
+            }
+            last = fixed
+        }
+    }
+    return result
 }
