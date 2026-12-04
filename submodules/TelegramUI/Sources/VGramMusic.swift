@@ -25,6 +25,8 @@ private struct VGPlaylist: Codable, Equatable {
     var ids: [String]
     // MARK: VGRAM — «Избранное» is always first and can't be deleted (item 192)
     var favorites: Bool? = nil
+    // MARK: VGRAM — item 241: set while a playlist import is still filling this playlist
+    var importId: String? = nil
 
     var isFavorites: Bool {
         return self.favorites == true
@@ -994,6 +996,115 @@ private final class VGMiniPlayerView: UIView {
     }
 }
 
+/// MARK: VGRAM — item 240: the mini player for every screen of «Музыка», shown while a song plays.
+private final class VGMiniPlayerBinding: NSObject {
+    let view = VGMiniPlayerView()
+    private let context: AccountContext
+    private let ru: Bool
+    private var playerDisposable: Disposable?
+    private var artDisposable: Disposable?
+    private var key: String?
+    var visibilityChanged: (() -> Void)?
+
+    var isVisible: Bool {
+        return !self.view.isHidden
+    }
+
+    init(context: AccountContext, theme: PresentationTheme, ru: Bool) {
+        self.context = context
+        self.ru = ru
+        super.init()
+        self.view.isHidden = true
+        self.view.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(self.tapped)))
+        self.view.playButton.addTarget(self, action: #selector(self.playPressed), for: .touchUpInside)
+        self.view.nextButton.addTarget(self, action: #selector(self.nextPressed), for: .touchUpInside)
+        self.view.title.textColor = theme.list.itemPrimaryTextColor
+        self.view.artist.textColor = theme.list.itemSecondaryTextColor
+        self.view.playButton.tintColor = theme.list.itemPrimaryTextColor
+        self.view.nextButton.tintColor = theme.list.itemPrimaryTextColor
+        self.playerDisposable = (context.sharedContext.mediaManager.globalMediaPlayerState
+        |> deliverOnMainQueue).start(next: { [weak self] value in
+            self?.update(value?.1, type: value?.2)
+        })
+    }
+
+    deinit {
+        self.playerDisposable?.dispose()
+        self.artDisposable?.dispose()
+    }
+
+    func layout(in size: CGSize, bottomInset: CGFloat) {
+        let width = min(size.width - 24.0, 560.0)
+        self.view.frame = CGRect(x: (size.width - width) / 2.0, y: size.height - bottomInset - 66.0, width: width, height: 58.0)
+    }
+
+    private func setVisible(_ visible: Bool) {
+        if self.view.isHidden == visible {
+            self.view.isHidden = !visible
+            self.view.superview?.bringSubviewToFront(self.view)
+            self.visibilityChanged?()
+        }
+    }
+
+    private func update(_ state: SharedMediaPlayerItemPlaybackStateOrLoading?, type: MediaManagerPlayerType?) {
+        guard let state, case let .state(value) = state, type == .music else {
+            self.setVisible(false)
+            return
+        }
+        var title = ""
+        var artist = ""
+        var albumArt: SharedMediaPlaybackAlbumArt?
+        if case let .music(titleValue, performer, albumArtValue, _, _) = value.item.displayData {
+            title = titleValue ?? ""
+            artist = performer ?? ""
+            albumArt = albumArtValue
+        }
+        self.view.title.text = title.isEmpty ? (self.ru ? "Без названия" : "Untitled") : title
+        self.view.artist.text = artist
+        var playing = false
+        if case .playing = value.status.status {
+            playing = true
+        }
+        self.view.playButton.setImage(UIImage(systemName: playing ? "pause.fill" : "play.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 20.0, weight: .semibold)), for: .normal)
+        let key = "\(title)|\(artist)"
+        if key != self.key {
+            self.key = key
+            self.view.cover.image = nil
+            var fileReference: FileMediaReference?
+            if case let .telegramFile(reference, _, _) = value.item.playbackData?.source {
+                fileReference = reference
+            }
+            let accountId = self.context.account.peerId.toInt64()
+            if let fileId = fileReference?.media.fileId.id, let custom = VGCustomCovers.cover(fileId: fileId, accountId) ?? VGDownloads.cover(fileId: fileId, accountId) {
+                self.view.cover.image = custom
+            } else if fileReference != nil || albumArt != nil {
+                self.artDisposable?.dispose()
+                self.artDisposable = (playerAlbumArt(engine: self.context.engine, fileReference: fileReference, albumArt: albumArt, thumbnail: true, drawPlaceholderWhenEmpty: false)
+                |> map { generator -> UIImage? in
+                    let size = CGSize(width: 120.0, height: 120.0)
+                    return generator(TransformImageArguments(corners: ImageCorners(), imageSize: size, boundingSize: size, intrinsicInsets: .zero))?.generateImage()
+                }
+                |> deliverOnMainQueue).start(next: { [weak self] image in
+                    self?.view.cover.image = image
+                })
+            }
+        }
+        self.setVisible(true)
+    }
+
+    @objc private func tapped() {
+        vgPresentLyrics(context: self.context)
+    }
+
+    @objc private func playPressed() {
+        self.context.sharedContext.mediaManager.playlistControl(.playback(.togglePlayPause), type: .music)
+    }
+
+    @objc private func nextPressed() {
+        self.context.sharedContext.mediaManager.playlistControl(.next, type: .music)
+    }
+}
+
 final class VGMusicLibraryController: ViewController, UICollectionViewDataSource, UICollectionViewDelegate {
     private enum Section: Int, CaseIterable {
         case rows
@@ -1367,9 +1478,33 @@ final class VGMusicLibraryController: ViewController, UICollectionViewDataSource
                 }
                 // MARK: VGRAM — item 229: the songs found are put into a new playlist
                 let accountId = self.accountId
-                let screen = VGPlaylistImportController(context: self.context, savePlaylist: { name, ids in
+                // MARK: VGRAM — item 241: the playlist is made at once and the songs are added in the background
+                let screen = VGPlaylistImportController(context: self.context, createPlaylist: { name in
+                    let key = UUID().uuidString
                     var list = VGPlaylistStore.load(accountId)
-                    list.append(VGPlaylist(name: name, ids: ids.map { VGPlaylistStore.idString($0) }))
+                    list.append(VGPlaylist(name: name, ids: [], importId: key))
+                    VGPlaylistStore.save(list, accountId)
+                    return key
+                }, appendSong: { key, id in
+                    var list = VGPlaylistStore.load(accountId)
+                    guard let index = list.firstIndex(where: { $0.importId == key }) else {
+                        return
+                    }
+                    let idString = VGPlaylistStore.idString(id)
+                    if !list[index].ids.contains(idString) {
+                        list[index].ids.append(idString)
+                        VGPlaylistStore.save(list, accountId)
+                    }
+                }, finishPlaylist: { key, found in
+                    var list = VGPlaylistStore.load(accountId)
+                    guard let index = list.firstIndex(where: { $0.importId == key }) else {
+                        return
+                    }
+                    if found == 0 && list[index].ids.isEmpty {
+                        list.remove(at: index)
+                    } else {
+                        list[index].importId = nil
+                    }
                     VGPlaylistStore.save(list, accountId)
                 })
                 let navigation = UINavigationController(rootViewController: screen)
@@ -1767,7 +1902,7 @@ private final class VGLibraryButtonsView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let width = (self.bounds.width - 40.0 - 14.0) / 2.0
+        let width = max(0.0, (self.bounds.width - 40.0 - 14.0) / 2.0)
         self.playButton.frame = CGRect(x: 20.0, y: 0.0, width: width, height: 48.0)
         self.shuffleButton.frame = CGRect(x: 20.0 + width + 14.0, y: 0.0, width: width, height: 48.0)
     }
@@ -1799,6 +1934,18 @@ private func vgEmptyStateView(icon: String, title: String, theme: PresentationTh
     return container
 }
 
+/// A table header that lays its contents out from its own width every time it changes.
+private final class VGHeaderLayoutView: UIView {
+    var onLayout: ((CGFloat) -> Void)?
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if self.bounds.width > 0.0 {
+            self.onLayout?(self.bounds.width)
+        }
+    }
+}
+
 // MARK: Base screen
 private class VGLibraryListScreen: ViewController, UITableViewDataSource, UITableViewDelegate {
     let context: AccountContext
@@ -1808,6 +1955,8 @@ private class VGLibraryListScreen: ViewController, UITableViewDataSource, UITabl
     let titleLabel = UILabel()
     var largeTitle: String = ""
     var observers: [NSObjectProtocol] = []
+    private var miniPlayer: VGMiniPlayerBinding?
+    private var listLayout: ContainerViewLayout?
 
     var accountId: Int64 {
         return self.context.account.peerId.toInt64()
@@ -1862,14 +2011,26 @@ private class VGLibraryListScreen: ViewController, UITableViewDataSource, UITabl
         self.titleLabel.text = self.largeTitle
         self.displayNode.view.addSubview(self.tableView)
         self.buildHeader()
+        // MARK: VGRAM — item 240: while a song plays, the mini player stays on every screen of «Музыка»
+        let miniPlayer = VGMiniPlayerBinding(context: self.context, theme: theme, ru: self.ru)
+        miniPlayer.visibilityChanged = { [weak self] in
+            guard let self, let layout = self.listLayout else {
+                return
+            }
+            self.containerLayoutUpdated(layout, transition: .immediate)
+        }
+        self.displayNode.view.addSubview(miniPlayer.view)
+        self.miniPlayer = miniPlayer
     }
 
     /// The header above the rows; the large title by default.
     func buildHeader() {
-        let header = UIView(frame: CGRect(x: 0.0, y: 0.0, width: 320.0, height: 56.0))
-        self.titleLabel.frame = CGRect(x: 20.0, y: 4.0, width: 280.0, height: 44.0)
-        self.titleLabel.autoresizingMask = [.flexibleWidth]
+        let header = VGHeaderLayoutView(frame: CGRect(x: 0.0, y: 0.0, width: UIScreen.main.bounds.width, height: 56.0))
         header.addSubview(self.titleLabel)
+        header.onLayout = { [weak self] width in
+            self?.titleLabel.frame = CGRect(x: 20.0, y: 4.0, width: max(0.0, width - 40.0), height: 44.0)
+        }
+        header.onLayout?(header.bounds.width)
         self.tableView.tableHeaderView = header
     }
 
@@ -1878,7 +2039,10 @@ private class VGLibraryListScreen: ViewController, UITableViewDataSource, UITabl
         let top = self.navigationLayout(layout: layout).navigationFrame.maxY
         let bottomInset = max(layout.intrinsicInsets.bottom, layout.safeInsets.bottom)
         self.tableView.frame = CGRect(x: 0.0, y: top, width: layout.size.width, height: max(0.0, layout.size.height - top))
-        self.tableView.contentInset = UIEdgeInsets(top: 0.0, left: 0.0, bottom: bottomInset + 16.0, right: 0.0)
+        self.listLayout = layout
+        let miniVisible = self.miniPlayer?.isVisible ?? false
+        self.tableView.contentInset = UIEdgeInsets(top: 0.0, left: 0.0, bottom: bottomInset + (miniVisible ? 88.0 : 16.0), right: 0.0)
+        self.miniPlayer?.layout(in: layout.size, bottomInset: bottomInset)
         if let header = self.tableView.tableHeaderView, header.frame.width != layout.size.width {
             header.frame.size.width = layout.size.width
             header.setNeedsLayout()
@@ -2025,25 +2189,27 @@ private final class VGSongsScreen: VGLibraryListScreen, UITextFieldDelegate {
     }
 
     override func buildHeader() {
+        // MARK: VGRAM — item 239: every frame is laid out again from the header's real width.
+        // Autoresizing from a made-up width squeezed the header to zero first, so the cover
+        // stuck to the left edge and the title and the buttons went off the right side.
         let theme = self.presentationData.theme
-        let width: CGFloat = 320.0
-        let header = UIView()
+        let header = VGHeaderLayoutView()
+        var layoutSteps: [(CGFloat) -> Void] = []
         var y: CGFloat = 4.0
         if let playlistIndex = self.playlistIndex {
             // A playlist: its cover in the middle, the name and the count under it
             let playlist = VGPlaylistStore.load(self.accountId)[safe: playlistIndex]
             let side: CGFloat = 230.0
-            self.artwork.frame = CGRect(x: (width - side) / 2.0, y: 12.0, width: side, height: side)
-            self.artwork.autoresizingMask = [.flexibleLeftMargin, .flexibleRightMargin]
+            self.artwork.autoresizingMask = []
             self.artwork.layer.cornerRadius = 12.0
             self.artwork.layer.cornerCurve = .continuous
             self.artwork.clipsToBounds = true
             self.artwork.contentMode = .scaleAspectFill
-            self.artworkGlyph.frame = self.artwork.frame
-            self.artworkGlyph.autoresizingMask = self.artwork.autoresizingMask
+            self.artworkGlyph.autoresizingMask = []
             self.artworkGlyph.contentMode = .center
             if playlist?.isFavorites == true {
-                self.artwork.backgroundColor = UIColor(white: 0.94, alpha: 1.0)
+                self.artwork.image = nil
+                self.artwork.backgroundColor = theme.list.itemPrimaryTextColor.withAlphaComponent(0.06)
                 self.artworkGlyph.image = UIImage(systemName: "star.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 90.0, weight: .bold))
                 self.artworkGlyph.tintColor = vgLibraryAccent
             } else {
@@ -2053,31 +2219,46 @@ private final class VGSongsScreen: VGLibraryListScreen, UITextFieldDelegate {
             }
             header.addSubview(self.artwork)
             header.addSubview(self.artworkGlyph)
+            layoutSteps.append { [weak self] width in
+                guard let self else { return }
+                self.artwork.frame = CGRect(x: floor((width - side) / 2.0), y: 12.0, width: side, height: side)
+                self.artworkGlyph.frame = self.artwork.frame
+            }
             y = 12.0 + side + 14.0
             self.titleLabel.font = .systemFont(ofSize: 22.0, weight: .bold)
             self.titleLabel.textAlignment = .center
-            self.titleLabel.frame = CGRect(x: 20.0, y: y, width: width - 40.0, height: 28.0)
+            self.titleLabel.adjustsFontSizeToFitWidth = true
+            self.titleLabel.minimumScaleFactor = 0.7
             header.addSubview(self.titleLabel)
+            let titleY = y
             y += 30.0
             self.subtitleLabel.font = .systemFont(ofSize: 15.0, weight: .regular)
             self.subtitleLabel.textColor = theme.list.itemSecondaryTextColor
             self.subtitleLabel.textAlignment = .center
-            self.subtitleLabel.frame = CGRect(x: 20.0, y: y, width: width - 40.0, height: 20.0)
-            self.subtitleLabel.autoresizingMask = [.flexibleWidth]
             header.addSubview(self.subtitleLabel)
+            let subtitleY = y
             y += 32.0
             self.moreButton.setImage(UIImage(systemName: "ellipsis.circle.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 28.0, weight: .regular)), for: .normal)
             self.moreButton.tintColor = theme.list.itemPrimaryTextColor.withAlphaComponent(0.25)
-            self.moreButton.frame = CGRect(x: width - 56.0, y: 12.0, width: 44.0, height: 44.0)
-            self.moreButton.autoresizingMask = [.flexibleLeftMargin]
             self.moreButton.addTarget(self, action: #selector(self.playlistMorePressed), for: .touchUpInside)
             header.addSubview(self.moreButton)
+            layoutSteps.append { [weak self] width in
+                guard let self else { return }
+                self.titleLabel.frame = CGRect(x: 20.0, y: titleY, width: max(0.0, width - 40.0), height: 28.0)
+                self.subtitleLabel.frame = CGRect(x: 20.0, y: subtitleY, width: max(0.0, width - 40.0), height: 20.0)
+                self.moreButton.frame = CGRect(x: width - 56.0, y: 12.0, width: 44.0, height: 44.0)
+            }
         } else {
-            self.titleLabel.frame = CGRect(x: 20.0, y: y, width: width - 40.0, height: 44.0)
             header.addSubview(self.titleLabel)
+            let titleY = y
+            layoutSteps.append { [weak self] width in
+                self?.titleLabel.frame = CGRect(x: 20.0, y: titleY, width: max(0.0, width - 40.0), height: 44.0)
+            }
             y += 52.0
         }
-        self.titleLabel.autoresizingMask = [.flexibleWidth]
+        self.titleLabel.autoresizingMask = []
+        self.subtitleLabel.autoresizingMask = []
+        self.moreButton.autoresizingMask = []
         if self.isSearch {
             // The search field, like Apple Music's: everything matching shows as you type
             let field = UISearchTextField()
@@ -2088,29 +2269,42 @@ private final class VGSongsScreen: VGLibraryListScreen, UITextFieldDelegate {
             field.autocorrectionType = .no
             field.delegate = self
             field.addTarget(self, action: #selector(self.queryChanged), for: .editingChanged)
-            field.frame = CGRect(x: 16.0, y: y, width: width - 32.0 - 44.0, height: 38.0)
-            field.autoresizingMask = [.flexibleWidth]
             header.addSubview(field)
             self.searchField = field
             // The search settings: which music bot looks for songs that aren't in any chat yet
             let settings = UIButton(type: .system)
             settings.setImage(UIImage(systemName: "slider.horizontal.3", withConfiguration: UIImage.SymbolConfiguration(pointSize: 18.0, weight: .medium)), for: .normal)
             settings.tintColor = vgLibraryAccent
-            settings.frame = CGRect(x: width - 16.0 - 40.0, y: y - 1.0, width: 40.0, height: 40.0)
-            settings.autoresizingMask = [.flexibleLeftMargin]
             settings.addTarget(self, action: #selector(self.searchSettingsPressed), for: .touchUpInside)
             header.addSubview(settings)
+            let fieldY = y
+            layoutSteps.append { width in
+                field.frame = CGRect(x: 16.0, y: fieldY, width: max(0.0, width - 32.0 - 44.0), height: 38.0)
+                settings.frame = CGRect(x: width - 16.0 - 40.0, y: fieldY - 1.0, width: 40.0, height: 40.0)
+            }
             y += 50.0
         } else {
             self.buttons.setup(ru: self.ru, theme: theme)
-            self.buttons.frame = CGRect(x: 0.0, y: y, width: width, height: 48.0)
-            self.buttons.autoresizingMask = [.flexibleWidth]
+            self.buttons.autoresizingMask = []
             self.buttons.playButton.addTarget(self, action: #selector(self.playPressed), for: .touchUpInside)
             self.buttons.shuffleButton.addTarget(self, action: #selector(self.shufflePressed), for: .touchUpInside)
             header.addSubview(self.buttons)
+            let buttonsY = y
+            layoutSteps.append { [weak self] width in
+                guard let self else { return }
+                self.buttons.frame = CGRect(x: 0.0, y: buttonsY, width: width, height: 48.0)
+                self.buttons.setNeedsLayout()
+            }
             y += 60.0
         }
-        header.frame = CGRect(x: 0.0, y: 0.0, width: width, height: y)
+        header.onLayout = { width in
+            for step in layoutSteps {
+                step(width)
+            }
+        }
+        let initialWidth = self.tableView.bounds.width > 0.0 ? self.tableView.bounds.width : UIScreen.main.bounds.width
+        header.frame = CGRect(x: 0.0, y: 0.0, width: initialWidth, height: y)
+        header.onLayout?(initialWidth)
         self.tableView.tableHeaderView = header
     }
 
@@ -2195,6 +2389,11 @@ private final class VGSongsScreen: VGLibraryListScreen, UITextFieldDelegate {
             self.titleLabel.text = self.largeTitle
             let count = self.songs.count
             self.subtitleLabel.text = self.ru ? "\(count) \(vgSongsWord(count))" : "\(count) songs"
+            // MARK: VGRAM — item 241: a playlist still being imported says how far it has got
+            if let key = playlist?.importId, let job = VGPlaylistImportJob.running(playlistKey: key) {
+                let done = min(job.index, job.tracks.count)
+                self.subtitleLabel.text = (self.subtitleLabel.text ?? "") + (self.ru ? " · добавляются: \(done) из \(job.tracks.count)" : " · adding: \(done) of \(job.tracks.count)")
+            }
             if playlist?.isFavorites != true, let first = self.songs.first {
                 let _ = (vgSongCover(context: self.context, message: first.message, size: 460.0)
                 |> take(1)

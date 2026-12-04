@@ -1,8 +1,8 @@
 name: Build VGRAM IPA
 
-# VadoGram: Swiftgram (Telegram iOS 13.2.x) + privacy mods.
-# Every push to the `vadogram` branch builds an IPA and publishes it as a GitHub release
-# (prerelease), so the IPA can be downloaded without signing in.
+# VGRAM: Swiftgram (Telegram iOS 13.5) + mods.
+# Every push to `port-13.5` builds an IPA and publishes it as the latest GitHub release,
+# so anyone can download it without signing in. `dev` builds stay drafts.
 
 on:
   push:
@@ -212,13 +212,19 @@ jobs:
           tag_name: vgram-${{ env.APP_VERSION }}-${{ env.BUILD_NUMBER }}
           target_commitish: ${{ github.sha }}
           name: VGRAM ${{ env.APP_VERSION }} (${{ env.BUILD_NUMBER }})
-          prerelease: true
+          # port-13.5 is the maintained version: its builds are full releases, marked as the latest one.
+          prerelease: ${{ github.ref_name != 'port-13.5' }}
+          make_latest: ${{ github.ref_name == 'port-13.5' }}
           # dev builds stay drafts (not public) until the IPA has been checked
           draft: ${{ github.ref_name == 'dev' }}
           body: |
-            VGRAM ${{ env.APP_VERSION }} (${{ env.BUILD_NUMBER }}).
-            Собрано из коммита ${{ github.sha }} (ветка ${{ github.ref_name }}).
-            IPA без подписи: подпиши своим сертификатом (ESign, Sideloadly и т. п.).
+            **VGRAM ${{ env.APP_VERSION }} (${{ env.BUILD_NUMBER }})** — Telegram for iPhone with ghost mode, saved deleted messages, hidden chats and an Apple Music style player.
+
+            **Install:** download `VGRAM-${{ env.APP_VERSION }}-${{ env.BUILD_NUMBER }}.ipa` below and install it with Sideloadly, AltStore, SideStore, ESign or Feather using your own Apple ID or certificate. It sits next to the official Telegram app.
+
+            **Установка:** скачай `VGRAM-${{ env.APP_VERSION }}-${{ env.BUILD_NUMBER }}.ipa` ниже и поставь через Sideloadly, AltStore, SideStore, ESign или Feather своим Apple ID или сертификатом. Официальный Telegram остаётся рядом.
+
+            News / новости: https://t.me/VGRAM_iOS · Built from ${{ github.sha }}
           files: |
             /Users/Shared/telegram-ios/build/artifacts/VGRAM-${{ env.APP_VERSION }}-${{ env.BUILD_NUMBER }}.ipa
             /Users/Shared/telegram-ios/build/artifacts/SHA256SUMS.txt

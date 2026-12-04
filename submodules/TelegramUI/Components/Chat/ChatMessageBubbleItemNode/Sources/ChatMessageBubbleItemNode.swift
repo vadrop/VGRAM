@@ -2988,7 +2988,7 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
             }
         }
         
-        let firstNodeTopPosition: ChatMessageBubbleRelativePosition
+        var firstNodeTopPosition: ChatMessageBubbleRelativePosition
         if displayHeader {
             firstNodeTopPosition = .Neighbour(false, .header, .default)
         } else {
@@ -3537,6 +3537,12 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
                     headerSize.height -= 5.0
                 }
             }
+        }
+        
+        // MARK: VGRAM — item 242: a header that ended up drawing nothing (a kept expired story, for one) leaves the
+        // media under it with the bubble's own round corners, not the square ones meant to sit under a name.
+        if displayHeader && headerSize.height.isZero && !bubbleStyle.isBubbleless {
+            firstNodeTopPosition = .None(topNodeMergeStatus)
         }
         
         // Without bubbles the author's name and the first line under it lead a run: the run's sticky avatar centers on

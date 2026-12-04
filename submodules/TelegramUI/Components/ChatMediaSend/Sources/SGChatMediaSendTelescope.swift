@@ -67,3 +67,30 @@ func sgChatMediaSendTelescopeThumbnail(_ image: UIImage?) -> UIImage? {
         image.draw(in: CGRect(x: (side - image.size.width) * scale / 2.0, y: (side - image.size.height) * scale / 2.0, width: image.size.width * scale, height: image.size.height * scale))
     }
 }
+
+// MARK: VGRAM — item 244: a video of any length goes as round videos of one minute each, one after another.
+/// The trim ranges of the round videos a telescope send makes; one range when it fits in a minute.
+public func vgTelescopeChunkRanges(values: MediaEditorValues, duration: Double) -> [Range<Double>] {
+    guard values.sgSendAsTelescope, duration.isFinite, duration > 0.0 else {
+        return []
+    }
+    let start = max(0.0, values.videoTrimRange?.lowerBound ?? 0.0)
+    let end = min(duration, values.videoTrimRange?.upperBound ?? duration)
+    guard end > start else {
+        return []
+    }
+    var result: [Range<Double>] = []
+    var position = start
+    while position < end - 0.5 {
+        let chunkEnd = min(end, position + 60.0)
+        result.append(position ..< chunkEnd)
+        position = chunkEnd
+        if result.count >= 120 {
+            break
+        }
+    }
+    if result.isEmpty {
+        result.append(start ..< end)
+    }
+    return result
+}

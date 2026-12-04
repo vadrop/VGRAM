@@ -336,6 +336,7 @@ public final class AccountContextImpl: AccountContext {
         
         self.userLimits = premium?.userLimits ?? EngineConfiguration.UserLimits(UserLimitsConfiguration.defaultValue)
         self.peerNameColors = PeerNameColors.with(availableReplyColors: availableReplyColors, availableProfileColors: availableProfileColors)
+        PeerNameColors.vgCurrent = PeerNameColors.with(availableReplyColors: availableReplyColors, availableProfileColors: availableProfileColors) // MARK: VGRAM — item 238
         self.audioTranscriptionTrial = AudioTranscription.TrialState.defaultValue
         self.isPremium = premium?.isPremium ?? false
         self.isFrozen = false
@@ -640,6 +641,7 @@ public final class AccountContextImpl: AccountContext {
                 return
             }
             self.peerNameColors = PeerNameColors.with(availableReplyColors: availableReplyColors, availableProfileColors: availableProfileColors)
+            PeerNameColors.vgCurrent = self.peerNameColors // MARK: VGRAM — item 238
         })
         
         self.audioTranscriptionTrialDisposable = (self.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.Peer(id: account.peerId))

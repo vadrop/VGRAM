@@ -390,6 +390,38 @@ func chatMediaSendBuildMessagesReportingSkipped(items: [ChatMediaSendItem], plan
         }
         let item = items[planned.index]
         if item.values?.sgSendAsTelescope == true && planned.price != nil { skippedIndices.append(planned.index); continue } // MARK: Swiftgram
+        // MARK: VGRAM — item 244: longer than a minute as a round video, it goes as several round videos in a row
+        if let values = item.values, values.sgSendAsTelescope {
+            var itemDuration: Double?
+            switch item.source {
+            case let .libraryAsset(_, _, true, duration):
+                itemDuration = duration
+            case let .tempVideo(_, _, duration):
+                itemDuration = duration
+            default:
+                break
+            }
+            if let itemDuration {
+                let ranges = vgTelescopeChunkRanges(values: values, duration: itemDuration)
+                if ranges.count > 1 {
+                    var sentAny = false
+                    for (chunkIndex, range) in ranges.enumerated() {
+                        var chunkItem = item
+                        chunkItem.values = values.withUpdatedVideoTrimRange(range)
+                        guard let (media, stickerFiles) = chatMediaSendItemMedia(item: chunkItem, forceHd: forceHd && item.options.allowsHd, storeResourceData: storeResourceData) else {
+                            continue
+                        }
+                        let caption = chunkIndex == 0 ? chatMediaSendCaption(planned.caption) : chatMediaSendCaption(NSAttributedString())
+                        messages.append(chatMediaSendMessage(media: media, caption: caption, stickerFiles: stickerFiles, timer: planned.timer, spoiler: planned.spoiler, groupingKey: nil, uniqueId: chunkIndex == 0 ? item.uniqueId : "\(item.uniqueId)-vg\(chunkIndex)"))
+                        sentAny = true
+                    }
+                    if !sentAny {
+                        skippedIndices.append(planned.index)
+                    }
+                    continue
+                }
+            }
+        }
         guard let (media, stickerFiles) = chatMediaSendItemMedia(item: item, forceHd: forceHd && item.options.allowsHd, storeResourceData: storeResourceData) else {
             skippedIndices.append(planned.index)
             continue

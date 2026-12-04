@@ -23,6 +23,9 @@ private extension PeerNameColors.Colors {
 }
 
 public class PeerNameColors: Equatable {
+    // MARK: VGRAM — item 238: the colours of the account in use, for views that get no context (avatar glow).
+    public static var vgCurrent: PeerNameColors?
+    
     public enum Subject {
         case background
         case palette

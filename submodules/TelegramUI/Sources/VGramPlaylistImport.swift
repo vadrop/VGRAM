@@ -6,6 +6,8 @@ import Display
 import SwiftSignalKit
 import TelegramCore
 import AccountContext
+import TelegramPresentationData
+import UndoUI
 
 // MARK: VGRAM — moving a playlist from VK Music, Yandex Music or Apple Music (item 229). Songs from those services
 // can't be copied, so only the list of songs comes over: from a public link, from text, or read off screenshots.
@@ -347,25 +349,26 @@ func vgReadTracksFromImages(_ images: [UIImage], completion: @escaping ([VGImpor
 final class VGPlaylistImportController: UIViewController, PHPickerViewControllerDelegate, UITextViewDelegate {
     private let context: AccountContext
     private let ru: Bool
-    private let savePlaylist: (String, [EngineMessage.Id]) -> Void
+    private let createPlaylist: (String) -> String
+    private let appendSong: (String, EngineMessage.Id) -> Void
+    private let finishPlaylist: (String, Int) -> Void
+    private var job: VGPlaylistImportJob?
     private let textView = UITextView()
     private let placeholder = UILabel()
     private let hint = UILabel()
     private let screenshotsButton = UIButton(type: .system)
     private let startButton = UIButton(type: .system)
     private let progress = UIProgressView(progressViewStyle: .default)
-    private var running = false
-    private var cancelled = false
-    private var disposable: Disposable?
-    private var foundIds: [EngineMessage.Id] = []
     private var log: [String] = []
     private var keyboardHeight: CGFloat = 0.0
     private var observers: [NSObjectProtocol] = []
 
-    init(context: AccountContext, savePlaylist: @escaping (String, [EngineMessage.Id]) -> Void) {
+    init(context: AccountContext, createPlaylist: @escaping (String) -> String, appendSong: @escaping (String, EngineMessage.Id) -> Void, finishPlaylist: @escaping (String, Int) -> Void) {
         self.context = context
         self.ru = context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode.hasPrefix("ru")
-        self.savePlaylist = savePlaylist
+        self.createPlaylist = createPlaylist
+        self.appendSong = appendSong
+        self.finishPlaylist = finishPlaylist
         super.init(nibName: nil, bundle: nil)
         self.title = self.ru ? "Перенос плейлиста" : "Import a Playlist"
     }
@@ -375,7 +378,8 @@ final class VGPlaylistImportController: UIViewController, PHPickerViewController
     }
 
     deinit {
-        self.disposable?.dispose()
+        // The import goes on without this screen
+        self.job?.detach()
         for observer in self.observers {
             NotificationCenter.default.removeObserver(observer)
         }
@@ -480,11 +484,13 @@ final class VGPlaylistImportController: UIViewController, PHPickerViewController
     }
 
     @objc private func closePressed() {
-        if self.running {
-            self.cancelled = true
-            self.finish()
-        }
+        // MARK: VGRAM — item 241: closing the screen doesn't stop the import, the songs keep coming into the playlist
+        self.job?.detach()
         self.dismiss(animated: true)
+    }
+
+    @objc private func stopPressed() {
+        self.job?.cancel()
     }
 
     @objc private func screenshotsPressed() {
@@ -586,88 +592,56 @@ final class VGPlaylistImportController: UIViewController, PHPickerViewController
     }
 
     private func run(name: String?, tracks: [VGImportTrack]) {
+        // MARK: VGRAM — item 241: a new playlist is made at once and fills up in the background,
+        // so «Музыка» can be closed and the songs still keep coming in.
         let ru = self.ru
         let formatter = DateFormatter()
         formatter.dateFormat = "d.MM"
         let playlistName = (name?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 } ?? ((ru ? "Перенос " : "Imported ") + formatter.string(from: Date()))
         let bot = vgMusicSearchBot() ?? vgDefaultMusicSearchBot
-        self.running = true
-        self.cancelled = false
-        self.foundIds = []
-        self.log = []
+        let key = self.createPlaylist(playlistName)
+        let appendSong = self.appendSong
+        let finishPlaylist = self.finishPlaylist
+        let job = VGPlaylistImportJob(context: self.context, name: playlistName, playlistKey: key, tracks: tracks, bot: bot, ru: ru, appendSong: { id in
+            appendSong(key, id)
+        }, finished: { found in
+            finishPlaylist(key, found)
+        })
+        self.job = job
+        self.log = [ru ? "Плейлист «\(playlistName)» уже создан. Можно закрыть это окно: песни будут добавляться в него дальше сами." : "The playlist \"\(playlistName)\" is made. You can close this screen: the songs keep coming into it on their own."]
+        self.textView.text = self.log.joined(separator: "\n")
         self.progress.isHidden = false
         self.progress.progress = 0.0
         self.view.setNeedsLayout()
         self.setBusy(ru ? "Ищу 1 из \(tracks.count)…" : "Finding 1 of \(tracks.count)…")
         self.textView.isEditable = false
         self.title = playlistName
-
-        let context = self.context
-        let savedId = context.account.peerId
-        var index = 0
-        var missing: [VGImportTrack] = []
-
-        var step: (() -> Void)!
-        step = { [weak self] in
-            guard let self, !self.cancelled else {
+        self.navigationItem.rightBarButtonItem = UIBarButtonItem(title: ru ? "Остановить" : "Stop", style: .plain, target: self, action: #selector(self.stopPressed))
+        job.onUpdate = { [weak self] line in
+            guard let self, let job = self.job else {
                 return
             }
-            guard index < tracks.count else {
-                self.finish()
-                let found = self.foundIds.count
-                let text = ru ? "Готово: перенесено \(found) из \(tracks.count) в плейлист «\(playlistName)»." : "Done: \(found) of \(tracks.count) moved to the playlist \"\(playlistName)\"."
-                self.log.insert(text + (missing.isEmpty ? "" : (ru ? "\nНе нашлось:" : "\nNot found:")), at: 0)
-                self.log = [self.log[0]] + missing.map { "✗ " + $0.display }
-                self.textView.text = self.log.joined(separator: "\n")
-                return
+            let index = min(job.index, job.tracks.count)
+            self.progress.setProgress(Float(index) / Float(max(1, job.tracks.count)), animated: true)
+            self.setBusy(ru ? "Ищу \(max(1, index)) из \(job.tracks.count)…" : "Finding \(max(1, index)) of \(job.tracks.count)…")
+            if let line {
+                self.appendLog(line)
             }
-            let track = tracks[index]
-            index += 1
-            self.progress.setProgress(Float(index) / Float(tracks.count), animated: true)
-            self.setBusy(ru ? "Ищу \(index) из \(tracks.count)…" : "Finding \(index) of \(tracks.count)…")
-            self.disposable?.dispose()
-            var answered = false
-            self.disposable = (vgBotSearch(context: context, bot: bot, query: track.query, ru: ru)
-            |> take(1)
-            |> deliverOnMainQueue).start(next: { [weak self] result in
-                answered = true
-                guard let self, !self.cancelled else {
-                    return
-                }
-                guard case let .results(results, botId) = result, let chosen = vgPickImportResult(results, for: track, ru: ru), let message = context.engine.messages.outgoingMessageWithChatContextResult(to: savedId, threadId: nil, botId: botId, result: chosen, replyToMessageId: nil, replyToStoryId: nil, hideVia: true, silentPosting: true, scheduleTime: nil, sendPaidMessageStars: nil, postpone: false, correlationId: nil) else {
-                    missing.append(track)
-                    self.appendLog("✗ " + track.display)
-                    Queue.mainQueue().after(0.6, step)
-                    return
-                }
-                let _ = (enqueueMessages(account: context.account, peerId: savedId, messages: [message])
-                |> deliverOnMainQueue).startStandalone(next: { [weak self] ids in
-                    guard let self else {
-                        return
-                    }
-                    if let id = ids.compactMap({ $0 }).first {
-                        self.foundIds.append(id)
-                        self.appendLog("✓ " + track.display)
-                    } else {
-                        missing.append(track)
-                        self.appendLog("✗ " + track.display)
-                    }
-                    // A pause between songs, so the bot and Telegram don't slow us down
-                    Queue.mainQueue().after(1.0, step)
-                })
-            }, completed: { [weak self] in
-                // The bot's name didn't resolve to anyone: this song is skipped, the rest go on
-                Queue.mainQueue().async {
-                    guard let self, !answered, !self.cancelled else {
-                        return
-                    }
-                    missing.append(track)
-                    self.appendLog("✗ " + track.display)
-                    Queue.mainQueue().after(0.6, step)
-                }
-            })
         }
-        step()
+        job.onFinish = { [weak self] in
+            guard let self, let job = self.job else {
+                return
+            }
+            let text = ru ? "Готово: перенесено \(job.found) из \(job.tracks.count) в плейлист «\(playlistName)»." : "Done: \(job.found) of \(job.tracks.count) moved to the playlist \"\(playlistName)\"."
+            self.log = [text + (job.missing.isEmpty ? "" : (ru ? "\nНе нашлось:" : "\nNot found:"))] + job.missing.map { "✗ " + $0.display }
+            self.textView.text = self.log.joined(separator: "\n")
+            self.setBusy(nil)
+            self.startButton.isEnabled = false
+            self.navigationItem.rightBarButtonItem = nil
+            self.progress.isHidden = true
+            self.view.setNeedsLayout()
+        }
+        job.start()
     }
 
     private func appendLog(_ line: String) {
@@ -676,22 +650,165 @@ final class VGPlaylistImportController: UIViewController, PHPickerViewController
         let end = NSRange(location: (self.textView.text as NSString).length, length: 0)
         self.textView.scrollRangeToVisible(end)
     }
+}
 
-    /// Saves what was found so far as the new playlist (also when the import is stopped halfway).
-    private func finish() {
-        guard self.running else {
+/// MARK: VGRAM — item 241: one playlist import, kept alive on its own until every song is looked for.
+final class VGPlaylistImportJob {
+    private static var active: [VGPlaylistImportJob] = []
+
+    /// The import still filling this playlist, if any.
+    static func running(playlistKey: String) -> VGPlaylistImportJob? {
+        return self.active.first(where: { $0.playlistKey == playlistKey })
+    }
+
+    let name: String
+    let playlistKey: String
+    let tracks: [VGImportTrack]
+    private(set) var index = 0
+    private(set) var found = 0
+    private(set) var missing: [VGImportTrack] = []
+    private var isFinished = false
+    private var cancelled = false
+    private var detached = false
+    private let context: AccountContext
+    private let bot: String
+    private let ru: Bool
+    private let appendSong: (EngineMessage.Id) -> Void
+    private let finished: (Int) -> Void
+    private var disposable: Disposable?
+    var onUpdate: ((String?) -> Void)?
+    var onFinish: (() -> Void)?
+
+    init(context: AccountContext, name: String, playlistKey: String, tracks: [VGImportTrack], bot: String, ru: Bool, appendSong: @escaping (EngineMessage.Id) -> Void, finished: @escaping (Int) -> Void) {
+        self.context = context
+        self.name = name
+        self.playlistKey = playlistKey
+        self.tracks = tracks
+        self.bot = bot
+        self.ru = ru
+        self.appendSong = appendSong
+        self.finished = finished
+    }
+
+    func start() {
+        VGPlaylistImportJob.active.append(self)
+        self.step()
+    }
+
+    /// The screen is gone: the import carries on and says so with a short note when it ends.
+    func detach() {
+        self.detached = true
+        self.onUpdate = nil
+        self.onFinish = nil
+    }
+
+    func cancel() {
+        guard !self.isFinished else {
             return
         }
-        self.running = false
+        self.cancelled = true
         self.disposable?.dispose()
-        if !self.foundIds.isEmpty {
-            self.savePlaylist(self.title ?? "Playlist", self.foundIds)
+        self.complete()
+    }
+
+    private func complete() {
+        guard !self.isFinished else {
+            return
         }
-        self.setBusy(nil)
-        self.startButton.isEnabled = false
-        self.navigationItem.rightBarButtonItem?.isEnabled = false
-        self.progress.isHidden = true
-        self.view.setNeedsLayout()
+        self.isFinished = true
+        VGPlaylistImportJob.active.removeAll(where: { $0 === self })
+        self.finished(self.found)
+        if self.detached {
+            let ru = self.ru
+            let text = ru ? "Перенос плейлиста «\(self.name)» закончен: \(self.found) из \(self.tracks.count)" : "The playlist \"\(self.name)\" is imported: \(self.found) of \(self.tracks.count)"
+            let presentationData = self.context.sharedContext.currentPresentationData.with { $0 }
+            self.context.sharedContext.presentGlobalController(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: text, timeout: nil, customUndoText: nil), action: { _ in return false }), nil)
+        }
+        self.onFinish?()
+    }
+
+    private func miss(_ track: VGImportTrack) {
+        self.missing.append(track)
+        self.onUpdate?("✗ " + track.display)
+        Queue.mainQueue().after(0.6, { [weak self] in
+            self?.step()
+        })
+    }
+
+    private func step() {
+        guard !self.cancelled, !self.isFinished else {
+            return
+        }
+        guard self.index < self.tracks.count else {
+            self.complete()
+            return
+        }
+        let track = self.tracks[self.index]
+        self.index += 1
+        self.onUpdate?(nil)
+        let context = self.context
+        let ru = self.ru
+        let savedId = context.account.peerId
+        var answered = false
+        self.disposable?.dispose()
+        self.disposable = (vgBotSearch(context: context, bot: self.bot, query: track.query, ru: ru)
+        |> take(1)
+        |> deliverOnMainQueue).start(next: { [weak self] result in
+            answered = true
+            guard let self, !self.cancelled else {
+                return
+            }
+            let correlationId = Int64.random(in: 1 ... Int64.max)
+            guard case let .results(results, botId) = result, let chosen = vgPickImportResult(results, for: track, ru: ru), let message = context.engine.messages.outgoingMessageWithChatContextResult(to: savedId, threadId: nil, botId: botId, result: chosen, replyToMessageId: nil, replyToStoryId: nil, hideVia: true, silentPosting: true, scheduleTime: nil, sendPaidMessageStars: nil, postpone: false, correlationId: correlationId) else {
+                self.miss(track)
+                return
+            }
+            let _ = (enqueueMessages(account: context.account, peerId: savedId, messages: [message])
+            |> deliverOnMainQueue).startStandalone(next: { [weak self] ids in
+                guard let self, !self.cancelled else {
+                    return
+                }
+                guard let localId = ids.compactMap({ $0 }).first else {
+                    self.miss(track)
+                    return
+                }
+                // The song is kept by the id it gets once it's sent: the temporary one disappears after sending
+                self.resolveSent(correlationId: correlationId, localId: localId, attempt: 0, completion: { [weak self] id in
+                    guard let self, !self.cancelled else {
+                        return
+                    }
+                    self.found += 1
+                    self.appendSong(id)
+                    self.onUpdate?("✓ " + track.display)
+                    // A pause between songs, so the bot and Telegram don't slow us down
+                    Queue.mainQueue().after(1.0, { [weak self] in
+                        self?.step()
+                    })
+                })
+            })
+        }, completed: { [weak self] in
+            // The bot's name didn't resolve to anyone: this song is skipped, the rest go on
+            Queue.mainQueue().async {
+                guard let self, !answered, !self.cancelled else {
+                    return
+                }
+                self.miss(track)
+            }
+        })
+    }
+
+    private func resolveSent(correlationId: Int64, localId: EngineMessage.Id, attempt: Int, completion: @escaping (EngineMessage.Id) -> Void) {
+        if let id = self.context.account.pendingMessageManager.synchronouslyLookupCorrelationId(correlationId: correlationId) {
+            completion(id)
+            return
+        }
+        if attempt >= 90 {
+            completion(localId)
+            return
+        }
+        Queue.mainQueue().after(0.5, { [weak self] in
+            self?.resolveSent(correlationId: correlationId, localId: localId, attempt: attempt + 1, completion: completion)
+        })
     }
 }
 

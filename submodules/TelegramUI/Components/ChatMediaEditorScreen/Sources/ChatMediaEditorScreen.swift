@@ -248,6 +248,8 @@ public final class ChatMediaEditorScreen: ViewController, ChatMediaGalleryContro
         weak var muteTooltipController: TooltipScreen?
         var muteButton: UIButton?
         var sgTelescopeButton: UIButton? // MARK: Swiftgram
+        var sgTelescopeAdjustView: UIView? // MARK: VGRAM — item 243
+        var sgTelescopeSavedCrop: MediaEditorValues? // MARK: VGRAM — item 243
         var coverModel: ChatMediaEditorCoverModel?
         var coverButton: ChatMediaEditorCoverButton?
         var coverEditView: ChatMediaEditorCoverEditView?
@@ -611,6 +613,7 @@ public final class ChatMediaEditorScreen: ViewController, ChatMediaGalleryContro
             transition.updateFrame(view: self.previewContainerView, frame: previewFrame)
             self.updatePreviewContent(size: previewFrame.size, transition: transition)
             self.updateSourceProgressLayout(transition: transition)
+            self.vgUpdateTelescopeAdjustView() // MARK: VGRAM — item 243
             self.entitiesView.frame = CGRect(origin: .zero, size: self.canvasSize)
             self.drawingView.frame = CGRect(origin: .zero, size: self.canvasSize)
 

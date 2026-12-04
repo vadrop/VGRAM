@@ -41,6 +41,7 @@ extension ChatMediaEditorScreen.Node {
     }
 
     func sgUpdateTelescopeButton(layout: ContainerViewLayout, safeInsets: UIEdgeInsets, transition: ContainedViewLayoutTransition) {
+        self.vgUpdateTelescopeAdjustView()
         guard self.sgIsTelescopeButtonVisible else {
             self.sgTelescopeButton?.removeFromSuperview()
             self.sgTelescopeButton = nil
@@ -89,12 +90,12 @@ extension ChatMediaEditorScreen.Node {
         self.mediaEditor.values = self.mediaEditor.values.withUpdatedSgSendAsTelescope(enabled)
         if enabled {
             self.mediaEditor.setVideoIsMuted(false)
-            let duration = self.mediaEditor.originalDuration ?? self.subject.duration
-            let range = self.mediaEditor.values.videoTrimRange ?? (0.0 ..< max(0.0, duration))
-            if range.upperBound - range.lowerBound > 60.0 {
-                self.mediaEditor.setVideoTrimRange(range.lowerBound ..< min(duration, range.lowerBound + 60.0), apply: true)
-            }
+            // MARK: VGRAM — item 244: the whole video stays; past a minute it goes as several round videos
             self.mediaEditor.seek(self.mediaEditor.values.videoTrimRange?.lowerBound ?? 0.0, andPlay: true)
+        } else if let saved = self.sgTelescopeSavedCrop {
+            // MARK: VGRAM — item 243: the circle's area was only for the round video; the normal crop comes back
+            self.mediaEditor.values = self.mediaEditor.values.withUpdatedCrop(rect: saved.cropRect, rotation: saved.cropRotation, orientation: saved.cropOrientation, mirroring: saved.cropMirroring, perspective: saved.cropPerspective)
+            self.sgTelescopeSavedCrop = nil
         }
         self.selectionEditCommitted()
         self.requestLayout(transition: .animated(duration: 0.2, curve: .easeInOut))
@@ -124,5 +125,131 @@ extension ChatMediaEditorScreen.Node {
             controller?.dismiss()
         }))
         controller.present(alert, animated: true)
+    }
+
+    // MARK: VGRAM — item 243: with «Отправить кружком» on, the circle's area is picked right there:
+    // drag the video inside the circle to move it, pinch to take a closer or a wider part.
+    func vgUpdateTelescopeAdjustView() {
+        let shows = self.sgShowsTelescopePreview && !self.isSending && !self.isEditingCaption
+        guard shows, self.previewContainerView.window != nil else {
+            self.sgTelescopeAdjustView?.removeFromSuperview()
+            self.sgTelescopeAdjustView = nil
+            return
+        }
+        let view: UIView
+        if let current = self.sgTelescopeAdjustView {
+            view = current
+        } else {
+            view = UIView()
+            view.backgroundColor = .clear
+            let pan = UIPanGestureRecognizer(target: self, action: #selector(self.vgTelescopePanned(_:)))
+            pan.maximumNumberOfTouches = 2
+            let pinch = UIPinchGestureRecognizer(target: self, action: #selector(self.vgTelescopePinched(_:)))
+            let tap = UITapGestureRecognizer(target: self, action: #selector(self.vgTelescopeTapped))
+            for recognizer in [pan, pinch, tap] as [UIGestureRecognizer] {
+                recognizer.delegate = VGTelescopeGestureDelegate.shared
+                view.addGestureRecognizer(recognizer)
+            }
+            self.sgTelescopeAdjustView = view
+            if let button = self.sgTelescopeButton {
+                self.view.insertSubview(view, belowSubview: button)
+            } else {
+                self.view.insertSubview(view, aboveSubview: self.pagerView)
+            }
+        }
+        let frame = self.previewContainerView.convert(self.previewContainerView.bounds, to: self.view)
+        view.frame = frame
+        view.layer.cornerRadius = min(frame.width, frame.height) / 2.0
+    }
+
+    @objc func vgTelescopeTapped() {
+        guard self.subject.isVideo, self.activeTool == nil, !self.isSending, !self.isInvalidated else {
+            return
+        }
+        self.mediaEditor.togglePlayback()
+    }
+
+    @objc func vgTelescopePanned(_ recognizer: UIPanGestureRecognizer) {
+        switch recognizer.state {
+        case .began:
+            self.vgTelescopeBeginAdjusting()
+        case .changed:
+            let translation = recognizer.translation(in: recognizer.view)
+            recognizer.setTranslation(.zero, in: recognizer.view)
+            self.vgTelescopeAdjust(delta: translation, zoom: 1.0)
+        case .ended, .cancelled:
+            self.vgTelescopeEndAdjusting()
+        default:
+            break
+        }
+    }
+
+    @objc func vgTelescopePinched(_ recognizer: UIPinchGestureRecognizer) {
+        switch recognizer.state {
+        case .began:
+            self.vgTelescopeBeginAdjusting()
+        case .changed:
+            let scale = recognizer.scale
+            recognizer.scale = 1.0
+            self.vgTelescopeAdjust(delta: .zero, zoom: scale)
+        case .ended, .cancelled:
+            self.vgTelescopeEndAdjusting()
+        default:
+            break
+        }
+    }
+
+    private func vgTelescopeBeginAdjusting() {
+        if self.sgTelescopeSavedCrop == nil {
+            self.sgTelescopeSavedCrop = self.mediaEditor.values
+        }
+        self.toolStartValues = self.mediaEditor.values
+    }
+
+    private func vgTelescopeEndAdjusting() {
+        self.selectionEditCommitted()
+        self.requestLayout(transition: .immediate)
+    }
+
+    /// Moves the circle's square over the video by a drag in screen points, and makes it smaller or bigger by a pinch.
+    private func vgTelescopeAdjust(delta: CGPoint, zoom: CGFloat) {
+        guard self.sgShowsTelescopePreview, zoom.isFinite, zoom > 0.0 else {
+            return
+        }
+        let values = self.mediaEditor.values
+        let state = sgChatMediaEditorTelescopePreviewState(values: values)
+        let size = self.previewContainerView.bounds.size
+        let originalSize = state.originalSize
+        guard size.width > 0.0, size.height > 0.0, state.cropRect.width > 0.0, originalSize.width > 0.0, originalSize.height > 0.0 else {
+            return
+        }
+        let pointsPerUnit = min(size.width, size.height) / state.cropRect.width
+        // The drag happens on screen; the square lives in the video's own coordinates, before turning and mirroring.
+        let angle = chatMediaEditorCropPreviewPlacement(state: state, frameSize: size).angle
+        let c = cos(-angle)
+        let s = sin(-angle)
+        var dx = delta.x * c - delta.y * s
+        let dy = delta.x * s + delta.y * c
+        if state.mirrored {
+            dx = -dx
+        }
+        let maxSide = min(originalSize.width, originalSize.height)
+        let side = max(maxSide * 0.2, min(maxSide, state.cropRect.width / zoom))
+        var centerX = state.cropRect.midX - dx / pointsPerUnit
+        var centerY = state.cropRect.midY - dy / pointsPerUnit
+        centerX = max(side / 2.0, min(originalSize.width - side / 2.0, centerX))
+        centerY = max(side / 2.0, min(originalSize.height - side / 2.0, centerY))
+        let rect = CGRect(x: centerX - side / 2.0, y: centerY - side / 2.0, width: side, height: side)
+        self.mediaEditor.values = values.withUpdatedCrop(rect: rect, rotation: values.cropRotation, orientation: values.cropOrientation, mirroring: values.cropMirroring, perspective: values.cropPerspective)
+        self.updatePreviewContent(size: size, transition: .immediate)
+    }
+}
+
+private final class VGTelescopeGestureDelegate: NSObject, UIGestureRecognizerDelegate {
+    static let shared = VGTelescopeGestureDelegate()
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+        // A drag and a pinch together move and zoom at once
+        return gestureRecognizer.view != nil && gestureRecognizer.view === otherGestureRecognizer.view
     }
 }

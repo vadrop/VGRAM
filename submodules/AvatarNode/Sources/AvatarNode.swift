@@ -95,6 +95,21 @@ private func vgAvatarGlowColor(from image: UIImage) -> UIColor? {
     return UIColor(hue: hue, saturation: min(1.0, saturation * 1.15), brightness: max(0.7, brightness), alpha: 1.0)
 }
 
+// MARK: VGRAM — item 238: the glow takes the colour of the person's own profile background.
+private func vgProfileGlowColor(peer: EnginePeer?, theme: PresentationTheme?) -> UIColor? {
+    guard let peer else {
+        return nil
+    }
+    if let status = peer.emojiStatus, case let .starGift(_, _, _, _, _, innerColor, _, _, _) = status.content {
+        // A collectible gift set as status paints the profile with the gift's backdrop.
+        return UIColor(rgb: UInt32(bitPattern: innerColor))
+    }
+    if let profileColor = peer.profileColor, let nameColors = PeerNameColors.vgCurrent {
+        return nameColors.getProfile(profileColor, dark: theme?.overallDarkAppearance ?? false, subject: .background).main
+    }
+    return nil
+}
+
 private func vgBlendGlowColors(_ lhs: UIColor, _ rhs: UIColor) -> UIColor {
     var r1: CGFloat = 0.0, g1: CGFloat = 0.0, b1: CGFloat = 0.0, a1: CGFloat = 0.0
     var r2: CGFloat = 0.0, g2: CGFloat = 0.0, b2: CGFloat = 0.0, a2: CGFloat = 0.0
@@ -767,6 +782,7 @@ public final class AvatarNode: ASDisplayNode {
         }
         private var vgGlowHasImage = false
         private var vgGlowPlaceholderColors: [UIColor] = []
+        fileprivate var vgGlowProfileColor: UIColor?
         fileprivate var vgGlowContentUpdated: (() -> Void)?
 
         fileprivate var vgGlowColor: UIColor {
@@ -774,6 +790,10 @@ public final class AvatarNode: ASDisplayNode {
             let mode = UserDefaults.standard.string(forKey: "vadogram.avatarGlowColor") ?? ""
             if mode.count == 6, let value = UInt32(mode, radix: 16) {
                 return UIColor(red: CGFloat((value >> 16) & 0xff) / 255.0, green: CGFloat((value >> 8) & 0xff) / 255.0, blue: CGFloat(value & 0xff) / 255.0, alpha: 1.0)
+            }
+            if mode == "profile", let profileColor = self.vgGlowProfileColor {
+                // MARK: VGRAM — item 238
+                return profileColor
             }
             if mode == "theme" {
                 // The accent colour of the theme in use.
@@ -1000,6 +1020,7 @@ public final class AvatarNode: ASDisplayNode {
             cutoutRect: CGRect? = nil
         ) {
             let clipStyle = vgAvatarClipStyle(vgClipStyleIn) // MARK: VGram — square avatars
+            self.vgGlowProfileColor = vgProfileGlowColor(peer: peer, theme: theme)
             var synchronousLoad = synchronousLoad
             var representation: TelegramMediaImageRepresentation?
             var icon = AvatarNodeIcon.none
@@ -1129,6 +1150,7 @@ public final class AvatarNode: ASDisplayNode {
             storeUnrounded: Bool = false
         ) {
             let clipStyle = vgAvatarClipStyle(vgClipStyleIn) // MARK: VGram — square avatars
+            self.vgGlowProfileColor = vgProfileGlowColor(peer: peer, theme: theme)
             let smallProfileImage = peer?.smallProfileImage
             let params = Params(
                 peerId: peer?.id,

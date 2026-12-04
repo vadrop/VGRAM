@@ -100,7 +100,7 @@ extension ChatMediaEditorScreen.Node {
                 generationTimestamp: playerState.generationTimestamp,
                 position: playerState.position,
                 minDuration: chatMediaEditorScrubberMinDuration,
-                maxDuration: max(chatMediaEditorScrubberMinDuration, self.mediaEditor.values.sgSendAsTelescope ? min(60.0, mainTrack.duration) : mainTrack.duration), // MARK: Swiftgram
+                maxDuration: max(chatMediaEditorScrubberMinDuration, mainTrack.duration), // MARK: VGRAM — item 244: a round video may be any length, it goes in one-minute parts
                 isPlaying: playerState.isPlaying,
                 tracks: [MediaScrubberComponent.Track(mainTrack)],
                 isCollage: false,

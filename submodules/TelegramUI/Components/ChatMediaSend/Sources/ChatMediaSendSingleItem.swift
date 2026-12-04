@@ -130,6 +130,28 @@ public func chatMediaEditorEnqueueMessage(
 
 public func chatMediaEditorEnqueueMessages(context: AccountContext, result: ChatMediaEditorResult, forceHd: Bool, originalMediaReference: AnyMediaReference? = nil) -> Signal<[LegacyAssetPickerEnqueueMessage], Void> {
     return Signal { subscriber in
+        // MARK: VGRAM — item 244: longer than a minute as a round video, it goes as several round videos in a row
+        if case let .video(path, values, duration) = result.media, !result.isAnimation {
+            let ranges = vgTelescopeChunkRanges(values: values, duration: duration)
+            if ranges.count > 1 {
+                var messages: [LegacyAssetPickerEnqueueMessage] = []
+                for (index, range) in ranges.enumerated() {
+                    let chunk = ChatMediaEditorResult(media: .video(path: path, values: values.withUpdatedVideoTrimRange(range), duration: duration), thumbnail: result.thumbnail, caption: index == 0 ? result.caption : NSAttributedString(), stickers: result.stickers, isAnimation: false)
+                    if let message = chatMediaEditorEnqueueMessage(result: chunk, forceHd: forceHd, originalMediaReference: nil, storeResourceData: { id, data in
+                        context.engine.resources.storeResourceData(id: id, data: data)
+                    }) {
+                        messages.append(message)
+                    }
+                }
+                if messages.isEmpty {
+                    subscriber.putError(Void())
+                } else {
+                    subscriber.putNext(messages)
+                    subscriber.putCompletion()
+                }
+                return EmptyDisposable
+            }
+        }
         let message = chatMediaEditorEnqueueMessage(result: result, forceHd: forceHd, originalMediaReference: originalMediaReference, storeResourceData: { id, data in
             context.engine.resources.storeResourceData(id: id, data: data)
         })
