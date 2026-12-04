@@ -254,7 +254,7 @@ private func synchronizePinnedChats(transaction: Transaction, postbox: Postbox, 
                 }
                 let _ = transaction.addMessages(storeMessages, location: .UpperHistoryBlock)
                 
-                transaction.resetIncomingReadStates(readStates)
+                vgResetIncomingReadStatesKeepingLocal(transaction: transaction, readStates) // MARK: VGRAM — item 233
                 
                 for (peerId, pts) in channelStates {
                     if let _ = transaction.getPeerChatState(peerId) as? ChannelState {

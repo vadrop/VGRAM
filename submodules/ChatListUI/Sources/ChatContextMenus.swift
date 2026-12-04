@@ -431,6 +431,15 @@ func chatContextMenuItems(context: AccountContext, peerId: EnginePeer.Id, promoI
                             })))
                         }
 
+                        // MARK: VGRAM — read this chat on this phone only, without a read receipt (item 234)
+                        if isUnread, !isCommunity, peerId.namespace != Namespaces.Peer.SecretChat {
+                            let ru = strings.baseLanguageCode.hasPrefix("ru")
+                            items.append(.action(ContextMenuActionItem(text: ru ? "Прочитать локально" : "Read locally", icon: { theme in generateTintedImage(image: UIImage(systemName: "eye.slash"), color: theme.contextMenu.primaryColor) }, action: { _, f in
+                                let _ = context.engine.messages.vgMarkChatsAsReadLocally(peerIds: [peerId]).startStandalone()
+                                f(.default)
+                            })))
+                        }
+
                         // MARK: VGram — in ghost mode, send the read receipt for this one chat on purpose (from AyuGram)
                         if !isCommunity, SGSimpleSettings.shared.ghostReadReceipts, peerId.namespace != Namespaces.Peer.SecretChat {
                             items.append(.action(ContextMenuActionItem(text: i18n("VGram.SendReadReceipt", strings.baseLanguageCode), icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/MarkAsRead"), color: theme.contextMenu.primaryColor) }, action: { _, f in

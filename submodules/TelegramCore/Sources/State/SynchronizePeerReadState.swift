@@ -432,7 +432,12 @@ func synchronizePeerReadState(network: Network, postbox: Postbox, stateManager: 
     // find the server behind local state and retry forever. Confirming the operation keeps
     // the synchronizer from rescheduling it.
     if (SGSimpleSettings.shared.ghostReadReceipts && !VGGhostExceptions.contains(peerId.toInt64())) || VGLocalRead.contains(peerId) { // MARK: VGRAM — excepted chats read as usual; "Read locally" sends nothing
-        return confirmSynchronized(postbox: postbox, peerId: peerId)
+        // The read stays here, so a reload of the chat list from the server doesn't bring the counter back (item 233)
+        return postbox.transaction { transaction -> Void in
+            VGKeptReads.recordLocal(transaction: transaction, peerId: peerId)
+            transaction.confirmSynchronizedIncomingReadState(peerId)
+        }
+        |> castError(PeerReadStateValidationError.self)
         |> ignoreValues
     }
     // A channel the account is not a member of has no read state on the server
