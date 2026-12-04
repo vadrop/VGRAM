@@ -300,7 +300,8 @@ func vgPlayBotResult(context: AccountContext, botId: EnginePeer.Id, result: Chat
     let presentationData = context.sharedContext.currentPresentationData.with { $0 }
     let ru = presentationData.strings.baseLanguageCode.hasPrefix("ru")
     let savedId = context.account.peerId
-    guard let message = context.engine.messages.outgoingMessageWithChatContextResult(to: savedId, threadId: nil, botId: botId, result: result, replyToMessageId: nil, replyToStoryId: nil, hideVia: true, silentPosting: true, scheduleTime: nil, sendPaidMessageStars: nil, postpone: false, correlationId: nil) else {
+    let correlationId = Int64.random(in: 1 ... Int64.max)
+    guard let message = context.engine.messages.outgoingMessageWithChatContextResult(to: savedId, threadId: nil, botId: botId, result: result, replyToMessageId: nil, replyToStoryId: nil, hideVia: true, silentPosting: true, scheduleTime: nil, sendPaidMessageStars: nil, postpone: false, correlationId: correlationId) else {
         return
     }
     present(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: ru ? "Сохраняю в Избранное и включаю…" : "Saving to Saved Messages and playing…", timeout: 2.0, customUndoText: nil), action: { _ in return false }))
@@ -324,7 +325,22 @@ func vgPlayBotResult(context: AccountContext, botId: EnginePeer.Id, result: Chat
     |> deliverOnMainQueue).startStandalone(next: { messages in
         if let first = messages.first {
             play(first, [first])
+            // MARK: VGRAM — item 255: once it is sent, the star and the download keep the song's real id
+            vgWaitSentSong(context: context, correlationId: correlationId, localId: first.id, attempt: 0)
         }
+    })
+}
+
+private func vgWaitSentSong(context: AccountContext, correlationId: Int64, localId: EngineMessage.Id, attempt: Int) {
+    if let realId = context.account.pendingMessageManager.synchronouslyLookupCorrelationId(correlationId: correlationId) {
+        vgReplaceSongId(accountId: context.account.peerId.toInt64(), from: localId, to: realId)
+        return
+    }
+    if attempt >= 240 {
+        return
+    }
+    Queue.mainQueue().after(0.5, {
+        vgWaitSentSong(context: context, correlationId: correlationId, localId: localId, attempt: attempt + 1)
     })
 }
 

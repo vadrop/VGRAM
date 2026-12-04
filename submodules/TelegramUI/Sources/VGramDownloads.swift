@@ -22,6 +22,7 @@ enum VGDownloads {
     }
 
     private static var inProgressIds = Set<String>()
+    private static var vgPendingIdReplacements: [String: String] = [:]
 
     static func folder(_ accountId: Int64) -> URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first ?? URL(fileURLWithPath: NSTemporaryDirectory())
@@ -50,6 +51,24 @@ enum VGDownloads {
         DispatchQueue.main.async {
             NotificationCenter.default.post(name: changed, object: nil)
         }
+    }
+
+    /// A song kept under the temporary id of a message being sent gets the message's real id (item 255).
+    static func replaceId(from oldId: String, to newId: String, _ accountId: Int64) {
+        var list = load(accountId)
+        guard let index = list.firstIndex(where: { $0.id == oldId }) else {
+            if inProgressIds.remove(oldId) != nil {
+                inProgressIds.insert(newId)
+                vgPendingIdReplacements[oldId] = newId
+            }
+            return
+        }
+        if list.contains(where: { $0.id == newId }) {
+            list.remove(at: index)
+        } else {
+            list[index].id = newId
+        }
+        save(list, accountId)
     }
 
     static func entry(fileId: Int64, _ accountId: Int64) -> Entry? {
@@ -107,7 +126,8 @@ enum VGDownloads {
     /// Downloads one song with its lyrics and beats. `completion` gets true when it is kept on the phone.
     static func download(context: AccountContext, message: EngineRawMessage, completion: @escaping (Bool) -> Void) {
         let accountId = context.account.peerId.toInt64()
-        let id = "\(message.id.peerId.toInt64()):\(message.id.namespace):\(message.id.id)"
+        let realId = vgRealSongId(message.id) // MARK: VGRAM — item 255
+        let id = "\(realId.peerId.toInt64()):\(realId.namespace):\(realId.id)"
         guard let file = message.media.first(where: { $0 is TelegramMediaFile }) as? TelegramMediaFile, !isDownloaded(id, accountId), !inProgressIds.contains(id) else {
             completion(isDownloaded(id, accountId))
             return
@@ -156,7 +176,13 @@ enum VGDownloads {
                         return
                     }
                     var list = load(accountId)
-                    list.removeAll(where: { $0.id == id })
+                    var entry = entry
+                    // The song was sent while it was downloading: it is kept under its real id (item 255)
+                    if let pendingRealId = vgPendingIdReplacements.removeValue(forKey: id) {
+                        entry.id = pendingRealId
+                        inProgressIds.remove(pendingRealId)
+                    }
+                    list.removeAll(where: { $0.id == entry.id })
                     list.insert(entry, at: 0)
                     save(list, accountId)
                     let finish = {

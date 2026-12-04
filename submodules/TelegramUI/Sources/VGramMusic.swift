@@ -40,14 +40,21 @@ private struct VGPlaylist: Codable, Equatable {
 
 /// Whether the song is in «Избранное».
 func vgFavoriteSongContains(accountId: Int64, messageId: EngineMessage.Id) -> Bool {
-    return VGPlaylistStore.load(accountId).first?.ids.contains(VGPlaylistStore.idString(messageId)) ?? false
+    return VGPlaylistStore.load(accountId).first?.ids.contains(VGPlaylistStore.idString(vgRealSongId(messageId))) ?? false
+}
+
+/// Temporary ids of songs sent from search, and the ids they got once sent (item 255).
+var vgSentSongIds: [EngineMessage.Id: EngineMessage.Id] = [:]
+
+func vgRealSongId(_ id: EngineMessage.Id) -> EngineMessage.Id {
+    return vgSentSongIds[id] ?? id
 }
 
 /// Puts the song into «Избранное» or takes it out; returns whether it is there now.
 @discardableResult
 func vgFavoriteSongToggle(accountId: Int64, messageId: EngineMessage.Id) -> Bool {
     var list = VGPlaylistStore.load(accountId)
-    let id = VGPlaylistStore.idString(messageId)
+    let id = VGPlaylistStore.idString(vgRealSongId(messageId))
     guard !list.isEmpty else {
         return false
     }
@@ -60,6 +67,31 @@ func vgFavoriteSongToggle(accountId: Int64, messageId: EngineMessage.Id) -> Bool
         VGPlaylistStore.save(list, accountId)
         return true
     }
+}
+
+/// MARK: VGRAM — item 255: a song found by search plays right away as the message being sent, whose temporary id goes
+/// away once it is sent. A star or a download tapped meanwhile kept that temporary id, so «Избранное» and «Загружено»
+/// showed nothing. Once the song is sent, every place that keeps the temporary id gets the real one.
+func vgReplaceSongId(accountId: Int64, from oldId: EngineMessage.Id, to newId: EngineMessage.Id) {
+    vgSentSongIds[oldId] = newId
+    let oldString = VGPlaylistStore.idString(oldId)
+    let newString = VGPlaylistStore.idString(newId)
+    var list = VGPlaylistStore.load(accountId)
+    var changed = false
+    for i in 0 ..< list.count {
+        if let index = list[i].ids.firstIndex(of: oldString) {
+            if list[i].ids.contains(newString) {
+                list[i].ids.remove(at: index)
+            } else {
+                list[i].ids[index] = newString
+            }
+            changed = true
+        }
+    }
+    if changed {
+        VGPlaylistStore.save(list, accountId)
+    }
+    VGDownloads.replaceId(from: oldString, to: newString, accountId)
 }
 
 private enum VGPlaylistStore {

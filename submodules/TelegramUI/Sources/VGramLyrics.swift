@@ -15,6 +15,7 @@ import AVFoundation
 import CoreMedia
 import SGSimpleSettings
 import PeerMessagesMediaPlaylist
+import UndoUI
 
 struct VGLyricsWord: Codable {
     let text: String
@@ -562,6 +563,9 @@ final class VGPlayerViewController: UIViewController {
     private let titleLabel = UILabel()
     private let artistLabel = UILabel()
     private let starButton = UIButton(type: .system)
+    private let downloadButton = UIButton(type: .system) // MARK: VGRAM — item 255
+    private var currentMessage: EngineRawMessage?
+    private var vgDownloadsObserver: NSObjectProtocol?
     private let moreButton = UIButton(type: .system)
 
     private let lyricsScroll = UIScrollView()
@@ -623,6 +627,9 @@ final class VGPlayerViewController: UIViewController {
     }
 
     deinit {
+        if let vgDownloadsObserver = self.vgDownloadsObserver {
+            NotificationCenter.default.removeObserver(vgDownloadsObserver)
+        }
         self.stateDisposable?.dispose()
         self.artDisposable?.dispose()
         self.recognitionDisposable?.dispose()
@@ -692,6 +699,12 @@ final class VGPlayerViewController: UIViewController {
 
         self.symbolButton(self.starButton, "star", size: 20.0)
         self.starButton.addTarget(self, action: #selector(self.starPressed), for: .touchUpInside)
+        self.symbolButton(self.downloadButton, "arrow.down.circle", size: 20.0)
+        self.downloadButton.addTarget(self, action: #selector(self.downloadPressed), for: .touchUpInside)
+        self.view.addSubview(self.downloadButton)
+        self.vgDownloadsObserver = NotificationCenter.default.addObserver(forName: VGDownloads.changed, object: nil, queue: .main, using: { [weak self] _ in
+            self?.updateDownloadButton()
+        })
         self.symbolButton(self.moreButton, "ellipsis", size: 20.0, weight: .bold)
         self.moreButton.showsMenuAsPrimaryAction = true
         self.view.addSubview(self.starButton)
@@ -798,11 +811,13 @@ final class VGPlayerViewController: UIViewController {
             self.status = state.status
             let location = state.playlistLocation as? PeerMessagesPlaylistLocation
             let messageId = (state.item as? MessageMediaPlaylistItem)?.message.id
+            self.currentMessage = (state.item as? MessageMediaPlaylistItem)?.message
             let locationChanged = location?.playlistId != self.playlistLocation?.playlistId
             self.playlistLocation = location
             if messageId != self.currentMessageId {
                 self.currentMessageId = messageId
                 self.updateStar()
+                self.updateDownloadButton()
                 if self.queueMode {
                     self.queueTable.reloadData()
                     self.scrollQueueToCurrent(animated: true)
@@ -932,19 +947,21 @@ final class VGPlayerViewController: UIViewController {
             let coverSide = max(60.0, min(contentWidth, available))
             self.bigCover.frame = CGRect(x: contentLeft + (contentWidth - coverSide) / 2.0, y: headerY, width: coverSide, height: coverSide)
             let titleY = self.bigCover.frame.maxY + 10.0
-            self.titleLabel.frame = CGRect(x: contentLeft, y: titleY, width: contentWidth - 80.0, height: 22.0)
-            self.artistLabel.frame = CGRect(x: contentLeft, y: titleY + 22.0, width: contentWidth - 80.0, height: 20.0)
+            self.titleLabel.frame = CGRect(x: contentLeft, y: titleY, width: contentWidth - 120.0, height: 22.0)
+            self.artistLabel.frame = CGRect(x: contentLeft, y: titleY + 22.0, width: contentWidth - 120.0, height: 20.0)
             self.starButton.frame = CGRect(x: contentLeft + contentWidth - 76.0, y: titleY + 2.0, width: 36.0, height: 36.0)
             self.moreButton.frame = CGRect(x: contentLeft + contentWidth - 36.0, y: titleY + 2.0, width: 36.0, height: 36.0)
+            self.downloadButton.frame = self.starButton.frame.offsetBy(dx: -40.0, dy: 0.0)
             let lyricsX = leftX + leftWidth + 8.0
             self.lyricsScroll.frame = CGRect(x: lyricsX, y: safe.top + 8.0, width: bounds.width - lyricsX - max(safe.right, 16.0), height: bounds.height - safe.top - 8.0)
         } else if showSmall {
             self.smallCover.frame = CGRect(x: contentLeft, y: coverTop, width: 60.0, height: 60.0)
             let textX = contentLeft + 72.0
-            self.titleLabel.frame = CGRect(x: textX, y: coverTop + 10.0, width: contentWidth - 72.0 - 84.0, height: 22.0)
-            self.artistLabel.frame = CGRect(x: textX, y: coverTop + 32.0, width: contentWidth - 72.0 - 84.0, height: 20.0)
+            self.titleLabel.frame = CGRect(x: textX, y: coverTop + 10.0, width: contentWidth - 72.0 - 124.0, height: 22.0)
+            self.artistLabel.frame = CGRect(x: textX, y: coverTop + 32.0, width: contentWidth - 72.0 - 124.0, height: 20.0)
             self.starButton.frame = CGRect(x: contentLeft + contentWidth - 80.0, y: coverTop + 12.0, width: 36.0, height: 36.0)
             self.moreButton.frame = CGRect(x: contentLeft + contentWidth - 36.0, y: coverTop + 12.0, width: 36.0, height: 36.0)
+            self.downloadButton.frame = self.starButton.frame.offsetBy(dx: -40.0, dy: 0.0)
             let lyricsTop = coverTop + 76.0
             self.lyricsScroll.frame = CGRect(x: 0.0, y: lyricsTop, width: bounds.width, height: progressY - lyricsTop - 12.0)
         } else {
@@ -952,10 +969,11 @@ final class VGPlayerViewController: UIViewController {
             let available = titleY - headerY - 20.0
             let coverSide = max(80.0, min(contentWidth, available))
             self.bigCover.frame = CGRect(x: contentLeft + (contentWidth - coverSide) / 2.0, y: headerY + (available - coverSide) / 2.0, width: coverSide, height: coverSide)
-            self.titleLabel.frame = CGRect(x: contentLeft, y: titleY, width: contentWidth - 84.0, height: 24.0)
-            self.artistLabel.frame = CGRect(x: contentLeft, y: titleY + 24.0, width: contentWidth - 84.0, height: 20.0)
+            self.titleLabel.frame = CGRect(x: contentLeft, y: titleY, width: contentWidth - 124.0, height: 24.0)
+            self.artistLabel.frame = CGRect(x: contentLeft, y: titleY + 24.0, width: contentWidth - 124.0, height: 20.0)
             self.starButton.frame = CGRect(x: contentLeft + contentWidth - 80.0, y: titleY + 4.0, width: 36.0, height: 36.0)
             self.moreButton.frame = CGRect(x: contentLeft + contentWidth - 36.0, y: titleY + 4.0, width: 36.0, height: 36.0)
+            self.downloadButton.frame = self.starButton.frame.offsetBy(dx: -40.0, dy: 0.0)
             self.lyricsScroll.frame = CGRect(x: 0.0, y: headerY, width: bounds.width, height: 0.0)
         }
         self.smallCover.isHidden = !showSmall
@@ -1527,6 +1545,65 @@ final class VGPlayerViewController: UIViewController {
         UserDefaults.standard.set(favorites, forKey: "vadogram.favoriteSongs")
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         self.updateStar()
+        // MARK: VGRAM — item 255: say where the song went
+        if let messageId = self.currentMessageId {
+            let on = vgFavoriteSongContains(accountId: self.accountId, messageId: messageId)
+            self.vgToast(on ? (self.ru ? "Добавлено в «Избранное»" : "Added to Favorites") : (self.ru ? "Убрано из «Избранного»" : "Removed from Favorites"))
+        }
+    }
+
+    private func vgToast(_ text: String) {
+        let presentationData = self.context.sharedContext.currentPresentationData.with { $0 }
+        self.context.sharedContext.presentGlobalController(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: text, timeout: 2.0, customUndoText: nil), action: { _ in return false }), nil)
+    }
+
+    private func currentDownloadId() -> String? {
+        guard let messageId = self.currentMessageId else {
+            return nil
+        }
+        let realId = vgRealSongId(messageId)
+        return "\(realId.peerId.toInt64()):\(realId.namespace):\(realId.id)"
+    }
+
+    private func updateDownloadButton() {
+        guard let id = self.currentDownloadId() else {
+            self.downloadButton.isHidden = true
+            return
+        }
+        self.downloadButton.isHidden = false
+        let symbol: String
+        if VGDownloads.isDownloaded(id, self.accountId) {
+            symbol = "checkmark.circle.fill"
+        } else if VGDownloads.isInProgress(id) {
+            symbol = "ellipsis.circle"
+        } else {
+            symbol = "arrow.down.circle"
+        }
+        self.symbolButton(self.downloadButton, symbol, size: 20.0)
+    }
+
+    // MARK: VGRAM — item 255: «Скачать» right in the player; the song shows up in «Загружено»
+    @objc private func downloadPressed() {
+        guard let message = self.currentMessage, let id = self.currentDownloadId() else {
+            return
+        }
+        if VGDownloads.isDownloaded(id, self.accountId) {
+            self.vgToast(self.ru ? "Песня уже в «Загружено»" : "Already in Downloaded")
+            return
+        }
+        if VGDownloads.isInProgress(id) {
+            return
+        }
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        self.vgToast(self.ru ? "Скачиваю в «Загружено»…" : "Downloading to Downloaded…")
+        VGDownloads.download(context: self.context, message: message, completion: { [weak self] ok in
+            guard let self else {
+                return
+            }
+            self.updateDownloadButton()
+            self.vgToast(ok ? (self.ru ? "Скачано: песня в «Загружено»" : "Downloaded: the song is in Downloaded") : (self.ru ? "Не получилось скачать" : "Couldn't download"))
+        })
+        self.updateDownloadButton()
     }
 
     private func updateMoreMenu() {
