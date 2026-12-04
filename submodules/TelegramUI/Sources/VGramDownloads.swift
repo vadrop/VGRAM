@@ -70,7 +70,7 @@ enum VGDownloads {
 
     // Lyrics, beats and cover are kept by the song's file id, so the player finds them for any copy of the song
     static func lyrics(fileId: Int64, _ accountId: Int64) -> [VGLyricsLine]? {
-        guard let data = try? Data(contentsOf: folder(accountId).appendingPathComponent("\(fileId).lyrics.json")) else {
+        guard let data = try? Data(contentsOf: folder(accountId).appendingPathComponent("\(fileId).lyrics2.json")) else {
             return nil
         }
         return try? JSONDecoder().decode([VGLyricsLine].self, from: data)
@@ -80,7 +80,7 @@ enum VGDownloads {
         guard !lines.isEmpty, entry(fileId: fileId, accountId) != nil || inProgressFileIds.contains(fileId), let data = try? JSONEncoder().encode(lines) else {
             return
         }
-        try? data.write(to: folder(accountId).appendingPathComponent("\(fileId).lyrics.json"), options: .atomic)
+        try? data.write(to: folder(accountId).appendingPathComponent("\(fileId).lyrics2.json"), options: .atomic)
     }
 
     static func beats(fileId: Int64, _ accountId: Int64) -> [VGBeat]? {
@@ -185,7 +185,7 @@ enum VGDownloads {
         }
         list.removeAll(where: { $0.id == id })
         let base = folder(accountId)
-        for name in ["\(entry.fileId).\(entry.ext)", "\(entry.fileId).lyrics.json", "\(entry.fileId).beats.json", "\(entry.fileId).cover.jpg"] {
+        for name in ["\(entry.fileId).\(entry.ext)", "\(entry.fileId).lyrics.json", "\(entry.fileId).lyrics2.json", "\(entry.fileId).beats.json", "\(entry.fileId).cover.jpg"] {
             try? FileManager.default.removeItem(at: base.appendingPathComponent(name))
         }
         save(list, accountId)

@@ -217,6 +217,28 @@ func vgSameArtist(_ candidate: String, _ expected: String) -> Bool {
     return left.contains(where: { part in right.contains(part) })
 }
 
+// MARK: VGRAM — item 252: lines light up in time only when the found lyrics are of a version of the same length (±3 s).
+// Another version (a remix, a radio edit, a longer intro) of almost the same length still runs early or late all the
+// way through, so its words are shown without times: right words, no wrong highlighting.
+let vgSyncedLengthTolerance: Double = 3.0
+
+func vgLyricsWithoutTimes(_ lines: [VGLyricsLine]) -> [VGLyricsLine] {
+    return lines.map { line in
+        VGLyricsLine(time: nil, text: line.text, words: line.words.map { VGLyricsWord(text: $0.text, time: nil) })
+    }
+}
+
+/// Synced lyrics as they are when their length fits the file, otherwise the same words without times.
+private func vgFitLyrics(_ lines: [VGLyricsLine], candidateDuration: Double, duration: Double) -> [VGLyricsLine] {
+    guard lines.first?.time != nil else {
+        return lines
+    }
+    if duration > 1.0 && candidateDuration > 1.0 && abs(candidateDuration - duration) <= vgSyncedLengthTolerance {
+        return lines
+    }
+    return vgLyricsWithoutTimes(lines)
+}
+
 /// Whether a found song is this song: the same performer and about the same length.
 private func vgLyricsMatch(candidateArtist: String, candidateDuration: Double, expectedArtist: String, duration: Double) -> Bool {
     let lengthKnown = duration > 1.0 && candidateDuration > 1.0
@@ -261,7 +283,7 @@ private func vgFetchNetEaseLyrics(query: String, expectedArtist: String, duratio
             completion([])
             return
         }
-        var best: (id: Int64, difference: Double)?
+        var best: (id: Int64, difference: Double, length: Double)?
         for song in songs {
             guard let id = (song["id"] as? NSNumber)?.int64Value else {
                 continue
@@ -273,7 +295,7 @@ private func vgFetchNetEaseLyrics(query: String, expectedArtist: String, duratio
             }
             let difference = (duration > 1.0 && length > 1.0) ? abs(length - duration) : 1000.0
             if best == nil || difference < best!.difference {
-                best = (id, difference)
+                best = (id, difference, length)
             }
         }
         // Another song with the same name is far off in length
@@ -292,7 +314,8 @@ private func vgFetchNetEaseLyrics(query: String, expectedArtist: String, duratio
             let lines = vgParseLyrics(synced: lrc, plain: nil).filter { line in
                 return !(line.text.contains(" : ") || line.text.contains("作词") || line.text.contains("作曲") || line.text.contains("编曲"))
             }
-            completion(lines.first?.time != nil && lines.count > 2 ? lines : [])
+            // Only a version of the same length keeps its times (item 252)
+            completion(lines.first?.time != nil && lines.count > 2 ? vgFitLyrics(lines, candidateDuration: chosen.length, duration: duration) : [])
         })
     })
 }
@@ -346,7 +369,7 @@ private func vgFetchLyricsOnce(title: String, artist: String, expectedArtist: St
     }
     request("/api/get", exactItems, { result in
         if let object = result as? [String: Any], vgLyricsMatch(candidateArtist: (object["artistName"] as? String) ?? "", candidateDuration: (object["duration"] as? NSNumber)?.doubleValue ?? 0.0, expectedArtist: expectedArtist, duration: duration) {
-            let lines = vgParseLyrics(synced: object["syncedLyrics"] as? String, plain: object["plainLyrics"] as? String)
+            let lines = vgFitLyrics(vgParseLyrics(synced: object["syncedLyrics"] as? String, plain: object["plainLyrics"] as? String), candidateDuration: (object["duration"] as? NSNumber)?.doubleValue ?? 0.0, duration: duration)
             if !lines.isEmpty {
                 DispatchQueue.main.async { completion(lines) }
                 return
@@ -364,7 +387,7 @@ private func vgFetchLyricsOnce(title: String, artist: String, expectedArtist: St
                     guard vgLyricsMatch(candidateArtist: (object["artistName"] as? String) ?? "", candidateDuration: length, expectedArtist: expectedArtist, duration: duration) else {
                         continue
                     }
-                    let lines = vgParseLyrics(synced: object["syncedLyrics"] as? String, plain: object["plainLyrics"] as? String)
+                    let lines = vgFitLyrics(vgParseLyrics(synced: object["syncedLyrics"] as? String, plain: object["plainLyrics"] as? String), candidateDuration: length, duration: duration)
                     if lines.first?.time != nil {
                         let difference = (duration > 1.0 && length > 1.0) ? abs(length - duration) : 1000.0
                         if bestSynced.isEmpty || difference < bestDifference {
