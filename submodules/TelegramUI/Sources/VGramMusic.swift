@@ -43,8 +43,29 @@ func vgFavoriteSongContains(accountId: Int64, messageId: EngineMessage.Id) -> Bo
     return VGPlaylistStore.load(accountId).first?.ids.contains(VGPlaylistStore.idString(vgRealSongId(messageId))) ?? false
 }
 
-/// Temporary ids of songs sent from search, and the ids they got once sent (item 255).
-var vgSentSongIds: [EngineMessage.Id: EngineMessage.Id] = [:]
+/// Temporary ids of songs sent from search, and the ids they got once sent (item 255). Kept on the phone too
+/// (item 261), so a song starred while it was still being sent is found after the app restarts.
+var vgSentSongIds: [EngineMessage.Id: EngineMessage.Id] = vgLoadSentSongIds()
+
+private let vgSentSongIdsKey = "vadogram.music.sentSongIds"
+
+private func vgLoadSentSongIds() -> [EngineMessage.Id: EngineMessage.Id] {
+    var result: [EngineMessage.Id: EngineMessage.Id] = [:]
+    for (key, value) in UserDefaults.standard.dictionary(forKey: vgSentSongIdsKey) as? [String: String] ?? [:] {
+        if let from = VGPlaylistStore.messageId(key), let to = VGPlaylistStore.messageId(value) {
+            result[from] = to
+        }
+    }
+    return result
+}
+
+private func vgSaveSentSongIds() {
+    var raw: [String: String] = [:]
+    for (from, to) in vgSentSongIds.suffix(300) {
+        raw[VGPlaylistStore.idString(from)] = VGPlaylistStore.idString(to)
+    }
+    UserDefaults.standard.set(raw, forKey: vgSentSongIdsKey)
+}
 
 func vgRealSongId(_ id: EngineMessage.Id) -> EngineMessage.Id {
     return vgSentSongIds[id] ?? id
@@ -74,6 +95,7 @@ func vgFavoriteSongToggle(accountId: Int64, messageId: EngineMessage.Id) -> Bool
 /// showed nothing. Once the song is sent, every place that keeps the temporary id gets the real one.
 func vgReplaceSongId(accountId: Int64, from oldId: EngineMessage.Id, to newId: EngineMessage.Id) {
     vgSentSongIds[oldId] = newId
+    vgSaveSentSongIds()
     let oldString = VGPlaylistStore.idString(oldId)
     let newString = VGPlaylistStore.idString(newId)
     var list = VGPlaylistStore.load(accountId)
@@ -394,17 +416,8 @@ private func vgMusicController(context: AccountContext, playlistIndex: Int?, que
             if load.isEmpty {
                 return .single([])
             }
-            return context.engine.messages.getMessagesLoadIfNecessary(load)
-            |> map { result -> [EngineRawMessage] in
-                if case let .result(messages) = result {
-                    let byId = Dictionary(messages.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-                    return current.compactMap { byId[$0] }
-                }
-                return []
-            }
-            |> `catch` { _ -> Signal<[EngineRawMessage], NoError> in
-                return .single([])
-            }
+            // MARK: VGRAM — item 261: chat by chat, so one song that can't load doesn't empty the playlist
+            return vgMessagesByIds(context: context, ids: load, localOnly: false)
         })
     } else {
         tracksPromise.set(context.engine.messages.searchMessages(location: .general(scope: .everywhere, groupId: nil, tags: .music, minDate: nil, maxDate: nil, folderId: nil, communityId: nil), query: query, state: nil, limit: 200)
@@ -1750,20 +1763,58 @@ private func vgLibrarySongs(context: AccountContext, ru: Bool) -> Signal<[VGSong
     }
 }
 
+/// MARK: VGRAM — item 261: the songs of a playlist, in its order. Each chat's songs load on their own, so one song from a
+/// channel that is gone or closed (an error from Telegram) no longer empties the whole list, as it did for «Избранное».
+/// A song kept by its temporary id while it was being sent is found by the id it got once sent.
 private func vgMessagesByIds(context: AccountContext, ids: [EngineMessage.Id], localOnly: Bool) -> Signal<[EngineRawMessage], NoError> {
-    if ids.isEmpty {
+    var seen = Set<EngineMessage.Id>()
+    let mapped = ids.map { vgRealSongId($0) }.filter { seen.insert($0).inserted }
+    if mapped.isEmpty {
         return .single([])
     }
-    return context.engine.messages.getMessagesLoadIfNecessary(ids, strategy: localOnly ? .local : .cloud(skipLocal: false))
-    |> map { result -> [EngineRawMessage] in
-        if case let .result(messages) = result {
-            let byId = Dictionary(messages.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-            return ids.compactMap { byId[$0] }
+    var groups: [EnginePeer.Id: [EngineMessage.Id]] = [:]
+    var order: [EnginePeer.Id] = []
+    for id in mapped {
+        if groups[id.peerId] == nil {
+            order.append(id.peerId)
         }
-        return []
+        groups[id.peerId, default: []].append(id)
     }
-    |> `catch` { _ -> Signal<[EngineRawMessage], NoError> in
-        return .single([])
+    func load(_ list: [EngineMessage.Id], _ strategy: GetMessagesStrategy) -> Signal<[EngineRawMessage], NoError> {
+        if list.isEmpty {
+            return .single([])
+        }
+        return context.engine.messages.getMessagesLoadIfNecessary(list, strategy: strategy)
+        |> map { result -> [EngineRawMessage]? in
+            if case let .result(messages) = result {
+                return messages
+            }
+            return nil
+        }
+        |> filter { $0 != nil }
+        |> map { $0 ?? [] }
+        |> take(1)
+        |> `catch` { _ -> Signal<[EngineRawMessage], NoError> in
+            return .single([])
+        }
+        |> timeout(20.0, queue: Queue.concurrentDefaultQueue(), alternate: .single([]))
+    }
+    let signals = order.map { peerId -> Signal<[EngineRawMessage], NoError> in
+        let group = groups[peerId] ?? []
+        let cloud = group.filter { $0.namespace == Namespaces.Message.Cloud }
+        let other = group.filter { $0.namespace != Namespaces.Message.Cloud }
+        return combineLatest(load(cloud, localOnly ? .local : .cloud(skipLocal: false)), load(other, .local))
+        |> map { a, b -> [EngineRawMessage] in
+            return a + b
+        }
+    }
+    return combineLatest(signals)
+    |> map { results -> [EngineRawMessage] in
+        var byId: [EngineMessage.Id: EngineRawMessage] = [:]
+        for message in results.flatMap({ $0 }) {
+            byId[message.id] = message
+        }
+        return mapped.compactMap { byId[$0] }
     }
 }
 
