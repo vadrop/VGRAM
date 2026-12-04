@@ -931,7 +931,7 @@ private func ayuGramIsForcedSilent(_ message: EngineMessage) -> Bool {
     if isPinned && settings.pinnedMessageNotifications == SGSimpleSettings.PinnedMessageNotificationsSettings.silenced.rawValue {
         return true
     }
-    if message.tags.contains(EngineMessage.Tags.unseenPersonalMessage) && settings.mentionsAndRepliesNotifications == SGSimpleSettings.MentionsAndRepliesNotificationsSettings.silenced.rawValue {
+    if message.attributes.contains(where: { $0 is ConsumablePersonalMentionMessageAttribute }) && settings.mentionsAndRepliesNotifications == SGSimpleSettings.MentionsAndRepliesNotificationsSettings.silenced.rawValue {
         return true
     }
     return false
