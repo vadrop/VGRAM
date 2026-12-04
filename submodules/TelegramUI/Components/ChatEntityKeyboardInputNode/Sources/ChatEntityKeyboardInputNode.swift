@@ -3006,17 +3006,8 @@ public final class EmojiContentPeekBehaviorImpl: EmojiContentPeekBehavior {
                                 }
 
                                 // MARK: VGram — item 245: send this sticker many times, with «Стоп» and «Возобновить»
-                                if sendPaidMessageStars == nil, let startSpam = VGSpamHook.startSticker {
-                                    let spamThreadId = strongSelf.currentState?.interfaceState.chatLocation.threadId
-                                    menuItems.append(.action(ContextMenuActionItem(text: presentationData.strings.baseLanguageCode.hasPrefix("ru") ? "Спам" : "Spam", icon: { theme in
-                                        return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Resend"), color: theme.actionSheet.primaryTextColor)
-                                    }, action: { _, f in
-                                        f(.default)
-                                        guard let strongSelf = self else {
-                                            return
-                                        }
-                                        startSpam(strongSelf.context, chatPeerId, spamThreadId, .standalone(media: file))
-                                    })))
+                                if sendPaidMessageStars == nil, let spamItem = vgSpamStickerMenuItem(context: strongSelf.context, chatPeerId: chatPeerId, threadId: nil, file: file, ru: presentationData.strings.baseLanguageCode.hasPrefix("ru")) {
+                                    menuItems.append(spamItem)
                                 }
                             }
 
@@ -3178,4 +3169,21 @@ public final class EmojiContentPeekBehaviorImpl: EmojiContentPeekBehavior {
             peekRecognizer.isEnabled = isEnabled
         }
     }
+}
+
+
+// MARK: VGram — item 245: the sticker menu's «Спам», kept out of the big menu closure so the compiler can type it
+private func vgSpamStickerMenuItem(context: AccountContext, chatPeerId: EnginePeer.Id, threadId: Int64?, file: TelegramMediaFile, ru: Bool) -> ContextMenuItem? {
+    guard let startSpam = VGSpamHook.startSticker else {
+        return nil
+    }
+    let title = ru ? "Спам" : "Spam"
+    let item = ContextMenuActionItem(text: title, icon: { theme -> UIImage? in
+        return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Resend"), color: theme.actionSheet.primaryTextColor)
+    }, action: { _, f in
+        f(.default)
+        let reference: FileMediaReference = .standalone(media: file)
+        startSpam(context, chatPeerId, threadId, reference)
+    })
+    return .action(item)
 }
