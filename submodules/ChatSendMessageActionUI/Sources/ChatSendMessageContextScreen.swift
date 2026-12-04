@@ -100,6 +100,7 @@ final class ChatSendMessageContextScreenComponent: Component {
     let isPremium: Bool
     let richTextPreview: ChatSendMessageContextScreenRichTextPreview?
     let vgSendAsRoundVideo: (title: String, action: () -> Void)? // MARK: VGram
+    let vgSpam: (title: String, action: () -> Void)? // MARK: VGram — item 245
     // MARK: Swiftgram
     init(
         sgTranslationContext: (outgoingMessageTranslateToLang: String?, translate: (() -> Void)?, changeTranslationLanguage: (() -> ())?) = (outgoingMessageTranslateToLang: nil, translate: nil, changeTranslationLanguage: nil),
@@ -123,7 +124,8 @@ final class ChatSendMessageContextScreenComponent: Component {
         availableMessageEffects: AvailableMessageEffects?,
         isPremium: Bool,
         richTextPreview: ChatSendMessageContextScreenRichTextPreview? = nil,
-        vgSendAsRoundVideo: (title: String, action: () -> Void)? = nil
+        vgSendAsRoundVideo: (title: String, action: () -> Void)? = nil,
+        vgSpam: (title: String, action: () -> Void)? = nil
     ) {
         self.sgTranslationContext = sgTranslationContext
         self.initialData = initialData
@@ -147,6 +149,7 @@ final class ChatSendMessageContextScreenComponent: Component {
         self.isPremium = isPremium
         self.richTextPreview = richTextPreview
         self.vgSendAsRoundVideo = vgSendAsRoundVideo
+        self.vgSpam = vgSpam
     }
 
     static func ==(lhs: ChatSendMessageContextScreenComponent, rhs: ChatSendMessageContextScreenComponent) -> Bool {
@@ -648,6 +651,22 @@ final class ChatSendMessageContextScreenComponent: Component {
                             self.animateOutToEmpty = true
                             self.environment?.controller()?.dismiss()
                             vgSendAsRoundVideo.action()
+                        }
+                    )))
+                }
+                // MARK: VGram — item 245: send this text many times, with «Стоп» and «Возобновить»
+                if let vgSpam = component.vgSpam {
+                    items.append(.action(ContextMenuActionItem(
+                        id: AnyHashable("vgSpam"),
+                        text: vgSpam.title,
+                        icon: { theme in
+                            return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Resend"), color: theme.contextMenu.primaryColor)
+                        }, action: { [weak self] _, _ in
+                            guard let self else {
+                                return
+                            }
+                            self.environment?.controller()?.dismiss()
+                            vgSpam.action()
                         }
                     )))
                 }
@@ -1646,7 +1665,8 @@ public class ChatSendMessageContextScreen: ViewControllerComponentContainer, Cha
         availableMessageEffects: AvailableMessageEffects?,
         isPremium: Bool,
         richTextPreview: ChatSendMessageContextScreenRichTextPreview? = nil,
-        vgSendAsRoundVideo: (title: String, action: () -> Void)? = nil
+        vgSendAsRoundVideo: (title: String, action: () -> Void)? = nil,
+        vgSpam: (title: String, action: () -> Void)? = nil
     ) {
         self.context = context
 
@@ -1674,7 +1694,8 @@ public class ChatSendMessageContextScreen: ViewControllerComponentContainer, Cha
                 availableMessageEffects: availableMessageEffects,
                 isPremium: isPremium,
                 richTextPreview: richTextPreview,
-                vgSendAsRoundVideo: vgSendAsRoundVideo
+                vgSendAsRoundVideo: vgSendAsRoundVideo,
+                vgSpam: vgSpam
             ),
             navigationBarAppearance: .none,
             statusBarStyle: .none,

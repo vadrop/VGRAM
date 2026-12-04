@@ -1471,3 +1471,110 @@ public extension VadoGramSettings {
         NotificationCenter.default.post(name: UserDefaults.didChangeNotification, object: nil)
     }
 }
+
+// MARK: VGram — item 245: while «Спам» is sending, the app stays alive in the background (silent audio), so sending goes on after leaving the app.
+public enum VGSpamState {
+    public static var isSending: Bool = false {
+        didSet {
+            if isSending != oldValue {
+                NotificationCenter.default.post(name: AyuGramBackgroundMode.didChange, object: nil)
+            }
+        }
+    }
+}
+
+// MARK: VGram — item 247: equalizer for music (every player except voice and round messages) and for recorded voice
+// messages. Music: 5 bands, applied live by each audio renderer. Voice: bass / middle / treble added to the voice
+// changer's chain, so the sent voice message already has them.
+public enum VGEqualizer {
+    public static let didChange = Notification.Name("VGram.Equalizer.didChange")
+    public static let musicFrequencies: [Float] = [60.0, 230.0, 910.0, 3600.0, 14000.0]
+    public static let musicBandTitles: [String] = ["60", "230", "910", "3.6k", "14k"]
+
+    public struct Preset {
+        public let ru: String
+        public let en: String
+        public let gains: [Float]
+    }
+
+    public static let musicPresets: [Preset] = [
+        Preset(ru: "Ровно", en: "Flat", gains: [0, 0, 0, 0, 0]),
+        Preset(ru: "Бас", en: "Bass", gains: [8, 5, 0, 0, 1]),
+        Preset(ru: "Ещё больше баса", en: "Bass boost", gains: [12, 8, 1, -1, 0]),
+        Preset(ru: "Вокал", en: "Vocal", gains: [-2, 0, 4, 4, 1]),
+        Preset(ru: "Поп", en: "Pop", gains: [-1, 3, 5, 3, -1]),
+        Preset(ru: "Рок", en: "Rock", gains: [6, 3, -2, 3, 6]),
+        Preset(ru: "Электроника", en: "Electronic", gains: [6, 3, 0, 3, 7]),
+        Preset(ru: "Хип-хоп", en: "Hip-hop", gains: [7, 4, 0, 2, 3]),
+        Preset(ru: "Высокие", en: "Treble", gains: [0, 0, 0, 5, 9]),
+        Preset(ru: "Тише басы", en: "Less bass", gains: [-8, -4, 0, 0, 0])
+    ]
+
+    public static let voiceBandTitles: [(ru: String, en: String)] = [("Бас", "Bass"), ("Середина", "Middle"), ("Верх", "Treble")]
+
+    public static let voicePresets: [Preset] = [
+        Preset(ru: "Ровно", en: "Flat", gains: [0, 0, 0]),
+        Preset(ru: "Глубже", en: "Deeper", gains: [6, 0, -2]),
+        Preset(ru: "Чётче", en: "Clearer", gains: [-3, 2, 5]),
+        Preset(ru: "Радио", en: "Radio", gains: [-12, 6, -6]),
+        Preset(ru: "Тёплый", en: "Warm", gains: [4, 2, -3])
+    ]
+
+    private static func gains(forKey key: String, count: Int) -> [Float] {
+        let raw = (UserDefaults.standard.array(forKey: key) as? [NSNumber])?.map { $0.floatValue } ?? []
+        var result = [Float](repeating: 0.0, count: count)
+        for i in 0 ..< min(count, raw.count) {
+            result[i] = max(-12.0, min(12.0, raw[i]))
+        }
+        return result
+    }
+
+    private static func store(_ gains: [Float], key: String) {
+        UserDefaults.standard.set(gains.map { NSNumber(value: max(-12.0, min(12.0, $0))) }, forKey: key)
+        NotificationCenter.default.post(name: VGEqualizer.didChange, object: nil)
+    }
+
+    public static var musicEnabled: Bool {
+        get { UserDefaults.standard.bool(forKey: "vgram.eq.music.enabled") }
+        set {
+            UserDefaults.standard.set(newValue, forKey: "vgram.eq.music.enabled")
+            NotificationCenter.default.post(name: VGEqualizer.didChange, object: nil)
+        }
+    }
+
+    public static var musicGains: [Float] {
+        get { self.gains(forKey: "vgram.eq.music.gains", count: 5) }
+        set { self.store(newValue, key: "vgram.eq.music.gains") }
+    }
+
+    /// What the players apply right now: all zeros when the equalizer is off.
+    public static var activeMusicGains: [Float] {
+        return self.musicEnabled ? self.musicGains : [0, 0, 0, 0, 0]
+    }
+
+    public static var voiceEnabled: Bool {
+        get { UserDefaults.standard.bool(forKey: "vgram.eq.voice.enabled") }
+        set {
+            UserDefaults.standard.set(newValue, forKey: "vgram.eq.voice.enabled")
+            NotificationCenter.default.post(name: VGEqualizer.didChange, object: nil)
+        }
+    }
+
+    public static var voiceGains: [Float] {
+        get { self.gains(forKey: "vgram.eq.voice.gains", count: 3) }
+        set { self.store(newValue, key: "vgram.eq.voice.gains") }
+    }
+
+    /// Bass, middle and treble in dB that a voice recording gets, or nil when the voice equalizer changes nothing.
+    public static var activeVoiceGains: [Float]? {
+        guard self.voiceEnabled else {
+            return nil
+        }
+        let gains = self.voiceGains
+        return gains.contains(where: { $0 != 0.0 }) ? gains : nil
+    }
+
+    /// Set by TelegramUI: records a few seconds from the microphone, changes the voice the way a voice message would be
+    /// changed now (voice changer + voice equalizer) and plays it back. The argument gets a status line and whether it ended.
+    public static var voicePreview: ((@escaping (String, Bool) -> Void) -> Void)?
+}

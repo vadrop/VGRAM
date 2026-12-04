@@ -337,6 +337,10 @@ public final class AccountContextImpl: AccountContext {
         self.userLimits = premium?.userLimits ?? EngineConfiguration.UserLimits(UserLimitsConfiguration.defaultValue)
         self.peerNameColors = PeerNameColors.with(availableReplyColors: availableReplyColors, availableProfileColors: availableProfileColors)
         PeerNameColors.vgCurrent = PeerNameColors.with(availableReplyColors: availableReplyColors, availableProfileColors: availableProfileColors) // MARK: VGRAM — item 238
+        vgSpamRegisterHooks() // MARK: VGram — item 245: «Спам» from the sticker menu
+        vgRegisterVoicePreview(isRussian: { [weak sharedContext] in // MARK: VGram — item 247
+            return sharedContext?.currentPresentationData.with({ $0 }).strings.baseLanguageCode.hasPrefix("ru") ?? true
+        })
         self.audioTranscriptionTrial = AudioTranscription.TrialState.defaultValue
         self.isPremium = premium?.isPremium ?? false
         self.isFrozen = false

@@ -62,11 +62,14 @@ public enum ForkVoiceChanger {
     }
 
     static func params(for state: State) -> ForkVoiceParams? {
-        guard state.enabled else {
+        // MARK: VGram — item 247: the voice equalizer works with the voice changer on or off
+        let voiceEqualizer = VGEqualizer.activeVoiceGains
+        guard state.enabled || voiceEqualizer != nil else {
             return nil
         }
         var p = ForkVoiceParams()
         ForkVoiceParamsSetIdentity(&p)
+        if state.enabled {
         switch ForkVoiceChangerPreset(rawValue: state.preset) ?? .anonymous {
         case .anonymous:
             // Lower and darker, compressed, with breath and a slow random pitch drift, which makes shifting the
@@ -130,6 +133,12 @@ public enum ForkVoiceChanger {
             p.compression = 0.2
             p.reverbMix = 0.07
             p.reverbSize = 0.2
+        }
+        }
+        if let voiceEqualizer, voiceEqualizer.count >= 3 {
+            p.bassDb += voiceEqualizer[0]
+            p.midDb += voiceEqualizer[1]
+            p.trebleDb += voiceEqualizer[2]
         }
         // A custom preset left at zero changes nothing: the recorder then skips the chain.
         return ForkVoiceParamsIsIdentity(&p) ? nil : p

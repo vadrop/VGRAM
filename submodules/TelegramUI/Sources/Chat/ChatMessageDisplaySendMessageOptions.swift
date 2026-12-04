@@ -386,7 +386,8 @@ func chatMessageDisplaySendMessageOptions(selfController: ChatControllerImpl, no
                         return nil
                     }
                     return makeRichTextSendPreview(context: selfController.context, content: selfController.presentationInterfaceState.interfaceState.composeInputState.content, mediaPreview: mediaPreview)
-                }()
+                }(),
+                vgSpam: selfController.vgSpamMenuItem(hasMediaPreview: mediaPreview != nil) // MARK: VGram — item 245
             )
             selfController.sendMessageActionsController = controller
             if layout.isNonExclusive {

@@ -19,6 +19,7 @@ import AsyncDisplayKit
 import PhotoResources
 import MusicAlbumArtResources
 import UniversalMediaPlayer
+import SGSettingsUI
 
 private struct VGPlaylist: Codable, Equatable {
     var name: String
@@ -1198,6 +1199,13 @@ final class VGMusicLibraryController: ViewController, UICollectionViewDataSource
                     return
                 }
                 self.vgPush(VGSongsScreen(context: self.context, kind: .downloaded))
+            }),
+            // MARK: VGram — item 247
+            Row(icon: "slider.vertical.3", title: ru ? "Эквалайзер" : "Equalizer", action: { [weak self] in
+                guard let self else {
+                    return
+                }
+                vgPresentEqualizer(mode: .music, ru: self.ru, dark: self.presentationData.theme.overallDarkAppearance)
             })
         ]
 

@@ -6,6 +6,7 @@ import CoreAudio
 import AVFoundation
 import TelegramCore
 import TelegramAudio
+import SGSimpleSettings
 
 private enum AudioPlayerRendererState {
     case paused
@@ -642,6 +643,13 @@ private final class AudioPlayerRendererContext {
                 return
             }
   
+            // MARK: VGram — item 247: the music equalizer's bands, for everything but voice and round messages
+            if !self.forAudioVideoMessage {
+                var bandCount: UInt32 = UInt32(VGEqualizer.musicFrequencies.count)
+                AudioUnitSetProperty(equalizerAudioUnit, kAUNBandEQProperty_NumberOfBands, kAudioUnitScope_Global, 0, &bandCount, UInt32(MemoryLayout<UInt32>.size))
+                vgApplyMusicEqualizer(equalizerAudioUnit)
+                vgRegisterEqualizerUnit(equalizerAudioUnit)
+            }
             if self.forAudioVideoMessage && !self.ambient {
                 AudioUnitSetParameter(equalizerAudioUnit, kAUNBandEQParam_GlobalGain, kAudioUnitScope_Global, 0, self.forceAudioToSpeaker ? 0.0 : 12.0, 0)
             } else if self.soundMuted {
@@ -768,6 +776,9 @@ private final class AudioPlayerRendererContext {
                 Logger.shared.log("AudioPlayerRenderer", "DisposeAUGraph error \(status)")
             }
             
+            if let equalizerAudioUnit = self.equalizerAudioUnit {
+                vgUnregisterEqualizerUnit(equalizerAudioUnit) // MARK: VGram — item 247
+            }
             self.audioGraph = nil
             self.timePitchAudioUnit = nil
             self.mixerAudioUnit = nil
@@ -1088,4 +1099,54 @@ public final class MediaPlayerAudioRenderer {
             }
         }
     }
+}
+
+
+// MARK: VGram — item 247: the music equalizer on Apple's N-band EQ unit that every player already has.
+// The units of the players that are open now; changed on audioPlayerRendererQueue only.
+private var vgEqualizerUnits: [AudioComponentInstance] = []
+private var vgEqualizerObserver: NSObjectProtocol?
+
+private func vgApplyMusicEqualizer(_ unit: AudioComponentInstance) {
+    let gains = VGEqualizer.activeMusicGains
+    let frequencies = VGEqualizer.musicFrequencies
+    for i in 0 ..< frequencies.count {
+        let band = AudioUnitParameterID(i)
+        let filterType: Float32
+        if i == 0 {
+            filterType = Float32(kAUNBandEQFilterType_LowShelf)
+        } else if i == frequencies.count - 1 {
+            filterType = Float32(kAUNBandEQFilterType_HighShelf)
+        } else {
+            filterType = Float32(kAUNBandEQFilterType_Parametric)
+        }
+        AudioUnitSetParameter(unit, kAUNBandEQParam_FilterType + band, kAudioUnitScope_Global, 0, filterType, 0)
+        AudioUnitSetParameter(unit, kAUNBandEQParam_Frequency + band, kAudioUnitScope_Global, 0, frequencies[i], 0)
+        AudioUnitSetParameter(unit, kAUNBandEQParam_Bandwidth + band, kAudioUnitScope_Global, 0, 1.8, 0)
+        AudioUnitSetParameter(unit, kAUNBandEQParam_Gain + band, kAudioUnitScope_Global, 0, i < gains.count ? gains[i] : 0.0, 0)
+        AudioUnitSetParameter(unit, kAUNBandEQParam_BypassBand + band, kAudioUnitScope_Global, 0, (i < gains.count && gains[i] != 0.0) ? 0.0 : 1.0, 0)
+    }
+    // Raising bands can clip: the loudest boost is taken back from the overall level
+    let maxBoost = max(0.0, gains.max() ?? 0.0)
+    AudioUnitSetParameter(unit, kAUNBandEQParam_GlobalGain, kAudioUnitScope_Global, 0, -maxBoost * 0.5, 0)
+}
+
+private func vgRegisterEqualizerUnit(_ unit: AudioComponentInstance) {
+    if !vgEqualizerUnits.contains(where: { $0 == unit }) {
+        vgEqualizerUnits.append(unit)
+    }
+    if vgEqualizerObserver == nil {
+        vgEqualizerObserver = NotificationCenter.default.addObserver(forName: VGEqualizer.didChange, object: nil, queue: nil, using: { _ in
+            // Moving a band changes the music that is playing right away
+            audioPlayerRendererQueue.async {
+                for unit in vgEqualizerUnits {
+                    vgApplyMusicEqualizer(unit)
+                }
+            }
+        })
+    }
+}
+
+private func vgUnregisterEqualizerUnit(_ unit: AudioComponentInstance) {
+    vgEqualizerUnits.removeAll(where: { $0 == unit })
 }

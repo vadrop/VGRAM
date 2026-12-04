@@ -1,6 +1,7 @@
 import SGSimpleSettings
 import Foundation
 import UIKit
+import CoreImage
 import AsyncDisplayKit
 import Display
 import GradientBackground
@@ -2202,8 +2203,11 @@ private func vgWallpaperBookPage(size: CGSize, dark: Bool) -> UIImage {
     if let cached = vgWallpaperBookPages[key] {
         return cached
     }
-    let ink = dark ? UIColor(white: 1.0, alpha: 0.82) : UIColor(white: 0.0, alpha: 0.85)
-    let font = UIFont(name: "Palatino-Roman", size: 27.0) ?? UIFont(name: "TimesNewRomanPSMT", size: 27.0) ?? UIFont.systemFont(ofSize: 27.0)
+    // MARK: VGRAM — item 246: a little larger, smooth rounded letters without serifs, bold; the whole page muted and
+    // slightly blurred, so it stays behind the messages instead of blending with their text.
+    let ink = dark ? UIColor(white: 1.0, alpha: 0.38) : UIColor(white: 0.0, alpha: 0.32)
+    let baseFont = UIFont.systemFont(ofSize: 30.0, weight: .bold)
+    let font = baseFont.fontDescriptor.withDesign(.rounded).flatMap { UIFont(descriptor: $0, size: 30.0) } ?? baseFont
     let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: ink, .kern: 0.4]
     let word = "VGRAM"
     let space = NSAttributedString(string: " ", attributes: attributes).size().width
@@ -2229,8 +2233,30 @@ private func vgWallpaperBookPage(size: CGSize, dark: Bool) -> UIImage {
             row += 1
         }
     }
-    vgWallpaperBookPages[key] = image
-    return image
+    let result = vgWallpaperSoften(image) ?? image
+    vgWallpaperBookPages[key] = result
+    return result
+}
+
+// MARK: VGRAM — item 246: a light blur over the lettering, so its edges are soft and it doesn't compete with the messages
+private func vgWallpaperSoften(_ image: UIImage) -> UIImage? {
+    guard let cgImage = image.cgImage else {
+        return nil
+    }
+    let input = CIImage(cgImage: cgImage)
+    guard let filter = CIFilter(name: "CIGaussianBlur") else {
+        return nil
+    }
+    filter.setValue(input.clampedToExtent(), forKey: kCIInputImageKey)
+    filter.setValue(1.6 * image.scale, forKey: kCIInputRadiusKey)
+    guard let output = filter.outputImage?.cropped(to: input.extent) else {
+        return nil
+    }
+    let ciContext = CIContext(options: [.useSoftwareRenderer: false])
+    guard let blurred = ciContext.createCGImage(output, from: input.extent) else {
+        return nil
+    }
+    return UIImage(cgImage: blurred, scale: image.scale, orientation: .up)
 }
 
 private func vgWallpaperLabelTile(dark: Bool) -> UIImage {

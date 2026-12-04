@@ -110,7 +110,8 @@ public func makeChatSendMessageActionSheetController(
     availableMessageEffects: AvailableMessageEffects? = nil,
     isPremium: Bool = false,
     richTextPreview: ChatSendMessageContextScreenRichTextPreview? = nil,
-    vgSendAsRoundVideo: (title: String, action: () -> Void)? = nil // MARK: VGram
+    vgSendAsRoundVideo: (title: String, action: () -> Void)? = nil, // MARK: VGram
+    vgSpam: (title: String, action: () -> Void)? = nil // MARK: VGram — item 245
 ) -> ChatSendMessageActionSheetController {
     return ChatSendMessageContextScreen(
         sgTranslationContext: sgTranslationContext,
@@ -134,6 +135,7 @@ public func makeChatSendMessageActionSheetController(
         availableMessageEffects: availableMessageEffects,
         isPremium: isPremium,
         richTextPreview: richTextPreview,
-        vgSendAsRoundVideo: vgSendAsRoundVideo
+        vgSendAsRoundVideo: vgSendAsRoundVideo,
+        vgSpam: vgSpam
     )
 }

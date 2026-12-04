@@ -25,12 +25,17 @@ public func vadoGramVoiceSettingsController(context: AccountContext) -> ViewCont
             rows.append(.link(id: "reverb", title: i18n("VadoGram.Voice.Reverb", locale), label: "\(VadoGramSettings.voiceChangerReverb)"))
             rows.append(.link(id: "echo", title: i18n("VadoGram.Voice.Echo", locale), label: "\(VadoGramSettings.voiceChangerEcho)"))
         }
+        // MARK: VGram — item 247: bass / middle / treble for recorded voice messages, with a quick check
+        let ru = locale.hasPrefix("ru")
+        rows.append(.link(id: "equalizer", title: ru ? "Эквалайзер и проверка голоса" : "Equalizer and voice check", label: VGEqualizer.voiceEnabled ? (ru ? "Вкл" : "On") : (ru ? "Выкл" : "Off")))
         rows.append(.footer(i18n("VadoGram.Voice.Notice", locale)))
         return [VadoGramListSection(rows)]
     }, tap: { id, controller in
         let data = context.sharedContext.currentPresentationData.with { $0 }
         let locale = data.strings.baseLanguageCode
         switch id {
+        case "equalizer":
+            vgPresentEqualizer(mode: .voice, ru: locale.hasPrefix("ru"), dark: data.theme.overallDarkAppearance)
         case "preset":
             let sheet = ActionSheetController(presentationData: data)
             var items: [ActionSheetItem] = []

@@ -393,7 +393,7 @@ final class AyuGramKeepAlive {
         let usesLocation = self.mode.usesLocation
         self.location.update(enabled: usesLocation, wanted: inBackground)
         let locationAvailable = usesLocation && self.location.isAvailable
-        let usesAudio = self.mode.usesAudio || (usesLocation && !locationAvailable)
+        let usesAudio = self.mode.usesAudio || (usesLocation && !locationAvailable) || VGSpamState.isSending // MARK: VGram — «Спам» goes on in the background
         self.audio.update(wanted: inBackground && usesAudio, telegramAudioActive: self.telegramAudioActive)
         self.isWanted = inBackground && (usesAudio || locationAvailable)
     }

@@ -3004,6 +3004,20 @@ public final class EmojiContentPeekBehaviorImpl: EmojiContentPeekBehavior {
                                         f(.default)
                                     })))
                                 }
+
+                                // MARK: VGram — item 245: send this sticker many times, with «Стоп» and «Возобновить»
+                                if sendPaidMessageStars == nil, let startSpam = VGSpamHook.startSticker {
+                                    let spamThreadId = strongSelf.currentState?.interfaceState.chatLocation.threadId
+                                    menuItems.append(.action(ContextMenuActionItem(text: presentationData.strings.baseLanguageCode.hasPrefix("ru") ? "Спам" : "Spam", icon: { theme in
+                                        return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Resend"), color: theme.actionSheet.primaryTextColor)
+                                    }, action: { _, f in
+                                        f(.default)
+                                        guard let strongSelf = self else {
+                                            return
+                                        }
+                                        startSpam(strongSelf.context, chatPeerId, spamThreadId, .standalone(media: file))
+                                    })))
+                                }
                             }
 
                             menuItems.append(
