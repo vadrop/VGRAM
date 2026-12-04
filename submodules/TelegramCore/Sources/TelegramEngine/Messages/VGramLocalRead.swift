@@ -28,6 +28,20 @@ public enum VGLocalRead {
 }
 
 public extension TelegramEngine.Messages {
+    /// Marks these chats as read on this device without sending read receipts (item 234, the chat's menu).
+    func vgMarkChatsAsReadLocally(peerIds: [EnginePeer.Id]) -> Signal<Never, NoError> {
+        let account = self.account
+        return account.postbox.transaction { transaction -> Void in
+            let ids = peerIds.filter { $0.namespace != Namespaces.Peer.SecretChat }
+            VGLocalRead.mark(ids)
+            for peerId in ids {
+                _internal_togglePeerUnreadMarkInteractively(transaction: transaction, network: account.network, viewTracker: account.viewTracker, peerId: peerId, setToValue: false)
+                VGKeptReads.recordLocal(transaction: transaction, peerId: peerId)
+            }
+        }
+        |> ignoreValues
+    }
+
     /// Marks every chat (main list and archive) as read on this device without sending read receipts.
     func vgMarkAllChatsAsReadLocally() -> Signal<Never, NoError> {
         let account = self.account
@@ -41,8 +55,83 @@ public extension TelegramEngine.Messages {
             VGLocalRead.mark(peerIds)
             for peerId in peerIds {
                 _internal_togglePeerUnreadMarkInteractively(transaction: transaction, network: account.network, viewTracker: account.viewTracker, peerId: peerId, setToValue: false)
+                VGKeptReads.recordLocal(transaction: transaction, peerId: peerId)
             }
         }
         |> ignoreValues
     }
+}
+
+// MARK: VGRAM — reads kept on this phone (item 233): a chat read in ghost mode or with "Read locally" stays read
+// here even when the chat list is reloaded from the server, which still counts those messages as unread. The kept
+// mark goes away by itself once the server has caught up (the chat was read normally or on another device).
+enum VGKeptReads {
+    private static let key = "vadogram.keptReadPeers"
+    private static let lock = NSLock()
+
+    static func record(_ peerId: PeerId, maxIncomingReadId: Int32) {
+        lock.lock()
+        defer { lock.unlock() }
+        var stored = (UserDefaults.standard.dictionary(forKey: key) as? [String: Int]) ?? [:]
+        let k = "\(peerId.toInt64())"
+        stored[k] = max(stored[k] ?? 0, Int(maxIncomingReadId))
+        UserDefaults.standard.set(stored, forKey: key)
+    }
+
+    static func value(_ peerId: PeerId) -> Int32? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let stored = UserDefaults.standard.dictionary(forKey: key) as? [String: Int], let value = stored["\(peerId.toInt64())"] else {
+            return nil
+        }
+        return Int32(clamping: value)
+    }
+
+    static func remove(_ peerId: PeerId) {
+        lock.lock()
+        defer { lock.unlock() }
+        var stored = (UserDefaults.standard.dictionary(forKey: key) as? [String: Int]) ?? [:]
+        if stored.removeValue(forKey: "\(peerId.toInt64())") != nil {
+            UserDefaults.standard.set(stored, forKey: key)
+        }
+    }
+
+    /// Remembers how far the chat is read here, when its read is not sent.
+    static func recordLocal(transaction: Transaction, peerId: PeerId) {
+        guard let states = transaction.getPeerReadStates(peerId) else {
+            return
+        }
+        for (namespace, state) in states where namespace == Namespaces.Message.Cloud {
+            if case let .idBased(maxIncomingReadId, _, _, _, _) = state, maxIncomingReadId > 0 {
+                record(peerId, maxIncomingReadId: maxIncomingReadId)
+            }
+        }
+    }
+}
+
+/// The server's read states, except where this phone has read further on its own (`VGKeptReads`): there the local
+/// mark and counter stay.
+func vgResetIncomingReadStatesKeepingLocal(transaction: Transaction, _ states: [PeerId: [MessageId.Namespace: PeerReadState]]) {
+    var result = states
+    for (peerId, namespaces) in states {
+        guard let kept = VGKeptReads.value(peerId), let server = namespaces[Namespaces.Message.Cloud], case let .idBased(serverMaxIncomingReadId, serverMaxOutgoingReadId, serverMaxKnownId, serverCount, serverMarkedUnread) = server else {
+            continue
+        }
+        if serverMaxIncomingReadId >= kept {
+            // The server has caught up
+            VGKeptReads.remove(peerId)
+            continue
+        }
+        guard let localStates = transaction.getPeerReadStates(peerId) else {
+            continue
+        }
+        for (namespace, local) in localStates where namespace == Namespaces.Message.Cloud {
+            if case let .idBased(localMaxIncomingReadId, _, localMaxKnownId, localCount, localMarkedUnread) = local, localReadMarkIsAheadOfServer(localMaxIncomingReadId: localMaxIncomingReadId, serverMaxIncomingReadId: serverMaxIncomingReadId, serverCount: serverCount, serverMarkedUnread: serverMarkedUnread) {
+                var updated = namespaces
+                updated[Namespaces.Message.Cloud] = .idBased(maxIncomingReadId: localMaxIncomingReadId, maxOutgoingReadId: serverMaxOutgoingReadId, maxKnownId: max(serverMaxKnownId, localMaxKnownId), count: localCount, markedUnread: localMarkedUnread)
+                result[peerId] = updated
+            }
+        }
+    }
+    transaction.resetIncomingReadStates(result)
 }
