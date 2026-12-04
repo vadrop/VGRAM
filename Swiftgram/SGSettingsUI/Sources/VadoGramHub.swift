@@ -38,7 +38,7 @@ private func vadoGramHubListController(context: AccountContext) -> ViewControlle
             VadoGramListSection([
                 .header(locale.hasPrefix("ru") ? "Чаты" : "Chats"),
                 row("ninja", "clock.arrow.circlepath", "VGram.P.Ninja"),
-                row("ghost", "moon", "VGram.P.Ghost"),
+                row("ghost", "vg.ghost", "VGram.P.Ghost"),
                 row("messages", "bubble.left.and.bubble.right", "VGram.P.Messages"),
                 row("chatList", "list.bullet.rectangle", "VGram.P.ChatList"),
                 row("activity", "clock.arrow.circlepath", "VGram.Activity"),

@@ -3,6 +3,7 @@ import Foundation
 import UIKit
 import Display
 import TelegramPresentationData
+import SGSimpleSettings
 
 private var vadoGramMonochromeCache: (source: PresentationTheme, result: PresentationTheme)?
 
@@ -34,7 +35,7 @@ public func vadoGramIcon(_ symbol: String, dark: Bool) -> UIImage? {
     let background: UIColor = dark ? .white : .black
     let foreground: UIColor = dark ? .black : .white
     let configuration = UIImage.SymbolConfiguration(pointSize: 15.0, weight: .semibold)
-    let glyph = UIImage(systemName: symbol, withConfiguration: configuration)?.withTintColor(foreground, renderingMode: .alwaysOriginal)
+    let glyph = symbol == "vg.ghost" ? vgGhostGlyph(side: 22.0, color: foreground, filled: true) : UIImage(systemName: symbol, withConfiguration: configuration)?.withTintColor(foreground, renderingMode: .alwaysOriginal) // MARK: VGram — item 257
     let size = CGSize(width: 30.0, height: 30.0)
     let renderer = UIGraphicsImageRenderer(size: size)
     let image = renderer.image { _ in
@@ -58,7 +59,7 @@ public func vadoGramPlainIcon(_ symbol: String, color: UIColor) -> UIImage? {
         return image
     }
     let configuration = UIImage.SymbolConfiguration(pointSize: 21.0, weight: .regular)
-    guard let glyph = UIImage(systemName: symbol, withConfiguration: configuration)?.withTintColor(color, renderingMode: .alwaysOriginal) else {
+    guard let glyph = symbol == "vg.ghost" ? vgGhostGlyph(side: 26.0, color: color, filled: false) : UIImage(systemName: symbol, withConfiguration: configuration)?.withTintColor(color, renderingMode: .alwaysOriginal) else { // MARK: VGram — item 257
         return nil
     }
     let size = CGSize(width: 30.0, height: 30.0)

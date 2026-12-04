@@ -6881,11 +6881,21 @@ public func presentChatListTabBarMenu(
         let vgGhostOn = vgGhostModeEnabled()
         let vgIsRussian = presentationData.strings.baseLanguageCode == "ru"
         items.append(.action(ContextMenuActionItem(text: vgGhostOn ? (vgIsRussian ? "Выключить режим призрака" : "Turn off ghost mode") : (vgIsRussian ? "Включить режим призрака" : "Turn on ghost mode"), icon: { theme in
-            return generateTintedImage(image: UIImage(systemName: vgGhostOn ? "eye" : "eye.slash"), color: theme.contextMenu.primaryColor)
+            return vgGhostGlyph(side: 24.0, color: theme.contextMenu.primaryColor, filled: !vgGhostOn) // MARK: VGram — item 257
         }, action: { _, f in
             f(.dismissWithoutContent)
             vgSetGhostMode(!vgGhostOn)
         })))
+        // MARK: VGram — item 256: change the tab bar (which tabs, names, search, style)
+        if VGUIHooks.openTabBarSettings != nil {
+            items.append(.action(ContextMenuActionItem(text: vgIsRussian ? "Изменить вкладки" : "Edit tabs", icon: { theme in
+                return generateTintedImage(image: UIImage(systemName: "square.grid.2x2"), color: theme.contextMenu.primaryColor)
+            }, action: { c, _ in
+                c?.dismiss(completion: {
+                    VGUIHooks.openTabBarSettings?(context)
+                })
+            })))
+        }
         items.append(.separator)
         items.append(.action(ContextMenuActionItem(text: hasFolders ? presentationData.strings.ChatList_EditFolders : presentationData.strings.ChatList_AddFolder, icon: { theme in
             return generateTintedImage(image: UIImage(bundleImageName: hasFolders ? "Chat/Context Menu/EditFolder" : "Chat/Context Menu/Add"), color: theme.contextMenu.primaryColor)

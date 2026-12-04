@@ -1,5 +1,6 @@
 import Foundation
 import UIKit
+import SGSimpleSettings
 
 // MARK: VGRAM — Leadgram-style menu: every row gets a small rounded coloured square with a symbol that fits its
 // meaning, picked from the words of its title. Images are cached; turning the option off brings plain rows back.
@@ -16,7 +17,7 @@ private let vgRowIconRules: [([String], String, UInt32)] = [
     (["ограничен", "restriction"], "lock.open.fill", 0x007aff),
     (["удал", "delet", "корзин", "журнал"], "trash.fill", 0xff3b30),
     (["измен", "edit", "правк"], "pencil", 0xff9500),
-    (["призрак", "ghost", "невидим"], "theatermasks.fill", 0x5e5ce6),
+    (["призрак", "ghost", "невидим"], "vg.ghost", 0x5e5ce6), // MARK: VGram — item 257: a ghost
     (["тайный", "stealth"], "eye.trianglebadge.exclamationmark.fill", 0xaf52de),
     (["стример", "streamer"], "dot.radiowaves.left.and.right", 0xff2d55),
     (["прочит", "read"], "checkmark.circle.fill", 0x007aff),
@@ -157,7 +158,12 @@ public func vgRowIcon(for title: String) -> UIImage? {
     }
     let side: CGFloat = 29.0
     let configuration = UIImage.SymbolConfiguration(pointSize: 15.0, weight: .semibold)
-    let glyph = UIImage(systemName: symbol, withConfiguration: configuration) ?? UIImage(systemName: "gearshape.fill", withConfiguration: configuration)
+    let glyph: UIImage?
+    if symbol == "vg.ghost" {
+        glyph = vgGhostGlyph(side: 21.0, color: .white, filled: true)
+    } else {
+        glyph = UIImage(systemName: symbol, withConfiguration: configuration) ?? UIImage(systemName: "gearshape.fill", withConfiguration: configuration)
+    }
     let background = UIColor(red: CGFloat((color >> 16) & 0xff) / 255.0, green: CGFloat((color >> 8) & 0xff) / 255.0, blue: CGFloat(color & 0xff) / 255.0, alpha: 1.0)
     let image = UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { _ in
         let rect = CGRect(x: 0.0, y: 0.0, width: side, height: side)

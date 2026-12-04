@@ -7,6 +7,7 @@ import PasscodeCore
 import PasscodeUI
 import LocalAuthentication
 import Foundation
+import SGSettingsUI
 import SwiftSignalKit
 import TelegramAudio
 import UIKit
@@ -338,6 +339,12 @@ public final class AccountContextImpl: AccountContext {
         self.peerNameColors = PeerNameColors.with(availableReplyColors: availableReplyColors, availableProfileColors: availableProfileColors)
         PeerNameColors.vgCurrent = PeerNameColors.with(availableReplyColors: availableReplyColors, availableProfileColors: availableProfileColors) // MARK: VGRAM — item 238
         vgSpamRegisterHooks() // MARK: VGram — item 245: «Спам» from the sticker menu
+        if VGUIHooks.openTabBarSettings == nil { // MARK: VGram — item 256: «Изменить вкладки» from the tab bar's menu
+            VGUIHooks.openTabBarSettings = { context in
+                let controller = sgSettingsPageController(context: context, page: .tabBar)
+                (context.sharedContext.mainWindow?.viewController as? NavigationController)?.pushViewController(controller)
+            }
+        }
         vgRegisterVoicePreview(isRussian: { [weak sharedContext] in // MARK: VGram — item 247
             return sharedContext?.currentPresentationData.with({ $0 }).strings.baseLanguageCode.hasPrefix("ru") ?? true
         })
