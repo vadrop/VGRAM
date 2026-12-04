@@ -427,7 +427,7 @@ public func chatContextMenuItems(context: AccountContext, peerId: EnginePeer.Id,
                                     UserDefaults.standard.set(muted.map { NSNumber(value: $0) }, forKey: "vadogram.hiddenChatsMuted.\(accountPeerId)")
                                     let _ = context.engine.peers.updatePeerMuteSetting(peerId: peerId, threadId: nil, muteInterval: Int32.max).start()
                                 }
-                                chatListController?.vgHideChatNow(peerId: peerId)
+                                (chatListController as? ChatListControllerImpl)?.vgHideChatNow(peerId: peerId)
                                 let presentationData = context.sharedContext.currentPresentationData.with { $0 }
                                 chatListController?.present(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: ru ? "Чат скрыт. Он в меню ≡ → Чаты → Скрытые чаты." : "Chat hidden. Find it in ≡ → Chats → Hidden chats.", timeout: 3.5, customUndoText: nil), elevatedLayout: false, action: { _ in return false }), in: .current)
                             })))
