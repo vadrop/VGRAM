@@ -1,0 +1,348 @@
+// MARK: VGRAM — item 268: export messages.
+// - Picked messages: the share button in selection mode opens «Картинкой, как скриншот» (the picked messages drawn as
+//   they look in the chat, on the chat's wallpaper, one picture to save to Photos or send), «Текстом» (a .txt file) and
+//   the usual share.
+// - Whole chat: VGRAM first asks Telegram for the whole history, then makes a .zip: the readable text (vgram.txt), the
+//   same chat in the layout Telegram's own chat import reads (_chat.txt) and the photos that are on this phone. The
+//   archive opens in VGRAM («Открыть выгрузку»), and through the share sheet it can be imported into a chat.
+// Nothing is uploaded anywhere by this code; every file goes to the share sheet, where the user picks what to do.
+import Foundation
+import UIKit
+import Display
+import AsyncDisplayKit
+import SwiftSignalKit
+import TelegramCore
+import TelegramPresentationData
+import AccountContext
+import ChatMessageItemView
+import ZipArchive
+
+private func vgShareFiles(_ items: [Any], from controller: UIViewController) {
+    let activity = UIActivityViewController(activityItems: items, applicationActivities: nil)
+    let host = vgTopViewController() ?? controller
+    if let popover = activity.popoverPresentationController {
+        popover.sourceView = host.view
+        popover.sourceRect = CGRect(x: host.view.bounds.midX, y: host.view.bounds.midY, width: 1.0, height: 1.0)
+    }
+    host.present(activity, animated: true)
+}
+
+private func vgSafeFileTitle(_ title: String) -> String {
+    let safe = String(title.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) || $0 == " " }.map(Character.init)).trimmingCharacters(in: .whitespaces)
+    return safe.isEmpty ? "chat" : String(safe.prefix(60))
+}
+
+private func vgMessageSummary(_ message: EngineMessage, ru: Bool) -> String {
+    var parts: [String] = []
+    for media in message.media {
+        if media is TelegramMediaImage {
+            parts.append(ru ? "Фото" : "Photo")
+        } else if let file = media as? TelegramMediaFile {
+            if file.isInstantVideo {
+                parts.append(ru ? "Кружок" : "Round video")
+            } else if file.isVoice {
+                parts.append(ru ? "Голосовое сообщение" : "Voice message")
+            } else if file.isSticker || file.isAnimatedSticker {
+                parts.append(ru ? "Стикер" : "Sticker")
+            } else if file.isVideo {
+                parts.append(ru ? "Видео" : "Video")
+            } else {
+                parts.append(file.fileName ?? (ru ? "Файл" : "File"))
+            }
+        } else if media is TelegramMediaMap {
+            parts.append(ru ? "Место" : "Location")
+        } else if media is TelegramMediaContact {
+            parts.append(ru ? "Контакт" : "Contact")
+        } else if media is TelegramMediaPoll {
+            parts.append(ru ? "Опрос" : "Poll")
+        }
+    }
+    if !message.text.isEmpty {
+        parts.append(message.text)
+    }
+    return parts.joined(separator: "\n")
+}
+
+/// A message whose bubble is not on screen any more is drawn plainly in the chat's own bubble colours.
+private func vgDrawnBubble(message: EngineMessage, width: CGFloat, theme: PresentationTheme, accountPeerId: EnginePeer.Id, showAuthor: Bool, ru: Bool) -> UIImage? {
+    let incoming = message.effectivelyIncoming(accountPeerId)
+    let colors = incoming ? theme.chat.message.incoming : theme.chat.message.outgoing
+    let text = vgMessageSummary(message, ru: ru)
+    if text.isEmpty {
+        return nil
+    }
+    let maxBubbleWidth = floor(width * 0.78)
+    let inset = UIEdgeInsets(top: 7.0, left: 12.0, bottom: 6.0, right: 12.0)
+    let textWidth = maxBubbleWidth - inset.left - inset.right
+
+    let body = NSAttributedString(string: text, attributes: [.font: UIFont.systemFont(ofSize: 17.0), .foregroundColor: colors.primaryTextColor])
+    let formatter = DateFormatter()
+    formatter.dateFormat = "HH:mm"
+    let time = NSAttributedString(string: formatter.string(from: Date(timeIntervalSince1970: Double(message.timestamp))), attributes: [.font: UIFont.systemFont(ofSize: 11.0), .foregroundColor: colors.secondaryTextColor])
+    var author: NSAttributedString?
+    if showAuthor && incoming, let peer = message.author {
+        author = NSAttributedString(string: peer.compactDisplayTitle, attributes: [.font: UIFont.systemFont(ofSize: 14.0, weight: .semibold), .foregroundColor: colors.accentTextColor])
+    }
+
+    let bodySize = body.boundingRect(with: CGSize(width: textWidth, height: 10000.0), options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil).integral.size
+    let timeSize = time.size()
+    let authorSize = author.map { $0.boundingRect(with: CGSize(width: textWidth, height: 40.0), options: [.usesLineFragmentOrigin], context: nil).integral.size } ?? .zero
+    let contentWidth = max(bodySize.width, authorSize.width, timeSize.width)
+    let bubbleWidth = min(maxBubbleWidth, contentWidth + inset.left + inset.right)
+    let bubbleHeight = inset.top + (author != nil ? authorSize.height + 2.0 : 0.0) + bodySize.height + 2.0 + timeSize.height + inset.bottom
+    let size = CGSize(width: width, height: bubbleHeight + 4.0)
+
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = UIScreen.main.scale
+    format.opaque = false
+    return UIGraphicsImageRenderer(size: size, format: format).image { _ in
+        let x = incoming ? 8.0 : width - 8.0 - bubbleWidth
+        let bubbleRect = CGRect(x: x, y: 2.0, width: bubbleWidth, height: bubbleHeight)
+        (colors.bubble.withWallpaper.fill.first ?? theme.list.itemBlocksBackgroundColor).setFill()
+        UIBezierPath(roundedRect: bubbleRect, cornerRadius: 17.0).fill()
+        var y = bubbleRect.minY + inset.top
+        if let author {
+            author.draw(in: CGRect(x: bubbleRect.minX + inset.left, y: y, width: textWidth, height: authorSize.height))
+            y += authorSize.height + 2.0
+        }
+        body.draw(with: CGRect(x: bubbleRect.minX + inset.left, y: y, width: textWidth, height: bodySize.height), options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
+        y += bodySize.height + 2.0
+        time.draw(at: CGPoint(x: bubbleRect.maxX - inset.right - timeSize.width, y: y))
+    }
+}
+
+extension ChatControllerImpl {
+    /// The share button in selection mode (item 268).
+    func vgPresentSelectionShare(share: @escaping () -> Void) {
+        guard let selectedIds = self.presentationInterfaceState.interfaceState.selectionState?.selectedIds, !selectedIds.isEmpty else {
+            return
+        }
+        let ids = Array(selectedIds)
+        let presentationData = self.presentationData
+        let ru = presentationData.strings.baseLanguageCode == "ru"
+        let actionSheet = ActionSheetController(presentationData: presentationData)
+        actionSheet.setItemGroups([
+            ActionSheetItemGroup(items: [
+                ActionSheetTextItem(title: (ru ? "Выбрано сообщений: " : "Messages picked: ") + "\(ids.count)"),
+                ActionSheetButtonItem(title: ru ? "Картинкой, как скриншот" : "As a picture, like a screenshot", action: { [weak self, weak actionSheet] in
+                    actionSheet?.dismissAnimated()
+                    self?.vgExportSelectionPicture(ids: ids)
+                }),
+                ActionSheetButtonItem(title: ru ? "Текстом (файл .txt)" : "As text (.txt file)", action: { [weak self, weak actionSheet] in
+                    actionSheet?.dismissAnimated()
+                    self?.vgExportSelectionText(ids: ids)
+                }),
+                ActionSheetButtonItem(title: ru ? "Поделиться сообщениями" : "Share messages", action: { [weak actionSheet] in
+                    actionSheet?.dismissAnimated()
+                    share()
+                })
+            ]),
+            ActionSheetItemGroup(items: [ActionSheetButtonItem(title: presentationData.strings.Common_Cancel, action: { [weak actionSheet] in
+                actionSheet?.dismissAnimated()
+            })])
+        ])
+        self.chatDisplayNode.dismissInput()
+        self.present(actionSheet, in: .window(.root))
+    }
+
+    private func vgLeaveSelection() {
+        self.updateChatPresentationInterfaceState(animated: true, interactive: true, { $0.updatedInterfaceState({ $0.withoutSelectionState() }) })
+        self.chatDisplayNode.dismissInput()
+    }
+
+    func vgExportSelectionText(ids: [EngineMessage.Id]) {
+        let ru = self.presentationData.strings.baseLanguageCode == "ru"
+        let title = self.presentationInterfaceState.renderedPeer?.chatMainPeer.flatMap { EnginePeer($0).compactDisplayTitle } ?? "chat"
+        let _ = (self.context.engine.messages.vgExportMessagesText(ids: ids, ru: ru)
+        |> deliverOnMainQueue).startStandalone(next: { [weak self] text in
+            guard let self else {
+                return
+            }
+            self.vgLeaveSelection()
+            let url = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("VGRAM " + vgSafeFileTitle(title) + (ru ? " сообщения" : " messages") + ".txt")
+            try? text.data(using: .utf8)?.write(to: url, options: .atomic)
+            vgShareFiles([url], from: self)
+        })
+    }
+
+    func vgExportSelectionPicture(ids: [EngineMessage.Id]) {
+        let _ = (self.context.engine.data.get(EngineDataMap(ids.map(TelegramEngine.EngineData.Item.Messages.Message.init)))
+        |> map { messages -> [EngineMessage] in
+            return messages.values.compactMap { $0 }.sorted(by: { $0.index < $1.index })
+        }
+        |> deliverOnMainQueue).startStandalone(next: { [weak self] messages in
+            guard let self, !messages.isEmpty else {
+                return
+            }
+            self.vgLeaveSelection()
+            // The bubbles settle without the selection circles first
+            Queue.mainQueue().after(0.6) { [weak self] in
+                self?.vgComposeSelectionPicture(messages: messages)
+            }
+        })
+    }
+
+    private func vgComposeSelectionPicture(messages: [EngineMessage]) {
+        let presentationData = self.presentationData
+        let ru = presentationData.strings.baseLanguageCode == "ru"
+        let accountPeerId = self.context.account.peerId
+        let wanted = Set(messages.map { $0.id })
+        let width = self.chatDisplayNode.historyNode.view.bounds.width > 1.0 ? self.chatDisplayNode.historyNode.view.bounds.width : self.view.bounds.width
+
+        // Bubbles that are in the chat right now are taken as they look
+        var pieces: [(EngineMessage.Index, UIImage)] = []
+        var covered = Set<EngineMessage.Id>()
+        self.chatDisplayNode.historyNode.forEachItemNode { itemNode in
+            guard let itemNode = itemNode as? ChatMessageItemView, let item = itemNode.item else {
+                return
+            }
+            let nodeMessages = item.content.map { $0.0 }
+            guard nodeMessages.contains(where: { wanted.contains($0.id) }) else {
+                return
+            }
+            let view = itemNode.view
+            let size = view.bounds.size
+            guard size.width > 1.0, size.height > 1.0, view.window != nil else {
+                return
+            }
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = UIScreen.main.scale
+            format.opaque = false
+            let image = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+                view.drawHierarchy(in: CGRect(origin: .zero, size: size), afterScreenUpdates: false)
+            }
+            let index = nodeMessages.map { $0.index }.min() ?? item.content.index
+            pieces.append((index, image))
+            for message in nodeMessages {
+                covered.insert(message.id)
+            }
+        }
+        // The rest are drawn plainly
+        let isGroup = self.presentationInterfaceState.renderedPeer?.peerId.namespace != Namespaces.Peer.CloudUser
+        for message in messages where !covered.contains(message.id) {
+            if let image = vgDrawnBubble(message: message, width: width, theme: presentationData.theme, accountPeerId: accountPeerId, showAuthor: isGroup, ru: ru) {
+                pieces.append((message.index, image))
+            }
+        }
+        guard !pieces.isEmpty else {
+            return
+        }
+        pieces.sort(by: { $0.0 < $1.0 })
+
+        let padding: CGFloat = 12.0
+        let contentHeight = pieces.reduce(0.0) { $0 + $1.1.size.height }
+        let size = CGSize(width: width, height: contentHeight + padding * 2.0)
+        // Keep the picture within what a phone can hold: at most 16 384 pixels high and 40 million pixels in all
+        var scale = UIScreen.main.scale
+        scale = min(scale, 16384.0 / size.height)
+        scale = min(scale, sqrt(40_000_000.0 / (size.width * size.height)))
+        scale = max(scale, 0.5)
+
+        // The chat's wallpaper as it is on screen, stretched over the picture when it is not much taller than the screen
+        var wallpaper: UIImage?
+        let backgroundView = self.chatDisplayNode.backgroundNode.view
+        if backgroundView.bounds.width > 1.0, backgroundView.bounds.height > 1.0, size.height <= backgroundView.bounds.height * 2.0 {
+            let backgroundSize = backgroundView.bounds.size
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1.0
+            wallpaper = UIGraphicsImageRenderer(size: backgroundSize, format: format).image { _ in
+                backgroundView.drawHierarchy(in: CGRect(origin: .zero, size: backgroundSize), afterScreenUpdates: false)
+            }
+        }
+
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = scale
+        format.opaque = true
+        let picture = UIGraphicsImageRenderer(size: size, format: format).image { context in
+            presentationData.theme.chatList.backgroundColor.setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+            if let wallpaper {
+                let ratio = max(size.width / wallpaper.size.width, size.height / wallpaper.size.height)
+                let drawSize = CGSize(width: wallpaper.size.width * ratio, height: wallpaper.size.height * ratio)
+                wallpaper.draw(in: CGRect(x: (size.width - drawSize.width) / 2.0, y: (size.height - drawSize.height) / 2.0, width: drawSize.width, height: drawSize.height))
+            }
+            var y = padding
+            for (_, image) in pieces {
+                image.draw(in: CGRect(x: 0.0, y: y, width: image.size.width, height: image.size.height))
+                y += image.size.height
+            }
+        }
+        vgShareFiles([picture], from: self)
+    }
+
+    /// «Весь чат» in the chat export sheet (item 268): the whole history from Telegram, then a .zip to share.
+    func vgExportWholeChat(peerId: EnginePeer.Id) {
+        let presentationData = self.presentationData
+        let ru = presentationData.strings.baseLanguageCode == "ru"
+        let context = self.context
+        let title = self.presentationInterfaceState.renderedPeer?.chatMainPeer.flatMap { EnginePeer($0).compactDisplayTitle } ?? "chat"
+        let alert = UIAlertController(title: ru ? "Экспорт чата" : "Exporting the chat", message: ru ? "Загружаю переписку…" : "Loading the history…", preferredStyle: .alert)
+        let disposable = MetaDisposable()
+        alert.addAction(UIAlertAction(title: presentationData.strings.Common_Cancel, style: .cancel, handler: { _ in
+            disposable.dispose()
+        }))
+        (vgTopViewController() ?? self).present(alert, animated: true)
+
+        let finish: (URL?) -> Void = { [weak self, weak alert] url in
+            alert?.dismiss(animated: true, completion: {
+                guard let self else {
+                    return
+                }
+                if let url {
+                    vgShareFiles([url], from: self)
+                } else {
+                    let failed = UIAlertController(title: nil, message: ru ? "Не получилось собрать архив." : "Could not make the archive.", preferredStyle: .alert)
+                    failed.addAction(UIAlertAction(title: "OK", style: .default))
+                    (vgTopViewController() ?? self).present(failed, animated: true)
+                }
+            })
+        }
+        let makeArchive: () -> Void = { [weak alert] in
+            alert?.message = ru ? "Собираю архив…" : "Making the archive…"
+            disposable.set((context.engine.messages.vgExportChatArchive(peerId: peerId, ru: ru)
+            |> deliverOnMainQueue).startStrict(next: { content in
+                Queue.concurrentDefaultQueue().async {
+                    let url = vgWriteChatArchive(content: content, title: title)
+                    Queue.mainQueue().async {
+                        finish(url)
+                    }
+                }
+            }))
+        }
+        disposable.set((context.engine.messages.vgLoadFullHistory(peerId: peerId)
+        |> deliverOnMainQueue).startStrict(next: { [weak alert] count in
+            alert?.message = (ru ? "Загружено сообщений: " : "Messages loaded: ") + "\(count)"
+        }, completed: {
+            makeArchive()
+        }))
+    }
+}
+
+/// Writes the archive: _chat.txt (importable), vgram.txt (readable) and the photos, zipped. Runs off the main queue.
+private func vgWriteChatArchive(content: VGChatArchiveContent, title: String) -> URL? {
+    let fileManager = FileManager.default
+    let temp = URL(fileURLWithPath: NSTemporaryDirectory())
+    if let old = try? fileManager.contentsOfDirectory(atPath: temp.path) {
+        for name in old where name.hasPrefix("vgram-export-") {
+            try? fileManager.removeItem(at: temp.appendingPathComponent(name))
+        }
+    }
+    let base = temp.appendingPathComponent("vgram-export-" + UUID().uuidString)
+    let folder = base.appendingPathComponent("content")
+    do {
+        try fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
+        try content.importable.data(using: .utf8)?.write(to: folder.appendingPathComponent("_chat.txt"), options: .atomic)
+        try content.readable.data(using: .utf8)?.write(to: folder.appendingPathComponent("vgram.txt"), options: .atomic)
+    } catch {
+        return nil
+    }
+    for (name, path) in content.photos {
+        try? fileManager.copyItem(atPath: path, toPath: folder.appendingPathComponent(name).path)
+    }
+    let zip = base.appendingPathComponent("VGRAM " + vgSafeFileTitle(title) + ".zip")
+    guard SSZipArchive.createZipFile(atPath: zip.path, withContentsOfDirectory: folder.path) else {
+        return nil
+    }
+    try? fileManager.removeItem(at: folder)
+    return zip
+}

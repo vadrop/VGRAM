@@ -2054,6 +2054,8 @@ extension ChatControllerImpl {
             }
             self.presentSuggestPostOptions()
         }, shareSelectedMessages: { [weak self] in
+            // MARK: VGRAM — item 268: the share button offers a picture, a text file or the usual share
+            self?.vgPresentSelectionShare(share: {
             if let strongSelf = self, let selectedIds = strongSelf.presentationInterfaceState.interfaceState.selectionState?.selectedIds, !selectedIds.isEmpty {
                 strongSelf.commitPurposefulAction()
                 let _ = (strongSelf.context.engine.data.get(EngineDataMap(
@@ -2073,6 +2075,7 @@ extension ChatControllerImpl {
                     }
                 })
             }
+            })
         }, updateTextInputStateAndMode: { [weak self] f in
             if let strongSelf = self {
                 // Every transform handed here is the USER's edit through the chat — autocomplete, the

@@ -11784,8 +11784,12 @@ extension ChatControllerImpl {
         }
         actionSheet.setItemGroups([
             ActionSheetItemGroup(items: [
-                ActionSheetTextItem(title: ru ? "Текстовый файл со всеми сообщениями, которые есть на этом телефоне. Можно открыть и прочитать выгрузку VGRAM или Telegram Desktop (JSON). Импорт переписки из WhatsApp встроен в Telegram: в WhatsApp «Экспорт чата» → Telegram." : "A text file with every message kept on this phone. You can also open and read a VGRAM or Telegram Desktop (JSON) export. Importing a WhatsApp chat is built into Telegram: in WhatsApp, Export chat → Telegram."),
-                ActionSheetButtonItem(title: ru ? "Весь чат" : "Whole chat", action: { [weak actionSheet] in
+                ActionSheetTextItem(title: ru ? "«Весь чат»: VGRAM загрузит всю переписку и соберёт архив .zip — текст и фото, которые есть на телефоне. Архив открывается здесь же («Открыть выгрузку»), а через «Поделиться» → Telegram его можно импортировать в чат, если этот удалили." : "Whole chat: VGRAM loads the whole history and makes a .zip archive with the text and the photos on this phone. It opens right here (Open an export), and through Share → Telegram it can be imported into a chat if this one is deleted."),
+                ActionSheetButtonItem(title: ru ? "Весь чат (архив .zip)" : "Whole chat (.zip archive)", action: { [weak actionSheet, weak self] in
+                    actionSheet?.dismissAnimated()
+                    self?.vgExportWholeChat(peerId: peerId)
+                }),
+                ActionSheetButtonItem(title: ru ? "Текстом то, что есть на телефоне" : "As text, what is on this phone", action: { [weak actionSheet] in
                     actionSheet?.dismissAnimated()
                     export(false)
                 }),
@@ -11793,7 +11797,7 @@ extension ChatControllerImpl {
                     actionSheet?.dismissAnimated()
                     export(true)
                 }),
-                ActionSheetButtonItem(title: ru ? "Открыть выгрузку (.txt или JSON)" : "Open an export (.txt or JSON)", action: { [weak actionSheet, weak self] in
+                ActionSheetButtonItem(title: ru ? "Открыть выгрузку (.zip, .txt или JSON)" : "Open an export (.zip, .txt or JSON)", action: { [weak actionSheet, weak self] in
                     actionSheet?.dismissAnimated()
                     guard let self, let host = self.view.window?.rootViewController else {
                         return

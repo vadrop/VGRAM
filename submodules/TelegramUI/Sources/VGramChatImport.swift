@@ -1,9 +1,12 @@
 // MARK: VGRAM — open a saved chat export on the phone: VGRAM's own text export, or a Telegram Desktop JSON export
 // (result.json). The file is only read and shown as a conversation; nothing is sent to Telegram or anywhere else.
+// Item 268: also a VGRAM .zip archive of a whole chat (vgram.txt + photos), or a WhatsApp-layout archive (_chat.txt),
+// with its photos shown in the bubbles.
 import Foundation
 import UIKit
 import UniformTypeIdentifiers
 import TelegramPresentationData
+import ZipArchive
 
 struct VGImportedMessage {
     let date: String
@@ -11,6 +14,7 @@ struct VGImportedMessage {
     let text: String
     let isOwn: Bool
     let isDeleted: Bool
+    var imagePath: String? = nil
 }
 
 struct VGImportedChat {
@@ -134,10 +138,13 @@ func vgParseChatExport(url: URL) -> VGImportedChat? {
             url.stopAccessingSecurityScopedResource()
         }
     }
+    let fallbackTitle = url.deletingPathExtension().lastPathComponent
+    if url.pathExtension.lowercased() == "zip" {
+        return vgParseChatArchive(url: url, fallbackTitle: fallbackTitle)
+    }
     guard let data = try? Data(contentsOf: url, options: .mappedIfSafe), data.count < 200 * 1024 * 1024 else {
         return nil
     }
-    let fallbackTitle = url.deletingPathExtension().lastPathComponent
     if url.pathExtension.lowercased() == "json" {
         return vgParseTelegramDesktopJSON(data, fallbackTitle: fallbackTitle)
     }
@@ -148,12 +155,75 @@ func vgParseChatExport(url: URL) -> VGImportedChat? {
     return chat.messages.isEmpty ? nil : chat
 }
 
+/// A .zip archive: VGRAM's own (vgram.txt + photos) or a WhatsApp-layout one (_chat.txt + photos). Unpacked into a
+/// temporary folder that the next archive opened replaces.
+private func vgParseChatArchive(url: URL, fallbackTitle: String) -> VGImportedChat? {
+    let fileManager = FileManager.default
+    let temp = URL(fileURLWithPath: NSTemporaryDirectory())
+    if let old = try? fileManager.contentsOfDirectory(atPath: temp.path) {
+        for name in old where name.hasPrefix("vgram-import-") {
+            try? fileManager.removeItem(at: temp.appendingPathComponent(name))
+        }
+    }
+    let folder = temp.appendingPathComponent("vgram-import-" + UUID().uuidString)
+    guard (try? fileManager.createDirectory(at: folder, withIntermediateDirectories: true)) != nil, SSZipArchive.unzipFile(atPath: url.path, toDestination: folder.path) else {
+        return nil
+    }
+    // Every file in the archive by its own name, wherever it lies inside
+    var files: [String: String] = [:]
+    if let enumerator = fileManager.enumerator(atPath: folder.path) {
+        while let relative = enumerator.nextObject() as? String {
+            let name = (relative as NSString).lastPathComponent
+            if files[name] == nil {
+                files[name] = folder.appendingPathComponent(relative).path
+            }
+        }
+    }
+    let photoPattern = try? NSRegularExpression(pattern: "\\[(?:фото|photo) ([^\\]\\s]+\\.jpg)\\]", options: [])
+    let attachedPattern = try? NSRegularExpression(pattern: "<attached: ([^>]+)>", options: [])
+    func withImages(_ chat: VGImportedChat, pattern: NSRegularExpression?) -> VGImportedChat {
+        guard let pattern else {
+            return chat
+        }
+        let messages = chat.messages.map { message -> VGImportedMessage in
+            let ns = message.text as NSString
+            guard let match = pattern.firstMatch(in: message.text, options: [], range: NSRange(location: 0, length: ns.length)), match.numberOfRanges > 1 else {
+                return message
+            }
+            let name = ns.substring(with: match.range(at: 1))
+            var text = ns.replacingCharacters(in: match.range, with: "").replacingOccurrences(of: "\u{200E}", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let path = files[name]
+            if path == nil && text.isEmpty {
+                text = "[фото]"
+            }
+            var updated = VGImportedMessage(date: message.date, author: message.author, text: text, isOwn: message.isOwn, isDeleted: message.isDeleted)
+            updated.imagePath = path
+            return updated
+        }
+        return VGImportedChat(title: chat.title, messages: messages)
+    }
+    if let path = files["vgram.txt"], let text = try? String(contentsOfFile: path, encoding: .utf8) {
+        let chat = vgParseVGramTextExport(text, fallbackTitle: fallbackTitle)
+        return chat.messages.isEmpty ? nil : withImages(chat, pattern: photoPattern)
+    }
+    if let name = files.keys.first(where: { $0.hasSuffix("_chat.txt") || $0.hasSuffix(".txt") }), let path = files[name], let text = try? String(contentsOfFile: path, encoding: .utf8) {
+        let chat = vgParseVGramTextExport(text, fallbackTitle: fallbackTitle)
+        return chat.messages.isEmpty ? nil : withImages(chat, pattern: attachedPattern)
+    }
+    if let path = files["result.json"], let data = try? Data(contentsOf: URL(fileURLWithPath: path)) {
+        return vgParseTelegramDesktopJSON(data, fallbackTitle: fallbackTitle)
+    }
+    return nil
+}
+
 private final class VGImportedMessageCell: UITableViewCell {
     static let reuseId = "VGImportedMessageCell"
     private let bubble = UIView()
     private let authorLabel = UILabel()
     private let bodyLabel = UILabel()
     private let dateLabel = UILabel()
+    private let photoView = UIImageView()
+    private var photoHeight: NSLayoutConstraint?
     private var leading: NSLayoutConstraint?
     private var trailing: NSLayoutConstraint?
 
@@ -169,7 +239,17 @@ private final class VGImportedMessageCell: UITableViewCell {
         self.bodyLabel.font = UIFont.systemFont(ofSize: 16.0)
         self.bodyLabel.numberOfLines = 0
         self.dateLabel.font = UIFont.systemFont(ofSize: 11.0)
-        let stack = UIStackView(arrangedSubviews: [self.authorLabel, self.bodyLabel, self.dateLabel])
+        self.photoView.contentMode = .scaleAspectFill
+        self.photoView.clipsToBounds = true
+        self.photoView.layer.cornerRadius = 10.0
+        self.photoView.translatesAutoresizingMaskIntoConstraints = false
+        let photoWidth = self.photoView.widthAnchor.constraint(equalToConstant: 230.0)
+        photoWidth.priority = .defaultHigh
+        let photoHeight = self.photoView.heightAnchor.constraint(equalToConstant: 230.0)
+        photoHeight.priority = .defaultHigh
+        NSLayoutConstraint.activate([photoWidth, photoHeight])
+        self.photoHeight = photoHeight
+        let stack = UIStackView(arrangedSubviews: [self.authorLabel, self.photoView, self.bodyLabel, self.dateLabel])
         stack.axis = .vertical
         stack.spacing = 2.0
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -198,6 +278,16 @@ private final class VGImportedMessageCell: UITableViewCell {
         self.authorLabel.textColor = colors.accentTextColor
         self.authorLabel.isHidden = message.isOwn
         self.bodyLabel.text = message.text
+        self.bodyLabel.isHidden = message.text.isEmpty
+        if let path = message.imagePath, let image = UIImage(contentsOfFile: path) {
+            let thumbnail = image.preparingThumbnail(of: CGSize(width: 460.0, height: 460.0 * image.size.height / max(1.0, image.size.width))) ?? image
+            self.photoView.image = thumbnail
+            self.photoView.isHidden = false
+            self.photoHeight?.constant = min(320.0, max(120.0, 230.0 * image.size.height / max(1.0, image.size.width)))
+        } else {
+            self.photoView.image = nil
+            self.photoView.isHidden = true
+        }
         self.bodyLabel.textColor = colors.primaryTextColor
         self.dateLabel.text = message.date + (message.isDeleted ? (ru ? " · удалено" : " · deleted") : "")
         self.dateLabel.textColor = message.isDeleted ? theme.list.itemDestructiveColor : colors.secondaryTextColor
@@ -279,7 +369,7 @@ final class VGChatImportPicker: NSObject, UIDocumentPickerDelegate {
     static func present(presentationData: PresentationData, host: UIViewController) {
         let picker = VGChatImportPicker(presentationData: presentationData, host: host)
         VGChatImportPicker.current = picker
-        let controller = UIDocumentPickerViewController(forOpeningContentTypes: [.plainText, .json, .text], asCopy: true)
+        let controller = UIDocumentPickerViewController(forOpeningContentTypes: [.plainText, .json, .text, .zip], asCopy: true)
         controller.delegate = picker
         controller.allowsMultipleSelection = false
         host.present(controller, animated: true)
@@ -294,7 +384,7 @@ final class VGChatImportPicker: NSObject, UIDocumentPickerDelegate {
         }
         let ru = self.presentationData.strings.baseLanguageCode == "ru"
         guard let chat = vgParseChatExport(url: url) else {
-            let alert = UIAlertController(title: nil, message: ru ? "Не получилось прочитать файл. Подходит выгрузка VGRAM (.txt) или выгрузка Telegram Desktop в JSON (result.json)." : "Could not read the file. Use a VGRAM export (.txt) or a Telegram Desktop JSON export (result.json).", preferredStyle: .alert)
+            let alert = UIAlertController(title: nil, message: ru ? "Не получилось прочитать файл. Подходит выгрузка VGRAM (.zip или .txt), архив WhatsApp или выгрузка Telegram Desktop в JSON (result.json)." : "Could not read the file. Use a VGRAM export (.zip or .txt), a WhatsApp archive or a Telegram Desktop JSON export (result.json).", preferredStyle: .alert)
             alert.addAction(UIAlertAction(title: "OK", style: .default))
             host.present(alert, animated: true)
             return
