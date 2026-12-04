@@ -1257,9 +1257,10 @@ final class VGPlayerViewController: UIViewController {
             guard let self, self.loadedKey == key else {
                 return
             }
-            if lines.isEmpty, self.currentFileReference != nil {
-                // Nothing in the lyrics libraries: the song stays without lyrics
-                self.showLyrics([])
+            if lines.isEmpty, let fileReference = self.currentFileReference {
+                // MARK: VGRAM — item 258: nothing in the lyrics libraries, so the words are heard from the song itself
+                // on the phone (Telegram's TinyASR); where the phone can't, the song stays without lyrics
+                self.recognizeSongWords(fileReference: fileReference, key: key)
                 return
             }
             if let fileId = self.currentFileId {
@@ -1267,6 +1268,50 @@ final class VGPlayerViewController: UIViewController {
             }
             self.showLyrics(lines)
         })
+    }
+
+    /// Item 258: the song's words heard on the phone, with their times, when no lyrics were found anywhere.
+    private func recognizeSongWords(fileReference: FileMediaReference, key: String) {
+        guard VGSongRecognition.isSupported else {
+            self.showLyrics([])
+            return
+        }
+        self.statusLabel.text = self.ru ? "Текст не нашёлся. Слушаю песню на телефоне…" : "No lyrics found. Listening to the song on the phone…"
+        self.view.setNeedsLayout()
+        let holder = MetaDisposable()
+        self.recognitionDisposable?.dispose()
+        self.recognitionDisposable = holder
+        let ru = self.ru
+        holder.set(vgSongFilePath(context: self.context, fileReference: fileReference, completion: { [weak self, weak holder] path in
+            guard let self, let holder, self.loadedKey == key else {
+                return
+            }
+            let cancel = VGSongRecognition.start(context: self.context, path: path, ru: ru, status: { [weak self] text in
+                guard let self, self.loadedKey == key, self.lines.isEmpty else {
+                    return
+                }
+                self.statusLabel.text = text
+                self.view.setNeedsLayout()
+            }, completion: { [weak self] lines in
+                guard let self, self.loadedKey == key else {
+                    return
+                }
+                if lines.isEmpty {
+                    self.showLyrics([])
+                    return
+                }
+                if let fileId = self.currentFileId {
+                    VGDownloads.saveLyrics(lines, fileId: fileId, self.accountId)
+                }
+                self.showLyrics(lines)
+                self.vgToast(ru ? "Слова распознаны на телефоне, могут быть неточными" : "Words recognised on the phone, they may be inexact")
+            })
+            holder.set(ActionDisposable {
+                Queue.mainQueue().async {
+                    cancel()
+                }
+            })
+        }))
     }
 
     private func applyAlignedLyrics(_ aligned: [VGLyricsLine]) {
