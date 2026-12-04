@@ -2443,9 +2443,13 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
                         return
                     }
                     let flash = CALayer()
-                    flash.frame = itemNode.bounds.insetBy(dx: 16.0, dy: 0.0)
-                    flash.cornerRadius = 12.0
-                    flash.backgroundColor = UIColor(white: 1.0, alpha: 0.22).cgColor
+                    // MARK: VGram — item 251: only the row itself, not the gap after the block (the node's insets),
+                    // which drew a grey piece hanging under the card
+                    let rowHeight = max(1.0, itemNode.contentSize.height)
+                    flash.frame = CGRect(x: 16.0, y: itemNode.insets.top, width: max(1.0, itemNode.bounds.width - 32.0), height: rowHeight)
+                    flash.cornerRadius = 10.0
+                    flash.cornerCurve = .continuous
+                    flash.backgroundColor = UIColor(white: 1.0, alpha: 0.16).cgColor
                     flash.opacity = 0.0
                     itemNode.layer.addSublayer(flash)
                     let animation = CAKeyframeAnimation(keyPath: "opacity")
