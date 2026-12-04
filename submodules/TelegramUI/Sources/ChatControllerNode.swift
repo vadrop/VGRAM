@@ -6181,6 +6181,16 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                     // refused (the text stays) by this.
                     if isAccepted {
                         textInputPanelNode?.textMessageEnqueued()
+                        // MARK: VGRAM — item 259: «@all» / «@все» tags everyone in the group right after the message
+                        if scheduleTime == nil, !isScheduledMessages, let peerId = self.chatLocation.peerId {
+                            var isGroup = peerId.namespace == Namespaces.Peer.CloudGroup
+                            if let channel = self.chatPresentationInterfaceState.renderedPeer?.peer as? TelegramChannel, case .group = channel.info {
+                                isGroup = true
+                            }
+                            if isGroup {
+                                vgMentionAll(context: self.context, peerId: peerId, threadId: overrideThreadId ?? self.chatLocation.threadId, text: effectiveInputText.string, ru: self.chatPresentationInterfaceState.strings.baseLanguageCode.hasPrefix("ru"))
+                            }
+                        }
                     } else if textInputPanelNode?.textMessageRefused() == true {
                         // Dictation holds a voice behind this text: the field keeps it, with its reply and forward. The
                         // clear set up above would otherwise fire on the history's next update of any kind when the send
