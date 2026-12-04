@@ -857,6 +857,8 @@ final class VGPlayerViewController: UIViewController {
     private var outputLatency: Double = 0.0
     private var outputLatencyCheckedAt: Double = 0.0
     private var currentFileReference: FileMediaReference?
+    /// item 275: the key of lyrics that are laid out by length for now (the heard timing may replace them)
+    private var evenTimedKey: String?
     private var recognitionDisposable: Disposable?
     private var recognizedLyrics = false
     private var isScrubbing = false
@@ -1624,11 +1626,16 @@ final class VGPlayerViewController: UIViewController {
         }
     }
 
-    private func showLyrics(_ lines: [VGLyricsLine]) {
-        self.alignCancel?()
-        self.alignCancel = nil
+    private func showLyrics(_ lines: [VGLyricsLine], fromTiming: Bool = false) {
+        if !fromTiming {
+            self.alignCancel?()
+            self.alignCancel = nil
+            self.evenTimedKey = nil
+        }
         self.lines = lines
-        if lines.first?.time != nil {
+        if fromTiming {
+            // item 275: lines just timed for this song; nothing more to fit
+        } else if lines.first?.time != nil {
             // Item 264: found lyrics with times are fitted to the singing once per song
             Queue.mainQueue().after(1.0, { [weak self] in
                 self?.alignLyricsByEar(manual: false)
@@ -1926,10 +1933,38 @@ final class VGPlayerViewController: UIViewController {
     /// Item 266: plain lyrics (found without times, or the user's own) laid out in time by what the phone hears, then
     /// kept with the song, so the next time they light up at once.
     private func timeLyricsByEar(_ plain: [VGLyricsLine]) {
-        guard VGSongRecognition.isSupported, let fileReference = self.currentFileReference, let fileId = self.currentFileId, let key = self.loadedKey, self.lines.count == plain.count, self.lines.first?.time == nil else {
+        guard let fileId = self.currentFileId, let key = self.loadedKey, self.lines.count == plain.count, self.lines.first?.time == nil else {
+            return
+        }
+        // MARK: VGRAM — item 275: whatever happens, the lyrics end up in time (they light up and scroll by themselves):
+        // heard from the singing when the phone can, otherwise laid out by the lines' lengths over the song
+        let applyEven: ([VGHeardWord]) -> Void = { [weak self] heard in
+            guard let self, self.loadedKey == key, self.currentFileId == fileId, self.lines.count == plain.count, self.lines.first?.time == nil || self.evenTimedKey == key else {
+                return
+            }
+            let duration = self.status?.duration ?? 0.0
+            let even = vgTimeLinesEvenly(lines: plain, duration: duration, heard: heard)
+            if even.first?.time != nil {
+                self.evenTimedKey = key
+                self.showLyrics(even, fromTiming: true)
+            }
+        }
+        let applyEvenSoon: () -> Void = { [weak self] in
+            for delay in [0.0, 1.5, 4.0] {
+                Queue.mainQueue().after(delay, { [weak self] in
+                    guard let self, self.loadedKey == key, self.lines.first?.time == nil else {
+                        return
+                    }
+                    applyEven([])
+                })
+            }
+        }
+        guard VGSongRecognition.isSupported, let fileReference = self.currentFileReference else {
+            applyEvenSoon()
             return
         }
         if UserDefaults.standard.bool(forKey: "vadogram.lyricsTimedFailed.\(fileId)") {
+            applyEvenSoon()
             return
         }
         self.alignCancel?()
@@ -1943,6 +1978,7 @@ final class VGPlayerViewController: UIViewController {
             let cancel = VGSongRecognition.start(context: self.context, path: path, ru: ru, maxDuration: VGSongRecognition.defaultMaxDuration, status: { _ in }, words: { [weak self] heard in
                 guard let timed = vgTimeLinesByEar(lines: plain, heard: heard) else {
                     UserDefaults.standard.set(true, forKey: "vadogram.lyricsTimedFailed.\(fileId)")
+                    applyEven(heard)
                     return
                 }
                 UserDefaults.standard.set(true, forKey: "vadogram.lyricsAligned.\(fileId)")
@@ -1951,10 +1987,11 @@ final class VGPlayerViewController: UIViewController {
                 } else {
                     VGDownloads.saveLyrics(timed, fileId: fileId, accountId)
                 }
-                guard let self, self.loadedKey == key, self.currentFileId == fileId, self.lines.count == timed.count, self.lines.first?.time == nil else {
+                guard let self, self.loadedKey == key, self.currentFileId == fileId, self.lines.count == timed.count, self.lines.first?.time == nil || self.evenTimedKey == key else {
                     return
                 }
-                self.showLyrics(timed)
+                self.evenTimedKey = nil
+                self.showLyrics(timed, fromTiming: true)
             })
             holder.set(ActionDisposable {
                 Queue.mainQueue().async {
@@ -1964,6 +2001,15 @@ final class VGPlayerViewController: UIViewController {
         }))
         self.alignCancel = {
             holder.dispose()
+        }
+        // Until the singing is heard, the lines already move along by their lengths (once the song's length is known)
+        for delay in [0.3, 1.5, 4.0] {
+            Queue.mainQueue().after(delay, { [weak self] in
+                guard let self, self.loadedKey == key, self.lines.first?.time == nil else {
+                    return
+                }
+                applyEven([])
+            })
         }
     }
 

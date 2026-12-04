@@ -336,7 +336,7 @@ func vgTimeLinesByEar(lines: [VGLyricsLine], heard: [VGHeardWord]) -> [VGLyricsL
         }
     }
     let wordy = lines.filter { !vgLineKeys($0).isEmpty }.count
-    guard matched >= 3, Double(matched) >= Double(wordy) * 0.4 else {
+    guard matched >= 2, Double(matched) >= Double(wordy) * 0.25 else {
         return nil
     }
     // Lines not heard: spread between the heard ones around them
@@ -361,8 +361,7 @@ func vgTimeLinesByEar(lines: [VGLyricsLine], heard: [VGHeardWord]) -> [VGLyricsL
                 time = max(0.0, after.1 - spacing * Double(after.0 - index))
             }
         }
-        let words = line.words.isEmpty ? line.text.split(separator: " ").map { VGLyricsWord(text: String($0), time: nil) } : line.words.map { VGLyricsWord(text: $0.text, time: nil) }
-        result.append(VGLyricsLine(time: time, text: line.text, words: words))
+        result.append(VGLyricsLine(time: time, text: line.text, words: line.words))
     }
     // Times only go forward
     var last = 0.0
@@ -374,6 +373,32 @@ func vgTimeLinesByEar(lines: [VGLyricsLine], heard: [VGHeardWord]) -> [VGLyricsL
             }
             last = fixed
         }
+    }
+    return result
+}
+
+/// MARK: VGRAM — item 275: when the singing can't be heard well enough to place the lines (or the phone has no on-device
+/// recognition), the lines are still laid out in time, so they light up and scroll by themselves: between the first and
+/// the last sung moment (or most of the song), each line gets a share of the time by its length. Lines that were heard
+/// keep their own times and the rest are spread between them.
+func vgTimeLinesEvenly(lines: [VGLyricsLine], duration: Double, heard: [VGHeardWord] = []) -> [VGLyricsLine] {
+    guard !lines.isEmpty, duration > 10.0 else {
+        return lines
+    }
+    var start = duration * 0.07
+    var end = duration * 0.94
+    if let first = heard.first?.start, let last = heard.last?.end, last - first > duration * 0.3 {
+        start = max(0.0, first - 0.3)
+        end = min(duration, last + 0.5)
+    }
+    let weights = lines.map { max(4.0, Double($0.text.count)) + 6.0 }
+    let total = weights.reduce(0.0, +)
+    var result: [VGLyricsLine] = []
+    var time = start
+    for (index, line) in lines.enumerated() {
+        let words = line.words.isEmpty ? line.text.split(separator: " ").map { VGLyricsWord(text: String($0), time: nil) } : line.words.map { VGLyricsWord(text: $0.text, time: nil) }
+        result.append(VGLyricsLine(time: time, text: line.text, words: words))
+        time += (end - start) * weights[index] / total
     }
     return result
 }
