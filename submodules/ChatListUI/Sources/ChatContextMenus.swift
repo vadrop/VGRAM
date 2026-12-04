@@ -318,7 +318,7 @@ public func chatContextMenuItems(context: AccountContext, peerId: EnginePeer.Id,
                                                 }
                                                 return generateTintedImage(image: UIImage(bundleImageName: imageName), color: theme.contextMenu.primaryColor)
                                             }, action: { c, f in
-                                                (c as ContextControllerProtocol?)?.dismiss(completion: {
+                                                let vgAddToFolder: () -> Void = {
                                                     let isPremium = limitsData.0?.isPremium ?? false
                                                     let (_, limits, premiumLimits) = limitsData
                                                     
@@ -363,7 +363,8 @@ public func chatContextMenuItems(context: AccountContext, peerId: EnginePeer.Id,
                                                     chatListController?.present(UndoOverlayController(presentationData: presentationData, content: .chatAddedToFolder(context: context, chatTitle: peer.displayTitle(strings: presentationData.strings, displayOrder: presentationData.nameDisplayOrder), folderTitle: title.rawAttributedString), elevatedLayout: false, animateInAsReplacement: true, action: { _ in
                                                         return false
                                                     }), in: .current)
-                                                })
+                                                }
+                                                c?.dismiss(completion: vgAddToFolder)
                                             })))
                                         }
                                     }
