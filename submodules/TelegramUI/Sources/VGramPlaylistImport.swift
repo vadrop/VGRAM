@@ -359,6 +359,8 @@ final class VGPlaylistImportController: UIViewController, PHPickerViewController
     private var disposable: Disposable?
     private var foundIds: [EngineMessage.Id] = []
     private var log: [String] = []
+    private var keyboardHeight: CGFloat = 0.0
+    private var observers: [NSObjectProtocol] = []
 
     init(context: AccountContext, savePlaylist: @escaping (String, [EngineMessage.Id]) -> Void) {
         self.context = context
@@ -374,6 +376,9 @@ final class VGPlaylistImportController: UIViewController, PHPickerViewController
 
     deinit {
         self.disposable?.dispose()
+        for observer in self.observers {
+            NotificationCenter.default.removeObserver(observer)
+        }
     }
 
     override func viewDidLoad() {
@@ -381,6 +386,31 @@ final class VGPlaylistImportController: UIViewController, PHPickerViewController
         let ru = self.ru
         self.view.backgroundColor = .systemGroupedBackground
         self.navigationItem.leftBarButtonItem = UIBarButtonItem(barButtonSystemItem: .close, target: self, action: #selector(self.closePressed))
+        // MARK: VGRAM — the keyboard covered the buttons (item 232): «Перенести» is also at the top, a bar over the
+        // keyboard hides it or starts the import, and the screen moves up above the keyboard
+        self.navigationItem.rightBarButtonItem = UIBarButtonItem(title: ru ? "Перенести" : "Import", style: .done, target: self, action: #selector(self.startPressed))
+        let bar = UIToolbar(frame: CGRect(x: 0.0, y: 0.0, width: 320.0, height: 44.0))
+        bar.items = [
+            UIBarButtonItem(title: ru ? "Скрыть" : "Hide", style: .plain, target: self, action: #selector(self.hideKeyboard)),
+            UIBarButtonItem(barButtonSystemItem: .flexibleSpace, target: nil, action: nil),
+            UIBarButtonItem(title: ru ? "Перенести" : "Import", style: .done, target: self, action: #selector(self.startPressed))
+        ]
+        bar.sizeToFit()
+        self.textView.inputAccessoryView = bar
+        self.textView.keyboardDismissMode = .interactive
+        let keyboardChanged: (Notification) -> Void = { [weak self] notification in
+            guard let self, let frame = (notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue else {
+                return
+            }
+            let local = self.view.convert(frame, from: nil)
+            self.keyboardHeight = notification.name == UIResponder.keyboardWillHideNotification ? 0.0 : max(0.0, self.view.bounds.height - local.minY)
+            self.view.setNeedsLayout()
+            UIView.animate(withDuration: 0.25, animations: {
+                self.view.layoutIfNeeded()
+            })
+        }
+        self.observers.append(NotificationCenter.default.addObserver(forName: UIResponder.keyboardWillChangeFrameNotification, object: nil, queue: .main, using: keyboardChanged))
+        self.observers.append(NotificationCenter.default.addObserver(forName: UIResponder.keyboardWillHideNotification, object: nil, queue: .main, using: keyboardChanged))
 
         self.hint.text = ru ? "Вставь ссылку на открытый плейлист: Яндекс Музыка, Apple Music, Spotify, SoundCloud, Deezer, Звук и другие. Или список песен текстом: одна песня в строке, «Исполнитель — Название». Если ссылка не читается (например, ВК Музыка, YouTube Music, Tidal), выбери скриншоты плейлиста." : "Paste a link to a public playlist: Yandex Music, Apple Music, Spotify, SoundCloud, Deezer, Zvuk and others. Or the songs as text: one a line, \"Artist — Title\". If a link can't be read (VK Music, YouTube Music, Tidal), pick screenshots of the playlist."
         self.hint.font = .systemFont(ofSize: 13.0)
@@ -433,12 +463,16 @@ final class VGPlaylistImportController: UIViewController, PHPickerViewController
             y += 14.0
         }
         let buttonsHeight: CGFloat = 50.0
-        let bottom = self.view.bounds.height - max(insets.bottom, 16.0) - buttonsHeight - 12.0
+        let bottom = self.view.bounds.height - max(self.keyboardHeight, max(insets.bottom, 16.0)) - buttonsHeight - 12.0
         self.textView.frame = CGRect(x: 16.0, y: y, width: width, height: max(120.0, bottom - y))
         self.placeholder.frame = CGRect(x: 31.0, y: y + 12.0, width: width - 30.0, height: 20.0)
         let half = (width - 12.0) / 2.0
         self.screenshotsButton.frame = CGRect(x: 16.0, y: bottom + 12.0, width: half, height: buttonsHeight)
         self.startButton.frame = CGRect(x: 16.0 + half + 12.0, y: bottom + 12.0, width: half, height: buttonsHeight)
+    }
+
+    @objc private func hideKeyboard() {
+        self.textView.resignFirstResponder()
     }
 
     func textViewDidChange(_ textView: UITextView) {
@@ -501,6 +535,7 @@ final class VGPlaylistImportController: UIViewController, PHPickerViewController
     private func setBusy(_ text: String?) {
         self.startButton.isEnabled = text == nil
         self.screenshotsButton.isEnabled = text == nil
+        self.navigationItem.rightBarButtonItem?.isEnabled = text == nil
         self.textView.isEditable = text == nil
         var configuration = self.startButton.configuration
         configuration?.showsActivityIndicator = text != nil
@@ -654,6 +689,7 @@ final class VGPlaylistImportController: UIViewController, PHPickerViewController
         }
         self.setBusy(nil)
         self.startButton.isEnabled = false
+        self.navigationItem.rightBarButtonItem?.isEnabled = false
         self.progress.isHidden = true
         self.view.setNeedsLayout()
     }
