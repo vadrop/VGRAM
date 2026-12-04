@@ -1,4 +1,5 @@
-// MARK: VGram — item 245: «Спам». Long press on Send (text) or on a sticker → «Спам» → how many times (or endlessly).
+// MARK: VGram — item 245: «Спам». Long press on Send (text), on a sticker or GIF, or on any message in the chat (photo, video,
+// round, GIF, item 278) → «Спам» → how many times (or endlessly).
 // Up to 5 messages wait in Telegram's queue at once, so they go as fast as Telegram takes them; «Стоп» takes back the
 // ones still waiting (item 276).
 // If Telegram asks to wait (FLOOD_WAIT), the network layer waits it out by itself and sending goes on after that.
@@ -81,6 +82,13 @@ func vgSpamRegisterHooks() {
             VGSpamJob(context: context, peerId: peerId, threadId: threadId, content: .sticker(file), total: count).start()
         })
     }
+    VGSpamHook.startMessage = { context, peerId, threadId, messageId in
+        vgSpamAskCount(context: context, present: { controller in
+            context.sharedContext.mainWindow?.present(controller, on: .root)
+        }, start: { count in
+            VGSpamJob(context: context, peerId: peerId, threadId: threadId, content: .copy(messageId), total: count).start()
+        })
+    }
 }
 
 /// Asks how many times. An empty field means «без конца» (until ✕).
@@ -115,6 +123,8 @@ final class VGSpamJob {
     enum Content {
         case text(String, [MessageTextEntity])
         case sticker(FileMediaReference)
+        /// item 278: a message (any media) sent again as a copy, without «Переслано»
+        case copy(EngineMessage.Id)
     }
 
     private struct Pending {
@@ -271,6 +281,8 @@ final class VGSpamJob {
             return .message(text: text, attributes: attributes, inlineStickers: [:], mediaReference: nil, threadId: self.threadId, replyToMessageId: nil, replyToStoryId: nil, localGroupingKey: nil, correlationId: correlationId, bubbleUpEmojiOrStickersets: [])
         case let .sticker(file):
             return .message(text: "", attributes: [], inlineStickers: [:], mediaReference: file.abstract, threadId: self.threadId, replyToMessageId: nil, replyToStoryId: nil, localGroupingKey: nil, correlationId: correlationId, bubbleUpEmojiOrStickersets: [])
+        case let .copy(messageId):
+            return .forward(source: messageId, threadId: self.threadId, grouping: .none, attributes: [ForwardOptionsMessageAttribute(hideNames: true, hideCaptions: false)], correlationId: correlationId)
         }
     }
 

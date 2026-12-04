@@ -1009,6 +1009,16 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                 let _ = enqueueMessages(account: context.account, peerId: message.id.peerId, messages: [.forward(source: message.id, threadId: chatPresentationInterfaceState.chatLocation.threadId, grouping: .auto, attributes: [ForwardOptionsMessageAttribute(hideNames: true, hideCaptions: false)], correlationId: nil)]).startStandalone()
             })))
         }
+        // MARK: VGRAM — item 278: «Спам» this message (photo, video, round, GIF, voice, file or text) many times
+        if messages.count == 1, canSendMessagesToChat(chatPresentationInterfaceState), chatPresentationInterfaceState.sendPaidMessageStars == nil, message.id.namespace == Namespaces.Message.Cloud, message.id.peerId.namespace != Namespaces.Peer.SecretChat, !message.media.contains(where: { $0 is TelegramMediaAction || $0 is TelegramMediaExpiredContent }), !message.isCopyProtected(), let startSpam = VGSpamHook.startMessage, let spamPeerId = chatPresentationInterfaceState.chatLocation.peerId {
+            let spamThreadId = chatPresentationInterfaceState.chatLocation.threadId
+            actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.baseLanguageCode.hasPrefix("ru") ? "Спам" : "Spam", icon: { theme in
+                generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Resend"), color: theme.actionSheet.primaryTextColor)
+            }, action: { _, complete in
+                complete(.default)
+                startSpam(context, spamPeerId, spamThreadId, message.id)
+            })))
+        }
         // MARK: VGram — "Delete without a trace": your own message goes for everyone and isn't kept on this phone either
         if messages.count == 1, VadoGramSettings.cleanDeleteMenu, SGSimpleSettings.shared.keepDeletedMessages, message.id.namespace == Namespaces.Message.Cloud, message.id.peerId.namespace != Namespaces.Peer.SecretChat, !message.flags.contains(.Incoming), !message.attributes.contains(where: { $0 is SGDeletedMessageAttribute }) {
             let lang = chatPresentationInterfaceState.strings.baseLanguageCode

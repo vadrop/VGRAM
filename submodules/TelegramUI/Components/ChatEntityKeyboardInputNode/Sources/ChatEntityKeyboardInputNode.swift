@@ -2269,6 +2269,10 @@ public final class ChatEntityKeyboardInputNode: ChatInputNode {
                                 }
                             })))
                         }
+                        // MARK: VGRAM — item 278: send this GIF many times, with «Стоп» and «Возобновить»
+                        if interfaceState.sendPaidMessageStars == nil, let spamItem = vgSpamStickerMenuItem(context: strongSelf.context, chatPeerId: peerId, threadId: nil, file: file.media, ru: presentationData.strings.baseLanguageCode.hasPrefix("ru")) {
+                            items.append(spamItem)
+                        }
                     }
                 }
             }
