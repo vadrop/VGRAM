@@ -457,7 +457,7 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
     }
 
     private func transcribe() {
-        guard self.arguments != nil, let context = self.context, let message = self.message else {
+        guard let arguments = self.arguments, let context = self.context, let message = self.message else {
             return
         }
         
@@ -913,7 +913,7 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
                 }
                 
                 let currentTime = Int32(Date().timeIntervalSince1970)
-                if { return false }() /* MARK: Swiftgram */, LocalMessageTranscription.isLockedByTrialCooldown(context: arguments.context, message: EngineMessage(arguments.message), hasText: transcribedText != nil, cooldownUntil: arguments.associatedData.audioTranscriptionTrial.cooldownUntilTime, now: currentTime) {
+                if LocalMessageTranscription.isLockedByTrialCooldown(context: arguments.context, message: EngineMessage(arguments.message), hasText: transcribedText != nil, cooldownUntil: arguments.associatedData.audioTranscriptionTrial.cooldownUntilTime, now: currentTime), { return false }() /* MARK: Swiftgram */ {
                     updatedAudioTranscriptionState = .locked
                 }
                 

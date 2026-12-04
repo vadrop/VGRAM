@@ -1,4 +1,5 @@
 import Foundation
+import TelegramCore
 
 /// The language the message Translation sheet translates a text in `sourceLanguage` into when it opens.
 ///
