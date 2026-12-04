@@ -304,6 +304,8 @@ public enum ProfileInfoRow: Equatable {
     /// copies the description, when there is one (`canCopy`; today's bio menu guards on an empty bio).
     case fakeChannelWarning(canCopy: Bool)
     case scamChannelWarning(canCopy: Bool)
+    /// MARK: VGRAM — the mod's extra rows (ID, data centre, dates, mutual contact); a tap copies the value.
+    case vgExtra(key: String, label: String, value: String)
 }
 
 /// A card before the info card, in today's order (A §2.1.1).

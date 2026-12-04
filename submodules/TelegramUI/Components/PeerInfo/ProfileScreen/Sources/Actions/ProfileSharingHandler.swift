@@ -72,6 +72,10 @@ final class ProfileSharingHandler: ProfileActionHandler {
             self.copyGroupLink()
         case .showQrCode:
             self.openQrCode()
+        case let .vgCopyText(text):
+            // MARK: VGRAM — a mod row's value (item 269)
+            UIPasteboard.general.string = text
+            self.copyToast(self.environment.presentationData.strings.baseLanguageCode == "ru" ? "Скопировано" : "Copied")
         case .copyBirthday:
             self.copyBirthday()
         case .copyBio:

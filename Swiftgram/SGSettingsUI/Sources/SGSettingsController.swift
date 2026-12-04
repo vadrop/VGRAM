@@ -245,6 +245,7 @@ private enum SGBoolSetting: String {
     case vgRoundInstantSwitch
     case vgBookmarksMenu
     case vgMessageShot
+    case vgNewProfile // MARK: VGRAM — item 269: Telegram 13.5's new profile, or the classic one
     case vgParticlesTilt
     case vgLiveBackground
     case vgHaptics
@@ -374,6 +375,7 @@ private enum SGSliderSetting: String {
     case vgParticlesSizeSlider
     case vgParticlesSpeedSlider
     case vgBubbleOpacitySlider
+    case vgGlassOpacitySlider // MARK: VGRAM — item 270: how see-through the interface's Liquid Glass is (from AyuGram)
 }
 
 private enum SGDisclosureLink: String {
@@ -710,6 +712,7 @@ private func SGControllerEntries(presentationData: PresentationData, callListSet
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgRecordVideoCalls, value: VadoGramSettings.recordVideoCalls, text: i18n("VGram.RecordVideoCalls", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgParticlesEverywhere, value: VadoGramSettings.particlesEverywhere, text: i18n("VGram.ParticlesEverywhere", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgShowProfileActions, value: VadoGramSettings.showProfileActions, text: i18n("VGram.ShowProfileActions", lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgNewProfile, value: !UserDefaults.standard.bool(forKey: "vadogram.classicProfile"), text: lang == "ru" ? "Новый профиль Telegram 13.5" : "New Telegram 13.5 profile", enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgSoundInSilentMode, value: VadoGramSettings.soundInSilentMode, text: i18n("VGram.SoundInSilentMode", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgTripleTapDelete, value: VadoGramSettings.tripleTapDelete, text: i18n("VGram.TripleTapDelete", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgOfflineDot, value: VadoGramSettings.offlineDot, text: i18n("VGram.OfflineDot", lang), enabled: true))
@@ -785,7 +788,7 @@ private func SGControllerEntries(presentationData: PresentationData, callListSet
         let current = UserDefaults.standard.string(forKey: key).flatMap { $0.isEmpty ? nil : $0 } ?? (UserDefaults.standard.object(forKey: key) as? Double).map { vgParticleNumberString($0) } ?? fallback
         entries.append(.oneFromManySelector(id: id.count, section: .vgSending, settingName: setting, text: i18n(titleKey, lang), value: vgParticleOptionTitle(setting, current, lang), enabled: true))
     }
-    for slider in [SGSliderSetting.vgParticlesDensitySlider, .vgParticlesSizeSlider, .vgParticlesSpeedSlider, .vgBubbleOpacitySlider] {
+    for slider in [SGSliderSetting.vgParticlesDensitySlider, .vgParticlesSizeSlider, .vgParticlesSpeedSlider, .vgBubbleOpacitySlider, .vgGlassOpacitySlider] {
         entries.append(.percentageSlider(id: id.count, section: .vgSending, settingName: slider, value: vgSliderPercent(slider)))
     }
     for setting in vgLookSelectors where setting != .vgBubbleOpacity {
@@ -1561,6 +1564,8 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
             NotificationCenter.default.post(name: BananaSnowSettings.didChangeNotification, object: nil)
         case .vgShowProfileActions:
             VadoGramSettings.showProfileActions = value
+        case .vgNewProfile:
+            UserDefaults.standard.set(!value, forKey: "vadogram.classicProfile")
         case .vgSoundInSilentMode:
             VadoGramSettings.soundInSilentMode = value
         case .vgTripleTapDelete:
@@ -1779,7 +1784,7 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
                     SGSimpleSettings.shared.stickerSize = value
                     simplePromise.set(true)
                 }
-            case .vgParticlesDensitySlider, .vgParticlesSizeSlider, .vgParticlesSpeedSlider, .vgBubbleOpacitySlider:
+            case .vgParticlesDensitySlider, .vgParticlesSizeSlider, .vgParticlesSpeedSlider, .vgBubbleOpacitySlider, .vgGlassOpacitySlider:
                 vgApplySliderPercent(setting, value)
         }
 
@@ -2442,26 +2447,14 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
                     guard let index = vgFocusIndex, itemNode.index == index else {
                         return
                     }
-                    let flash = CALayer()
-                    // MARK: VGram — item 251: only the row itself, not the gap after the block (the node's insets),
-                    // which drew a grey piece hanging under the card
-                    let rowHeight = max(1.0, itemNode.contentSize.height)
-                    flash.frame = CGRect(x: 16.0, y: itemNode.insets.top, width: max(1.0, itemNode.bounds.width - 32.0), height: rowHeight)
-                    flash.cornerRadius = 10.0
-                    flash.cornerCurve = .continuous
-                    flash.backgroundColor = UIColor(white: 1.0, alpha: 0.16).cgColor
-                    flash.opacity = 0.0
-                    itemNode.layer.addSublayer(flash)
-                    let animation = CAKeyframeAnimation(keyPath: "opacity")
-                    animation.values = [0.0, 1.0, 0.0, 1.0, 0.0]
-                    animation.keyTimes = [0.0, 0.2, 0.45, 0.7, 1.0]
-                    animation.duration = 1.6
-                    animation.isRemovedOnCompletion = false
-                    animation.fillMode = .forwards
-                    flash.add(animation, forKey: "flash")
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.7, execute: {
-                        flash.removeFromSuperlayer()
-                    })
+                    // MARK: VGram — items 251, 273: the row lights up with its own highlight, which Telegram draws
+                    // exactly over the row (a separate layer could not know where the row's card sits in the node)
+                    let point = CGPoint(x: itemNode.bounds.midX, y: itemNode.bounds.midY)
+                    for (delay, on) in [(0.0, true), (0.35, false), (0.7, true), (1.1, false)] {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: { [weak itemNode] in
+                            itemNode?.setHighlighted(on, at: point, animated: true)
+                        })
+                    }
                 }
             })
         }
@@ -2645,7 +2638,7 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
     case .profile:
         return [
             VGBlock(vgT("Сведения в профиле", "Profile details"), [.bool(.showDC), .bool(.showRegDate), .bool(.showProfileId), .bool(.vgExactLastSeen), .bool(.vgMemberJoinDates)], footer: vgT("Показывает дополнительные сведения в профилях.", "Shows extra details in profiles.")),
-            VGBlock(vgT("Профиль", "Profile"), [.bool(.vgShowProfileActions), .bool(.vgHideAccountsBlock), .bool(.showCreationDate), .bool(.vgHideEmojiStatuses), .bool(.vgHideVerification), .bool(.vgNoProfileMusic), .bool(.vgStaticAvatars)]),
+            VGBlock(vgT("Профиль", "Profile"), [.bool(.vgNewProfile), .bool(.vgShowProfileActions), .bool(.vgHideAccountsBlock), .bool(.showCreationDate), .bool(.vgHideEmojiStatuses), .bool(.vgHideVerification), .bool(.vgNoProfileMusic), .bool(.vgStaticAvatars)]),
             VGBlock(vgT("Эффекты", "Effects"), [.bool(.vgGiftOrbits), .many(.vgGiftStyle), .many(.vgGiftShell), .bool(.vgGiftsDance), .bool(.vgRestoreDeletedGifts), .many(.vgProfileEffect), .slider(.accountColorsSaturation), .colors]),
             VGBlock(vgT("Истории", "Stories"), [.bool(.hideStories), .bool(.disableSwipeToRecordStory), .bool(.showRepostToStory)])
         ]
@@ -2680,6 +2673,7 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
             VGBlock(vgT("Шрифт и текст", "Font and text"), [.many(.vgAppFont), .many(.vgChatFont), .many(.vgChatTextSize), .many(.vgMenuTextSize)]),
             VGBlock(vgT("Пузыри", "Bubbles"), [.bool(.vgBubbleGradient), .bool(.vgBubbleGlow), .bool(.vgBubbleOutline), .many(.vgBubbleAccentColor), .many(.vgBubbleRadius), .many(.vgBubbleTails)]),
             VGBlock(vgT("Прозрачность пузырей", "Bubble opacity"), [.slider(.vgBubbleOpacitySlider)]),
+            VGBlock(vgT("Плотность стекла интерфейса", "Interface glass density"), [.slider(.vgGlassOpacitySlider)], footer: vgT("Насколько плотное стекло у нижней панели, шапки, кнопок и поля ввода: середина — как в Telegram, влево — почти прозрачное, вправо — плотное. Применяется к экранам по мере их обновления.", "How dense the glass of the tab bar, header, buttons and input field is: the middle is Telegram's look, left is almost clear, right is dense. Applies as screens refresh.")),
             VGBlock(vgT("Свечение интерфейса", "Interface glow"), [.bool(.vgItemGlow), .many(.vgItemGlowColor)]),
             VGBlock(vgT("Аватарки", "Avatars"), [.bool(.vgSquareAvatars), .bool(.vgAvatarAccentPlaceholder), .bool(.vgAvatarGlow), .many(.vgAvatarGlowColor), .many(.vgStoryRingColor)]),
             VGBlock(vgT("Под Dynamic Island", "Under the Dynamic Island"), [.many(.vgIslandLabelColor)]),
@@ -2900,6 +2894,7 @@ private let vgRowDescriptions: [VGRow: VGText] = [
     .bool(.vgGiftOrbits): vgT("Закреплённые подарки в профиле сидят внутри стеклянных шариков и плавно летают вокруг аватарки по орбитам, как планеты. Анимация идёт силами системы и почти не греет телефон.", "Pinned gifts on profiles sit inside glass spheres and orbit the avatar like planets. The system runs the animation, so it barely warms the phone."),
     .bool(.vgRecordCalls): vgT("Звонки записываются целиком, обе стороны, в файл только на этом телефоне. Во время записи на экране звонка горит «● REC». Ничего никуда не отправляется. Помни, что собеседнику может быть неприятно, если его записывают без спроса.", "Calls are recorded in full, both sides, to a file on this phone only. While recording, the call screen shows \"● REC\". Nothing is sent anywhere. Keep in mind the other person may not like being recorded without asking."),
     .bool(.vgParticlesEverywhere): vgT("Снег и другие эффекты идут на всех экранах VGRAM: в настройках, профилях, меню и везде, а не только в чатах и списке чатов.", "Snow and the other effects fall on every VGRAM screen: settings, profiles, menus and everywhere else, not only in chats and the chat list."),
+    .bool(.vgNewProfile): vgT("Профиль в новом виде Telegram 13.5, с пунктами мода: в «⋯» «Открыть в окне», «Локальное имя», для групп и каналов «Закреплённые», «Недавние действия», «Администраторы»; в карточке ID, DC, даты создания и регистрации, взаимный контакт (нажатие копирует). Выключено: классический профиль со всеми прежними функциями мода. Меняется сразу.", "The profile in Telegram 13.5's new look, with the mod's items: Open in window and Local name in «⋯», Pinned, Recent actions and Administrators for groups and channels; ID, DC, creation and registration dates and mutual contact in the card (a tap copies). Off: the classic profile with every earlier mod feature. Applies at once."),
     .bool(.vgShowProfileActions): vgT("Блок в Настройках под профилем: эмодзи-статус, цвет профиля, фото, имя пользователя и ID. Выключен, включи, чтобы вернуть.", "The block in Settings under your profile: emoji status, profile colour, photo, username and ID. Off, turn on to bring it back."),
     .bool(.vgSoundInSilentMode): vgT("Видео, кружки, голосовые и всё остальное в VGRAM играет со звуком, даже когда на айфоне включён беззвучный режим.", "Videos, round videos, voice messages and everything else in VGRAM play with sound even when the iPhone is set to silent."),
     .bool(.vgRecordVideoCalls): vgT("В видеозвонке запись идёт в видеофайл со звуком: собеседник на весь кадр, ты в маленьком окне в углу. Пока VGRAM свёрнут или экран заблокирован, iOS не даёт видео, и в эти минуты в записи чёрный кадр, а звук пишется дальше.", "In a video call the recording is a video file with sound: the other person fills the frame, you are in a small window in the corner. While VGRAM is in the background or the screen is locked, iOS gives no video, so those minutes are a black frame while the sound keeps recording."),
@@ -3795,6 +3790,8 @@ private func vgSliderRange(_ setting: SGSliderSetting) -> (key: String, min: Dou
         return ("vadogram.particlesSize", 0.5, 2.0, 1.0)
     case .vgParticlesSpeedSlider:
         return ("vadogram.particlesSpeed", 0.3, 2.0, 1.0)
+    case .vgGlassOpacitySlider:
+        return ("vadogram.glassOpacity", 5.0, 100.0, 52.5)
     default:
         return ("vadogram.bubbleOpacity", 40.0, 100.0, 100.0)
     }
@@ -3815,6 +3812,9 @@ private func vgApplySliderPercent(_ setting: SGSliderSetting, _ percent: Int32) 
     let value = range.min + (range.max - range.min) * Double(max(0, min(100, percent))) / 100.0
     if setting == .vgBubbleOpacitySlider {
         UserDefaults.standard.set(Int(value.rounded()), forKey: range.key)
+    } else if setting == .vgGlassOpacitySlider {
+        UserDefaults.standard.set(value, forKey: range.key)
+        NotificationCenter.default.post(name: Notification.Name("VGGlassOpacityChanged"), object: nil)
     } else {
         UserDefaults.standard.set((value * 100.0).rounded() / 100.0, forKey: range.key)
         NotificationCenter.default.post(name: BananaSnowSettings.didChangeNotification, object: nil)

@@ -7,6 +7,8 @@ public enum ProfileActionTarget: Equatable {
 
 /// What a button, a menu item, a row or a badge does (spec §4.2.3): a value the screen's router hands to a handler.
 public enum ProfileAction: Equatable {
+    /// MARK: VGRAM — copies a mod row's value.
+    case vgCopyText(String)
     // Messaging and calls
     case openChat
     case searchInChat

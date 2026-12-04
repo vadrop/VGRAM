@@ -30,10 +30,7 @@ private func vadoGramHubListController(context: AccountContext) -> ViewControlle
             VadoGramListSection([
                 .logo
             ]),
-            // MARK: VGRAM — search back at the top (item 186): VGRAM and Telegram settings, by name, explanation and similar words
-            VadoGramListSection([
-                .richLink(id: "search", icon: "magnifyingglass", title: locale.hasPrefix("ru") ? "Поиск по настройкам" : "Search settings", subtitle: locale.hasPrefix("ru") ? "Любая настройка VGRAM и Telegram" : "Any VGRAM or Telegram setting")
-            ]),
+            // MARK: VGRAM — item 273: the search is only the magnifier at the top right (the row here was the same search twice)
             // MARK: VGRAM — sections grouped by subject (item 169): everything about chats in one place
             VadoGramListSection([
                 .header(locale.hasPrefix("ru") ? "Чаты" : "Chats"),
@@ -64,6 +61,7 @@ private func vadoGramHubListController(context: AccountContext) -> ViewControlle
             VadoGramListSection([
                 .header(locale.hasPrefix("ru") ? "Прочее" : "Other"),
                 row("ai", "sparkles", "VGram.P.AI"),
+                .richLink(id: "spotify", icon: "music.note.list", title: "Spotify", subtitle: locale.hasPrefix("ru") ? "Что играет в Spotify, с текстом песни" : "What Spotify plays, with lyrics"),
                 row("backup", "arrow.up.arrow.down", "VGram.P.Backup")
             ]),
             VadoGramListSection([
@@ -127,6 +125,8 @@ private func vadoGramHubListController(context: AccountContext) -> ViewControlle
             return
         }
         switch id {
+        case "spotify":
+            VGUIHooks.openSpotify?(context, controller)
         case "whatsNew":
             vgPresentWhatsNew(context: context)
         case "vipnConnect", "vipnTrial":

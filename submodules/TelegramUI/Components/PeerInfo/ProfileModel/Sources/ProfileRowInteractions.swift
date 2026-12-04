@@ -91,6 +91,8 @@ private func menuItem(_ kind: ProfileMenuItemKind, _ action: ProfileAction) -> P
 /// a non-contact too, entering an edit mode whose fields are disabled (slice 3a, Decision 8).
 public func profileRowInteraction(_ row: ProfileInfoRow, context: ProfileRowContext) -> ProfileRowInteraction {
     switch row {
+    case let .vgExtra(_, _, value):
+        return ProfileRowInteraction(tap: .perform(.vgCopyText(value)), menu: [])
     case let .phone(_, isAnonymous) where context.isMyProfile:
         // My Profile (OPH:87-145): Edit (the change-number flow) and Copy, no calls.
         return ProfileRowInteraction(

@@ -345,6 +345,7 @@ public final class AccountContextImpl: AccountContext {
                 (context.sharedContext.mainWindow?.viewController as? NavigationController)?.pushViewController(controller)
             }
         }
+        vgRegisterSpotify() // MARK: VGRAM — item 270: VGRAM → Spotify
         vgRegisterVoicePreview(isRussian: { [weak sharedContext] in // MARK: VGram — item 247
             return sharedContext?.currentPresentationData.with({ $0 }).strings.baseLanguageCode.hasPrefix("ru") ?? true
         })

@@ -175,6 +175,8 @@ final class ProfileScreenComponent: Component {
             return "scam"
         case .channelDescription:
             return "description"
+        case let .vgExtra(key, _, _):
+            return "vg." + key
         }
     }
 
@@ -352,6 +354,9 @@ final class ProfileScreenComponent: Component {
             case .scamGroupWarning:
                 label = strings.Channel_Info_Description
                 value = strings.GroupInfo_ScamGroupWarning
+            case let .vgExtra(_, vgLabel, vgValue):
+                label = vgLabel
+                value = vgValue
             case .businessHours, .location:
                 // Rows drawn by views of their own; the row keeps its tap, menu and highlight.
                 guard let custom = textContext.customRows[rowId] else {
@@ -1358,7 +1363,7 @@ final class ProfileScreenComponent: Component {
                 }
                 // The rows' text is built in the sentinel colours, the same in both looks; the cards draw it in `cardColors`
                 // as layers whose colours animate on the look switch (`ProfileInfoRowView.tinted`).
-                let infoRows = ProfileScreenComponent.infoRows(content.infoRows, rowContext: snapshot.rowContext, textContext: textContext, strings: environment.strings, colors: .textSentinels)
+                let infoRows = ProfileScreenComponent.infoRows(content.infoRows + vgProfileExtraRows(data: component.data, context: component.context, strings: environment.strings, isMyProfile: snapshot.rowContext.isMyProfile), rowContext: snapshot.rowContext, textContext: textContext, strings: environment.strings, colors: .textSentinels)
                 var infoInteractions = Dictionary(infoRows.map { ($0.row.id, $0.interaction) }, uniquingKeysWith: { first, _ in first })
                 let infoRowHeights = self.infoCardView.measure(rows: infoRows.map(\.row), width: cardWidth, context: component.context, theme: theme, colors: cardColors, transition: transition)
                 let encryptionKeyImage = component.data?.encryptionKeyFingerprint.flatMap { secretChatKeyImage($0, size: CGSize(width: 24.0, height: 24.0)) }
@@ -3922,7 +3927,12 @@ final class ProfileScreenComponent: Component {
         /// The other buttons dim while the menu is open, as today's header does.
         private func presentButtonMenu(_ entries: [ProfileMenuEntry], kind: ProfileButtonKind, view: UIView, gesture: ContextGesture?, controller: ProfileScreen) {
             self.buttonsView.setHighlighted(kind)
-            controller.menuPresenter.present(entries, anchor: .button(view), gesture: gesture, dismissed: { [weak self] in
+            // MARK: VGRAM — item 269: the mod's items in the «⋯» menu
+            var vgExtra: [ContextMenuItem] = []
+            if case .more = kind, let component = self.component {
+                vgExtra = vgProfileMoreMenuExtras(context: component.context, data: component.data, controller: controller)
+            }
+            controller.menuPresenter.present(entries, extra: vgExtra, anchor: .button(view), gesture: gesture, dismissed: { [weak self] in
                 self?.buttonsView.setHighlighted(nil)
             })
         }

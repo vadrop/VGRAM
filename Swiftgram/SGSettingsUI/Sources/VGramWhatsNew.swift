@@ -9,7 +9,53 @@ import SGSimpleSettings
 
 // MARK: VGRAM — "What's new": after VGRAM is updated, the first launch of the new build shows what changed in it, once.
 // A fresh install shows nothing; opening the same build again shows nothing.
+// Item 270: only what is new since the build that was installed before. Every release adds its own entry below with
+// the first build number it ships in; an update shows the entries newer than the old build, newest first.
 private let vgWhatsNewBuildKey = "vadogram.whatsNew.lastBuild"
+
+private struct VGWhatsNewEntry {
+    let sinceBuild: Int
+    let ru: String
+    let en: String
+}
+
+private let vgWhatsNewEntries: [VGWhatsNewEntry] = [
+    VGWhatsNewEntry(sinceBuild: 4005, ru: """
+• «Спам»: удержи кнопку отправки или стикер — отправка много раз, можно остановить, продолжает в фоне
+• Обои темы VGRAM: крупнее шрифт без засечек, фон приглушённее
+• Эквалайзер в «Музыке» и для голосовых, с проверкой голоса
+• Журнал удалённых: аватарки и удалённые истории (включаются в настройках)
+• «Музыка»: избранное и плейлисты больше не пустые, кнопка «Скачать», «Изменить песню» (название, исполнитель, обложка)
+• Тексты песен: поиск на русском и латиницей, подгонка времени под пение, заливка слов во всех песнях, распознавание слов на телефоне, если текст не нашёлся
+• @all или @все в группе отмечает всех участников
+• Включённые переключатели зелёные, стрелка отправки контрастная
+• Проверка безопасности: записи звонков и журнал аватарок не уходят в копию iCloud
+""", en: """
+• Spam: hold the send button or a sticker to send many times, with stop, keeps going in the background
+• VGRAM theme wallpapers: bigger sans-serif text, calmer background
+• Equalizer in Music and for voice messages, with a voice check
+• Deleted log: avatars and deleted stories (turn on in settings)
+• Music: favourites and playlists no longer empty, Download, Edit song (title, artist, cover)
+• Lyrics: search in Cyrillic and Latin, timing fitted to the singing, word fill in every song, on-phone recognition when no lyrics are found
+• @all in a group mentions every member
+• Switches are green when on, the send arrow has contrast
+• Security pass: call recordings and the avatar log stay out of iCloud backups
+"""),
+    VGWhatsNewEntry(sinceBuild: 4022, ru: vgWhatsNew4022ru, en: vgWhatsNew4022en)
+]
+
+private func vgWhatsNewText(newerThan previous: Int?, current: Int, ru: Bool) -> String {
+    let entries = vgWhatsNewEntries.filter { entry in
+        if entry.sinceBuild > current {
+            return false
+        }
+        if let previous {
+            return entry.sinceBuild > previous
+        }
+        return true
+    }.sorted(by: { $0.sinceBuild > $1.sinceBuild })
+    return entries.map { (ru ? $0.ru : $0.en).trimmingCharacters(in: .whitespacesAndNewlines) }.joined(separator: "\n\n")
+}
 
 func vgShowWhatsNewIfNeeded(context: AccountContext) {
     // MARK: VGRAM — the "like VK" switch was removed at the user's word; its tab bar change is undone once
@@ -27,19 +73,28 @@ func vgShowWhatsNewIfNeeded(context: AccountContext) {
     let previous = defaults.string(forKey: vgWhatsNewBuildKey)
     // Saved before anything is shown, so a crash or a quick close can't bring the window back next time.
     defaults.set(build, forKey: vgWhatsNewBuildKey)
-    guard let previous, previous != build else {
+    guard let previous, previous != build, let previousNumber = Int(previous), let current = Int(build), previousNumber < current else {
         return
     }
-    vgPresentWhatsNew(context: context, delay: 1.5)
+    let ru = context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode == "ru"
+    let text = vgWhatsNewText(newerThan: previousNumber, current: current, ru: ru)
+    if text.isEmpty {
+        return
+    }
+    vgPresentWhatsNew(context: context, delay: 1.5, text: text)
 }
 
 /// The "What's new in this version" card; also opened from the VGRAM menu (item 138).
-func vgPresentWhatsNew(context: AccountContext, delay: Double = 0.0) {
+func vgPresentWhatsNew(context: AccountContext, delay: Double = 0.0, text explicitText: String? = nil) {
     let build = (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? ""
     let presentationData = context.sharedContext.currentPresentationData.with { $0 }
     let lang = presentationData.strings.baseLanguageCode
-    let text = i18n("VGram.WhatsNew.Text", lang)
-    if text == "VGram.WhatsNew.Text" || text.isEmpty {
+    // From the VGRAM menu: what the newest release of this build brought
+    var text = explicitText ?? ""
+    if text.isEmpty, let current = Int(build), let newest = vgWhatsNewEntries.filter({ $0.sinceBuild <= current }).max(by: { $0.sinceBuild < $1.sinceBuild }) {
+        text = (lang == "ru" ? newest.ru : newest.en).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    if text.isEmpty {
         return
     }
     let version = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? ""
@@ -156,3 +211,32 @@ private final class VGWhatsNewCardController: UIViewController {
         self.dismiss(animated: true)
     }
 }
+
+// MARK: VGRAM — what the release after 4021 brought (items 268–272 and AyuGram build-223501)
+private let vgWhatsNew4022ru = """
+• Экспорт сообщений: выдели сообщения → кнопка «Поделиться» → «Картинкой, как скриншот» (сверху аватарка и имя чата, можно сохранить в галерею) или текстом
+• Экспорт всего чата: «⋯» в чате → «Экспорт чата» → архив .zip со всей перепиской и фото; открывается здесь же, а через «Поделиться» → Telegram его можно импортировать в чат
+• Новый профиль Telegram 13.5 с пунктами мода: в «⋯» «Открыть в окне», «Локальное имя», для групп и каналов «Закреплённые», «Недавние действия», «Администраторы»; в карточке ID, DC, даты создания и регистрации, взаимный контакт. Классический профиль включается в VGRAM → Профиль
+• Spotify: VGRAM → Spotify — что играет в Spotify, с обложкой, управлением, лайком и текстом песни
+• Плеер: порядок и повтор в «…», удержание «вперёд»/«назад» перематывает, значок Lossless для FLAC, «Поделиться» песней
+• Тексты песен находятся и для ускоренных и замедленных версий (sped up, slowed, nightcore), с подгонкой по темпу, и по первому из нескольких исполнителей
+• Плотность стекла интерфейса: VGRAM → Оформление
+• Обои темы VGRAM темнее, сообщения лучше читаются
+• Защита от нагрева: если в фоне телефон долго занят или горячий, фоновая работа ставится на паузу до открытия VGRAM; когда телефон тёплый, анимации идут с меньшей частотой кадров
+• «Что нового» теперь показывает только то, что появилось с прошлой установленной сборки
+• Поиск по настройкам: найденный пункт подсвечивается ровно по своей строке; в меню VGRAM остался один поиск — лупа справа сверху
+"""
+
+private let vgWhatsNew4022en = """
+• Export messages: select messages → Share → As a picture, like a screenshot (with the chat's avatar and name on top, can be saved to Photos) or as text
+• Export a whole chat: «⋯» in a chat → Export chat → a .zip with the whole history and photos; it opens right here, and through Share → Telegram it can be imported into a chat
+• Telegram 13.5's new profile with the mod's items: Open in window, Local name, and for groups and channels Pinned, Recent actions, Administrators in «⋯»; ID, DC, creation and registration dates, mutual contact in the card. The classic profile is in VGRAM → Profile
+• Spotify: VGRAM → Spotify shows what Spotify plays, with cover, controls, a heart and lyrics
+• Player: order and repeat in «…», holding next or previous skips through the song, a Lossless badge for FLAC, share a song
+• Lyrics are found for sped-up and slowed versions too (sped up, slowed, nightcore), re-timed to the tempo, and by the first of several artists
+• Interface glass density: VGRAM → Appearance
+• Darker VGRAM theme wallpaper, messages read better
+• Heat guard: when the phone stays busy or hot in the background, background work pauses until VGRAM is opened; when the phone is warm, animations run at a lower frame rate
+• What's new now shows only what came since the build installed before
+• Settings search: the found setting lights up exactly on its row; the VGRAM menu keeps one search, the magnifier at the top right
+"""

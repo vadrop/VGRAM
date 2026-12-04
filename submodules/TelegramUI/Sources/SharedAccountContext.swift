@@ -5648,6 +5648,10 @@ private enum ProfileScreenRoute {
 /// Profile v2 is off unless Debug Settings ▸ "Profile v2" turns it on, or a bot's profile is its widget page; the
 /// server's killswitch still switches it off.
 private func profileScreenRoute(context: AccountContext, peer: EnginePeer) -> ProfileScreenRoute {
+    // MARK: VGRAM — item 269: the classic profile when the new one is switched off in VGRAM
+    if UserDefaults.standard.bool(forKey: "vadogram.classicProfile") {
+        return .today
+    }
     let appConfigurationValue: (String) -> Any? = { key in
         return context.getAppConfigValue(key)
     }

@@ -55,6 +55,9 @@ swift_library(
         ":ProfileScreenBundle",
     ],
     deps = [
+        "//Swiftgram/SGSettingsUI:SGSettingsUI", # MARK: VGRAM — item 269
+        "//Swiftgram/SGStrings:SGStrings",
+        "//Swiftgram/SGSimpleSettings:SGSimpleSettings",
         "//submodules/AccountContext",
         "//submodules/AccountUtils",
         "//submodules/CallListUI",

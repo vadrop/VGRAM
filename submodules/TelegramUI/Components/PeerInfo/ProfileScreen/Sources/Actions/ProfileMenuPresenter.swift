@@ -237,18 +237,18 @@ final class ProfileMenuPresenter {
     }
 
     /// Opens `entries` from `anchor`. `dismissed` runs when the menu goes away, however it closes.
-    func present(_ entries: [ProfileMenuEntry], tip: ProfileMenuTip? = nil, anchor: ProfileMenuAnchor, gesture: ContextGesture?, dismissed: @escaping () -> Void) {
-        guard !entries.isEmpty else {
+    func present(_ entries: [ProfileMenuEntry], extra: [ContextMenuItem] = [], tip: ProfileMenuTip? = nil, anchor: ProfileMenuAnchor, gesture: ContextGesture?, dismissed: @escaping () -> Void) {
+        guard !entries.isEmpty || !extra.isEmpty else {
             dismissed()
             return
         }
-        self.present(.single(entries), tip: tip, anchor: anchor, gesture: gesture, overlay: .controller, passthroughTouchEvent: nil, dismissed: dismissed)
+        self.present(.single(entries), extra: extra, tip: tip, anchor: anchor, gesture: gesture, overlay: .controller, passthroughTouchEvent: nil, dismissed: dismissed)
     }
 
     /// The general form: the entries are a signal, so a stay-open item's change redraws the menu, and the menu goes into
     /// `overlay`. Returns the menu, for a caller that dismisses it later (a bar menu, on the pane's scroll).
     @discardableResult
-    func present(_ entries: Signal<[ProfileMenuEntry], NoError>, tip: ProfileMenuTip?, anchor: ProfileMenuAnchor, gesture: ContextGesture?, overlay: ProfileMenuOverlay, passthroughTouchEvent: ((UIView, CGPoint) -> ContextControllerHandledTouchEvent)?, dismissed: @escaping () -> Void) -> ContextControllerProtocol? {
+    func present(_ entries: Signal<[ProfileMenuEntry], NoError>, extra: [ContextMenuItem] = [], tip: ProfileMenuTip?, anchor: ProfileMenuAnchor, gesture: ContextGesture?, overlay: ProfileMenuOverlay, passthroughTouchEvent: ((UIView, CGPoint) -> ContextControllerHandledTouchEvent)?, dismissed: @escaping () -> Void) -> ContextControllerProtocol? {
         guard let controller = self.environment.controller else {
             dismissed()
             return nil
@@ -272,7 +272,21 @@ final class ProfileMenuPresenter {
         let contextTip = tip.flatMap { self.contextTip($0) }
         let items = entries
         |> map { [weak self] entries -> ContextController.Items in
-            return ContextController.Items(content: .list(self?.contextItems(entries) ?? []), tip: contextTip)
+            var list = self?.contextItems(entries) ?? []
+            // MARK: VGRAM — the mod's items go at the end of the first group, before the first separator
+            if !extra.isEmpty {
+                if let separatorIndex = list.firstIndex(where: { item in
+                    if case .separator = item {
+                        return true
+                    }
+                    return false
+                }) {
+                    list.insert(contentsOf: extra, at: separatorIndex)
+                } else {
+                    list.append(contentsOf: extra)
+                }
+            }
+            return ContextController.Items(content: .list(list), tip: contextTip)
         }
         let contextController = makeContextController(presentationData: self.environment.presentationData, source: source, items: items, gesture: gesture)
         if let passthroughTouchEvent {

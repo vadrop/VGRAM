@@ -335,14 +335,48 @@ public class GlassBackgroundView: UIView {
         func nativeEffect(isDark: Bool) -> (isClear: Bool, color: UIColor?) {
             switch self.kind {
             case .panel:
-                return (false, UIColor(white: 1.0, alpha: isDark ? 0.025 : 0.1))
+                return (false, TintColor.vgDensity(UIColor(white: 1.0, alpha: isDark ? 0.025 : 0.1), isDark: isDark))
             case .untinted:
                 return (false, nil)
             case let .custom(style, color):
                 return (style == .clear, color)
             case .clear:
-                return (true, isDark ? UIColor(white: 0.0, alpha: 0.28) : nil)
+                return (true, isDark ? TintColor.vgDensity(UIColor(white: 0.0, alpha: 0.28), isDark: isDark) : nil)
             }
+        }
+
+        /// MARK: VGRAM — item 270 (AyuGram build-223501's "Interface glass opacity"): VGRAM → Appearance sets how dense
+        /// the glass is, 5–100 %; about the middle is Telegram's own look, less makes the tint fainter, more blends it
+        /// toward a solid panel.
+        static var vgGlassDensity: Double = {
+            let observerToken = NotificationCenter.default.addObserver(forName: Notification.Name("VGGlassOpacityChanged"), object: nil, queue: .main, using: { _ in
+                TintColor.vgGlassDensity = TintColor.vgReadDensity()
+            })
+            let _ = observerToken
+            return TintColor.vgReadDensity()
+        }()
+
+        private static func vgReadDensity() -> Double {
+            let value = UserDefaults.standard.double(forKey: "vadogram.glassOpacity")
+            return value > 0.0 ? value : 52.5
+        }
+
+        static func vgDensity(_ color: UIColor, isDark: Bool) -> UIColor {
+            let density = TintColor.vgGlassDensity
+            if abs(density - 52.5) < 0.5 {
+                return color
+            }
+            var white: CGFloat = 0.0
+            var alpha: CGFloat = 0.0
+            color.getWhite(&white, alpha: &alpha)
+            if density < 52.5 {
+                return UIColor(white: white, alpha: alpha * CGFloat(max(0.0, (density - 5.0) / 47.5)))
+            }
+            let fraction = CGFloat((density - 52.5) / 47.5)
+            let solid: CGFloat = isDark ? 0.12 : 0.97
+            let targetAlpha = alpha + (0.85 - alpha) * fraction
+            let targetWhite = white + (solid - white) * fraction
+            return UIColor(white: targetWhite, alpha: targetAlpha)
         }
 
         /// The native glass tint `fraction` of the way from `from` to `to`, as one effect: their tint colors mixed when

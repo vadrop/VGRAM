@@ -14,6 +14,7 @@ import AVKit
 import AVFoundation
 import CoreMedia
 import SGSimpleSettings
+import TelegramUIPreferences
 import PeerMessagesMediaPlaylist
 import UndoUI
 
@@ -113,7 +114,20 @@ private func vgCleanSongTitle(_ text: String) -> String {
 
 // MARK: VGRAM — more tries before the words are recognised (item 193): the exact title, then a cleaned one, then
 // "Artist - Title" written in the title itself (common for files sent in chats)
+/// MARK: VGRAM — item 270 (as in AyuGram build-223501): a sped-up, slowed or nightcore version takes the lyrics of the
+/// original, re-timed to its tempo (the ratio of the two lengths).
+private var vgLyricsTempoVariant = false
+
+private func vgIsTempoVariant(_ title: String) -> Bool {
+    let lower = title.lowercased()
+    for tag in ["sped up", "speed up", "spedup", "slowed", "nightcore", "daycore", "ускорен", "замедлен", "speed version"] where lower.contains(tag) {
+        return true
+    }
+    return false
+}
+
 func vgFetchLyrics(title: String, artist: String, duration: Double, completion: @escaping ([VGLyricsLine]) -> Void) {
+    vgLyricsTempoVariant = vgIsTempoVariant(title)
     var attempts: [(String, String)] = [(title, artist)]
     func add(_ t: String, _ a: String) {
         let t = t.trimmingCharacters(in: .whitespaces)
@@ -148,6 +162,19 @@ func vgFetchLyrics(title: String, artist: String, duration: Double, completion: 
     for t in titleVariants {
         for a in artistVariants {
             add(t, a)
+        }
+    }
+    // MARK: VGRAM — item 270: only the first performer of several («A, B & C» → «A»)
+    var firstArtist = cleanArtist
+    for separator in [",", " & ", ";", " feat", " ft.", " x ", " и ", " and ", "/", " + "] {
+        if let range = firstArtist.range(of: separator, options: .caseInsensitive) {
+            firstArtist = String(firstArtist[..<range.lowerBound])
+        }
+    }
+    firstArtist = firstArtist.trimmingCharacters(in: .whitespaces)
+    if !firstArtist.isEmpty, firstArtist.lowercased() != cleanArtist.lowercased() {
+        for t in titleVariants {
+            add(t, firstArtist)
         }
     }
     for t in titleVariants {
@@ -374,6 +401,14 @@ private func vgFitLyrics(_ lines: [VGLyricsLine], candidateDuration: Double, dur
     if duration > 1.0 && candidateDuration > 1.0 && abs(candidateDuration - duration) <= vgSyncedLengthTolerance {
         return lines
     }
+    if vgLyricsTempoVariant && duration > 1.0 && candidateDuration > 1.0 {
+        let ratio = duration / candidateDuration
+        if ratio >= 0.62 && ratio <= 1.6 {
+            return lines.map { line in
+                VGLyricsLine(time: line.time.map { $0 * ratio }, text: line.text, words: line.words.map { VGLyricsWord(text: $0.text, time: $0.time.map { $0 * ratio }) })
+            }
+        }
+    }
     return vgLyricsWithoutTimes(lines)
 }
 
@@ -385,6 +420,11 @@ private func vgLyricsMatch(candidateArtist: String, candidateDuration: Double, e
         return lengthKnown && difference <= 5.0
     }
     if lengthKnown && difference > 12.0 {
+        // A sped-up or slowed version: the original by the same performer, whatever its length (item 270)
+        let ratio = duration / candidateDuration
+        if vgLyricsTempoVariant && ratio >= 0.62 && ratio <= 1.6 {
+            return vgSameArtist(candidateArtist, expectedArtist)
+        }
         return false
     }
     // MARK: VGRAM — item 263: found by its title, of the very same length (±2 s): this song, whatever the alphabet of
@@ -754,6 +794,12 @@ final class VGPlayerViewController: UIViewController {
     private let progressSlider = VGMediaSlider()
     private let elapsedLabel = UILabel()
     private let remainingLabel = UILabel()
+    // MARK: VGRAM — item 270 (from AyuGram build-223501): a Lossless badge while a FLAC file plays, the play order and
+    // repeat in «…», and holding next or previous skips through the song
+    private let losslessLabel = UILabel()
+    private var playOrder: MusicPlaybackSettingsOrder = .regular
+    private var playLooping: MusicPlaybackSettingsLooping = .none
+    private var skimTimer: Foundation.Timer?
     private let previousButton = UIButton(type: .system)
     private let playButton = UIButton(type: .system)
     private let nextButton = UIButton(type: .system)
@@ -911,6 +957,21 @@ final class VGPlayerViewController: UIViewController {
         self.symbolButton(self.playButton, "pause.fill", size: 44.0)
         self.symbolButton(self.nextButton, "forward.fill", size: 30.0)
         self.previousButton.addTarget(self, action: #selector(self.previousPressed), for: .touchUpInside)
+        let previousHold = UILongPressGestureRecognizer(target: self, action: #selector(self.skimHeld(_:)))
+        previousHold.minimumPressDuration = 0.4
+        self.previousButton.addGestureRecognizer(previousHold)
+        let nextHold = UILongPressGestureRecognizer(target: self, action: #selector(self.skimHeld(_:)))
+        nextHold.minimumPressDuration = 0.4
+        self.nextButton.addGestureRecognizer(nextHold)
+        self.losslessLabel.text = "Lossless"
+        self.losslessLabel.font = UIFont.systemFont(ofSize: 11.0, weight: .semibold)
+        self.losslessLabel.textColor = UIColor(white: 1.0, alpha: 0.75)
+        self.losslessLabel.textAlignment = .center
+        self.losslessLabel.layer.borderColor = UIColor(white: 1.0, alpha: 0.5).cgColor
+        self.losslessLabel.layer.borderWidth = 1.0
+        self.losslessLabel.layer.cornerRadius = 4.0
+        self.losslessLabel.isHidden = true
+        self.view.addSubview(self.losslessLabel)
         self.playButton.addTarget(self, action: #selector(self.playPressed), for: .touchUpInside)
         self.nextButton.addTarget(self, action: #selector(self.nextPressed), for: .touchUpInside)
         self.view.addSubview(self.previousButton)
@@ -975,9 +1036,17 @@ final class VGPlayerViewController: UIViewController {
                 return
             }
             self.status = state.status
+            if state.order != self.playOrder || state.looping != self.playLooping {
+                self.playOrder = state.order
+                self.playLooping = state.looping
+                self.updateMoreMenu()
+            }
             let location = state.playlistLocation as? PeerMessagesPlaylistLocation
             let messageId = (state.item as? MessageMediaPlaylistItem)?.message.id
             self.currentMessage = (state.item as? MessageMediaPlaylistItem)?.message
+            let vgMime = (self.currentMessage?.media.first(where: { $0 is TelegramMediaFile }) as? TelegramMediaFile)?.mimeType.lowercased() ?? ""
+            let vgFileName = ((self.currentMessage?.media.first(where: { $0 is TelegramMediaFile }) as? TelegramMediaFile)?.fileName ?? "").lowercased()
+            self.losslessLabel.isHidden = !(vgMime.contains("flac") || vgFileName.hasSuffix(".flac") || vgMime.contains("alac") || vgFileName.hasSuffix(".alac"))
             let locationChanged = location?.playlistId != self.playlistLocation?.playlistId
             self.playlistLocation = location
             if messageId != self.currentMessageId {
@@ -1114,6 +1183,7 @@ final class VGPlayerViewController: UIViewController {
         self.progressSlider.frame = CGRect(x: contentLeft, y: progressY, width: contentWidth, height: 24.0)
         self.elapsedLabel.frame = CGRect(x: contentLeft, y: progressY + 24.0, width: 80.0, height: 16.0)
         self.remainingLabel.frame = CGRect(x: contentLeft + contentWidth - 80.0, y: progressY + 24.0, width: 80.0, height: 16.0)
+        self.losslessLabel.frame = CGRect(x: contentLeft + (contentWidth - 66.0) / 2.0, y: progressY + 25.0, width: 66.0, height: 16.0)
         let hapticsSize = self.hapticsButton.sizeThatFits(CGSize(width: contentWidth - 170.0, height: 26.0))
         let hapticsWidth = min(contentWidth - 170.0, hapticsSize.width + 18.0)
         self.hapticsButton.frame = CGRect(x: contentLeft + (contentWidth - hapticsWidth) / 2.0, y: progressY + 20.0, width: hapticsWidth, height: 24.0)
@@ -2049,7 +2119,104 @@ final class VGPlayerViewController: UIViewController {
         let edit = UIAction(title: self.ru ? "Изменить песню" : "Edit the song", image: UIImage(systemName: "pencil"), handler: { [weak self] _ in
             self?.editSong()
         })
-        self.moreButton.menu = UIMenu(children: [edit, copy, own, timing, reload, queue])
+        // MARK: VGRAM — item 270: play order and repeat, as in AyuGram's player
+        let shuffle = UIAction(title: self.ru ? "Перемешать" : "Shuffle", image: UIImage(systemName: "shuffle"), state: self.playOrder == .random ? .on : .off, handler: { [weak self] _ in
+            guard let self else {
+                return
+            }
+            self.context.sharedContext.mediaManager.playlistControl(.setOrder(self.playOrder == .random ? .regular : .random), type: .music)
+        })
+        let reverse = UIAction(title: self.ru ? "Обратный порядок" : "Reverse order", image: UIImage(systemName: "arrow.up.arrow.down"), state: self.playOrder == .reversed ? .on : .off, handler: { [weak self] _ in
+            guard let self else {
+                return
+            }
+            self.context.sharedContext.mediaManager.playlistControl(.setOrder(self.playOrder == .reversed ? .regular : .reversed), type: .music)
+        })
+        let repeatTitle: String
+        let repeatImage: String
+        switch self.playLooping {
+        case .none:
+            repeatTitle = self.ru ? "Повтор: выкл." : "Repeat: off"
+            repeatImage = "repeat"
+        case .all:
+            repeatTitle = self.ru ? "Повтор: все" : "Repeat: all"
+            repeatImage = "repeat"
+        case .item:
+            repeatTitle = self.ru ? "Повтор: эта песня" : "Repeat: this song"
+            repeatImage = "repeat.1"
+        }
+        let repeatAction = UIAction(title: repeatTitle, image: UIImage(systemName: repeatImage), state: self.playLooping == .none ? .off : .on, handler: { [weak self] _ in
+            guard let self else {
+                return
+            }
+            let next: MusicPlaybackSettingsLooping
+            switch self.playLooping {
+            case .none:
+                next = .all
+            case .all:
+                next = .item
+            case .item:
+                next = .none
+            }
+            self.context.sharedContext.mediaManager.playlistControl(.setLooping(next), type: .music)
+        })
+        let order = UIMenu(title: self.ru ? "Порядок и повтор" : "Order and repeat", image: UIImage(systemName: "shuffle"), children: [shuffle, repeatAction, reverse])
+        let share = UIAction(title: self.ru ? "Поделиться" : "Share", image: UIImage(systemName: "square.and.arrow.up"), handler: { [weak self] _ in
+            self?.shareSongFile()
+        })
+        self.moreButton.menu = UIMenu(children: [edit, copy, own, timing, reload, queue, order, share])
+    }
+
+    /// Hands the song's file to the share sheet (Save to Files, AirDrop, other apps).
+    private func shareSongFile() {
+        guard let fileReference = self.currentFileReference else {
+            return
+        }
+        let title = [self.artistLabel.text ?? "", self.titleLabel.text ?? ""].filter { !$0.isEmpty }.joined(separator: " - ")
+        let ext = (fileReference.media.fileName as NSString?)?.pathExtension ?? ""
+        let _ = vgSongFilePath(context: self.context, fileReference: fileReference, completion: { [weak self] path in
+            guard let self else {
+                return
+            }
+            let safe = String(title.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) || $0 == " " || $0 == "-" }.map(Character.init)).trimmingCharacters(in: .whitespaces)
+            let url = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent((safe.isEmpty ? "song" : safe) + "." + (ext.isEmpty ? "mp3" : ext))
+            try? FileManager.default.removeItem(at: url)
+            guard (try? FileManager.default.copyItem(atPath: path, toPath: url.path)) != nil else {
+                return
+            }
+            let activity = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+            if let popover = activity.popoverPresentationController {
+                popover.sourceView = self.moreButton
+                popover.sourceRect = self.moreButton.bounds
+            }
+            self.present(activity, animated: true)
+        })
+    }
+
+    /// Holding next or previous skips through the song, 4 seconds every quarter of a second, until let go.
+    @objc private func skimHeld(_ recognizer: UILongPressGestureRecognizer) {
+        let forward = recognizer.view === self.nextButton
+        switch recognizer.state {
+        case .began:
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            self.skimTimer?.invalidate()
+            let timer = Foundation.Timer(timeInterval: 0.25, repeats: true, block: { [weak self] _ in
+                guard let self, let time = self.currentTime() else {
+                    return
+                }
+                let duration = self.status?.duration ?? 0.0
+                var target = time + (forward ? 4.0 : -4.0)
+                target = max(0.0, duration > 0.0 ? min(duration - 1.0, target) : target)
+                self.context.sharedContext.mediaManager.playlistControl(.seek(target), type: .music)
+            })
+            RunLoop.main.add(timer, forMode: .common)
+            self.skimTimer = timer
+        case .ended, .cancelled, .failed:
+            self.skimTimer?.invalidate()
+            self.skimTimer = nil
+        default:
+            break
+        }
     }
 
     // MARK: VGRAM — the song's words typed or pasted by the user (item 220): kept for this song for good, shown before

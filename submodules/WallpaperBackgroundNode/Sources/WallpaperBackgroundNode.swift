@@ -2205,7 +2205,9 @@ private func vgWallpaperBookPage(size: CGSize, dark: Bool) -> UIImage {
     }
     // MARK: VGRAM — item 246: a little larger, smooth rounded letters without serifs, bold; the whole page muted and
     // slightly blurred, so it stays behind the messages instead of blending with their text.
-    let ink = dark ? UIColor(white: 1.0, alpha: 0.38) : UIColor(white: 0.0, alpha: 0.32)
+    // MARK: VGRAM — item 272: the page darker and the print quieter, so the messages stand out from it
+    let ink = dark ? UIColor(white: 1.0, alpha: 0.24) : UIColor(white: 0.0, alpha: 0.2)
+    let shade = dark ? UIColor(white: 0.0, alpha: 0.5) : UIColor(white: 0.0, alpha: 0.14)
     let baseFont = UIFont.systemFont(ofSize: 30.0, weight: .bold)
     let font = baseFont.fontDescriptor.withDesign(.rounded).flatMap { UIFont(descriptor: $0, size: 30.0) } ?? baseFont
     let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: ink, .kern: 0.4]
@@ -2217,6 +2219,8 @@ private func vgWallpaperBookPage(size: CGSize, dark: Bool) -> UIImage {
     format.opaque = false
     let image = UIGraphicsImageRenderer(size: size, format: format).image { context in
         let cg = context.cgContext
+        shade.setFill()
+        cg.fill(CGRect(origin: .zero, size: size))
         cg.translateBy(x: size.width / 2.0, y: size.height / 2.0)
         cg.rotate(by: -22.0 * CGFloat.pi / 180.0)
         let reach = sqrt(size.width * size.width + size.height * size.height) / 2.0 + lineHeight * 2.0
