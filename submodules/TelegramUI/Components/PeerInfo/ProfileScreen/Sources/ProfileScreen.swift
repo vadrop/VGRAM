@@ -1483,3 +1483,10 @@ extension ProfileScreen: ProfilePageCoreController {
         self.actionRouter.perform(action, source: source)
     }
 }
+
+// MARK: Swiftgram — the tab bar's raw long press (Swiftgram's account menu on the Settings tab). The new screen has
+// its own account switcher in tabBarItemContextAction, so nothing extra is done here.
+extension ProfileScreen {
+    public func tabBarItemContextActionRawUIView(sourceView: UIView, gesture: ContextGesture?) {
+    }
+}
