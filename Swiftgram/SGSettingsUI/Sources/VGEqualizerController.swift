@@ -135,13 +135,13 @@ private final class VGEqualizerViewController: UIViewController {
         self.presetsStack.axis = .horizontal
         self.presetsStack.spacing = 8.0
         for (index, preset) in self.presets.enumerated() {
-            let button = UIButton(type: .system)
-            button.setTitle(self.ru ? preset.ru : preset.en, for: .normal)
-            button.titleLabel?.font = .systemFont(ofSize: 14.0, weight: .semibold)
-            button.setTitleColor(.label, for: .normal)
-            button.backgroundColor = UIColor.label.withAlphaComponent(0.08)
-            button.layer.cornerRadius = 15.0
-            button.contentEdgeInsets = UIEdgeInsets(top: 6.0, left: 14.0, bottom: 6.0, right: 14.0)
+            var configuration = UIButton.Configuration.plain()
+            configuration.attributedTitle = AttributedString(self.ru ? preset.ru : preset.en, attributes: AttributeContainer([.font: UIFont.systemFont(ofSize: 14.0, weight: .semibold)]))
+            configuration.baseForegroundColor = .label
+            configuration.contentInsets = NSDirectionalEdgeInsets(top: 6.0, leading: 14.0, bottom: 6.0, trailing: 14.0)
+            configuration.background.backgroundColor = UIColor.label.withAlphaComponent(0.08)
+            configuration.background.cornerRadius = 15.0
+            let button = UIButton(configuration: configuration)
             button.tag = index
             button.addTarget(self, action: #selector(self.presetPressed(_:)), for: .touchUpInside)
             self.presetsStack.addArrangedSubview(button)

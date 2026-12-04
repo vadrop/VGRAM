@@ -42,7 +42,7 @@ private final class VGVoicePreview: NSObject, AVAudioPlayerDelegate {
     private func record() {
         let session = AVAudioSession.sharedInstance()
         do {
-            try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetooth])
+            try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
             try session.setActive(true)
         } catch {
             self.finish(self.ru ? "Микрофон занят" : "The microphone is busy")
