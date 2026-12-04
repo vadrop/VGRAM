@@ -126,8 +126,40 @@ private func vgIsTempoVariant(_ title: String) -> Bool {
     return false
 }
 
-func vgFetchLyrics(title: String, artist: String, duration: Double, completion: @escaping ([VGLyricsLine]) -> Void) {
+/// MARK: VGRAM — item 274: lyrics in another writing system than the song's name (a Chinese text for «Роман — Винтаж») are
+/// of another song and are passed over.
+private func vgScriptKind(_ text: String) -> (cjk: Int, letters: Int) {
+    var cjk = 0
+    var letters = 0
+    for scalar in text.unicodeScalars where CharacterSet.letters.contains(scalar) {
+        letters += 1
+        switch scalar.value {
+        case 0x3040 ... 0x30FF, 0x3400 ... 0x4DBF, 0x4E00 ... 0x9FFF, 0xAC00 ... 0xD7AF, 0xF900 ... 0xFAFF:
+            cjk += 1
+        default:
+            break
+        }
+    }
+    return (cjk, letters)
+}
+
+private func vgLyricsFitScript(_ lines: [VGLyricsLine], title: String, artist: String) -> [VGLyricsLine] {
+    let name = vgScriptKind(title + " " + artist)
+    if name.letters == 0 || name.cjk > 0 {
+        return lines
+    }
+    let body = vgScriptKind(lines.prefix(40).map { $0.text }.joined(separator: " "))
+    if body.letters > 20 && Double(body.cjk) / Double(body.letters) > 0.3 {
+        return []
+    }
+    return lines
+}
+
+func vgFetchLyrics(title: String, artist: String, duration: Double, completion originalCompletion: @escaping ([VGLyricsLine]) -> Void) {
     vgLyricsTempoVariant = vgIsTempoVariant(title)
+    let completion: ([VGLyricsLine]) -> Void = { lines in
+        originalCompletion(vgLyricsFitScript(lines, title: title, artist: artist))
+    }
     var attempts: [(String, String)] = [(title, artist)]
     func add(_ t: String, _ a: String) {
         let t = t.trimmingCharacters(in: .whitespaces)
@@ -208,7 +240,8 @@ func vgFetchLyrics(title: String, artist: String, duration: Double, completion: 
                 completion([])
                 return
             }
-            vgFetchLyricsOvh(title: pairs[index].0, artist: pairs[index].1, completion: { lines in
+            vgFetchLyricsOvh(title: pairs[index].0, artist: pairs[index].1, completion: { found in
+                let lines = vgLyricsFitScript(found, title: title, artist: artist)
                 if !lines.isEmpty {
                     completion(lines)
                 } else {
@@ -223,7 +256,8 @@ func vgFetchLyrics(title: String, artist: String, duration: Double, completion: 
             finish()
             return
         }
-        vgFetchNetEaseLyrics(query: queries[index], expectedArtist: cleanArtist, duration: duration, completion: { lines in
+        vgFetchNetEaseLyrics(query: queries[index], expectedArtist: cleanArtist, duration: duration, completion: { found in
+            let lines = vgLyricsFitScript(found, title: title, artist: artist)
             if !lines.isEmpty {
                 completion(lines)
                 return
@@ -236,7 +270,8 @@ func vgFetchLyrics(title: String, artist: String, duration: Double, completion: 
             netEase(0)
             return
         }
-        vgFetchLyricsQuery(queries[index], expectedArtist: cleanArtist, duration: duration, completion: { lines in
+        vgFetchLyricsQuery(queries[index], expectedArtist: cleanArtist, duration: duration, completion: { found in
+            let lines = vgLyricsFitScript(found, title: title, artist: artist)
             if lines.first?.time != nil {
                 completion(lines)
                 return
@@ -253,7 +288,8 @@ func vgFetchLyrics(title: String, artist: String, duration: Double, completion: 
             return
         }
         let expected = attempts[index].1.isEmpty ? cleanArtist : attempts[index].1
-        vgFetchLyricsOnce(title: attempts[index].0, artist: attempts[index].1, expectedArtist: expected, duration: duration, completion: { lines in
+        vgFetchLyricsOnce(title: attempts[index].0, artist: attempts[index].1, expectedArtist: expected, duration: duration, completion: { found in
+            let lines = vgLyricsFitScript(found, title: title, artist: artist)
             if lines.first?.time != nil {
                 completion(lines)
             } else {
@@ -777,6 +813,7 @@ final class VGPlayerViewController: UIViewController {
     private let lyricsScroll = UIScrollView()
     private let statusLabel = UILabel()
     private var lineLabels: [UILabel] = []
+    private let hintLabel = UILabel()
     private var lines: [VGLyricsLine] = []
     private var currentIndex: Int = -2
     private var lastWordProgress: Int = -1
@@ -1444,7 +1481,7 @@ final class VGPlayerViewController: UIViewController {
             return
         }
         // MARK: VGRAM — lyrics kept with a download come first, so they show without the network
-        if useSaved, let fileId = self.currentFileId, let saved = VGDownloads.lyrics(fileId: fileId, self.accountId), !saved.isEmpty {
+        if useSaved, let fileId = self.currentFileId, let saved = VGDownloads.lyrics(fileId: fileId, self.accountId), !vgLyricsFitScript(saved, title: title, artist: artist).isEmpty {
             self.showLyrics(saved)
             return
         }
@@ -1452,7 +1489,13 @@ final class VGPlayerViewController: UIViewController {
         // called "New Recording 4" or a long id gets the right lyrics (and the wrong song's words aren't picked)
         if let fileReference = self.currentFileReference, let fileId = self.currentFileId, VGSongTags.get(fileId: fileId) == nil {
             if case let .some(cached) = VGShazamCache.load(fileId: fileId) {
-                self.vgFindLyrics(title: cached?.title ?? title, artist: cached.flatMap { $0.artist.isEmpty ? nil : $0.artist } ?? artist, duration: duration, key: key, useSaved: useSaved)
+                // MARK: VGRAM — item 274: a match in another writing system than the file's own name (a Chinese song
+                // for «Роман — Винтаж») is a wrong guess; the file's name is used instead
+                var useMatch = cached != nil
+                if let cached, vgScriptKind(title + " " + artist).cjk == 0, vgScriptKind(title + artist).letters > 0, vgScriptKind(cached.title + " " + cached.artist).cjk > 0 {
+                    useMatch = false
+                }
+                self.vgFindLyrics(title: useMatch ? (cached?.title ?? title) : title, artist: useMatch ? (cached.flatMap { $0.artist.isEmpty ? nil : $0.artist } ?? artist) : artist, duration: duration, key: key, useSaved: useSaved)
                 return
             }
             self.statusLabel.text = self.ru ? "Узнаю песню…" : "Identifying the song…"
@@ -1460,9 +1503,13 @@ final class VGPlayerViewController: UIViewController {
             let holder = MetaDisposable()
             self.recognitionDisposable = holder
             holder.set(vgSongFilePath(context: self.context, fileReference: fileReference, completion: { [weak self] path in
-                vgShazamIdentify(path: path, fileId: fileId, completion: { [weak self] match in
+                vgShazamIdentify(path: path, fileId: fileId, completion: { [weak self] found in
                     guard let self, self.loadedKey == key else {
                         return
+                    }
+                    var match = found
+                    if let candidate = match, vgScriptKind(title + " " + artist).cjk == 0, vgScriptKind(title + artist).letters > 0, vgScriptKind(candidate.title + " " + candidate.artist).cjk > 0 {
+                        match = nil // item 274: another writing system than the file's own name, a wrong guess
                     }
                     if let match {
                         self.applyShazamMatch(match, title: title, artist: artist, fileId: fileId, key: key)
@@ -1629,6 +1676,15 @@ final class VGPlayerViewController: UIViewController {
             self.lyricsScroll.addSubview(label)
             self.lineLabels.append(label)
         }
+        // MARK: VGRAM — item 274: what to do when the found lyrics are of another song
+        self.hintLabel.removeFromSuperview()
+        if !self.lines.isEmpty {
+            self.hintLabel.numberOfLines = 0
+            self.hintLabel.font = UIFont.systemFont(ofSize: 14.0, weight: .regular)
+            self.hintLabel.textColor = UIColor(white: 1.0, alpha: 0.45)
+            self.hintLabel.text = self.ru ? "Текст не от этой песни? Нажми «…» → «Изменить песню», поправь название и исполнителя — текст найдётся заново по ним. Или «…» → «Найти текст заново»." : "Lyrics of another song? Tap «…» → Edit the song and fix the title and artist: the lyrics are looked up again by them. Or «…» → Look up the lyrics again."
+            self.lyricsScroll.addSubview(self.hintLabel)
+        }
         self.layoutLines()
     }
 
@@ -1643,6 +1699,11 @@ final class VGPlayerViewController: UIViewController {
             label.bounds = CGRect(x: 0.0, y: 0.0, width: width, height: ceil(size.height))
             label.center = CGPoint(x: 24.0 + width / 2.0, y: y + ceil(size.height) / 2.0)
             y += ceil(size.height) + 26.0
+        }
+        if self.hintLabel.superview != nil {
+            let size = self.hintLabel.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
+            self.hintLabel.frame = CGRect(x: 24.0, y: y + 8.0, width: width, height: ceil(size.height))
+            y += ceil(size.height) + 34.0
         }
         self.lyricsScroll.contentSize = CGSize(width: self.lyricsScroll.bounds.width, height: y + self.lyricsScroll.bounds.height * 0.6)
     }

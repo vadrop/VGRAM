@@ -219,6 +219,7 @@ private let vgWhatsNew4022ru = """
 • Новый профиль Telegram 13.5 с пунктами мода: в «⋯» «Открыть в окне», «Локальное имя», для групп и каналов «Закреплённые», «Недавние действия», «Администраторы»; в карточке ID, DC, даты создания и регистрации, взаимный контакт. Классический профиль включается в VGRAM → Профиль
 • Spotify: VGRAM → Spotify — что играет в Spotify, с обложкой, управлением, лайком и текстом песни
 • Плеер: порядок и повтор в «…», удержание «вперёд»/«назад» перематывает, значок Lossless для FLAC, «Поделиться» песней
+• Тексты песен ищутся по названию и исполнителю, которые ты задал в «Изменить песню»; текст в другой письменности (например, китайский для русской песни) больше не подставляется, а внизу текста подсказка, что делать, если текст не тот
 • Тексты песен находятся и для ускоренных и замедленных версий (sped up, slowed, nightcore), с подгонкой по темпу, и по первому из нескольких исполнителей
 • Плотность стекла интерфейса: VGRAM → Оформление
 • Обои темы VGRAM темнее, сообщения лучше читаются
@@ -233,6 +234,7 @@ private let vgWhatsNew4022en = """
 • Telegram 13.5's new profile with the mod's items: Open in window, Local name, and for groups and channels Pinned, Recent actions, Administrators in «⋯»; ID, DC, creation and registration dates, mutual contact in the card. The classic profile is in VGRAM → Profile
 • Spotify: VGRAM → Spotify shows what Spotify plays, with cover, controls, a heart and lyrics
 • Player: order and repeat in «…», holding next or previous skips through the song, a Lossless badge for FLAC, share a song
+• Lyrics are looked up by the title and artist you set in Edit the song; lyrics in another script (say, Chinese for a Russian song) are no longer taken, and a hint under the lyrics says what to do when they are wrong
 • Lyrics are found for sped-up and slowed versions too (sped up, slowed, nightcore), re-timed to the tempo, and by the first of several artists
 • Interface glass density: VGRAM → Appearance
 • Darker VGRAM theme wallpaper, messages read better
