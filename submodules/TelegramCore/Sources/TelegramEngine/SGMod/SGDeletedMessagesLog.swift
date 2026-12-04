@@ -468,6 +468,8 @@ func vgKeepStoryInChat(transaction: Transaction, peerId: PeerId, item: Stories.I
     let text = item.text.isEmpty ? header : header + "\n" + item.text
     let storeMessage = StoreMessage(id: .Partial(peerId, Namespaces.Message.Local), customStableId: nil, globallyUniqueId: globallyUniqueId, groupingKey: nil, threadId: nil, timestamp: item.timestamp, flags: [.Incoming], tags: [], globalTags: [], localTags: [], forwardInfo: nil, authorId: item.authorId ?? peerId, text: text, attributes: [], media: [media])
     let added = transaction.addMessages([storeMessage], location: .Random)
+    // A kept story is not news: it must not make the chat unread (item 250)
+    vgClearLocalNamespaceUnread(transaction: transaction, peerId: peerId)
     guard let messageId = added[globallyUniqueId], let message = transaction.getMessage(messageId) else {
         return
     }

@@ -52,6 +52,10 @@ func _internal_applyMaxReadIndexInteractively(transaction: Transaction, stateMan
         return
     }
     let messageIds = transaction.applyInteractiveReadMaxIndex(index)
+    // MARK: VGram — item 250: once the chat itself is read, nothing kept on this phone only (a kept story) stays unread
+    if let state = transaction.getPeerReadStates(index.id.peerId)?.first(where: { $0.0 == Namespaces.Message.Cloud })?.1, state.count == 0 {
+        vgClearLocalNamespaceUnread(transaction: transaction, peerId: index.id.peerId)
+    }
     
     if let peer = transaction.getPeer(index.id.peerId), peer.isForumOrMonoForum {
         if let combinedPeerReadState = transaction.getCombinedPeerReadState(peer.id), combinedPeerReadState.count == 0 {
@@ -294,6 +298,9 @@ func _internal_markForumThreadAsReadInteractively(transaction: Transaction, netw
 func _internal_togglePeerUnreadMarkInteractively(transaction: Transaction, network: Network, viewTracker: AccountViewTracker, peerId: PeerId, setToValue: Bool? = nil) {
     guard let peer = transaction.getPeer(peerId) else {
         return
+    }
+    if setToValue != true {
+        vgClearLocalNamespaceUnread(transaction: transaction, peerId: peerId) // MARK: VGram — item 250
     }
     
     var displayAsRegularChat: Bool = false

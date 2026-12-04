@@ -145,3 +145,42 @@ func vgKeepLocalReads(transaction: Transaction, _ states: [PeerId: [MessageId.Na
 func vgResetIncomingReadStates(transaction: Transaction, _ states: [PeerId: [MessageId.Namespace: PeerReadState]]) {
     transaction.resetIncomingReadStates(vgKeepLocalReads(transaction: transaction, states).states)
 }
+
+
+/// VGRAM (item 250): messages that exist on this phone only (a kept expired or deleted story) are incoming messages in
+/// the Local namespace, which has a read state of its own. Reading a chat moves only the Cloud one, so they stayed
+/// unread for good and the chat kept its badge whatever was done. This reads everything outside Cloud.
+func vgClearLocalNamespaceUnread(transaction: Transaction, peerId: PeerId) {
+    guard let states = transaction.getPeerReadStates(peerId) else {
+        return
+    }
+    var updated: [MessageId.Namespace: PeerReadState] = [:]
+    for (namespace, state) in states where namespace != Namespaces.Message.Cloud {
+        switch state {
+        case let .idBased(maxIncomingReadId, maxOutgoingReadId, maxKnownId, count, markedUnread):
+            if count > 0 || markedUnread {
+                let top = transaction.getTopPeerMessageId(peerId: peerId, namespace: namespace)?.id ?? maxIncomingReadId
+                updated[namespace] = .idBased(maxIncomingReadId: max(maxIncomingReadId, top), maxOutgoingReadId: maxOutgoingReadId, maxKnownId: max(maxKnownId, top), count: 0, markedUnread: false)
+            }
+        case let .indexBased(maxIncomingReadIndex, maxOutgoingReadIndex, count, markedUnread):
+            if count > 0 || markedUnread {
+                let top = transaction.getTopPeerMessageIndex(peerId: peerId, namespace: namespace) ?? maxIncomingReadIndex
+                updated[namespace] = .indexBased(maxIncomingReadIndex: max(maxIncomingReadIndex, top), maxOutgoingReadIndex: maxOutgoingReadIndex, count: 0, markedUnread: false)
+            }
+        }
+    }
+    if !updated.isEmpty {
+        // Writing read states drops a pending sync of the chat: it is put back, so a read that is about to go to the
+        // server still goes there
+        let pending = transaction.getIncomingReadStateSynchronizationOperation(peerId)
+        transaction.resetIncomingReadStates([peerId: updated])
+        if let pending {
+            switch pending {
+            case let .Push(_, thenSync):
+                transaction.setNeedsIncomingReadStatePush(peerId, thenSync: thenSync)
+            case .Validate:
+                transaction.setNeedsIncomingReadStateSynchronization(peerId)
+            }
+        }
+    }
+}
