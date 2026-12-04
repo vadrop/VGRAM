@@ -900,7 +900,7 @@
 "VGram.RecordVideoCalls" = "Записывать видео в видеозвонках";
 "VGram.GhostExceptions" = "Исключения";
 "VGram.ParticlesEverywhere" = "Эффекты везде";
-"VGram.ShowProfileActions" = "Блок действий под профилем";
+"VGram.ShowProfileActions" = "Блок под профилем в Настройках";
 "VGram.SoundInSilentMode" = "Звук в беззвучном режиме";
 "VGram.TripleTapDelete" = "Удаление тройным касанием";
 "VGram.OfflineDot" = "Серая точка офлайна";

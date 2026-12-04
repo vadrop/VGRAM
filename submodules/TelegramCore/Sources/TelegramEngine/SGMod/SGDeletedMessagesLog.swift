@@ -459,3 +459,38 @@ func vgLogWholeChatBeforeRemoval(transaction: Transaction, peerId: PeerId, threa
     }
     vgNoteActivity()
 }
+
+
+// MARK: VGram — a story kept as a local message in the author's chat and logged: an expired one as «Истекло: История»,
+// one its author deleted (item 249) as a deleted story.
+func vgKeepStoryInChat(transaction: Transaction, peerId: PeerId, item: Stories.Item, media: Media, header: String, date: Int32, deleted: Bool) {
+    let globallyUniqueId = Int64.random(in: Int64.min ... Int64.max)
+    let text = item.text.isEmpty ? header : header + "\n" + item.text
+    let storeMessage = StoreMessage(id: .Partial(peerId, Namespaces.Message.Local), customStableId: nil, globallyUniqueId: globallyUniqueId, groupingKey: nil, threadId: nil, timestamp: item.timestamp, flags: [.Incoming], tags: [], globalTags: [], localTags: [], forwardInfo: nil, authorId: item.authorId ?? peerId, text: text, attributes: [], media: [media])
+    let added = transaction.addMessages([storeMessage], location: .Random)
+    guard let messageId = added[globallyUniqueId], let message = transaction.getMessage(messageId) else {
+        return
+    }
+    if deleted {
+        sgAddDeletedMessagesLogEntry(transaction: transaction, message: message, deletedDate: date)
+    } else {
+        vgAddExpiredMediaLogEntry(transaction: transaction, message: message, expiredDate: date, kind: "story")
+    }
+}
+
+/// MARK: VGram — item 249: someone else's story that its author deleted, if this phone had loaded it.
+func vgKeepDeletedStory(transaction: Transaction, peerId: PeerId, storyId: Int32) {
+    guard UserDefaults.standard.bool(forKey: "vadogram.keepDeletedStories") else {
+        return
+    }
+    guard peerId.namespace == Namespaces.Peer.CloudUser || peerId.namespace == Namespaces.Peer.CloudChannel, transaction.getPeer(peerId) != nil else {
+        return
+    }
+    for entry in transaction.getStoryItems(peerId: peerId) where entry.id == storyId {
+        guard case let .item(item)? = entry.value.get(Stories.StoredItem.self), !item.isMy, !item.isLiveStream, let media = item.media, media is TelegramMediaImage || media is TelegramMediaFile else {
+            continue
+        }
+        let header = Locale.preferredLanguages.first?.hasPrefix("ru") == true ? "Удалённая история" : "Deleted story"
+        vgKeepStoryInChat(transaction: transaction, peerId: peerId, item: item, media: media, header: header, date: Int32(Date().timeIntervalSince1970), deleted: true)
+    }
+}

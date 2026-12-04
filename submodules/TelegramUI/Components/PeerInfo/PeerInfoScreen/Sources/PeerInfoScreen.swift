@@ -250,6 +250,7 @@ final class PeerInfoScrollNode: ASScrollNode {
 
 final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodeProtocol, ASScrollViewDelegate {
     weak var controller: PeerInfoScreenImpl?
+    private var vgSettingsObserver: NSObjectProtocol? // MARK: VGram — redraw Settings when a VGRAM switch changes
     
     let context: AccountContext
     let peerId: EnginePeer.Id
@@ -2799,6 +2800,9 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
     }
     
     deinit {
+        if let vgSettingsObserver = self.vgSettingsObserver {
+            NotificationCenter.default.removeObserver(vgSettingsObserver)
+        }
         self.dataDisposable?.dispose()
         self.walletStickersPreloadDisposable.dispose()
         self.hiddenMediaDisposable?.dispose()
@@ -5793,6 +5797,16 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
             contentHeight += navigationHeight
         }
         
+        // MARK: VGram — a VGRAM switch for this screen (the block under the profile, the accounts block, the VGRAM row's
+        // place) shows its effect at once, not after the app restarts
+        if self.isSettings && self.vgSettingsObserver == nil {
+            self.vgSettingsObserver = NotificationCenter.default.addObserver(forName: AyuGramSettings.didChange, object: nil, queue: .main, using: { [weak self] _ in
+                guard let self, let (layout, navigationHeight) = self.validLayout else {
+                    return
+                }
+                self.containerLayoutUpdated(layout: layout, navigationHeight: navigationHeight, transition: .immediate, additive: false)
+            })
+        }
         var validRegularSections: [AnyHashable] = []
         if !self.isMediaOnly {
             var insets = UIEdgeInsets()

@@ -1357,6 +1357,7 @@ public class Account {
         self.basePath = basePath
         self.testingEnvironment = testingEnvironment
         self.postbox = postbox
+        vgAvatarLogRegister(mediaBox: postbox.mediaBox) // MARK: VGram — item 249
         self.network = network
         self.networkArguments = networkArguments
         self.peerId = peerId

@@ -8,6 +8,10 @@ import EncryptionProvider
 /// Stories.
 extension ReplayContext {
     func applyUpdateStory(_ peerId: PeerId, _ story: Api.StoryItem) {
+        // MARK: VGram — item 249: keep a story its author deleted, before the deletion takes it from the store
+        if case .storyItemDeleted = story {
+            vgKeepDeletedStory(transaction: transaction, peerId: peerId, storyId: story.id)
+        }
         _internal_invalidateStoryResolution(postbox: postbox, peerId: peerId, ids: [story.id])
         storyRefreshContext?.invalidate(peerId: peerId, ids: [story.id])
         if _internal_storyUpdatesViews(story) {

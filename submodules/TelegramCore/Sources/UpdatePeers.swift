@@ -357,6 +357,8 @@ public func updatePeersCustom(transaction: Transaction, peers: [Peer], update: (
             updated = mergeCommunity(lhs: previous as? TelegramCommunity, rhs: updatedCommunity)
         }
         
+        vgNoteAvatarChange(previous: previous, updated: updated) // MARK: VGram — item 249
+        
         switch peerId.namespace {
             case Namespaces.Peer.CloudUser:
                 if let updated = updated as? TelegramUser, let previous = previous as? TelegramUser {

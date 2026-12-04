@@ -532,6 +532,20 @@ public enum VadoGramSettings {
         set { set("vadogram.keepExpiredStories", newValue) }
     }
 
+    /// MARK: VGram — item 249: a story that its author deleted (one this phone had already loaded) stays in their chat
+    /// and in the deleted log as «Удалено: История». Off by default.
+    public static var keepDeletedStories: Bool {
+        get { return bool("vadogram.keepDeletedStories", false) }
+        set { set("vadogram.keepDeletedStories", newValue) }
+    }
+
+    /// MARK: VGram — item 249: when someone removes, hides or changes their photo (blocking hides it too), the photo this
+    /// phone had already loaded goes into the deleted log under «Аватарки». Off by default.
+    public static var keepAvatars: Bool {
+        get { return bool("vadogram.keepAvatars", false) }
+        set { set("vadogram.keepAvatars", newValue) }
+    }
+
     public static var shakeToOpenMenu: Bool {
         get { return bool("vadogram.shakeToOpenMenu", false) }
         set { set("vadogram.shakeToOpenMenu", newValue) }
@@ -1324,6 +1338,8 @@ public extension VadoGramSettings {
         "vadogram.keepDeletedPrivate",
         "vadogram.keepExpiredMedia",
         "vadogram.keepExpiredStories",
+        "vadogram.keepDeletedStories",
+        "vadogram.keepAvatars",
         "vadogram.keepOwnDeleted",
         "vadogram.keepRemovedChats",
         "vadogram.liveBackground",
