@@ -163,7 +163,7 @@ public final class ChatTextInputActionButtonsNode: ASDisplayNode, ChatSendMessag
         }
         return container.convert(container.bounds, to: self.view)
     }
-    private var sendButtonGlassIconCache: (source: UIImage, image: UIImage)?
+    private var sendButtonGlassIconCache: (source: UIImage, image: UIImage, isLight: Bool)?
     private var sendButtonBackgroundImageDiameter: CGFloat?
     private var sendButtonBackgroundEffectLayer: StarsParticleEffectLayer?
     public let sendButton: HighlightTrackingButtonNode
@@ -398,13 +398,18 @@ public final class ChatTextInputActionButtonsNode: ASDisplayNode, ChatSendMessag
         guard let image, self.usesSendButtonGlass(interfaceState: interfaceState) else {
             return image
         }
-        if let cache = self.sendButtonGlassIconCache, cache.source === image {
+        // MARK: VGRAM — item 267: the arrow contrasts with the button: black on a light (white) button, white on a dark one
+        let accent = interfaceState.theme.chat.inputPanel.panelControlAccentColor
+        var white: CGFloat = 0.0
+        var alpha: CGFloat = 0.0
+        let isLight = accent.getWhite(&white, alpha: &alpha) && white > 0.65 && alpha > 0.5
+        if let cache = self.sendButtonGlassIconCache, cache.source === image, cache.isLight == isLight {
             return cache.image
         }
-        guard let tinted = generateTintedImage(image: image, color: .white) else {
+        guard let tinted = generateTintedImage(image: image, color: isLight ? .black : .white) else {
             return image
         }
-        self.sendButtonGlassIconCache = (image, tinted)
+        self.sendButtonGlassIconCache = (image, tinted, isLight)
         return tinted
     }
     
