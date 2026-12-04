@@ -43,6 +43,187 @@
 #import "PGPhotoEditor.h"
 #import "TGPaintFaceDetector.h"
 
+
+// MARK: VGRAM — choosing the round's area on its own screen (item 230): the frame sits in a scroll view behind a
+// circle, so it is dragged and pinched without the gallery taking the touches; «Готово» returns the area in pixels
+@interface VGRoundAreaController : UIViewController <UIScrollViewDelegate>
+@end
+
+@implementation VGRoundAreaController
+{
+    UIImage *_image;
+    CGSize _videoSize;
+    CGRect _initialCrop;
+    void (^_completion)(CGRect);
+    UIScrollView *_scrollView;
+    UIImageView *_imageView;
+    CAShapeLayer *_dimLayer;
+    CAShapeLayer *_ringLayer;
+    UILabel *_hintLabel;
+    UIButton *_cancelButton;
+    UIButton *_doneButton;
+    bool _didApplyInitial;
+}
+
+- (instancetype)initWithImage:(UIImage *)image videoSize:(CGSize)videoSize crop:(CGRect)crop completion:(void (^)(CGRect))completion
+{
+    self = [super initWithNibName:nil bundle:nil];
+    if (self != nil)
+    {
+        _image = image;
+        _videoSize = videoSize;
+        _initialCrop = crop;
+        _completion = [completion copy];
+        self.modalPresentationStyle = UIModalPresentationFullScreen;
+    }
+    return self;
+}
+
+- (void)viewDidLoad
+{
+    [super viewDidLoad];
+    bool ru = [[[NSLocale preferredLanguages] firstObject] hasPrefix:@"ru"];
+    self.view.backgroundColor = [UIColor blackColor];
+
+    _scrollView = [[UIScrollView alloc] init];
+    _scrollView.delegate = self;
+    _scrollView.showsHorizontalScrollIndicator = false;
+    _scrollView.showsVerticalScrollIndicator = false;
+    _scrollView.bouncesZoom = true;
+    _scrollView.clipsToBounds = false;
+    _scrollView.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
+    [self.view addSubview:_scrollView];
+
+    _imageView = [[UIImageView alloc] initWithImage:_image];
+    _imageView.contentMode = UIViewContentModeScaleToFill;
+    [_scrollView addSubview:_imageView];
+
+    _dimLayer = [CAShapeLayer layer];
+    _dimLayer.fillRule = kCAFillRuleEvenOdd;
+    _dimLayer.fillColor = [UIColor colorWithWhite:0.0f alpha:0.62f].CGColor;
+    [self.view.layer addSublayer:_dimLayer];
+
+    _ringLayer = [CAShapeLayer layer];
+    _ringLayer.fillColor = [UIColor clearColor].CGColor;
+    _ringLayer.strokeColor = [UIColor colorWithWhite:1.0f alpha:0.9f].CGColor;
+    _ringLayer.lineWidth = 2.0f;
+    [self.view.layer addSublayer:_ringLayer];
+
+    _hintLabel = [[UILabel alloc] init];
+    _hintLabel.text = ru ? @"Двигай кадр пальцем и приближай щипком.\nВ кружок попадёт то, что внутри круга." : @"Drag the picture and pinch to zoom.\nThe round shows what is inside the circle.";
+    _hintLabel.textColor = [UIColor colorWithWhite:1.0f alpha:0.75f];
+    _hintLabel.font = [UIFont systemFontOfSize:15.0f];
+    _hintLabel.numberOfLines = 0;
+    _hintLabel.textAlignment = NSTextAlignmentCenter;
+    [self.view addSubview:_hintLabel];
+
+    _cancelButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    [_cancelButton setTitle:ru ? @"Отмена" : @"Cancel" forState:UIControlStateNormal];
+    _cancelButton.titleLabel.font = [UIFont systemFontOfSize:17.0f];
+    [_cancelButton setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+    [_cancelButton addTarget:self action:@selector(cancelPressed) forControlEvents:UIControlEventTouchUpInside];
+    [self.view addSubview:_cancelButton];
+
+    _doneButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    [_doneButton setTitle:ru ? @"Готово" : @"Done" forState:UIControlStateNormal];
+    _doneButton.titleLabel.font = [UIFont boldSystemFontOfSize:17.0f];
+    [_doneButton setTitleColor:[UIColor colorWithRed:1.0f green:0.84f blue:0.04f alpha:1.0f] forState:UIControlStateNormal];
+    [_doneButton addTarget:self action:@selector(donePressed) forControlEvents:UIControlEventTouchUpInside];
+    [self.view addSubview:_doneButton];
+}
+
+- (BOOL)prefersStatusBarHidden
+{
+    return true;
+}
+
+- (CGRect)circleFrame
+{
+    CGRect bounds = self.view.bounds;
+    UIEdgeInsets insets = self.view.safeAreaInsets;
+    CGFloat side = MIN(bounds.size.width - 32.0f, bounds.size.height - insets.top - insets.bottom - 220.0f);
+    side = MAX(side, 120.0f);
+    return CGRectMake(floor((bounds.size.width - side) / 2.0f), floor(insets.top + 80.0f + (bounds.size.height - insets.top - insets.bottom - 220.0f - side) / 2.0f), side, side);
+}
+
+- (void)viewDidLayoutSubviews
+{
+    [super viewDidLayoutSubviews];
+    CGRect bounds = self.view.bounds;
+    UIEdgeInsets insets = self.view.safeAreaInsets;
+    CGRect circle = [self circleFrame];
+
+    _cancelButton.frame = CGRectMake(12.0f, insets.top + 8.0f, 100.0f, 44.0f);
+    _cancelButton.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
+    _doneButton.frame = CGRectMake(bounds.size.width - 112.0f, insets.top + 8.0f, 100.0f, 44.0f);
+    _doneButton.contentHorizontalAlignment = UIControlContentHorizontalAlignmentRight;
+    _hintLabel.frame = CGRectMake(20.0f, CGRectGetMaxY(circle) + 24.0f, bounds.size.width - 40.0f, 60.0f);
+
+    // The scroll view is the circle's square: anything outside it only shows dimmed
+    _scrollView.frame = circle;
+    UIBezierPath *path = [UIBezierPath bezierPathWithRect:bounds];
+    [path appendPath:[UIBezierPath bezierPathWithOvalInRect:circle]];
+    _dimLayer.frame = bounds;
+    _dimLayer.path = path.CGPath;
+    _ringLayer.frame = bounds;
+    _ringLayer.path = [UIBezierPath bezierPathWithOvalInRect:circle].CGPath;
+
+    CGSize imageSize = _image.size;
+    if (imageSize.width < 1.0f || imageSize.height < 1.0f)
+        return;
+    // At zoom 1 the picture just covers the circle
+    CGFloat fill = MAX(circle.size.width / imageSize.width, circle.size.height / imageSize.height);
+    CGSize base = CGSizeMake(ceil(imageSize.width * fill), ceil(imageSize.height * fill));
+    if (!_didApplyInitial)
+    {
+        _scrollView.zoomScale = 1.0f;
+        _imageView.frame = CGRectMake(0.0f, 0.0f, base.width, base.height);
+        _scrollView.contentSize = base;
+        _scrollView.minimumZoomScale = 1.0f;
+        _scrollView.maximumZoomScale = 6.0f;
+
+        CGFloat videoMin = MIN(_videoSize.width, _videoSize.height);
+        CGRect crop = _initialCrop;
+        if (crop.size.width < 1.0f || videoMin < 1.0f)
+            crop = CGRectMake((_videoSize.width - videoMin) / 2.0f, (_videoSize.height - videoMin) / 2.0f, videoMin, videoMin);
+        CGFloat zoom = MAX(1.0f, MIN(6.0f, videoMin / MAX(1.0f, crop.size.width)));
+        _scrollView.zoomScale = zoom;
+        CGFloat px = base.width * zoom / MAX(1.0f, _videoSize.width);
+        CGFloat py = base.height * zoom / MAX(1.0f, _videoSize.height);
+        CGPoint offset = CGPointMake(crop.origin.x * px, crop.origin.y * py);
+        offset.x = MAX(0.0f, MIN(_scrollView.contentSize.width - circle.size.width, offset.x));
+        offset.y = MAX(0.0f, MIN(_scrollView.contentSize.height - circle.size.height, offset.y));
+        _scrollView.contentOffset = offset;
+        _didApplyInitial = true;
+    }
+}
+
+- (UIView *)viewForZoomingInScrollView:(UIScrollView *)__unused scrollView
+{
+    return _imageView;
+}
+
+- (void)cancelPressed
+{
+    [self dismissViewControllerAnimated:true completion:nil];
+}
+
+- (void)donePressed
+{
+    CGSize content = _scrollView.contentSize;
+    if (content.width >= 1.0f && content.height >= 1.0f && _completion != nil)
+    {
+        CGRect visible = CGRectMake(_scrollView.contentOffset.x, _scrollView.contentOffset.y, _scrollView.bounds.size.width, _scrollView.bounds.size.height);
+        CGFloat sx = _videoSize.width / content.width;
+        CGFloat sy = _videoSize.height / content.height;
+        CGRect crop = CGRectMake(visible.origin.x * sx, visible.origin.y * sy, visible.size.width * sx, visible.size.height * sy);
+        _completion(crop);
+    }
+    [self dismissViewControllerAnimated:true completion:nil];
+}
+
+@end
+
 @interface TGMediaPickerGalleryVideoItemView() <TGMediaPickerGalleryVideoScrubberDataSource, TGMediaPickerGalleryVideoScrubberDelegate, UIGestureRecognizerDelegate>
 {
     UIPanGestureRecognizer *_vgRoundPanGestureRecognizer; // MARK: VGRAM — the round's area moves under the finger (item 216)
@@ -131,6 +312,11 @@
 
 @property (nonatomic, strong) TGMediaPickerGalleryVideoItem *item;
 
+
+// MARK: VGRAM — round area
+- (void)vgPresentRoundAreaPicker;
+- (CGRect)vgCurrentRoundCrop;
+- (void)vgApplyRoundCrop:(CGRect)cropRect;
 @end
 
 @implementation TGMediaPickerGalleryVideoItemView
@@ -1651,6 +1837,9 @@
         [_editableItemVariable set:[SSignal single:[self editableMediaItem]]];
     }
     
+    if (sendAsTelescope && canSendAsTelescope)
+        [self vgPresentRoundAreaPicker];
+
     if (sendAsTelescope)
     {
         UIView *parentView = [self.delegate itemViewDidRequestInterfaceView:self];
@@ -1774,6 +1963,42 @@
 }
 
 #pragma mark VGRAM round area
+
+- (void)vgPresentRoundAreaPicker
+{
+    UIViewController *parentViewController = [self.delegate parentControllerForPresentation];
+    if (parentViewController == nil || _videoDimensions.width < 1.0f || _videoDimensions.height < 1.0f)
+        return;
+    // The frame shown now, at full size; the first frame of the gallery when the video isn't loaded yet
+    UIImage *image = nil;
+    AVAsset *asset = _player.currentItem.asset;
+    if (asset != nil)
+    {
+        AVAssetImageGenerator *generator = [[AVAssetImageGenerator alloc] initWithAsset:asset];
+        generator.appliesPreferredTrackTransform = true;
+        generator.maximumSize = CGSizeMake(1280.0f, 1280.0f);
+        generator.requestedTimeToleranceBefore = kCMTimeZero;
+        generator.requestedTimeToleranceAfter = kCMTimePositiveInfinity;
+        CGImageRef imageRef = [generator copyCGImageAtTime:_player.currentTime actualTime:nil error:NULL];
+        if (imageRef != NULL)
+        {
+            image = [UIImage imageWithCGImage:imageRef];
+            CGImageRelease(imageRef);
+        }
+    }
+    if (image == nil)
+        image = _immediateThumbnail;
+    if (image == nil)
+        return;
+    __weak TGMediaPickerGalleryVideoItemView *weakSelf = self;
+    VGRoundAreaController *controller = [[VGRoundAreaController alloc] initWithImage:image videoSize:_videoDimensions crop:[self vgCurrentRoundCrop] completion:^(CGRect crop)
+    {
+        __strong TGMediaPickerGalleryVideoItemView *strongSelf = weakSelf;
+        if (strongSelf != nil)
+            [strongSelf vgApplyRoundCrop:crop];
+    }];
+    [parentViewController presentViewController:controller animated:true completion:nil];
+}
 
 - (bool)vgRoundAreaEditable
 {

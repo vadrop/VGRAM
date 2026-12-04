@@ -2794,7 +2794,9 @@ public final class SharedAccountContextImpl: SharedAccountContext {
                 return appConfiguration.data?[key]
             })
             let rememberedKillswitch = ChatListV2SwitchMemory().remembered(accountId: accountId.int64)
-            let result = ChatListV2Switch.opensV2(debugOptOut: debugOptOut, serverKillswitch: serverKillswitch, rememberedKillswitch: rememberedKillswitch)
+            // MARK: VGRAM — the mod's chat list (header, menus, ghost mode, hidden chats, pins…) lives in the classic
+            // chat list, so VGRAM keeps it instead of Telegram 13.5's new one
+            let result = ChatListV2Switch.opensV2(debugOptOut: debugOptOut, serverKillswitch: serverKillswitch, rememberedKillswitch: rememberedKillswitch) && false
             Logger.shared.log("ChatListV2", "opens v2: \(result) (debug opt-out \(debugOptOut), server \(String(describing: serverKillswitch)), remembered \(String(describing: rememberedKillswitch)))")
             return result
         }
@@ -2816,7 +2818,8 @@ public final class SharedAccountContextImpl: SharedAccountContext {
                 return appConfiguration.data?[key]
             })
             let rememberedKillswitch = SettingsV2SwitchMemory().remembered(accountId: accountId.int64)
-            let result = SettingsV2Switch.opensV2(debugFlag: debugFlag, serverKillswitch: serverKillswitch, rememberedKillswitch: rememberedKillswitch)
+            // MARK: VGRAM — the mod's settings rows live in the classic Settings tab
+            let result = SettingsV2Switch.opensV2(debugFlag: debugFlag, serverKillswitch: serverKillswitch, rememberedKillswitch: rememberedKillswitch) && false
             Logger.shared.log("SettingsV2", "opens v2: \(result) (debug flag \(debugFlag), server \(String(describing: serverKillswitch)), remembered \(String(describing: rememberedKillswitch)))")
             return result
         }
