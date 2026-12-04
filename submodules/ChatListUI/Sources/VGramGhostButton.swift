@@ -136,7 +136,7 @@ private func vgGhostChanged() {
     NotificationCenter.default.post(name: AyuGramSettings.didChange, object: nil)
 }
 
-func vgPresentGhostQuickSettings(presentationData: PresentationData, present: @escaping (ViewController) -> Void) {
+func vgPresentGhostQuickSettings(presentationData: PresentationData, present: @escaping (ViewController) -> Void, openAll: (() -> Void)? = nil) {
     let lang = presentationData.strings.baseLanguageCode
     let settings = SGSimpleSettings.shared
     let actionSheet = ActionSheetController(presentationData: presentationData)
@@ -191,6 +191,11 @@ func vgPresentGhostQuickSettings(presentationData: PresentationData, present: @e
             })
         ]),
         ActionSheetItemGroup(items: [
+            // MARK: VGRAM — item 282: the rest (exceptions, item by item) in VGRAM → Ghost mode
+            ActionSheetButtonItem(title: lang.hasPrefix("ru") ? "Все настройки и исключения" : "All settings and exceptions", action: { [weak actionSheet] in
+                actionSheet?.dismissAnimated()
+                openAll?()
+            }),
             ActionSheetButtonItem(title: presentationData.strings.Common_Done, font: .bold, action: { [weak actionSheet] in
                 actionSheet?.dismissAnimated()
             })

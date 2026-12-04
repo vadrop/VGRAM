@@ -7388,16 +7388,17 @@ private final class ChatListLocationContext {
         if let rightButton = self.rightButton {
             result.append(rightButton)
         }
-        // MARK: VGRAM — order on screen: [ghost, stories] [≡] [new chat]; the list is outermost first
+        // MARK: VGRAM — order on screen: [stories] [ghost] [≡] [new chat]; the list is outermost first (item 282: the ghost
+        // has a button of its own, right of the stories one)
         if let vgMenuButton = self.vgMenuButton {
             result.append(vgMenuButton)
         }
         #if !targetEnvironment(macCatalyst)
-        if let storyButton = self.storyButton {
-            result.append(storyButton)
-        }
         if let ghostButton = self.ghostButton { // MARK: VGram
             result.append(ghostButton)
+        }
+        if let storyButton = self.storyButton {
+            result.append(storyButton)
         }
         if let activityButton = self.activityButton { // MARK: VGram
             result.append(activityButton)
@@ -7989,6 +7990,7 @@ private final class ChatListLocationContext {
                     let ghostEnabled = vgGhostModeEnabled()
                     self.ghostButton = NavigationBarComponent.Button(id: "vgGhost",
                         content: .image(ayuGramGhostButtonIcon(enabled: ghostEnabled)),
+                        requiresOwnSection: true,
                         action: { [weak self] _ in
                             guard let self, let parentController = self.parentController else {
                                 return
@@ -8009,6 +8011,12 @@ private final class ChatListLocationContext {
                             let presentationData = parentController.context.sharedContext.currentPresentationData.with { $0 }
                             vgPresentGhostQuickSettings(presentationData: presentationData, present: { [weak parentController] controller in
                                 parentController?.present(controller, in: .window(.root))
+                            }, openAll: { [weak parentController] in
+                                guard let parentController else {
+                                    return
+                                }
+                                let controller = parentController.context.sharedContext.makeVGSettingsController(context: parentController.context)
+                                (parentController.navigationController as? NavigationController)?.pushViewController(controller)
                             })
                         }
                     )
@@ -8176,6 +8184,18 @@ private final class ChatListLocationContext {
                         if !VadoGramSettings.hideModButton {
                             menuEntries.append((title: "VGRAM", symbol: "gearshape", button: settingsEntryButton))
                         }
+                    }
+                    // MARK: VGRAM — item 281: what the user hid is left out, the rest goes in their order; «Изменить» last
+                    menuEntries = vgArrangeHeaderMenu(menuEntries, id: { "\($0.button.id)" })
+                    if case .chatList(.root) = self.location {
+                        let editButton = NavigationBarComponent.Button(id: "vgEditMenu", content: .image(vgSymbolButtonIcon("slider.horizontal.3")), action: { [weak self] sourceView in
+                            guard let self, let parentController = self.parentController else {
+                                return
+                            }
+                            let presentationData = parentController.context.sharedContext.currentPresentationData.with { $0 }
+                            vgPresentHeaderMenuEditor(from: parentController.view, ru: presentationData.strings.baseLanguageCode.hasPrefix("ru"), isDark: presentationData.theme.overallDarkAppearance)
+                        })
+                        menuEntries.append((title: isRussian ? "Изменить" : "Edit", symbol: "slider.horizontal.3", button: editButton))
                     }
                     self.activityButton = nil
                     self.notesButton = nil

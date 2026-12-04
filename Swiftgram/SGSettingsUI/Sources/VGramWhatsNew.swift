@@ -227,6 +227,8 @@ private let vgWhatsNew4022ru = """
 • «Спам» теперь и фото, видео, кружками, гифками и голосовыми: зажми любое сообщение в чате → «Спам» (уходит копией без «Переслано»); у гифок «Спам» есть и в меню гифки на клавиатуре
 • Режим стримера скрывает ещё и юзернеймы и ID: твои (в Настройках и твоём профиле) и чужие (VGRAM → Приватность → «Скрывать юзернеймы и ID»)
 • С квадратными аватарками свечение тоже квадратное со скруглёнными углами, по форме аватарки
+• В меню «три полоски» есть «Изменить»: показывай, убирай и переставляй пункты меню
+• Режим призрака — отдельная кнопка справа от историй: нажатие включает и выключает его, удержание открывает все его настройки (и отложенную отправку)
 • Плотность стекла интерфейса: VGRAM → Оформление
 • Обои темы VGRAM темнее, сообщения лучше читаются
 • Защита от нагрева: если в фоне телефон долго занят или горячий, фоновая работа ставится на паузу до открытия VGRAM; когда телефон тёплый, анимации идут с меньшей частотой кадров
@@ -253,4 +255,6 @@ private let vgWhatsNew4022en = """
 • Spam now works with photos, videos, round videos, GIFs and voice messages: long-press any message in a chat → Spam (sent as a copy, without Forwarded); GIFs also have Spam in the keyboard's GIF menu
 • Streamer mode also hides usernames and IDs: yours (in Settings and your profile) and other people's (VGRAM → Privacy → Hide usernames and IDs)
 • With square avatars the glow is a rounded square too, following the avatar's shape
+• The «three lines» menu has Edit: show, hide and reorder its items
+• Ghost mode has its own button right of the stories one: tap turns it on or off, hold opens all its settings (delayed sending too)
 """
