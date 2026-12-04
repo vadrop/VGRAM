@@ -223,6 +223,7 @@ private let vgWhatsNew4022ru = """
 • Тексты песен находятся и для ускоренных и замедленных версий (sped up, slowed, nightcore), с подгонкой по темпу, и по первому из нескольких исполнителей
 • Любой текст песни (найденный или твой) теперь сам листается и подсвечивает строку, которая поётся: время берётся по голосу, а если голос не разобрать, строки раскладываются по длине песни
 • «Спам» отправляет намного быстрее (по несколько сообщений в очереди сразу), а «Стоп» и ✕ срабатывают сразу и забирают то, что ещё не ушло
+• Если человек заблокировал тебя или скрыл истории, те его истории, что ты уже смотрел, остаются в чате с ним и в журнале удалённых (VGRAM → Сохранять удалённое → «Сохранять истории, если заблокировали», включено)
 • Плотность стекла интерфейса: VGRAM → Оформление
 • Обои темы VGRAM темнее, сообщения лучше читаются
 • Защита от нагрева: если в фоне телефон долго занят или горячий, фоновая работа ставится на паузу до открытия VGRAM; когда телефон тёплый, анимации идут с меньшей частотой кадров
@@ -245,4 +246,5 @@ private let vgWhatsNew4022en = """
 • Settings search: the found setting lights up exactly on its row; the VGRAM menu keeps one search, the magnifier at the top right
 • Any lyrics (found or your own) now scroll by themselves and light up the sung line: times come from the singing, or, when it can't be heard, the lines are spread over the song
 • Spam sends much faster (several messages queued at once), and Stop and ✕ work at once, taking back what hasn't gone yet
+• If someone blocks you or hides their stories, the ones you already watched stay in your chat with them and in the deleted log (VGRAM → Keep deleted → Keep stories if blocked, on)
 """

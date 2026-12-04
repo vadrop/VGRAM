@@ -464,6 +464,17 @@ func vgLogWholeChatBeforeRemoval(transaction: Transaction, peerId: PeerId, threa
 // MARK: VGram — a story kept as a local message in the author's chat and logged: an expired one as «Истекло: История»,
 // one its author deleted (item 249) as a deleted story.
 func vgKeepStoryInChat(transaction: Transaction, peerId: PeerId, item: Stories.Item, media: Media, header: String, date: Int32, deleted: Bool) {
+    // item 277: a story is kept once, whichever way it went (deleted, hidden, blocked, expired)
+    let keptKey = "\(peerId.toInt64()).\(item.id)"
+    var kept = UserDefaults.standard.stringArray(forKey: "vadogram.keptStoryKeys") ?? []
+    if kept.contains(keptKey) {
+        return
+    }
+    kept.append(keptKey)
+    if kept.count > 3000 {
+        kept.removeFirst(kept.count - 3000)
+    }
+    UserDefaults.standard.set(kept, forKey: "vadogram.keptStoryKeys")
     let globallyUniqueId = Int64.random(in: Int64.min ... Int64.max)
     let text = item.text.isEmpty ? header : header + "\n" + item.text
     let storeMessage = StoreMessage(id: .Partial(peerId, Namespaces.Message.Local), customStableId: nil, globallyUniqueId: globallyUniqueId, groupingKey: nil, threadId: nil, timestamp: item.timestamp, flags: [.Incoming], tags: [], globalTags: [], localTags: [], forwardInfo: nil, authorId: item.authorId ?? peerId, text: text, attributes: [], media: [media])
@@ -494,5 +505,37 @@ func vgKeepDeletedStory(transaction: Transaction, peerId: PeerId, storyId: Int32
         }
         let header = Locale.preferredLanguages.first?.hasPrefix("ru") == true ? "Удалённая история" : "Deleted story"
         vgKeepStoryInChat(transaction: transaction, peerId: peerId, item: item, media: media, header: header, date: Int32(Date().timeIntervalSince1970), deleted: true)
+    }
+}
+
+
+/// MARK: VGram — item 277: someone else's stories that vanish before their 24 hours end (they blocked you, hid their
+/// stories from you, or deleted them) are kept in your chat with them and in the deleted log, if this phone had loaded
+/// them. On by default; «Сохранять истории, если заблокировали».
+public func vgRegisterVanishedStoriesHook() {
+    if Transaction.vgStoryItemsWillReplace != nil {
+        return
+    }
+    Transaction.vgStoryItemsWillReplace = { transaction, peerId, old, new in
+        guard (UserDefaults.standard.object(forKey: "vadogram.keepHiddenStories") as? Bool) ?? true else {
+            return
+        }
+        guard peerId.namespace == Namespaces.Peer.CloudUser || peerId.namespace == Namespaces.Peer.CloudChannel, !old.isEmpty else {
+            return
+        }
+        let newIds = Set(new.map { $0.id })
+        let now = Int32(Date().timeIntervalSince1970)
+        let vanished = old.filter { !newIds.contains($0.id) && $0.expirationTimestamp > now + 30 }
+        if vanished.isEmpty || transaction.getPeer(peerId) == nil {
+            return
+        }
+        let ru = Locale.preferredLanguages.first?.hasPrefix("ru") == true
+        let header = ru ? "История пропала раньше срока (заблокировали, скрыли или удалили)" : "Story gone early (blocked, hidden or deleted)"
+        for entry in vanished {
+            guard case let .item(item)? = entry.value.get(Stories.StoredItem.self), !item.isMy, !item.isLiveStream, let media = item.media, media is TelegramMediaImage || media is TelegramMediaFile else {
+                continue
+            }
+            vgKeepStoryInChat(transaction: transaction, peerId: peerId, item: item, media: media, header: header, date: now, deleted: true)
+        }
     }
 }

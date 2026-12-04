@@ -232,6 +232,7 @@ private enum SGBoolSetting: String {
     case vgShakeToOpenMenu
     case vgKeepExpiredStories
     case vgKeepDeletedStories // MARK: VGram — item 249
+    case vgKeepHiddenStories // MARK: VGRAM — item 277
     case vgKeepAvatars
     case vgKeepOwnDeleted
     case vgKeepExpiredMedia
@@ -706,6 +707,7 @@ private func SGControllerEntries(presentationData: PresentationData, callListSet
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgKeepOwnDeleted, value: VadoGramSettings.keepOwnDeleted, text: i18n("VGram.KeepOwnDeleted", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgKeepExpiredStories, value: VadoGramSettings.keepExpiredStories, text: i18n("VGram.KeepExpiredStories", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgKeepDeletedStories, value: VadoGramSettings.keepDeletedStories, text: lang.hasPrefix("ru") ? "Сохранять удалённые истории" : "Keep deleted stories", enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgKeepHiddenStories, value: VadoGramSettings.keepHiddenStories, text: lang.hasPrefix("ru") ? "Сохранять истории, если заблокировали" : "Keep stories if blocked", enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgKeepAvatars, value: VadoGramSettings.keepAvatars, text: lang.hasPrefix("ru") ? "Сохранять убранные и сменённые аватарки" : "Keep removed and changed photos", enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgShakeToOpenMenu, value: VadoGramSettings.shakeToOpenMenu, text: i18n("VGram.ShakeToOpenMenu", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgPinBeyondLimit, value: VadoGramSettings.pinBeyondLimit, text: i18n("VGram.PinBeyondLimit", lang), enabled: true))
@@ -1549,6 +1551,8 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
             VadoGramSettings.keepExpiredStories = value
         case .vgKeepDeletedStories:
             VadoGramSettings.keepDeletedStories = value
+        case .vgKeepHiddenStories:
+            VadoGramSettings.keepHiddenStories = value
         case .vgKeepAvatars:
             VadoGramSettings.keepAvatars = value
         case .vgShakeToOpenMenu:
@@ -2568,7 +2572,7 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
     case .ninja:
         // MARK: VGRAM — groups by meaning (item 165): everything about keeping deleted messages together, and so on
         return [
-            VGBlock(vgT("Сохранять удалённое", "Keep deleted"), [.bool(.keepDeletedMessages), .bool(.saveEditHistory), .bool(.vgNotifyDeletedEdited), .bool(.vgKeepOwnDeleted), .bool(.vgKeepRemovedChats), .bool(.vgKeepExpiredMedia), .bool(.vgKeepExpiredStories), .bool(.vgKeepDeletedStories), .bool(.vgKeepAvatars), .bool(.vgViewOnceActions), .bool(.vgPrefetchAllMedia)]),
+            VGBlock(vgT("Сохранять удалённое", "Keep deleted"), [.bool(.keepDeletedMessages), .bool(.saveEditHistory), .bool(.vgNotifyDeletedEdited), .bool(.vgKeepOwnDeleted), .bool(.vgKeepRemovedChats), .bool(.vgKeepExpiredMedia), .bool(.vgKeepExpiredStories), .bool(.vgKeepDeletedStories), .bool(.vgKeepHiddenStories), .bool(.vgKeepAvatars), .bool(.vgViewOnceActions), .bool(.vgPrefetchAllMedia)]),
             VGBlock(vgT("Где сохранять удалённое", "Where to keep deleted"), [.bool(.vgKeepDeletedPrivate), .bool(.vgKeepDeletedGroups), .bool(.vgKeepDeletedChannels), .bool(.vgKeepDeletedBots), .bool(.vgKeepDeletedChats)]),
             VGBlock(vgT("Журнал удалённых", "Deleted log"), [.link(.deletedMessagesLog), .link(.avatarLog), .many(.vgDeletedLogLimit), .link(.clearDeletedLog)]),
             VGBlock(vgT("Метки удалённого и изменённого", "Deleted and edited marks"), [.bool(.showDeletedBadge), .many(.deletedBadgeText), .many(.deletedBadgeColor), .many(.vgDeletedMarkStyle), .bool(.vgDimDeleted), .many(.vgEditedMarkStyle)]),
@@ -2885,6 +2889,7 @@ private let vgRowDescriptions: [VGRow: VGText] = [
     .bool(.vgKeepOwnDeleted): vgT("Сообщение, которое ты удалил сам, у собеседника пропадает, а у тебя остаётся в чате с пометкой «ты удалил» и попадает в корзину. Удали его ещё раз, чтобы убрать насовсем.", "A message you delete disappears for the other person but stays in your chat marked \"you deleted\" and goes to the bin. Delete it again to remove it for good."),
     .bool(.vgHideModButton): vgT("Убирает строку VGRAM из настроек Telegram и из меню «три полоски». Меню мода тогда открывается только встряской телефона (встряска при этом работает всегда). Чтобы вернуть кнопку, встряхни телефон и выключи этот пункт.", "Removes the VGRAM row from Telegram settings and from the three-lines menu. The mod menu then opens only with a shake (shake always works then). To bring the button back, shake the phone and turn this off."),
     .bool(.vgShakeToOpenMenu): vgT("Встряхни телефон в любом месте VGRAM, и откроется меню VGRAM.", "Shake the phone anywhere in VGRAM to open the VGRAM menu."),
+    .bool(.vgKeepHiddenStories): vgT("Если человек заблокировал тебя или скрыл от тебя истории, те его истории, которые ты уже смотрел (были на телефоне), остаются в чате с ним и в журнале удалённых. Работает для всех историй, пропавших раньше 24 часов.", "If someone blocks you or hides their stories from you, their stories you had already watched stay in your chat with them and in the deleted log. Works for any story gone before its 24 hours."),
     .bool(.vgKeepDeletedStories): vgT("Если человек удалил историю, которую ты уже успел загрузить, она остаётся в чате с ним и в журнале удалённых.", "If someone deletes a story you had already loaded, it stays in your chat with them and in the deleted log."),
     .bool(.vgKeepAvatars): vgT("Если человек убрал, скрыл или сменил фото профиля (или заблокировал тебя), фото, которое ты уже видел, сохраняется в «Журнал аватарок». Ничего не скачивается заново: только то, что уже было на телефоне.", "When someone removes, hides or changes their photo (or blocks you), the photo you had already seen is kept in the Photo log. Nothing is downloaded again: only what was already on the phone."),
     .link(.avatarLog): vgT("Аватарки, которые люди убрали, скрыли или сменили.", "Photos people removed, hid or changed."),

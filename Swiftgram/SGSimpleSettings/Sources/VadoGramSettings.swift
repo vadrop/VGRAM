@@ -534,6 +534,12 @@ public enum VadoGramSettings {
 
     /// MARK: VGram — item 249: a story that its author deleted (one this phone had already loaded) stays in their chat
     /// and in the deleted log as «Удалено: История». Off by default.
+    /// item 277: stories that vanish before 24 hours (blocked, hidden, deleted); on by default
+    public static var keepHiddenStories: Bool {
+        get { return bool("vadogram.keepHiddenStories", true) }
+        set { set("vadogram.keepHiddenStories", newValue) }
+    }
+
     public static var keepDeletedStories: Bool {
         get { return bool("vadogram.keepDeletedStories", false) }
         set { set("vadogram.keepDeletedStories", newValue) }
@@ -1339,6 +1345,7 @@ public extension VadoGramSettings {
         "vadogram.keepExpiredMedia",
         "vadogram.keepExpiredStories",
         "vadogram.keepDeletedStories",
+        "vadogram.keepHiddenStories",
         "vadogram.keepAvatars",
         "vadogram.keepOwnDeleted",
         "vadogram.keepRemovedChats",

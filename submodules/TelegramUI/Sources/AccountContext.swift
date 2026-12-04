@@ -339,6 +339,7 @@ public final class AccountContextImpl: AccountContext {
         self.peerNameColors = PeerNameColors.with(availableReplyColors: availableReplyColors, availableProfileColors: availableProfileColors)
         PeerNameColors.vgCurrent = PeerNameColors.with(availableReplyColors: availableReplyColors, availableProfileColors: availableProfileColors) // MARK: VGRAM — item 238
         vgSpamRegisterHooks() // MARK: VGram — item 245: «Спам» from the sticker menu
+        vgRegisterVanishedStoriesHook() // MARK: VGRAM — item 277: keep stories that vanish when someone blocks you
         if VGUIHooks.openTabBarSettings == nil { // MARK: VGram — item 256: «Изменить вкладки» from the tab bar's menu
             VGUIHooks.openTabBarSettings = { context in
                 let controller = sgSettingsPageController(context: context, page: .tabBar)

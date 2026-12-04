@@ -1764,8 +1764,15 @@ public final class Transaction {
         self.postbox!.setPeerStoryState(peerId: peerId, state: state)
     }
     
+    /// MARK: VGRAM — item 277: told before a peer's list of active stories is replaced (old list, new list), so the mod can
+    /// keep the stories that vanish before their 24 hours end (the person blocked you or hid them). Set by TelegramCore.
+    public static var vgStoryItemsWillReplace: ((Transaction, PeerId, [StoryItemsTableEntry], [StoryItemsTableEntry]) -> Void)?
+
     public func setStoryItems(peerId: PeerId, items: [StoryItemsTableEntry]) {
         assert(!self.disposed)
+        if let hook = Transaction.vgStoryItemsWillReplace {
+            hook(self, peerId, self.postbox!.getStoryItems(peerId: peerId), items)
+        }
         self.postbox!.setStoryItems(peerId: peerId, items: items)
     }
     
