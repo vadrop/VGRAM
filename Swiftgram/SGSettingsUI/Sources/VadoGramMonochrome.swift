@@ -15,7 +15,9 @@ public func vadoGramMonochrome(_ presentationData: PresentationData) -> Presenta
     }
     let dark = theme.overallDarkAppearance
     let mono: UIColor = dark ? .white : .black
-    let switchColors = theme.list.itemSwitchColors.withUpdated(handleColor: dark ? .black : .white, positiveColor: mono)
+    // MARK: VGRAM — item 262: a switch that is on is green, as in iOS, so it never blends into a white track
+    let switchGreen = UIColor(rgb: 0x34C759)
+    let switchColors = theme.list.itemSwitchColors.withUpdated(handleColor: .white, contentColor: switchGreen, positiveColor: switchGreen)
     let list = theme.list.withUpdated(itemAccentColor: mono, itemSwitchColors: switchColors)
     let navigationBar = theme.rootController.navigationBar.withUpdated(buttonColor: mono, accentTextColor: mono)
     let rootController = theme.rootController.withUpdated(navigationBar: navigationBar)

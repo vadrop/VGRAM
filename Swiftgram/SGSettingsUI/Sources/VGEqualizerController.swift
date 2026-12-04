@@ -117,7 +117,7 @@ private final class VGEqualizerViewController: UIViewController {
         self.navigationItem.rightBarButtonItem = UIBarButtonItem(barButtonSystemItem: .done, target: self, action: #selector(self.donePressed))
 
         self.enabledSwitch.isOn = self.isOn
-        self.enabledSwitch.onTintColor = .label
+        self.enabledSwitch.onTintColor = .systemGreen // MARK: VGRAM — item 262
         self.enabledSwitch.addTarget(self, action: #selector(self.switchChanged), for: .valueChanged)
         self.navigationItem.leftBarButtonItem = UIBarButtonItem(customView: self.enabledSwitch)
 
