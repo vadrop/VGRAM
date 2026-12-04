@@ -316,6 +316,7 @@ private enum SGBoolSetting: String {
     case vgRevealSpoilers
     case vgHideBirthdays
     case vgHideSimilarChannels
+    case vgOpenChatAtBottom
     case vgPauseMedia
     case vgRoundVideo60FPS
     case vgRoundVideoHighQuality
@@ -803,6 +804,7 @@ private func SGControllerEntries(presentationData: PresentationData, callListSet
     entries.append(.toggle(id: id.count, section: .vgHide, settingName: .vgHideViaBot, value: VadoGramSettings.hideViaBot, text: i18n("VGram.HideViaBot", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgHide, settingName: .vgHideBirthdays, value: VadoGramSettings.hideBirthdays, text: i18n("VGram.HideBirthdays", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgHide, settingName: .vgHideSimilarChannels, value: VadoGramSettings.hideSimilarChannels, text: i18n("VGram.HideSimilarChannels", lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgHide, settingName: .vgOpenChatAtBottom, value: VadoGramSettings.openChatAtBottom, text: i18n("VGram.OpenChatAtBottom", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgHide, settingName: .vgHideProxySponsor, value: VadoGramSettings.hideProxySponsor, text: i18n("VGram.HideProxySponsor", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgHide, settingName: .vgHideArchive, value: VadoGramSettings.hideArchive, text: i18n("VGram.HideArchive", lang), enabled: true))
     entries.append(.notice(id: id.count, section: .vgHide, text: i18n("VGram.HideArchive.Notice", lang)))
@@ -1690,6 +1692,8 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
             VadoGramSettings.hideBirthdays = value
         case .vgHideSimilarChannels:
             VadoGramSettings.hideSimilarChannels = value
+        case .vgOpenChatAtBottom:
+            VadoGramSettings.openChatAtBottom = value
         case .vgPauseMedia:
             VadoGramSettings.pauseMediaInBackground = value
             askForRestart?() // MARK: VGRAM — applies after a restart (item 199)
@@ -2637,7 +2641,7 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
         ]
     case .chatList:
         return [
-            VGBlock(vgT("Список чатов", "Chat list"), [.bool(.compactChatList), .bool(.compactMessagePreview), .bool(.vgPinBeyondLimit), .bool(.vgHideArchive), .bool(.vgHideBirthdays), .bool(.vgHideSimilarChannels), .link(.vgReadAll)]),
+            VGBlock(vgT("Список чатов", "Chat list"), [.bool(.compactChatList), .bool(.compactMessagePreview), .bool(.vgPinBeyondLimit), .bool(.vgHideArchive), .bool(.vgHideBirthdays), .bool(.vgHideSimilarChannels), .bool(.vgOpenChatAtBottom), .link(.vgReadAll)]),
             VGBlock(vgT("Папки", "Folders"), [.bool(.compactFolderNames), .bool(.foldersAtBottom), .bool(.allChatsHidden), .bool(.rememberLastFolder), .many(.allChatsTitleLengthOverride)]),
             VGBlock(vgT("Шапка", "Header"), [.bool(.vgHideConnecting), .bool(.vgHideChatListSearch)]),
             VGBlock(vgT("Значки и статусы", "Badges and statuses"), [.bool(.vgHideFolderBadges), .bool(.vgHideMentionBadges), .bool(.vgHideListTyping), .bool(.vgOfflineDot), .bool(.vgHideOnlineDots), .bool(.vgHideAppBadge)]),
@@ -2823,6 +2827,7 @@ private let vgRowDescriptions: [VGRow: VGText] = [
     .bool(.vgHideViaBot): vgT("Скрывает подпись «через @бота» у сообщений из инлайн-ботов.", "Hides \"via @bot\" on messages from inline bots."),
     .bool(.vgHideBirthdays): vgT("Убирает подсказки о днях рождения контактов.", "Removes contact birthday suggestions."),
     .bool(.vgHideSimilarChannels): vgT("Убирает блок похожих каналов.", "Removes the similar channels block."),
+    .bool(.vgOpenChatAtBottom): vgT("Чат открывается на последнем сообщении, а не на первом непрочитанном.", "A chat opens at its last message, not the first unread one."),
     .bool(.vgHideProxySponsor): vgT("Убирает канал спонсора прокси из списка чатов.", "Removes the proxy sponsor's channel from the chat list."),
     .bool(.vgHideFolderBadges): vgT("Убирает счётчики непрочитанных на вкладках папок.", "Removes unread counters on folder tabs."),
     .bool(.vgHideServiceMessages): vgT("Не показывает в группах сообщения о входе и выходе участников.", "Hides join and leave messages in groups."),
