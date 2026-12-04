@@ -1359,6 +1359,8 @@ public final class AvatarNode: ASDisplayNode {
     private var vgGlowLayer: CAShapeLayer?
     private var vgGlowMask: CAGradientLayer?
     private var vgRoundGlowLayer: CAGradientLayer?
+    /// MARK: VGRAM — item 280: with rounded-square avatars the halo is a rounded square too
+    private var vgSquareGlowLayer: CALayer?
     /// The free space around the avatar inside its row (in the avatar's own points). When set, the glow is a soft
     /// round halo that fades out within that space, so a row never cuts it (no square look, no seam at pinned chats).
     public var glowRowMargin: CGFloat? {
@@ -1392,8 +1394,44 @@ public final class AvatarNode: ASDisplayNode {
         guard enabled else {
             self.vgGlowLayer?.isHidden = true
             self.vgRoundGlowLayer?.isHidden = true
+            self.vgSquareGlowLayer?.isHidden = true
             return
         }
+        // MARK: VGRAM — item 280: rounded-square avatars get a rounded-square halo, kept inside the row
+        if vgSquareAvatars, let margin = self.glowRowMargin, margin >= 2.0 {
+            self.vgGlowLayer?.isHidden = true
+            self.vgRoundGlowLayer?.isHidden = true
+            let halo: CALayer
+            if let current = self.vgSquareGlowLayer {
+                halo = current
+            } else {
+                halo = CALayer()
+                self.vgSquareGlowLayer = halo
+                self.layer.insertSublayer(halo, at: 0)
+            }
+            let spread = min(margin, 16.0)
+            let size = self.bounds.size
+            let color = self.contentNode.vgGlowColor
+            let canvas = CGSize(width: size.width + spread * 2.0, height: size.height + spread * 2.0)
+            let image = UIGraphicsImageRenderer(size: canvas).image { rendererContext in
+                let context = rendererContext.cgContext
+                let rect = CGRect(origin: CGPoint(x: spread, y: spread), size: size)
+                let path = UIBezierPath(roundedRect: rect, cornerRadius: floor(size.width * 0.25)).cgPath
+                context.setShadow(offset: .zero, blur: spread * 0.9, color: color.withAlphaComponent(0.95).cgColor)
+                context.addPath(path)
+                context.setFillColor(color.withAlphaComponent(0.9).cgColor)
+                context.fillPath()
+            }
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            halo.isHidden = false
+            halo.frame = self.bounds.insetBy(dx: -spread, dy: -spread)
+            halo.contents = image.cgImage
+            halo.contentsScale = image.scale
+            CATransaction.commit()
+            return
+        }
+        self.vgSquareGlowLayer?.isHidden = true
         // MARK: VGram — round halo kept inside the row
         if let margin = self.glowRowMargin, margin >= 2.0 {
             self.vgGlowLayer?.isHidden = true
@@ -1436,7 +1474,9 @@ public final class AvatarNode: ASDisplayNode {
         CATransaction.setDisableActions(true)
         glow.isHidden = false
         glow.frame = self.bounds.insetBy(dx: -spread, dy: -spread)
-        let path = UIBezierPath(ovalIn: CGRect(origin: CGPoint(x: spread, y: spread), size: self.bounds.size)).cgPath
+        // item 280: a rounded square for rounded-square avatars
+        let glowRect = CGRect(origin: CGPoint(x: spread, y: spread), size: self.bounds.size)
+        let path = vgSquareAvatars ? UIBezierPath(roundedRect: glowRect, cornerRadius: floor(self.bounds.width * 0.25)).cgPath : UIBezierPath(ovalIn: glowRect).cgPath
         glow.path = path
         glow.fillColor = UIColor.clear.cgColor
         glow.shadowColor = self.contentNode.vgGlowColor.cgColor

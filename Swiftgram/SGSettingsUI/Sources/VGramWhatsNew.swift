@@ -226,6 +226,7 @@ private let vgWhatsNew4022ru = """
 • Если человек заблокировал тебя или скрыл истории, те его истории, что ты уже смотрел, остаются в чате с ним и в журнале удалённых (VGRAM → Сохранять удалённое → «Сохранять истории, если заблокировали», включено)
 • «Спам» теперь и фото, видео, кружками, гифками и голосовыми: зажми любое сообщение в чате → «Спам» (уходит копией без «Переслано»); у гифок «Спам» есть и в меню гифки на клавиатуре
 • Режим стримера скрывает ещё и юзернеймы и ID: твои (в Настройках и твоём профиле) и чужие (VGRAM → Приватность → «Скрывать юзернеймы и ID»)
+• С квадратными аватарками свечение тоже квадратное со скруглёнными углами, по форме аватарки
 • Плотность стекла интерфейса: VGRAM → Оформление
 • Обои темы VGRAM темнее, сообщения лучше читаются
 • Защита от нагрева: если в фоне телефон долго занят или горячий, фоновая работа ставится на паузу до открытия VGRAM; когда телефон тёплый, анимации идут с меньшей частотой кадров
@@ -251,4 +252,5 @@ private let vgWhatsNew4022en = """
 • If someone blocks you or hides their stories, the ones you already watched stay in your chat with them and in the deleted log (VGRAM → Keep deleted → Keep stories if blocked, on)
 • Spam now works with photos, videos, round videos, GIFs and voice messages: long-press any message in a chat → Spam (sent as a copy, without Forwarded); GIFs also have Spam in the keyboard's GIF menu
 • Streamer mode also hides usernames and IDs: yours (in Settings and your profile) and other people's (VGRAM → Privacy → Hide usernames and IDs)
+• With square avatars the glow is a rounded square too, following the avatar's shape
 """
