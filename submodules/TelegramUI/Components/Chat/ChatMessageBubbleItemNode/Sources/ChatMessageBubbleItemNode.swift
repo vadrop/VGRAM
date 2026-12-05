@@ -827,6 +827,14 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
     private var trailingItemSpaceOffset: CGFloat = 0.0
     private let backgroundWallpaperNode: ChatMessageBubbleBackdrop
     private let backgroundNode: ChatMessageBackground
+
+    /// MARK: VGRAM — item 283: where the bubble is in this message's view, for the picture export (nil without a bubble)
+    public var vgBubbleFrameInView: CGRect? {
+        guard self.backgroundNode.supernode != nil, !self.backgroundNode.isHidden, self.backgroundNode.alpha > 0.01, self.backgroundNode.frame.width > 1.0, self.backgroundNode.frame.height > 1.0 else {
+            return nil
+        }
+        return self.backgroundNode.view.convert(self.backgroundNode.bounds, to: self.view)
+    }
     private var backgroundHighlightNode: ChatMessageBackground?
     private let shadowNode: ChatMessageShadowNode
     private var clippingNode: ChatMessageBubbleClippingNode

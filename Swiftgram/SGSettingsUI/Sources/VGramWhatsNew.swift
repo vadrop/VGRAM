@@ -41,7 +41,12 @@ private let vgWhatsNewEntries: [VGWhatsNewEntry] = [
 • Switches are green when on, the send arrow has contrast
 • Security pass: call recordings and the avatar log stay out of iCloud backups
 """),
-    VGWhatsNewEntry(sinceBuild: 4022, ru: vgWhatsNew4022ru, en: vgWhatsNew4022en)
+    VGWhatsNewEntry(sinceBuild: 4022, ru: vgWhatsNew4022ru, en: vgWhatsNew4022en),
+    VGWhatsNewEntry(sinceBuild: 4035, ru: """
+• Экспорт сообщений картинкой: твои сообщения теперь в своём пузыре, а не прозрачные
+""", en: """
+• Messages as a picture: your own messages now have their bubble instead of being see-through
+""")
 ]
 
 private func vgWhatsNewText(newerThan previous: Int?, current: Int, ru: Bool) -> String {

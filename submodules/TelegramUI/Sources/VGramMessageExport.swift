@@ -15,6 +15,7 @@ import TelegramCore
 import TelegramPresentationData
 import AccountContext
 import ChatMessageItemView
+import ChatMessageBubbleItemNode
 import ZipArchive
 import AvatarNode
 
@@ -267,7 +268,27 @@ extension ChatControllerImpl {
             let format = UIGraphicsImageRendererFormat()
             format.scale = UIScreen.main.scale
             format.opaque = false
-            let image = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            // MARK: VGRAM — item 283: the glass bubble of your own messages is not caught by the snapshot (only its
+            // text was), so the bubble's colour is drawn under it first
+            var bubbleUnder: CGRect?
+            if let bubbleNode = itemNode as? ChatMessageBubbleItemNode, let first = nodeMessages.first, !first.effectivelyIncoming(accountPeerId) {
+                bubbleUnder = bubbleNode.vgBubbleFrameInView
+            }
+            let outgoingFill = presentationData.theme.chat.message.outgoing.bubble.withWallpaper.fill
+            let image = UIGraphicsImageRenderer(size: size, format: format).image { rendererContext in
+                if let bubbleUnder, !outgoingFill.isEmpty {
+                    let rect = bubbleUnder.insetBy(dx: 1.0, dy: 1.0)
+                    let path = UIBezierPath(roundedRect: rect, cornerRadius: min(17.0, rect.height / 2.0))
+                    rendererContext.cgContext.saveGState()
+                    path.addClip()
+                    if outgoingFill.count > 1, let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: outgoingFill.map { $0.withAlphaComponent(1.0).cgColor } as CFArray, locations: nil) {
+                        rendererContext.cgContext.drawLinearGradient(gradient, start: CGPoint(x: rect.midX, y: rect.minY), end: CGPoint(x: rect.midX, y: rect.maxY), options: [])
+                    } else {
+                        outgoingFill[0].withAlphaComponent(1.0).setFill()
+                        rendererContext.cgContext.fill(rect)
+                    }
+                    rendererContext.cgContext.restoreGState()
+                }
                 view.drawHierarchy(in: CGRect(origin: .zero, size: size), afterScreenUpdates: false)
             }
             let index = nodeMessages.map { $0.index }.min() ?? item.content.index
