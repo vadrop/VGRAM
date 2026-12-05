@@ -49,8 +49,10 @@ private let vgWhatsNewEntries: [VGWhatsNewEntry] = [
 """),
     VGWhatsNewEntry(sinceBuild: 4036, ru: """
 • Экспорт чата за период: в «Экспортировать чат» → «Период» выбери «Сегодня», «Вчера», последние 7 или 30 дней или свой период с датой и временем «с … по …»
+• Экспорт в PDF: выделенные сообщения — «PDF-файлом, как в чате» (с пузырями и обоями, по страницам), чат целиком — «PDF-файлом» текстом
 """, en: """
 • Chat export for a period: Export chat → Period → Today, Yesterday, the last 7 or 30 days, or your own from … to … with date and time
+• Export to PDF: picked messages as a PDF like in the chat (bubbles and wallpaper, in pages), the whole chat as a text PDF
 """)
 ]
 

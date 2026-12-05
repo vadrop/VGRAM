@@ -130,6 +130,11 @@ extension ChatControllerImpl {
                     actionSheet?.dismissAnimated()
                     self?.vgExportSelectionPicture(ids: ids)
                 }),
+                // MARK: VGRAM — item 285: the same picture as a PDF, split into pages
+                ActionSheetButtonItem(title: ru ? "PDF-файлом, как в чате" : "As a PDF, as in the chat", action: { [weak self, weak actionSheet] in
+                    actionSheet?.dismissAnimated()
+                    self?.vgExportSelectionPicture(ids: ids, asPDF: true)
+                }),
                 ActionSheetButtonItem(title: ru ? "Текстом (файл .txt)" : "As text (.txt file)", action: { [weak self, weak actionSheet] in
                     actionSheet?.dismissAnimated()
                     self?.vgExportSelectionText(ids: ids)
@@ -167,7 +172,7 @@ extension ChatControllerImpl {
         })
     }
 
-    func vgExportSelectionPicture(ids: [EngineMessage.Id]) {
+    func vgExportSelectionPicture(ids: [EngineMessage.Id], asPDF: Bool = false) {
         // The chat's avatar for the header on top of the picture
         let chatPeer = self.presentationInterfaceState.renderedPeer?.chatMainPeer.flatMap { EnginePeer($0) }
         let avatar: Signal<UIImage?, NoError>
@@ -189,7 +194,7 @@ extension ChatControllerImpl {
             self.vgLeaveSelection()
             // The bubbles settle without the selection circles first
             Queue.mainQueue().after(0.6) { [weak self] in
-                self?.vgComposeSelectionPicture(messages: messages, chatPeer: chatPeer, avatar: avatarImage)
+                self?.vgComposeSelectionPicture(messages: messages, chatPeer: chatPeer, avatar: avatarImage, asPDF: asPDF)
             }
         })
     }
@@ -242,7 +247,7 @@ extension ChatControllerImpl {
         }
     }
 
-    private func vgComposeSelectionPicture(messages: [EngineMessage], chatPeer: EnginePeer?, avatar: UIImage?) {
+    private func vgComposeSelectionPicture(messages: [EngineMessage], chatPeer: EnginePeer?, avatar: UIImage?, asPDF: Bool = false) {
         let presentationData = self.presentationData
         let ru = presentationData.strings.baseLanguageCode == "ru"
         let accountPeerId = self.context.account.peerId
@@ -329,6 +334,50 @@ extension ChatControllerImpl {
             wallpaper = UIGraphicsImageRenderer(size: backgroundSize, format: format).image { _ in
                 backgroundView.drawHierarchy(in: CGRect(origin: .zero, size: backgroundSize), afterScreenUpdates: false)
             }
+        }
+
+        if asPDF {
+            // Pages as tall as an A4 sheet is to its width; a message is not cut between pages
+            let pageSize = CGSize(width: width, height: floor(width * 1.414))
+            let drawBackground: (CGRect) -> Void = { pageRect in
+                presentationData.theme.chatList.backgroundColor.setFill()
+                UIRectFill(pageRect)
+                if let wallpaper {
+                    let ratio = max(pageRect.width / wallpaper.size.width, pageRect.height / wallpaper.size.height)
+                    let drawSize = CGSize(width: wallpaper.size.width * ratio, height: wallpaper.size.height * ratio)
+                    wallpaper.draw(in: CGRect(x: (pageRect.width - drawSize.width) / 2.0, y: (pageRect.height - drawSize.height) / 2.0, width: drawSize.width, height: drawSize.height))
+                }
+            }
+            let title = chatPeer?.compactDisplayTitle ?? "chat"
+            let safeTitle = String(title.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) || $0 == " " }.map(Character.init)).trimmingCharacters(in: .whitespaces)
+            let url = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("VGRAM " + (safeTitle.isEmpty ? "chat" : safeTitle) + ".pdf")
+            let renderer = UIGraphicsPDFRenderer(bounds: CGRect(origin: .zero, size: pageSize))
+            do {
+                try renderer.writePDF(to: url, withActions: { context in
+                    let pageRect = CGRect(origin: .zero, size: pageSize)
+                    context.beginPage()
+                    drawBackground(pageRect)
+                    header.draw(at: .zero)
+                    var y = header.size.height + padding
+                    for (_, image) in pieces {
+                        var drawSize = image.size
+                        if drawSize.height > pageSize.height - padding * 2.0 {
+                            let ratio = (pageSize.height - padding * 2.0) / drawSize.height
+                            drawSize = CGSize(width: drawSize.width * ratio, height: drawSize.height * ratio)
+                        }
+                        if y + drawSize.height > pageSize.height - padding {
+                            context.beginPage()
+                            drawBackground(pageRect)
+                            y = padding
+                        }
+                        image.draw(in: CGRect(x: 0.0, y: y, width: drawSize.width, height: drawSize.height))
+                        y += drawSize.height
+                    }
+                })
+                vgShareFiles([url], from: self)
+            } catch {
+            }
+            return
         }
 
         let format = UIGraphicsImageRendererFormat()
@@ -566,5 +615,35 @@ private final class VGExportPeriodController: UIViewController {
         self.dismiss(animated: true, completion: {
             done(from, to)
         })
+    }
+}
+
+
+/// MARK: VGRAM — item 285: the readable export text as a PDF (A4 pages, the chat's name on top).
+func vgWriteTextPDF(text: String, title: String) -> URL? {
+    let pageRect = CGRect(x: 0.0, y: 0.0, width: 595.0, height: 842.0)
+    let formatter = UISimpleTextPrintFormatter(text: text)
+    formatter.font = UIFont.systemFont(ofSize: 11.0)
+    formatter.perPageContentInsets = UIEdgeInsets(top: 40.0, left: 40.0, bottom: 40.0, right: 40.0)
+    let printRenderer = UIPrintPageRenderer()
+    printRenderer.addPrintFormatter(formatter, startingAtPageAt: 0)
+    printRenderer.setValue(NSValue(cgRect: pageRect), forKey: "paperRect")
+    printRenderer.setValue(NSValue(cgRect: pageRect), forKey: "printableRect")
+    let data = NSMutableData()
+    UIGraphicsBeginPDFContextToData(data, pageRect, nil)
+    printRenderer.prepare(forDrawingPages: NSRange(location: 0, length: printRenderer.numberOfPages))
+    let bounds = UIGraphicsGetPDFContextBounds()
+    for index in 0 ..< printRenderer.numberOfPages {
+        UIGraphicsBeginPDFPage()
+        printRenderer.drawPage(at: index, in: bounds)
+    }
+    UIGraphicsEndPDFContext()
+    let safeTitle = String(title.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) || $0 == " " }.map(Character.init)).trimmingCharacters(in: .whitespaces)
+    let url = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("VGRAM " + (safeTitle.isEmpty ? "chat" : safeTitle) + ".pdf")
+    do {
+        try (data as Data).write(to: url, options: .atomic)
+        return url
+    } catch {
+        return nil
     }
 }

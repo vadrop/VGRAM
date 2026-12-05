@@ -11764,13 +11764,26 @@ extension ChatControllerImpl {
         let ru = presentationData.strings.baseLanguageCode == "ru"
         let context = self.context
         let actionSheet = ActionSheetController(presentationData: presentationData)
-        let export: (Bool) -> Void = { [weak self] onlyDeleted in
+        let export: (Bool, Bool) -> Void = { [weak self] onlyDeleted, asPDF in
             let _ = (context.engine.messages.vgExportChatText(peerId: peerId, onlyDeleted: onlyDeleted, ru: ru, period: period)
             |> deliverOnMainQueue).startStandalone(next: { text in
                 guard let self else {
                     return
                 }
                 let title = (self.presentationInterfaceState.renderedPeer?.chatMainPeer.flatMap { EnginePeer($0).compactDisplayTitle } ?? "chat")
+                // MARK: VGRAM — item 285: the same text as a PDF
+                if asPDF {
+                    guard let pdf = vgWriteTextPDF(text: text, title: title) else {
+                        return
+                    }
+                    let activity = UIActivityViewController(activityItems: [pdf], applicationActivities: nil)
+                    if let popover = activity.popoverPresentationController {
+                        popover.sourceView = self.view
+                        popover.sourceRect = CGRect(x: self.view.bounds.midX, y: self.view.bounds.midY, width: 1.0, height: 1.0)
+                    }
+                    self.view.window?.rootViewController?.present(activity, animated: true)
+                    return
+                }
                 let safeTitle = String(title.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) || $0 == " " }.map(Character.init)).trimmingCharacters(in: .whitespaces)
                 let url = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("VGRAM " + (safeTitle.isEmpty ? "chat" : safeTitle) + (onlyDeleted ? (ru ? " удалённые" : " deleted") : "") + ".txt")
                 try? text.data(using: .utf8)?.write(to: url, options: .atomic)
@@ -11796,11 +11809,15 @@ extension ChatControllerImpl {
                 }),
                 ActionSheetButtonItem(title: ru ? "Текстом то, что есть на телефоне" : "As text, what is on this phone", action: { [weak actionSheet] in
                     actionSheet?.dismissAnimated()
-                    export(false)
+                    export(false, false)
+                }),
+                ActionSheetButtonItem(title: ru ? "PDF-файлом" : "As a PDF", action: { [weak actionSheet] in
+                    actionSheet?.dismissAnimated()
+                    export(false, true)
                 }),
                 ActionSheetButtonItem(title: ru ? "Только удалённые" : "Only deleted", action: { [weak actionSheet] in
                     actionSheet?.dismissAnimated()
-                    export(true)
+                    export(true, false)
                 }),
                 ActionSheetButtonItem(title: ru ? "Открыть выгрузку (.zip, .txt или JSON)" : "Open an export (.zip, .txt or JSON)", action: { [weak actionSheet, weak self] in
                     actionSheet?.dismissAnimated()
