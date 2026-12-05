@@ -353,7 +353,7 @@ extension ChatControllerImpl {
     }
 
     /// «Весь чат» in the chat export sheet (item 268): the whole history from Telegram, then a .zip to share.
-    func vgExportWholeChat(peerId: EnginePeer.Id) {
+    func vgExportWholeChat(peerId: EnginePeer.Id, period: VGExportPeriod? = nil) {
         let presentationData = self.presentationData
         let ru = presentationData.strings.baseLanguageCode == "ru"
         let context = self.context
@@ -381,7 +381,7 @@ extension ChatControllerImpl {
         }
         let makeArchive: () -> Void = { [weak alert] in
             alert?.message = ru ? "Собираю архив…" : "Making the archive…"
-            disposable.set((context.engine.messages.vgExportChatArchive(peerId: peerId, ru: ru)
+            disposable.set((context.engine.messages.vgExportChatArchive(peerId: peerId, ru: ru, period: period)
             |> deliverOnMainQueue).startStrict(next: { content in
                 Queue.concurrentDefaultQueue().async {
                     let url = vgWriteChatArchive(content: content, title: title)
@@ -391,7 +391,7 @@ extension ChatControllerImpl {
                 }
             }))
         }
-        disposable.set((context.engine.messages.vgLoadFullHistory(peerId: peerId)
+        disposable.set((context.engine.messages.vgLoadFullHistory(peerId: peerId, stopBefore: period?.from)
         |> deliverOnMainQueue).startStrict(next: { [weak alert] count in
             alert?.message = (ru ? "Загружено сообщений: " : "Messages loaded: ") + "\(count)"
         }, completed: {
@@ -427,4 +427,144 @@ private func vgWriteChatArchive(content: VGChatArchiveContent, title: String) ->
     }
     try? fileManager.removeItem(at: folder)
     return zip
+}
+
+
+// MARK: VGRAM — item 284: the export's period: today, yesterday, the last 7 or 30 days, or your own «с … по …»
+extension ChatControllerImpl {
+    func vgPresentExportPeriodPicker(peerId: EnginePeer.Id) {
+        let presentationData = self.presentationData
+        let ru = presentationData.strings.baseLanguageCode == "ru"
+        let calendar = Calendar.current
+        let now = Date()
+        let startOfToday = calendar.startOfDay(for: now)
+        let pick: (Date?, Date?, String?) -> Void = { [weak self] from, to, title in
+            guard let self else {
+                return
+            }
+            if let from, let to {
+                self.vgPresentChatExport(peerId: peerId, period: (Int32(from.timeIntervalSince1970), Int32(to.timeIntervalSince1970)), periodTitle: title)
+            } else {
+                self.vgPresentChatExport(peerId: peerId)
+            }
+        }
+        let actionSheet = ActionSheetController(presentationData: presentationData)
+        var items: [ActionSheetItem] = [ActionSheetTextItem(title: ru ? "За какой период выгрузить" : "Which period to export")]
+        let presets: [(String, Date?, Date?)] = [
+            (ru ? "Вся переписка" : "The whole chat", nil, nil),
+            (ru ? "Сегодня" : "Today", startOfToday, now),
+            (ru ? "Вчера" : "Yesterday", calendar.date(byAdding: .day, value: -1, to: startOfToday), startOfToday.addingTimeInterval(-1.0)),
+            (ru ? "Последние 7 дней" : "Last 7 days", calendar.date(byAdding: .day, value: -6, to: startOfToday), now),
+            (ru ? "Последние 30 дней" : "Last 30 days", calendar.date(byAdding: .day, value: -29, to: startOfToday), now)
+        ]
+        for (title, from, to) in presets {
+            items.append(ActionSheetButtonItem(title: title, action: { [weak actionSheet] in
+                actionSheet?.dismissAnimated()
+                pick(from, to, from == nil ? nil : title.lowercased())
+            }))
+        }
+        items.append(ActionSheetButtonItem(title: ru ? "Свой период (с … по …)" : "Custom (from … to …)", action: { [weak actionSheet, weak self] in
+            actionSheet?.dismissAnimated()
+            guard let self else {
+                return
+            }
+            let picker = VGExportPeriodController(ru: ru, isDark: presentationData.theme.overallDarkAppearance, from: startOfToday, to: now, done: { from, to in
+                let formatter = DateFormatter()
+                formatter.locale = Locale(identifier: ru ? "ru_RU" : "en_US")
+                formatter.dateFormat = "d MMM yyyy, HH:mm"
+                pick(from, to, formatter.string(from: from) + " – " + formatter.string(from: to))
+            })
+            let navigation = UINavigationController(rootViewController: picker)
+            navigation.overrideUserInterfaceStyle = presentationData.theme.overallDarkAppearance ? .dark : .light
+            (vgTopViewController() ?? self).present(navigation, animated: true)
+        }))
+        actionSheet.setItemGroups([
+            ActionSheetItemGroup(items: items),
+            ActionSheetItemGroup(items: [ActionSheetButtonItem(title: presentationData.strings.Common_Cancel, action: { [weak actionSheet] in
+                actionSheet?.dismissAnimated()
+            })])
+        ])
+        self.present(actionSheet, in: .window(.root))
+    }
+}
+
+/// «с … по …»: two date-and-time pickers.
+private final class VGExportPeriodController: UIViewController {
+    private let ru: Bool
+    private let fromPicker = UIDatePicker()
+    private let toPicker = UIDatePicker()
+    private let done: (Date, Date) -> Void
+
+    init(ru: Bool, isDark: Bool, from: Date, to: Date, done: @escaping (Date, Date) -> Void) {
+        self.ru = ru
+        self.done = done
+        super.init(nibName: nil, bundle: nil)
+        self.overrideUserInterfaceStyle = isDark ? .dark : .light
+        self.title = ru ? "Период" : "Period"
+        for picker in [self.fromPicker, self.toPicker] {
+            picker.datePickerMode = .dateAndTime
+            picker.preferredDatePickerStyle = .compact
+            picker.locale = Locale(identifier: ru ? "ru_RU" : "en_US")
+            picker.maximumDate = Date()
+        }
+        self.fromPicker.date = from
+        self.toPicker.date = to
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        self.view.backgroundColor = .systemGroupedBackground
+        self.navigationItem.leftBarButtonItem = UIBarButtonItem(barButtonSystemItem: .cancel, target: self, action: #selector(self.cancelPressed))
+        self.navigationItem.rightBarButtonItem = UIBarButtonItem(title: self.ru ? "Выгрузить" : "Export", style: .done, target: self, action: #selector(self.donePressed))
+
+        func row(_ title: String, _ picker: UIDatePicker) -> UIView {
+            let label = UILabel()
+            label.text = title
+            label.font = UIFont.systemFont(ofSize: 17.0)
+            let stack = UIStackView(arrangedSubviews: [label, picker])
+            stack.axis = .horizontal
+            stack.alignment = .center
+            stack.spacing = 12.0
+            stack.isLayoutMarginsRelativeArrangement = true
+            stack.layoutMargins = UIEdgeInsets(top: 10.0, left: 16.0, bottom: 10.0, right: 16.0)
+            stack.backgroundColor = .secondarySystemGroupedBackground
+            stack.layer.cornerRadius = 12.0
+            return stack
+        }
+        let hint = UILabel()
+        hint.text = self.ru ? "В выгрузку попадут сообщения с первой даты и времени по вторую." : "The export holds the messages from the first date and time to the second."
+        hint.font = UIFont.systemFont(ofSize: 13.0)
+        hint.textColor = .secondaryLabel
+        hint.numberOfLines = 0
+        let stack = UIStackView(arrangedSubviews: [row(self.ru ? "С" : "From", self.fromPicker), row(self.ru ? "По" : "To", self.toPicker), hint])
+        stack.axis = .vertical
+        stack.spacing = 12.0
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        self.view.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: self.view.safeAreaLayoutGuide.leadingAnchor, constant: 16.0),
+            stack.trailingAnchor.constraint(equalTo: self.view.safeAreaLayoutGuide.trailingAnchor, constant: -16.0),
+            stack.topAnchor.constraint(equalTo: self.view.safeAreaLayoutGuide.topAnchor, constant: 20.0)
+        ])
+    }
+
+    @objc private func cancelPressed() {
+        self.dismiss(animated: true)
+    }
+
+    @objc private func donePressed() {
+        var from = self.fromPicker.date
+        var to = self.toPicker.date
+        if from > to {
+            swap(&from, &to)
+        }
+        let done = self.done
+        self.dismiss(animated: true, completion: {
+            done(from, to)
+        })
+    }
 }

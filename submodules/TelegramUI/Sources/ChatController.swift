@@ -11759,13 +11759,13 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
 
 // MARK: VGRAM — chat export: pick all messages or only the deleted ones, then share the text file
 extension ChatControllerImpl {
-    func vgPresentChatExport(peerId: EnginePeer.Id) {
+    func vgPresentChatExport(peerId: EnginePeer.Id, period: VGExportPeriod? = nil, periodTitle: String? = nil) {
         let presentationData = self.presentationData
         let ru = presentationData.strings.baseLanguageCode == "ru"
         let context = self.context
         let actionSheet = ActionSheetController(presentationData: presentationData)
         let export: (Bool) -> Void = { [weak self] onlyDeleted in
-            let _ = (context.engine.messages.vgExportChatText(peerId: peerId, onlyDeleted: onlyDeleted, ru: ru)
+            let _ = (context.engine.messages.vgExportChatText(peerId: peerId, onlyDeleted: onlyDeleted, ru: ru, period: period)
             |> deliverOnMainQueue).startStandalone(next: { text in
                 guard let self else {
                     return
@@ -11785,9 +11785,14 @@ extension ChatControllerImpl {
         actionSheet.setItemGroups([
             ActionSheetItemGroup(items: [
                 ActionSheetTextItem(title: ru ? "«Весь чат»: VGRAM загрузит всю переписку и соберёт архив .zip — текст и фото, которые есть на телефоне. Архив открывается здесь же («Открыть выгрузку»), а через «Поделиться» → Telegram его можно импортировать в чат, если этот удалили." : "Whole chat: VGRAM loads the whole history and makes a .zip archive with the text and the photos on this phone. It opens right here (Open an export), and through Share → Telegram it can be imported into a chat if this one is deleted."),
-                ActionSheetButtonItem(title: ru ? "Весь чат (архив .zip)" : "Whole chat (.zip archive)", action: { [weak actionSheet, weak self] in
+                // MARK: VGRAM — item 284: which period goes into the export
+                ActionSheetButtonItem(title: (ru ? "Период: " : "Period: ") + (periodTitle ?? (ru ? "вся переписка" : "the whole chat")), action: { [weak actionSheet, weak self] in
                     actionSheet?.dismissAnimated()
-                    self?.vgExportWholeChat(peerId: peerId)
+                    self?.vgPresentExportPeriodPicker(peerId: peerId)
+                }),
+                ActionSheetButtonItem(title: period == nil ? (ru ? "Весь чат (архив .zip)" : "Whole chat (.zip archive)") : (ru ? "Чат за период (архив .zip)" : "Chat for the period (.zip archive)"), action: { [weak actionSheet, weak self] in
+                    actionSheet?.dismissAnimated()
+                    self?.vgExportWholeChat(peerId: peerId, period: period)
                 }),
                 ActionSheetButtonItem(title: ru ? "Текстом то, что есть на телефоне" : "As text, what is on this phone", action: { [weak actionSheet] in
                     actionSheet?.dismissAnimated()

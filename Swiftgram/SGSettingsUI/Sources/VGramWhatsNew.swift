@@ -46,6 +46,11 @@ private let vgWhatsNewEntries: [VGWhatsNewEntry] = [
 • Экспорт сообщений картинкой: твои сообщения теперь в своём пузыре, а не прозрачные
 """, en: """
 • Messages as a picture: your own messages now have their bubble instead of being see-through
+"""),
+    VGWhatsNewEntry(sinceBuild: 4036, ru: """
+• Экспорт чата за период: в «Экспортировать чат» → «Период» выбери «Сегодня», «Вчера», последние 7 или 30 дней или свой период с датой и временем «с … по …»
+""", en: """
+• Chat export for a period: Export chat → Period → Today, Yesterday, the last 7 or 30 days, or your own from … to … with date and time
 """)
 ]
 

@@ -87,7 +87,10 @@ private func vgReadableText(messages: [Message], title: String, accountPeerId: P
     return (lines.joined(separator: "\n"), count)
 }
 
-private func vgChatMessages(transaction: Transaction, peerId: PeerId) -> [Message] {
+/// item 284: the period the export covers, as Unix times (from, to), both included; nil is the whole chat.
+public typealias VGExportPeriod = (from: Int32, to: Int32)
+
+private func vgChatMessages(transaction: Transaction, peerId: PeerId, period: VGExportPeriod? = nil) -> [Message] {
     var messages: [Message] = []
     transaction.scanTopMessages(peerId: peerId, namespace: Namespaces.Message.Cloud, limit: 50000, { message in
         messages.append(message)
@@ -99,15 +102,18 @@ private func vgChatMessages(transaction: Transaction, peerId: PeerId) -> [Messag
             return true
         })
     }
+    if let period {
+        messages = messages.filter { $0.timestamp >= period.from && $0.timestamp <= period.to }
+    }
     messages.sort(by: { $0.index < $1.index })
     return messages
 }
 
 public extension TelegramEngine.Messages {
-    func vgExportChatText(peerId: EnginePeer.Id, onlyDeleted: Bool, ru: Bool) -> Signal<String, NoError> {
+    func vgExportChatText(peerId: EnginePeer.Id, onlyDeleted: Bool, ru: Bool, period: VGExportPeriod? = nil) -> Signal<String, NoError> {
         let accountPeerId = self.account.peerId
         return self.account.postbox.transaction { transaction -> String in
-            let messages = vgChatMessages(transaction: transaction, peerId: peerId)
+            let messages = vgChatMessages(transaction: transaction, peerId: peerId, period: period)
             let title = transaction.getPeer(peerId)?.debugDisplayTitle ?? ""
             return vgReadableText(messages: messages, title: title, accountPeerId: accountPeerId, onlyDeleted: onlyDeleted, ru: ru, photoName: { _ in nil }).0
         }
@@ -126,7 +132,7 @@ public extension TelegramEngine.Messages {
     /// Loads the whole history of the chat from Telegram, newest to oldest, 100 messages a request, and stores it on
     /// this phone like scrolling up would. Emits how many messages came so far; completes at the start of the chat, on
     /// an error (what came stays), or after 50 000 messages. A secret chat has no history on the server.
-    func vgLoadFullHistory(peerId: EnginePeer.Id) -> Signal<Int, NoError> {
+    func vgLoadFullHistory(peerId: EnginePeer.Id, stopBefore: Int32? = nil) -> Signal<Int, NoError> {
         if peerId.namespace == Namespaces.Peer.SecretChat {
             return .complete()
         }
@@ -147,19 +153,33 @@ public extension TelegramEngine.Messages {
                     return .complete()
                 }
                 let total = loaded + ids.count
-                return .single(total)
-                |> then(step(upper: lowest, loaded: total, rounds: rounds + 1))
+                // item 284: with a period, loading stops once the history is older than the period's start
+                guard let stopBefore else {
+                    return .single(total)
+                    |> then(step(upper: lowest, loaded: total, rounds: rounds + 1))
+                }
+                return account.postbox.transaction { transaction -> Bool in
+                    let oldest = transaction.getMessage(MessageId(peerId: peerId, namespace: Namespaces.Message.Cloud, id: lowest))?.timestamp
+                    return oldest.map { $0 < stopBefore } ?? false
+                }
+                |> mapToSignal { reachedStart -> Signal<Int, NoError> in
+                    if reachedStart {
+                        return .single(total)
+                    }
+                    return .single(total)
+                    |> then(step(upper: lowest, loaded: total, rounds: rounds + 1))
+                }
             }
         }
         return step(upper: Int32.max, loaded: 0, rounds: 0)
     }
 
     /// What goes into the archive of a whole chat (item 268).
-    func vgExportChatArchive(peerId: EnginePeer.Id, ru: Bool) -> Signal<VGChatArchiveContent, NoError> {
+    func vgExportChatArchive(peerId: EnginePeer.Id, ru: Bool, period: VGExportPeriod? = nil) -> Signal<VGChatArchiveContent, NoError> {
         let accountPeerId = self.account.peerId
         let mediaBox = self.account.postbox.mediaBox
         return self.account.postbox.transaction { transaction -> VGChatArchiveContent in
-            let messages = vgChatMessages(transaction: transaction, peerId: peerId)
+            let messages = vgChatMessages(transaction: transaction, peerId: peerId, period: period)
             let title = transaction.getPeer(peerId)?.debugDisplayTitle ?? ""
             let ownName = transaction.getPeer(accountPeerId)?.debugDisplayTitle ?? (ru ? "Я" : "Me")
 
