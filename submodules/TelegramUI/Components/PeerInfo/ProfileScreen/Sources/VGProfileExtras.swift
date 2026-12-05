@@ -112,7 +112,7 @@ func vgProfileMoreMenuExtras(context: AccountContext, data: PeerInfoScreenData?,
     default:
         break
     }
-    weak var weakController = controller
+    weak let weakController = controller
     if canFloat {
         let title = peer.compactDisplayTitle
         items.append(.action(ContextMenuActionItem(text: i18n("VGram.FloatChat", lang), icon: { theme in
