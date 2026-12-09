@@ -119,6 +119,15 @@ public extension TelegramEngine.Messages {
         }
     }
 
+    /// The messages of the chat (or of the period), oldest first, for the export that looks like the chat (item 286).
+    /// At most the newest `limit`.
+    func vgChatMessagesForPictures(peerId: EnginePeer.Id, period: VGExportPeriod?, limit: Int) -> Signal<[EngineMessage], NoError> {
+        return self.account.postbox.transaction { transaction -> [EngineMessage] in
+            let messages = vgChatMessages(transaction: transaction, peerId: peerId, period: period)
+            return messages.suffix(limit).map { EngineMessage($0) }
+        }
+    }
+
     /// The picked messages as readable text (item 268).
     func vgExportMessagesText(ids: [EngineMessage.Id], ru: Bool) -> Signal<String, NoError> {
         let accountPeerId = self.account.peerId

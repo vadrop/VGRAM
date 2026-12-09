@@ -518,3 +518,26 @@ public func sgPushPeerReadState(account: Account, peerId: PeerId) -> Signal<Neve
         return .complete()
     }
 }
+
+
+/// MARK: VGRAM — item 304: in ghost mode, a reply (or a reaction, when that switch is on) reads the chat up to its newest
+/// message: first here, then on the server, and once more a moment later, so the read is never lost when new messages came
+/// in while the chat was open.
+public func vgReadChatNow(account: Account, peerId: PeerId) -> Signal<Never, NoError> {
+    let markLocal: Signal<Void, NoError> = account.postbox.transaction { transaction -> Void in
+        var newest: MessageIndex?
+        transaction.scanTopMessages(peerId: peerId, namespace: Namespaces.Message.Cloud, limit: 1, { message in
+            newest = message.index
+            return false
+        })
+        if let newest {
+            _internal_applyMaxReadIndexInteractively(transaction: transaction, stateManager: account.stateManager, index: newest)
+        }
+    }
+    let push = markLocal
+    |> mapToSignal { _ -> Signal<Never, NoError> in
+        return sgPushPeerReadState(account: account, peerId: peerId)
+    }
+    return push
+    |> then(push |> delay(1.5, queue: Queue.concurrentDefaultQueue()))
+}

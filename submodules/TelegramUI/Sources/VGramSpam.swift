@@ -159,6 +159,8 @@ final class VGSpamJob {
     private var timer: SwiftSignalKit.Timer?
     private var ticks = 0
     private var lastShownWaiting = false
+    private var checkingLocal = false
+    private var confirmedLocalIds = Set<EngineMessage.Id>()
 
     init(context: AccountContext, peerId: EnginePeer.Id, threadId: Int64?, content: Content, total: Int) {
         self.context = context
@@ -297,13 +299,41 @@ final class VGSpamJob {
         let before = self.sent
         var stillPending: [Pending] = []
         for item in self.pending {
-            if self.context.account.pendingMessageManager.synchronouslyLookupCorrelationId(correlationId: item.correlationId) != nil {
+            if self.context.account.pendingMessageManager.synchronouslyLookupCorrelationId(correlationId: item.correlationId) != nil || item.localId.flatMap({ self.confirmedLocalIds.contains($0) }) == true {
                 self.sent += 1
+                if let localId = item.localId {
+                    self.confirmedLocalIds.remove(localId)
+                }
             } else {
                 stillPending.append(item)
             }
         }
         self.pending = stillPending
+
+        // MARK: VGRAM — item 287: the queued copy itself tells whether it went (it leaves the «sending» state or is
+        // replaced by the sent one), so sending never stalls after the first few even when the lookup above misses
+        let waitingIds = self.pending.compactMap { $0.localId }
+        if !self.checkingLocal && !waitingIds.isEmpty && self.ticks % 2 == 0 {
+            self.checkingLocal = true
+            let _ = (self.context.engine.data.get(EngineDataMap(waitingIds.map(TelegramEngine.EngineData.Item.Messages.Message.init)))
+            |> map { messages -> [EngineMessage.Id] in
+                return waitingIds.filter { id in
+                    guard let found = messages[id], let message = found else {
+                        return true
+                    }
+                    return !message.flags.contains(.Unsent) && !message.flags.contains(.Failed)
+                }
+            }
+            |> deliverOnMainQueue).startStandalone(next: { [weak self] done in
+                guard let self else {
+                    return
+                }
+                self.checkingLocal = false
+                for id in done {
+                    self.confirmedLocalIds.insert(id)
+                }
+            })
+        }
 
         // Every 1.5 s: did Telegram refuse the oldest one (slow mode, no rights, ban)?
         if self.ticks % 8 == 0, let oldest = self.pending.first, let localId = oldest.localId {

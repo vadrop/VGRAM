@@ -1019,24 +1019,6 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                 startSpam(context, spamPeerId, spamThreadId, message.id)
             })))
         }
-        // MARK: VGram — "Delete without a trace": your own message goes for everyone and isn't kept on this phone either
-        if messages.count == 1, VadoGramSettings.cleanDeleteMenu, SGSimpleSettings.shared.keepDeletedMessages, message.id.namespace == Namespaces.Message.Cloud, message.id.peerId.namespace != Namespaces.Peer.SecretChat, !message.flags.contains(.Incoming), !message.attributes.contains(where: { $0 is SGDeletedMessageAttribute }) {
-            let lang = chatPresentationInterfaceState.strings.baseLanguageCode
-            let ru = lang.hasPrefix("ru")
-            actions.append(.action(ContextMenuActionItem(text: ru ? "Удалить бесследно" : "Delete without a trace", textColor: .destructive, icon: { theme in
-                generateTintedImage(image: UIImage(systemName: "trash.slash"), color: theme.actionSheet.destructiveActionTextColor)
-            }, action: { _, f in
-                f(.default)
-                let presentationData = context.sharedContext.currentPresentationData.with { $0 }
-                controllerInteraction.presentControllerInCurrent(textAlertController(context: context, title: nil, text: ru ? "Удалить сообщение у всех и не сохранять его в журнале?" : "Delete the message for everyone and keep no copy in the journal?", actions: [
-                    TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {}),
-                    TextAlertAction(type: .destructiveAction, title: ru ? "Удалить" : "Delete", action: {
-                        vgMarkTracelessDelete([message.id])
-                        let _ = context.engine.messages.deleteMessagesInteractively(messageIds: [message.id], type: .forEveryone).startStandalone()
-                    })
-                ]), nil)
-            })))
-        }
         // MARK: VGram — bookmarks (from AyuGram by mapix)
         if messages.count == 1, VadoGramSettings.bookmarks, message.id.namespace == Namespaces.Message.Cloud {
             let lang = chatPresentationInterfaceState.strings.baseLanguageCode
@@ -1876,7 +1858,8 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
             }
         }
         
-        if (loggingSettings.logToFile || loggingSettings.logToConsole) && !downloadableMediaResourceInfos.isEmpty {
+        // MARK: VGRAM — item 314: no "Send Logs" in the message menu
+        if UserDefaults.standard.bool(forKey: "vadogram.showSendLogs"), (loggingSettings.logToFile || loggingSettings.logToConsole) && !downloadableMediaResourceInfos.isEmpty {
             actions.append(.action(ContextMenuActionItem(text: "Send Logs", icon: { theme in
                 return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Message"), color: theme.actionSheet.primaryTextColor)
             }, action: { _, f in
@@ -2549,6 +2532,33 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                     } else {
                         interfaceInteraction.deleteMessages(selectAll ? messages : [message], controller, f)
                     }
+                })))
+            }
+            // MARK: VGram — "Delete without a trace", right under "Delete" (item 295): the message goes and no copy is kept on
+            // this phone. Yours go for everyone; the other person's go for everyone in a private chat (Telegram allows it
+            // there), elsewhere only here.
+            if !isSending, messages.count == 1, VadoGramSettings.cleanDeleteMenu, SGSimpleSettings.shared.keepDeletedMessages, message.id.namespace == Namespaces.Message.Cloud, message.id.peerId.namespace != Namespaces.Peer.SecretChat, !message.attributes.contains(where: { $0 is SGDeletedMessageAttribute }) {
+                let ru = chatPresentationInterfaceState.strings.baseLanguageCode.hasPrefix("ru")
+                let incoming = message.flags.contains(.Incoming)
+                let everyone = !incoming || message.id.peerId.namespace == Namespaces.Peer.CloudUser
+                actions.append(.action(ContextMenuActionItem(text: ru ? "Удалить бесследно" : "Delete without a trace", textColor: .destructive, icon: { theme in
+                    generateTintedImage(image: UIImage(systemName: "trash.slash"), color: theme.actionSheet.destructiveActionTextColor)
+                }, action: { _, f in
+                    f(.default)
+                    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+                    let text: String
+                    if everyone {
+                        text = ru ? "Удалить сообщение у всех и не сохранять его в журнале?" : "Delete the message for everyone and keep no copy in the journal?"
+                    } else {
+                        text = ru ? "Удалить сообщение у себя и не сохранять его в журнале?" : "Delete the message for you and keep no copy in the journal?"
+                    }
+                    controllerInteraction.presentControllerInCurrent(textAlertController(context: context, title: nil, text: text, actions: [
+                        TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {}),
+                        TextAlertAction(type: .destructiveAction, title: ru ? "Удалить" : "Delete", action: {
+                            vgMarkTracelessDelete([message.id])
+                            let _ = context.engine.messages.deleteMessagesInteractively(messageIds: [message.id], type: everyone ? .forEveryone : .forLocalPeer).startStandalone()
+                        })
+                    ]), nil)
                 })))
             }
         }

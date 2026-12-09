@@ -1,3 +1,4 @@
+import SGSimpleSettings
 import Foundation
 import Postbox
 import SwiftSignalKit
@@ -22,6 +23,10 @@ public enum UpdateMessageReaction {
 }
 
 public func updateMessageReactionsInteractively(account: Account, messageIds: [MessageId], reactions: [UpdateMessageReaction], isLarge: Bool, storeAsRecentlyUsed: Bool, add: Bool = false) -> Signal<Never, NoError> {
+    // MARK: VGRAM — item 304: in ghost mode a reaction reads the chat, when «Прочитать при ответе» is on
+    if !reactions.isEmpty, let chatPeerId = messageIds.first?.peerId, chatPeerId.namespace != Namespaces.Peer.SecretChat, SGSimpleSettings.shared.ghostReadReceipts, VadoGramSettings.readOnSend, !VGGhostExceptions.contains(chatPeerId.toInt64()) {
+        let _ = vgReadChatNow(account: account, peerId: chatPeerId).startStandalone()
+    }
     return account.postbox.transaction { transaction -> Void in
         guard let chatPeerId = messageIds.first?.peerId else {
             return

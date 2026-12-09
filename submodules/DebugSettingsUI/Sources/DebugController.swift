@@ -716,6 +716,9 @@ private enum DebugControllerEntry: ItemListNodeEntry {
     // MARK: Swiftgram
     case SGDebug(PresentationTheme)
     case sendSGLogs(PresentationTheme)
+    // MARK: VGRAM — item 289: with the mod hidden, it is turned on and opened from here
+    case vgOpenMod
+    case vgShowMod(Bool)
     //
     case testStickerImport(PresentationTheme)
     case logsHeader(PresentationTheme)
@@ -831,7 +834,7 @@ private enum DebugControllerEntry: ItemListNodeEntry {
     var section: ItemListSectionId {
         switch self {
         // MARK: Swiftgram
-        case .sendSGLogs, .SGDebug:
+        case .sendSGLogs, .SGDebug, .vgOpenMod, .vgShowMod:
             return DebugControllerSection.swiftgram.rawValue
         //
         case .testStickerImport:
@@ -870,6 +873,10 @@ private enum DebugControllerEntry: ItemListNodeEntry {
     var stableId: Int {
         switch self {
         // MARK: Swiftgram
+        case .vgOpenMod:
+            return -130
+        case .vgShowMod:
+            return -120
         case .SGDebug:
             return -110
         case .sendSGLogs:
@@ -1159,6 +1166,17 @@ private enum DebugControllerEntry: ItemListNodeEntry {
         let arguments = arguments as! DebugControllerArguments
         switch self {
         // MARK: Swiftgram
+        case .vgOpenMod:
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: "VGRAM", label: "", sectionId: self.section, style: .blocks, action: {
+                guard let context = arguments.context, let make = VGUIHooks.makeModHub else {
+                    return
+                }
+                arguments.pushController(make(context))
+            })
+        case let .vgShowMod(value):
+            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.baseLanguageCode.hasPrefix("ru") ? "Показывать VGRAM в настройках" : "Show VGRAM in Settings", value: value, sectionId: self.section, style: .blocks, updated: { value in
+                VadoGramSettings.hideModButton = !value
+            })
         case .SGDebug:
             return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: "Swiftgram Debug", label: "", sectionId: self.section, style: .blocks, action: {
                 guard let context = arguments.context else {
@@ -2576,6 +2594,11 @@ private func debugControllerEntries(context: AccountContext?, sharedContext: Sha
 
     let isMainApp = sharedContext.applicationBindings.isMainApp
     
+    // MARK: VGRAM — item 289
+    if context != nil {
+        entries.append(.vgOpenMod)
+        entries.append(.vgShowMod(!VadoGramSettings.hideModButton))
+    }
     // MARK: Swiftgram
     entries.append(.SGDebug(presentationData.theme))
     entries.append(.sendSGLogs(presentationData.theme))

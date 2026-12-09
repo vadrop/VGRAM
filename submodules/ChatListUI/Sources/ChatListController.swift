@@ -6896,14 +6896,8 @@ public func presentChatListTabBarMenu(
                 })
             })))
         }
-        items.append(.separator)
-        items.append(.action(ContextMenuActionItem(text: hasFolders ? presentationData.strings.ChatList_EditFolders : presentationData.strings.ChatList_AddFolder, icon: { theme in
-            return generateTintedImage(image: UIImage(bundleImageName: hasFolders ? "Chat/Context Menu/EditFolder" : "Chat/Context Menu/Add"), color: theme.contextMenu.primaryColor)
-        }, action: { c, f in
-            c?.dismiss(completion: {
-                openFilterSettings()
-            })
-        })))
+        // MARK: VGRAM — item 312: «Настроить папки» is not in this menu; folders are set up by holding the folders bar
+        let _ = openFilterSettings
         
         if isFolderOpen {
             items.append(.separator)

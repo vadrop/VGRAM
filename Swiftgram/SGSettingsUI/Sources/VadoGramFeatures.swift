@@ -21,10 +21,15 @@ public func vadoGramStartFeatures(context: AccountContext) {
     VGFpsMeter.shared.start(window: context.sharedContext.mainWindow)
     // MARK: VGRAM — what changed in this build, shown once after an update
     vgShowWhatsNewIfNeeded(context: context)
+    // MARK: VGRAM — item 289: Telegram's hidden settings open the mod's menu
+    VGUIHooks.makeModHub = { context in
+        return vadoGramHubController(context: context)
+    }
     // MARK: VGram — shake the phone to open the VGram menu (a switch in the menu, off by default)
     if let window = context.sharedContext.mainWindow {
         window.motionShake = { [weak context] in
-            guard VadoGramSettings.shakeToOpenMenu || VadoGramSettings.hideModButton, let context, UIApplication.shared.applicationState == .active else {
+            // MARK: VGRAM — item 289: a hidden mod never opens by a shake, only from Telegram's hidden settings
+            guard VadoGramSettings.shakeToOpenMenu, !VadoGramSettings.hideModButton, let context, UIApplication.shared.applicationState == .active else {
                 return
             }
             let now = CFAbsoluteTimeGetCurrent()

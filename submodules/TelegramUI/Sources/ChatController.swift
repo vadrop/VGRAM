@@ -6202,6 +6202,13 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                             f(.dismissWithoutContent)
                             self?.vgPresentChatExport(peerId: peer.id)
                         })))
+                        // MARK: VGRAM — 298: delete the messages of a period
+                        items.append(.action(ContextMenuActionItem(text: strongSelf.presentationData.strings.baseLanguageCode == "ru" ? "Удалить за период" : "Delete for a period", textColor: .destructive, icon: { theme in
+                            return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Delete"), color: theme.actionSheet.destructiveActionTextColor)
+                        }, action: { _, f in
+                            f(.dismissWithoutContent)
+                            self?.vgPresentDeletePeriod(peerId: peer.id)
+                        })))
                         // MARK: VGRAM — notify me when this chat reads my messages
                         let vgRu = strongSelf.presentationData.strings.baseLanguageCode == "ru"
                         let vgWatching = vgReadWatchContains(peer.id)
@@ -8382,6 +8389,9 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         super.viewWillDisappear(animated)
         self.forwardSideListAppearance(.willDisappear, animated: animated)
         self.vgBeatBubbles.stop()
+        // MARK: VGRAM — 313: keyboard must not stay after leaving the chat
+        self.view.window?.endEditing(true)
+        self.chatDisplayNode.dismissInput()
 
         // MARK: VadoGram — JS plugins: onChatClose
         if let peerId = self.chatLocation.peerId {
@@ -9394,7 +9404,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
 
         // MARK: VGram — in ghost mode, writing in a chat marks it read, as a reply would (from AyuGram by mapix)
         if SGSimpleSettings.shared.ghostReadReceipts && VadoGramSettings.readOnSend && peerId.namespace != Namespaces.Peer.SecretChat {
-            let _ = sgPushPeerReadState(account: self.context.account, peerId: peerId).startStandalone()
+            let _ = vgReadChatNow(account: self.context.account, peerId: peerId).startStandalone() // MARK: VGRAM — item 304
         }
 
         // MARK: VadoGram — a login code Telegram just sent is never sent on (BananaGram Security)
@@ -11811,9 +11821,14 @@ extension ChatControllerImpl {
                     actionSheet?.dismissAnimated()
                     export(false, false)
                 }),
-                ActionSheetButtonItem(title: ru ? "PDF-файлом" : "As a PDF", action: { [weak actionSheet] in
+                // MARK: VGRAM — item 286: the chat as it looks, in full quality: a PDF or screenshots
+                ActionSheetButtonItem(title: ru ? "Как в чате — PDF" : "As in the chat — PDF", action: { [weak actionSheet, weak self] in
                     actionSheet?.dismissAnimated()
-                    export(false, true)
+                    self?.vgExportChatVisual(peerId: peerId, period: period, asPDF: true)
+                }),
+                ActionSheetButtonItem(title: ru ? "Как в чате — скриншоты" : "As in the chat — screenshots", action: { [weak actionSheet, weak self] in
+                    actionSheet?.dismissAnimated()
+                    self?.vgExportChatVisual(peerId: peerId, period: period, asPDF: false)
                 }),
                 ActionSheetButtonItem(title: ru ? "Только удалённые" : "Only deleted", action: { [weak actionSheet] in
                     actionSheet?.dismissAnimated()

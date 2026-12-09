@@ -968,6 +968,7 @@
 "VGram.TextStyle.3" = "Моноширинный";
 "VGram.TextStyle.4" = "Подчёркнутый";
 "VGram.TextStyle.5" = "Зачёркнутый";
+"VGram.TextStyle.6" = "Скрытый (спойлер)";
 "VGram.GiftShell" = "Оболочка подарков";
 "VGram.ConfirmReactionsNotJoined" = "Спрашивать перед реакцией в чужом канале";
 "VGram.ConnectionCheck" = "Проверить подключение";

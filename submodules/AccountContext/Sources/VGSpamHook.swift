@@ -1,6 +1,7 @@
 // MARK: VGram — item 245: «Спам» from a sticker's long-press menu. The sending itself lives in TelegramUI (VGramSpam.swift).
 import Foundation
 import UIKit
+import Display
 import TelegramCore
 
 public enum VGSpamHook {
@@ -16,4 +17,6 @@ public enum VGUIHooks {
     public static var openTabBarSettings: ((AccountContext) -> Void)?
     /// MARK: VGRAM — item 270: the Spotify screen (settings and player), opened from the VGRAM hub
     public static var openSpotify: ((AccountContext, UIViewController?) -> Void)?
+    /// MARK: VGRAM — item 289: the mod's menu, for Telegram's hidden settings (10 taps on «Настройки»)
+    public static var makeModHub: ((AccountContext) -> ViewController)?
 }

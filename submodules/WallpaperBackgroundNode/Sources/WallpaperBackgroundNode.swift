@@ -7,6 +7,7 @@ import Display
 import GradientBackground
 import TelegramPresentationData
 import TelegramCore
+import TelegramUIPreferences
 import AccountContext
 import SwiftSignalKit
 import WallpaperResources
@@ -1293,8 +1294,9 @@ public final class WallpaperBackgroundNodeImpl: ASDisplayNode, WallpaperBackgrou
         var fits = false
         if let wallpaper = self.wallpaper {
             switch wallpaper {
-            case .gradient, .color:
-                fits = true
+            case let .gradient(gradient):
+                // MARK: VGRAM — 320: only on the VGRAM themes' own wallpapers; Telegram's classic themes stay as they are
+                fits = vgIsVGramWallpaper(gradient.colors)
             default:
                 fits = false
             }
@@ -2189,6 +2191,25 @@ private extension StarGift {
             return nil
         }
     }
+}
+
+/// The gradients of the VGRAM themes (the default black-and-white pair and every colour of the picker, light and dark).
+private let vgVGramWallpaperColors: Set<[UInt32]> = {
+    var result = Set<[UInt32]>()
+    for accent in [PresentationThemeSettings.vgLightAccent, PresentationThemeSettings.vgDarkAccent] {
+        if case let .gradient(gradient)? = accent.wallpaper {
+            result.insert(gradient.colors)
+        }
+    }
+    for color in PresentationThemeSettings.vgGradientColors {
+        result.insert(PresentationThemeSettings.vgThemePreviewColors(color, dark: false))
+        result.insert(PresentationThemeSettings.vgThemePreviewColors(color, dark: true))
+    }
+    return result
+}()
+
+private func vgIsVGramWallpaper(_ colors: [UInt32]) -> Bool {
+    return vgVGramWallpaperColors.contains(colors)
 }
 
 // MARK: VGRAM — one tile of the VGRAM lettering: the name in a few sizes and slants, faint, repeated across the wallpaper

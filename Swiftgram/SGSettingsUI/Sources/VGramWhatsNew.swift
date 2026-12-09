@@ -53,6 +53,39 @@ private let vgWhatsNewEntries: [VGWhatsNewEntry] = [
 """, en: """
 • Chat export for a period: Export chat → Period → Today, Yesterday, the last 7 or 30 days, or your own from … to … with date and time
 • Export to PDF: picked messages as a PDF like in the chat (bubbles and wallpaper, in pages), the whole chat as a text PDF
+"""),
+    VGWhatsNewEntry(sinceBuild: 4038, ru: """
+• Экспорт чата как в чате: «Как в чате — PDF» или «Как в чате — скриншоты», в качестве экрана, с пузырями и обоями
+• «Удалить за период» в меню чата (⋯): сегодня, вчера, 7 или 30 дней или свой период
+• «Спам» больше не останавливается после 5 сообщений
+• Если включено «Спрятать следы мода», VGRAM открывается из скрытых настроек Telegram (10 нажатий на «Настройки»), там же переключатель показа VGRAM
+• Призрак: чат читается, когда ты ставишь реакцию или отвечаешь
+• «Удалить бесследно» и для чужих сообщений, сразу под «Удалить»
+• Кружки по умолчанию не повторяются, повтор включается переключателем
+• Скрытый текст (спойлер) можно выбрать стилем текста по умолчанию
+• После выхода из настроек мода подсказка перезапустить VGRAM
+• Клавиатура закрывается при выходе из чата
+• Поле ввода — обычного размера, даже при крупном шрифте чата
+• Обои с надписью VGRAM только на темах VGRAM, классические темы Telegram не меняются
+• Удалённая история в чате отмечается цитатой
+• Смена иконки: повторная попытка и текст ошибки от iOS, если не вышло
+• Из меню удержания вкладки «Чаты» убрано «Настроить папки», из меню сообщения — «Send Logs»
+""", en: """
+• Chat export that looks like the chat: As in the chat — PDF, or As in the chat — screenshots, at screen quality with bubbles and wallpaper
+• Delete for a period in the chat menu (⋯): today, yesterday, 7 or 30 days or your own period
+• Spam no longer stops after 5 messages
+• With Hide mod traces on, VGRAM opens from Telegram's hidden settings (tap Settings 10 times), with a switch to show VGRAM
+• Ghost: the chat is read when you react or reply
+• Delete without a trace for other people's messages too, right under Delete
+• Round videos don't loop by default, a switch turns looping on
+• Hidden text (spoiler) as the default text style
+• A restart hint after leaving the mod settings
+• The keyboard closes when you leave a chat
+• The input field keeps the normal size even with large chat text
+• The VGRAM lettered wallpaper only on VGRAM themes, Telegram's classic themes stay unchanged
+• A deleted story in the chat is marked as a quote
+• Changing the icon: a second try and the iOS error text if it fails
+• Edit folders removed from the Chats tab hold menu, Send Logs from the message menu
 """)
 ]
 

@@ -477,7 +477,16 @@ func vgKeepStoryInChat(transaction: Transaction, peerId: PeerId, item: Stories.I
     UserDefaults.standard.set(kept, forKey: "vadogram.keptStoryKeys")
     let globallyUniqueId = Int64.random(in: Int64.min ... Int64.max)
     let text = item.text.isEmpty ? header : header + "\n" + item.text
-    let storeMessage = StoreMessage(id: .Partial(peerId, Namespaces.Message.Local), customStableId: nil, globallyUniqueId: globallyUniqueId, groupingKey: nil, threadId: nil, timestamp: item.timestamp, flags: [.Incoming], tags: [], globalTags: [], localTags: [], forwardInfo: nil, authorId: item.authorId ?? peerId, text: text, attributes: [], media: [media])
+    // MARK: VGRAM — item 315: the mark («Удалённая история», «Истёкшая история») is set apart as a quote; the story's own
+    // caption stays plain under it, with its own formatting
+    var entities: [MessageTextEntity] = [MessageTextEntity(range: 0 ..< (header as NSString).length, type: .BlockQuote(isCollapsed: false))]
+    let captionOffset = (header as NSString).length + 1
+    if !item.text.isEmpty {
+        for entity in item.entities {
+            entities.append(MessageTextEntity(range: (entity.range.lowerBound + captionOffset) ..< (entity.range.upperBound + captionOffset), type: entity.type))
+        }
+    }
+    let storeMessage = StoreMessage(id: .Partial(peerId, Namespaces.Message.Local), customStableId: nil, globallyUniqueId: globallyUniqueId, groupingKey: nil, threadId: nil, timestamp: item.timestamp, flags: [.Incoming], tags: [], globalTags: [], localTags: [], forwardInfo: nil, authorId: item.authorId ?? peerId, text: text, attributes: [TextEntitiesMessageAttribute(entities: entities)], media: [media])
     let added = transaction.addMessages([storeMessage], location: .Random)
     // A kept story is not news: it must not make the chat unread (item 250)
     vgClearLocalNamespaceUnread(transaction: transaction, peerId: peerId)

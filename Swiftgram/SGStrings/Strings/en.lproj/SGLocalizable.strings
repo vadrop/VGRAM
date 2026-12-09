@@ -974,6 +974,7 @@
 "VGram.TextStyle.3" = "Monospace";
 "VGram.TextStyle.4" = "Underlined";
 "VGram.TextStyle.5" = "Strikethrough";
+"VGram.TextStyle.6" = "Hidden (spoiler)";
 "VGram.GiftShell" = "Gift shell";
 "VGram.ConfirmReactionsNotJoined" = "Ask before reacting in channels you haven't joined";
 "VGram.ConnectionCheck" = "Check the connection";

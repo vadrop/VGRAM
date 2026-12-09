@@ -1141,11 +1141,37 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                 return nil
             }
         }, requestSetAlternateIconName: { name, completion in
-            application.setAlternateIconName(name, completionHandler: { error in
-                if let error = error {
-                   Logger.shared.log("App \(self.episodeId)", "failed to set alternate icon with error \(error.localizedDescription)")
+            // MARK: VGRAM — item 316: the icon is changed on the main queue once the app is active, tried again once if
+            // iOS refuses, and a refusal is shown with iOS's own reason instead of nothing happening
+            let attempt: (@escaping (Error?) -> Void) -> Void = { done in
+                Queue.mainQueue().async {
+                    application.setAlternateIconName(name, completionHandler: { error in
+                        Queue.mainQueue().async {
+                            done(error)
+                        }
+                    })
                 }
-                completion(error == nil)
+            }
+            attempt({ error in
+                guard let error else {
+                    completion(true)
+                    return
+                }
+                Logger.shared.log("App \(self.episodeId)", "failed to set alternate icon with error \(error.localizedDescription)")
+                Queue.mainQueue().after(0.8, {
+                    attempt({ secondError in
+                        if let secondError {
+                            var top = application.connectedScenes.compactMap({ $0 as? UIWindowScene }).flatMap({ $0.windows }).first(where: { $0.isKeyWindow })?.rootViewController
+                            while let presented = top?.presentedViewController {
+                                top = presented
+                            }
+                            let alert = UIAlertController(title: nil, message: "iOS: " + secondError.localizedDescription, preferredStyle: .alert)
+                            alert.addAction(UIAlertAction(title: "OK", style: .default))
+                            top?.present(alert, animated: true)
+                        }
+                        completion(secondError == nil)
+                    })
+                })
             })
         }, forceOrientation: { orientation in
             let value = orientation.rawValue

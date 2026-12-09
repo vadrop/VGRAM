@@ -7,6 +7,9 @@ import TelegramCore
 import AccountContext
 import TelegramPresentationData
 import SGStrings
+import ItemListUI
+import UndoUI
+import SGSimpleSettings
 
 // MARK: VGRAM — every open VGRAM menu, so a shake can tell that you are inside the mod and close it
 let vgOpenHubControllers = NSHashTable<ViewController>.weakObjects()
@@ -14,6 +17,38 @@ let vgOpenHubControllers = NSHashTable<ViewController>.weakObjects()
 func vadoGramHubController(context: AccountContext) -> ViewController {
     let controller = vadoGramHubListController(context: context)
     vgOpenHubControllers.add(controller)
+    // MARK: VGRAM — item 296: when something was changed in the mod's menu, leaving it suggests a restart
+    if let listController = controller as? ItemListController {
+        var changed = false
+        var observers: [NSObjectProtocol] = []
+        for name in [AyuGramSettings.didChange, UserDefaults.didChangeNotification] {
+            observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main, using: { _ in
+                changed = true
+            }))
+        }
+        Queue.mainQueue().after(0.6, {
+            changed = false
+        })
+        let previous = listController.didDisappear
+        listController.didDisappear = { [weak listController] animated in
+            previous?(animated)
+            guard let listController, listController.navigationController == nil else {
+                return
+            }
+            for observer in observers {
+                NotificationCenter.default.removeObserver(observer)
+            }
+            observers = []
+            guard changed else {
+                return
+            }
+            changed = false
+            let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+            let ru = presentationData.strings.baseLanguageCode.hasPrefix("ru")
+            let text = ru ? "Настройки сохранены. Чтобы всё точно применилось, рекомендуется перезапустить VGRAM." : "Settings saved. A restart of VGRAM is recommended so everything applies."
+            context.sharedContext.mainWindow?.present(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: text, timeout: 5.0, customUndoText: nil), elevatedLayout: false, action: { _ in return true }), on: .root)
+        }
+    }
     return controller
 }
 

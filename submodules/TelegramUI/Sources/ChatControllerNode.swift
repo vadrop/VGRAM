@@ -6012,6 +6012,8 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                                     styleType = .Code
                                 case 4:
                                     styleType = .Underline
+                                case 6:
+                                    styleType = .Spoiler
                                 default:
                                     styleType = .Strikethrough
                                 }

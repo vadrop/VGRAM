@@ -264,7 +264,13 @@ final class SharedMediaPlayer {
                         playbackItem.setActionAtEnd({
                             Queue.mainQueue().async {
                                 if let strongSelf = self {
-                                    switch strongSelf.playlist.looping {
+                                    // MARK: VGRAM — item 292: a voice message or round never repeats by the music player's
+                                    // «repeat one»; only the «Повторять кружок» switch repeats a round
+                                    var vgLooping = strongSelf.playlist.looping
+                                    if case .voice = strongSelf.type {
+                                        vgLooping = .none
+                                    }
+                                    switch vgLooping {
                                         case .item:
                                             strongSelf.playbackItem?.seek(0.0)
                                             strongSelf.playbackItem?.play()

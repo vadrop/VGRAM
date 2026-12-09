@@ -247,22 +247,18 @@ extension ChatControllerImpl {
         }
     }
 
-    private func vgComposeSelectionPicture(messages: [EngineMessage], chatPeer: EnginePeer?, avatar: UIImage?, asPDF: Bool = false) {
+    /// The messages in `wanted` that are on screen right now, each taken as it looks (item 268, 283, 286).
+    func vgCaptureVisibleMessages(wanted: Set<EngineMessage.Id>, covered: inout Set<EngineMessage.Id>) -> [(EngineMessage.Index, UIImage)] {
         let presentationData = self.presentationData
-        let ru = presentationData.strings.baseLanguageCode == "ru"
         let accountPeerId = self.context.account.peerId
-        let wanted = Set(messages.map { $0.id })
-        let width = self.chatDisplayNode.historyNode.view.bounds.width > 1.0 ? self.chatDisplayNode.historyNode.view.bounds.width : self.view.bounds.width
-
-        // Bubbles that are in the chat right now are taken as they look
         var pieces: [(EngineMessage.Index, UIImage)] = []
-        var covered = Set<EngineMessage.Id>()
+        var coveredNow = covered
         self.chatDisplayNode.historyNode.forEachItemNode { itemNode in
             guard let itemNode = itemNode as? ChatMessageItemView, let item = itemNode.item else {
                 return
             }
             let nodeMessages = item.content.map { $0.0 }
-            guard nodeMessages.contains(where: { wanted.contains($0.id) }) else {
+            guard nodeMessages.contains(where: { wanted.contains($0.id) }), !nodeMessages.allSatisfy({ coveredNow.contains($0.id) }) else {
                 return
             }
             let view = itemNode.view
@@ -299,9 +295,23 @@ extension ChatControllerImpl {
             let index = nodeMessages.map { $0.index }.min() ?? item.content.index
             pieces.append((index, image))
             for message in nodeMessages {
-                covered.insert(message.id)
+                coveredNow.insert(message.id)
             }
         }
+        covered = coveredNow
+        return pieces
+    }
+
+    private func vgComposeSelectionPicture(messages: [EngineMessage], chatPeer: EnginePeer?, avatar: UIImage?, asPDF: Bool = false) {
+        let presentationData = self.presentationData
+        let ru = presentationData.strings.baseLanguageCode == "ru"
+        let accountPeerId = self.context.account.peerId
+        let wanted = Set(messages.map { $0.id })
+        let width = self.chatDisplayNode.historyNode.view.bounds.width > 1.0 ? self.chatDisplayNode.historyNode.view.bounds.width : self.view.bounds.width
+
+        // Bubbles that are in the chat right now are taken as they look
+        var covered = Set<EngineMessage.Id>()
+        var pieces = self.vgCaptureVisibleMessages(wanted: wanted, covered: &covered)
         // The rest are drawn plainly
         let isGroup = self.presentationInterfaceState.renderedPeer?.peerId.namespace != Namespaces.Peer.CloudUser
         for message in messages where !covered.contains(message.id) {
@@ -482,25 +492,78 @@ private func vgWriteChatArchive(content: VGChatArchiveContent, title: String) ->
 // MARK: VGRAM — item 284: the export's period: today, yesterday, the last 7 or 30 days, or your own «с … по …»
 extension ChatControllerImpl {
     func vgPresentExportPeriodPicker(peerId: EnginePeer.Id) {
+        let ru = self.presentationData.strings.baseLanguageCode == "ru"
+        self.vgPresentPeriodPicker(header: ru ? "За какой период выгрузить" : "Which period to export", allowWhole: true, completion: { [weak self] period, title in
+            guard let self else {
+                return
+            }
+            if let period {
+                self.vgPresentChatExport(peerId: peerId, period: period, periodTitle: title)
+            } else {
+                self.vgPresentChatExport(peerId: peerId)
+            }
+        })
+    }
+
+    /// item 298: delete the messages of a period (for you; in a private chat also for the other person when you choose).
+    func vgPresentDeletePeriod(peerId: EnginePeer.Id) {
+        let ru = self.presentationData.strings.baseLanguageCode == "ru"
+        self.vgPresentPeriodPicker(header: ru ? "За какой период удалить сообщения" : "Which period to delete", allowWhole: false, completion: { [weak self] period, title in
+            guard let self, let period else {
+                return
+            }
+            let context = self.context
+            let presentationData = self.presentationData
+            let alert = UIAlertController(title: ru ? "Удаление за период" : "Delete for a period", message: ru ? "Ищу сообщения…" : "Finding the messages…", preferredStyle: .alert)
+            let disposable = MetaDisposable()
+            alert.addAction(UIAlertAction(title: presentationData.strings.Common_Cancel, style: .cancel, handler: { _ in
+                disposable.dispose()
+            }))
+            (vgTopViewController() ?? self).present(alert, animated: true)
+            disposable.set((context.engine.messages.vgLoadFullHistory(peerId: peerId, stopBefore: period.from)
+            |> mapToSignal { _ -> Signal<[EngineMessage], NoError> in
+                return .complete()
+            }
+            |> then(context.engine.messages.vgChatMessagesForPictures(peerId: peerId, period: period, limit: 50000))
+            |> deliverOnMainQueue).startStrict(next: { [weak alert] messages in
+                guard let alert else {
+                    return
+                }
+                let ids = messages.map(\.id)
+                if ids.isEmpty {
+                    alert.message = ru ? "За \(title ?? "этот период") сообщений нет." : "No messages in this period."
+                    return
+                }
+                alert.message = ru ? "Сообщений за \(title ?? "период"): \(ids.count). Удалить их? Это нельзя отменить." : "\(ids.count) messages. Delete them? This can't be undone."
+                alert.addAction(UIAlertAction(title: ru ? "Удалить у меня" : "Delete for me", style: .destructive, handler: { _ in
+                    let _ = context.engine.messages.deleteMessagesInteractively(messageIds: ids, type: .forLocalPeer).startStandalone()
+                }))
+                if peerId.namespace == Namespaces.Peer.CloudUser {
+                    alert.addAction(UIAlertAction(title: ru ? "Удалить у обоих" : "Delete for both", style: .destructive, handler: { _ in
+                        let _ = context.engine.messages.deleteMessagesInteractively(messageIds: ids, type: .forEveryone).startStandalone()
+                    }))
+                }
+            }))
+        })
+    }
+
+    func vgPresentPeriodPicker(header: String, allowWhole: Bool, completion: @escaping (VGExportPeriod?, String?) -> Void) {
         let presentationData = self.presentationData
         let ru = presentationData.strings.baseLanguageCode == "ru"
         let calendar = Calendar.current
         let now = Date()
         let startOfToday = calendar.startOfDay(for: now)
-        let pick: (Date?, Date?, String?) -> Void = { [weak self] from, to, title in
-            guard let self else {
-                return
-            }
+        let pick: (Date?, Date?, String?) -> Void = { from, to, title in
             if let from, let to {
-                self.vgPresentChatExport(peerId: peerId, period: (Int32(from.timeIntervalSince1970), Int32(to.timeIntervalSince1970)), periodTitle: title)
+                completion((Int32(from.timeIntervalSince1970), Int32(to.timeIntervalSince1970)), title)
             } else {
-                self.vgPresentChatExport(peerId: peerId)
+                completion(nil, nil)
             }
         }
         let actionSheet = ActionSheetController(presentationData: presentationData)
-        var items: [ActionSheetItem] = [ActionSheetTextItem(title: ru ? "За какой период выгрузить" : "Which period to export")]
-        let presets: [(String, Date?, Date?)] = [
-            (ru ? "Вся переписка" : "The whole chat", nil, nil),
+        var items: [ActionSheetItem] = [ActionSheetTextItem(title: header)]
+        var presets: [(String, Date?, Date?)] = allowWhole ? [(ru ? "Вся переписка" : "The whole chat", nil, nil)] : []
+        presets += [
             (ru ? "Сегодня" : "Today", startOfToday, now),
             (ru ? "Вчера" : "Yesterday", calendar.date(byAdding: .day, value: -1, to: startOfToday), startOfToday.addingTimeInterval(-1.0)),
             (ru ? "Последние 7 дней" : "Last 7 days", calendar.date(byAdding: .day, value: -6, to: startOfToday), now),
@@ -645,5 +708,227 @@ func vgWriteTextPDF(text: String, title: String) -> URL? {
         return url
     } catch {
         return nil
+    }
+}
+
+
+// MARK: VGRAM — item 286: the whole chat (or a period of it) the way it looks in the chat: bubbles, wallpaper, stickers
+// and photos, at the screen's full resolution. VGRAM loads the history, then goes through the chat from the oldest
+// message and takes each message as it is drawn. Out comes a PDF of screen-sized pages, or the pages as pictures.
+extension ChatControllerImpl {
+    func vgExportChatVisual(peerId: EnginePeer.Id, period: VGExportPeriod?, asPDF: Bool) {
+        let presentationData = self.presentationData
+        let ru = presentationData.strings.baseLanguageCode == "ru"
+        let context = self.context
+        let limit = 2000
+        let alert = UIAlertController(title: ru ? "Экспорт чата" : "Exporting the chat", message: ru ? "Загружаю переписку…" : "Loading the history…", preferredStyle: .alert)
+        let disposable = MetaDisposable()
+        var cancelled = false
+        alert.addAction(UIAlertAction(title: presentationData.strings.Common_Cancel, style: .cancel, handler: { _ in
+            cancelled = true
+            disposable.dispose()
+        }))
+        (vgTopViewController() ?? self).present(alert, animated: true)
+
+        let chatPeer = self.presentationInterfaceState.renderedPeer?.chatMainPeer.flatMap { EnginePeer($0) }
+        let start: () -> Void = { [weak self, weak alert] in
+            guard let self, !cancelled else {
+                return
+            }
+            alert?.message = ru ? "Собираю сообщения…" : "Collecting the messages…"
+            let avatar: Signal<UIImage?, NoError>
+            if let chatPeer {
+                avatar = peerAvatarCompleteImage(account: context.account, peer: chatPeer, size: CGSize(width: 84.0, height: 84.0), font: avatarPlaceholderFont(size: 30.0))
+                |> take(1)
+                |> timeout(3.0, queue: Queue.mainQueue(), alternate: .single(nil))
+            } else {
+                avatar = .single(nil)
+            }
+            disposable.set((combineLatest(context.engine.messages.vgChatMessagesForPictures(peerId: peerId, period: period, limit: limit), avatar)
+            |> deliverOnMainQueue).startStrict(next: { [weak self, weak alert] messages, avatarImage in
+                guard let self, !cancelled else {
+                    return
+                }
+                guard !messages.isEmpty else {
+                    alert?.message = ru ? "За этот период сообщений нет." : "No messages in this period."
+                    return
+                }
+                self.vgWalkChat(messages: messages, alert: alert, isCancelled: { cancelled }, completion: { [weak self, weak alert] pieces in
+                    guard let self, !cancelled else {
+                        return
+                    }
+                    alert?.message = ru ? "Собираю файл…" : "Making the file…"
+                    let output = self.vgVisualExportOutput(pieces: pieces, messages: messages, chatPeer: chatPeer, avatar: avatarImage, asPDF: asPDF)
+                    alert?.dismiss(animated: true, completion: { [weak self] in
+                        guard let self, !output.isEmpty else {
+                            return
+                        }
+                        vgShareFiles(output, from: self)
+                    })
+                })
+            }))
+        }
+        disposable.set((context.engine.messages.vgLoadFullHistory(peerId: peerId, stopBefore: period?.from)
+        |> deliverOnMainQueue).startStrict(next: { [weak alert] count in
+            alert?.message = (ru ? "Загружено сообщений: " : "Messages loaded: ") + "\(count)"
+        }, completed: {
+            start()
+        }))
+    }
+
+    /// Goes to the oldest message not taken yet, waits for it to be drawn, takes everything on screen; again and again.
+    private func vgWalkChat(messages: [EngineMessage], alert: UIAlertController?, isCancelled: @escaping () -> Bool, completion: @escaping ([(EngineMessage.Index, UIImage)]) -> Void) {
+        let ru = self.presentationData.strings.baseLanguageCode == "ru"
+        let wanted = Set(messages.map { $0.id })
+        var covered = Set<EngineMessage.Id>()
+        var skipped = Set<EngineMessage.Id>()
+        var pieces: [(EngineMessage.Index, UIImage)] = []
+        var attempts: [EngineMessage.Id: Int] = [:]
+
+        func next() {
+            if isCancelled() {
+                return
+            }
+            guard let target = messages.first(where: { !covered.contains($0.id) && !skipped.contains($0.id) }) else {
+                completion(pieces)
+                return
+            }
+            alert?.message = (ru ? "Снимаю сообщения: " : "Taking the messages: ") + "\(covered.count + skipped.count) / \(messages.count)"
+            self.navigateToMessage(from: nil, to: .index(target.index), scrollPosition: .bottom(0.0), rememberInStack: false, forceInCurrentChat: true, animated: false, completion: nil)
+            Queue.mainQueue().after(0.8, { [weak self] in
+                guard let self, !isCancelled() else {
+                    return
+                }
+                pieces.append(contentsOf: self.vgCaptureVisibleMessages(wanted: wanted, covered: &covered))
+                if !covered.contains(target.id) {
+                    let count = (attempts[target.id] ?? 0) + 1
+                    attempts[target.id] = count
+                    if count >= 2 {
+                        skipped.insert(target.id)
+                    }
+                }
+                next()
+            })
+        }
+        next()
+    }
+
+    /// Screen-sized pages (the chat's header on the first one, the wallpaper under every one); a message is never cut.
+    private func vgVisualExportOutput(pieces: [(EngineMessage.Index, UIImage)], messages: [EngineMessage], chatPeer: EnginePeer?, avatar: UIImage?, asPDF: Bool) -> [Any] {
+        let presentationData = self.presentationData
+        let ru = presentationData.strings.baseLanguageCode == "ru"
+        let width = self.chatDisplayNode.historyNode.view.bounds.width > 1.0 ? self.chatDisplayNode.historyNode.view.bounds.width : self.view.bounds.width
+        let screenHeight = max(600.0, self.view.bounds.height)
+        let padding: CGFloat = 12.0
+        var sorted = pieces.sorted(by: { $0.0 < $1.0 })
+        // Messages that could not be taken from the screen are drawn plainly in their place
+        let taken = Set(pieces.map { $0.0.id })
+        let isGroup = self.presentationInterfaceState.renderedPeer?.peerId.namespace != Namespaces.Peer.CloudUser
+        for message in messages where !taken.contains(message.id) {
+            if let image = vgDrawnBubble(message: message, width: width, theme: presentationData.theme, accountPeerId: self.context.account.peerId, showAuthor: isGroup, ru: ru) {
+                sorted.append((message.index, image))
+            }
+        }
+        sorted.sort(by: { $0.0 < $1.0 })
+        if sorted.isEmpty {
+            return []
+        }
+
+        var wallpaper: UIImage?
+        let backgroundView = self.chatDisplayNode.backgroundNode.view
+        if backgroundView.bounds.width > 1.0, backgroundView.bounds.height > 1.0 {
+            let backgroundSize = backgroundView.bounds.size
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = UIScreen.main.scale
+            wallpaper = UIGraphicsImageRenderer(size: backgroundSize, format: format).image { _ in
+                backgroundView.drawHierarchy(in: CGRect(origin: .zero, size: backgroundSize), afterScreenUpdates: false)
+            }
+        }
+        let header = self.vgPictureHeader(peer: chatPeer, avatar: avatar, messages: messages, width: width)
+        let pageSize = CGSize(width: width, height: screenHeight)
+
+        // Split into pages
+        var pages: [[(CGFloat, UIImage)]] = [[]]
+        var y = header.size.height + padding
+        for (_, image) in sorted {
+            var image = image
+            if image.size.height > pageSize.height - padding * 2.0 {
+                let ratio = (pageSize.height - padding * 2.0) / image.size.height
+                let size = CGSize(width: image.size.width * ratio, height: image.size.height * ratio)
+                let format = UIGraphicsImageRendererFormat()
+                format.scale = image.scale
+                format.opaque = false
+                image = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+                    image.draw(in: CGRect(origin: .zero, size: size))
+                }
+            }
+            if y + image.size.height > pageSize.height - padding, !(pages.last?.isEmpty ?? true) {
+                pages.append([])
+                y = padding
+            }
+            pages[pages.count - 1].append((y, image))
+            y += image.size.height
+        }
+
+        let drawPage: (Int, [(CGFloat, UIImage)]) -> Void = { index, items in
+            let pageRect = CGRect(origin: .zero, size: pageSize)
+            presentationData.theme.chatList.backgroundColor.setFill()
+            UIRectFill(pageRect)
+            if let wallpaper {
+                let ratio = max(pageRect.width / wallpaper.size.width, pageRect.height / wallpaper.size.height)
+                let drawSize = CGSize(width: wallpaper.size.width * ratio, height: wallpaper.size.height * ratio)
+                wallpaper.draw(in: CGRect(x: (pageRect.width - drawSize.width) / 2.0, y: (pageRect.height - drawSize.height) / 2.0, width: drawSize.width, height: drawSize.height))
+            }
+            if index == 0 {
+                header.draw(at: .zero)
+            }
+            for (y, image) in items {
+                image.draw(in: CGRect(x: 0.0, y: y, width: image.size.width, height: image.size.height))
+            }
+        }
+
+        let title = chatPeer?.compactDisplayTitle ?? "chat"
+        let safeTitle = String(title.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) || $0 == " " }.map(Character.init)).trimmingCharacters(in: .whitespaces)
+        let baseName = "VGRAM " + (safeTitle.isEmpty ? "chat" : safeTitle)
+        let folder = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("vgram-pages-" + UUID().uuidString)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+
+        if asPDF {
+            let url = folder.appendingPathComponent(baseName + ".pdf")
+            let renderer = UIGraphicsPDFRenderer(bounds: CGRect(origin: .zero, size: pageSize))
+            do {
+                try renderer.writePDF(to: url, withActions: { context in
+                    for (index, items) in pages.enumerated() {
+                        context.beginPage()
+                        drawPage(index, items)
+                    }
+                })
+                return [url]
+            } catch {
+                return []
+            }
+        }
+        // Pictures: one PNG per page at the screen's full resolution, in a .zip when there are many
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = UIScreen.main.scale
+        format.opaque = true
+        var urls: [URL] = []
+        for (index, items) in pages.enumerated() {
+            let image = UIGraphicsImageRenderer(size: pageSize, format: format).image { _ in
+                drawPage(index, items)
+            }
+            let url = folder.appendingPathComponent(baseName + String(format: " %03d.png", index + 1))
+            if let data = image.pngData(), (try? data.write(to: url, options: .atomic)) != nil {
+                urls.append(url)
+            }
+        }
+        if urls.count > 30 {
+            let zipUrl = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(baseName + (ru ? " скриншоты.zip" : " screenshots.zip"))
+            try? FileManager.default.removeItem(at: zipUrl)
+            if SSZipArchive.createZipFile(atPath: zipUrl.path, withContentsOfDirectory: folder.path) {
+                return [zipUrl]
+            }
+        }
+        return urls
     }
 }
