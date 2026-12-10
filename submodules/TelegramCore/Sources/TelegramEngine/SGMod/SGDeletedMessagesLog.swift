@@ -564,3 +564,17 @@ public func vgRegisterVanishedStoriesHook() {
         }
     }
 }
+
+// MARK: VGRAM — item 308: the messages the journal keeps, so clearing the cache leaves their photos, videos, rounds
+// and files in place
+func vgKeptDeletedMessages(postbox: Postbox) -> Signal<[Message], NoError> {
+    return postbox.transaction { transaction -> [Message] in
+        var result: [Message] = []
+        for item in transaction.getOrderedListItems(collectionId: sgDeletedMessagesLogCollectionId) {
+            if let entry = item.contents.get(SGDeletedMessageLogEntry.self), let message = transaction.getMessage(entry.messageId) {
+                result.append(message)
+            }
+        }
+        return result
+    }
+}

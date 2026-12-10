@@ -86,6 +86,41 @@ private let vgWhatsNewEntries: [VGWhatsNewEntry] = [
 • A deleted story in the chat is marked as a quote
 • Changing the icon: a second try and the iOS error text if it fails
 • Edit folders removed from the Chats tab hold menu, Send Logs from the message menu
+"""),
+    VGWhatsNewEntry(sinceBuild: 4039, ru: """
+• «Напоминания» как в iOS: умные списки «Сегодня», «Запланировано», «Все», «С флажком», «Выполнено», свои списки с цветом, дата и время, флажок, приоритет, заметки к напоминанию
+• Новые «Заметки» как в iOS: папки, закреп, поиск, чек-листы, первая строка — заголовок; «В заметки» в меню сообщения
+• «Заметки», «Напоминания», «Spotify» и «Новости» можно добавить в нижнюю панель или убрать, порядок вкладок меняется (настройки VGRAM → «Вкладки»)
+• «Спрятать следы мода» в меню ≡ и в настройках: прячет кнопку призрака, вкладку «Музыка», пункты мода в меню чатов, сообщений и профиля — вид как в обычном Telegram; вернуть — «Показать мод» в том же меню
+• Призрак: новый пункт «↳ и при реакции» под «Читать чат при ответе»
+• Текст песни заполняется по словам, в паузах — «•••»
+• Экспорт в PDF: пузыри читаются как в чате — свои и чужие с нормальным контрастом, с цитатой ответа
+• Журнал удалённых: только чаты текущего аккаунта, разделы «Личные», «Группы», «Каналы», «Секретные чаты», выбор нескольких сообщений для удаления, выбор чатов проведением пальцем по галочкам вниз
+• Удалённые сообщения в журнале не стираются очисткой кэша
+• «Экспорт чата» в профиле собеседника
+• Музыка: в горизонтальном положении плейлисты листаются вниз; «Выбрать» в списке песен — несколько песен сразу в плейлист, скачать или убрать
+• Кружки и голосовые без повтора: доиграл — остановился и закрылся, следующее само не включается (повтор кружков — переключателем)
+• Длинные кружки без лимита в минуту: записывай с паузами, смотри всю запись, при отправке она делится на кружки по минуте и уходит вся
+• Поле ввода больше не прыгает при входе в чат
+• Клавиатура убирается, когда открываешь выбор фото и файлов, листаешь фото или листаешь чат пальцем
+• Время прочтения сообщения — с секундами (в меню сообщения, если собеседник не скрыл время прочтения)
+""", en: """
+• Reminders like on iOS: smart lists Today, Scheduled, All, Flagged, Completed, your own coloured lists, date and time, flag, priority and notes
+• New Notes like on iOS: folders, pinning, search, checklists, the first line is the title; To notes in the message menu
+• Notes, Reminders, Spotify and News can be added to the bottom bar or removed, and the tab order can be changed (VGRAM settings → Tabs)
+• Hide mod traces in the ≡ menu and in settings: hides the ghost button, the Music tab and the mod items in chat, message and profile menus so it looks like plain Telegram; Show mod in the same menu brings it back
+• Ghost: a new "↳ and on a reaction" item under Read the chat on reply
+• Song lyrics fill word by word, with "•••" in the pauses
+• Export to PDF: bubbles are readable like in the chat, your own and incoming, with the reply quote
+• Deleted log: only the current account's chats, sections Private, Groups, Channels, Secret chats, pick several messages to delete, pick chats by dragging down over the checkmarks
+• Deleted messages in the log survive clearing the cache
+• Export chat in the other person's profile
+• Music: in landscape the playlists scroll down; Select in the song list adds several songs to a playlist, downloads or removes them
+• Round videos and voice messages don't replay: when one ends it stops and closes, the next one doesn't start by itself (looping rounds is a switch)
+• Long round videos without the one-minute limit: record with pauses, review the whole recording, and on Send it is split into one-minute rounds and all of them go
+• The input field no longer jumps when you open a chat
+• The keyboard goes away when you open the photo and file picker, scroll the photos or scroll the chat with your finger
+• The read time of a message shows seconds (in the message menu, unless the other person hides read times)
 """)
 ]
 

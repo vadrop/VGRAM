@@ -708,7 +708,7 @@ public final class ReactionListContextMenuContent: ContextControllerItemsContent
                             return PresentationStrings.FormattedString(string: presentationData.strings.Chat_MessageSeenTimestamp_YesterdayAt(value).string, ranges: [])
                         }
                     )).string
-                    text = dateText
+                    text = vgReadTimeWithSeconds(dateText, timestamp: timestamp, dateTimeFormat: presentationData.dateTimeFormat)
                 }
                 
                 /*#if DEBUG

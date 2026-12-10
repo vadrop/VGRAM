@@ -1265,6 +1265,13 @@ extension ChatControllerImpl {
                     attachmentController.navigationPresentation = .flatModal
                     strongSelf.push(attachmentController)
                     strongSelf.attachmentController = attachmentController
+                    // MARK: VGRAM — the keyboard stayed over the photo picker: hide it whoever holds it, right away and once the sheet is up
+                    vgForceHideKeyboard()
+                    for delay in [0.15, 0.45, 0.9] {
+                        Queue.mainQueue().after(delay, {
+                            vgForceHideKeyboard()
+                        })
+                    }
                     
                     if case let .bot(botId, _, botJustInstalled) = subject, botJustInstalled {
                         if let button = allButtons.first(where: { button in
@@ -2680,4 +2687,19 @@ private func vgKeepPickedFiles(_ urls: [URL]) -> [URL] {
         }
     }
     return result
+}
+
+
+// MARK: VGRAM — hide the keyboard whoever holds it (the chat field, a caption, any field in any window).
+// The photo picker asks for this when its grid is scrolled, through a notification, since it can't reach UIApplication.
+private var vgKeyboardObserverInstalled = false
+
+func vgForceHideKeyboard() {
+    if !vgKeyboardObserverInstalled {
+        vgKeyboardObserverInstalled = true
+        NotificationCenter.default.addObserver(forName: Notification.Name("VGRAMHideKeyboard"), object: nil, queue: .main, using: { _ in
+            vgForceHideKeyboard()
+        })
+    }
+    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
 }

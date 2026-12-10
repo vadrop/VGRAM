@@ -678,6 +678,8 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
     var scrolledToIndex: ((MessageHistoryScrollToSubject, Bool) -> Void)?
     var scrolledToSomeIndex: (() -> Void)?
     var beganDragging: (() -> Void)?
+    // MARK: VGRAM — only a drag by the user's finger, not a scroll to the start or the end after sending
+    var vgBeganUserDragging: (() -> Void)?
     
     private let hasVisiblePlayableItemNodesPromise = ValuePromise<Bool>(false, ignoreRepeated: true)
     var hasVisiblePlayableItemNodes: Signal<Bool, NoError> {
@@ -1465,6 +1467,7 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
             self.isInteractivelyScrollingPromise.set(true)
             //self.pinToTopStableId = nil
             self.beganDragging?()
+            self.vgBeganUserDragging?()
         }
 
         self.endedInteractiveDragging = { [weak self] _ in

@@ -1327,6 +1327,8 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
                         
         fileprivate func dismissInput() {
             self.view.window?.endEditing(true)
+            // MARK: VGRAM — the keyboard could stay over the picker: the app hides it whoever holds it
+            NotificationCenter.default.post(name: Notification.Name("VGRAMHideKeyboard"), object: nil)
         }
         
         private func scrollerTextForTag(tag: Int32) -> String {

@@ -1351,8 +1351,21 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
         self.loadMoreSearchResultsDisposable?.dispose()
     }
     
+    // MARK: VGRAM — the keyboard went away only on a tap: scrolling the chat by hand hides it too
+    private func vgHookHistoryDragging() {
+        self.historyNode.vgBeganUserDragging = { [weak self] in
+            guard let self else {
+                return
+            }
+            if self.chatPresentationInterfaceState.inputMode == .text {
+                self.dismissInput()
+            }
+        }
+    }
+
     override func didLoad() {
         super.didLoad()
+        self.vgHookHistoryDragging()
         
         let recognizer = WindowPanRecognizer(target: nil, action: nil)
         recognizer.cancelsTouchesInView = false
@@ -2606,6 +2619,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
             // switch (and a held read, e.g. while a tapped notification opens, must not land in it once released).
             previousHistoryNode.canReadHistory.set(.single(false))
             self.historyNode = pendingSwitchToChatLocation.historyNode
+            self.vgHookHistoryDragging()
             // The new thread reads only while the chat is on screen, whatever the chat's state when its node was made:
             // it may have disappeared or appeared since, or a tapped notification's read hold may have found it covered.
             if let controller = self.controller {

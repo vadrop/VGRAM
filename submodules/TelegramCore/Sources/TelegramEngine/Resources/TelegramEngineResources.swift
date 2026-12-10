@@ -295,12 +295,21 @@ public extension TelegramEngine {
             }
         }
 
+        // MARK: VGRAM — item 308: what the deleted-messages journal keeps is never cleared with the cache
         public func clearStorage(peerId: EnginePeer.Id?, categories: [StorageUsageStats.CategoryKey], includeMessages: [EngineMessage], excludeMessages: [EngineMessage]) -> Signal<Float, NoError> {
-            return _internal_clearStorage(account: self.account, peerId: peerId, categories: categories, includeMessages: includeMessages.map { $0._asMessage() }, excludeMessages: excludeMessages.map { $0._asMessage() })
+            let account = self.account
+            return vgKeptDeletedMessages(postbox: account.postbox)
+            |> mapToSignal { kept -> Signal<Float, NoError> in
+                return _internal_clearStorage(account: account, peerId: peerId, categories: categories, includeMessages: includeMessages.map { $0._asMessage() }, excludeMessages: excludeMessages.map { $0._asMessage() } + kept)
+            }
         }
 
         public func clearStorage(peerIds: Set<EnginePeer.Id>, includeMessages: [EngineMessage], excludeMessages: [EngineMessage]) -> Signal<Float, NoError> {
-            _internal_clearStorage(account: self.account, peerIds: peerIds, includeMessages: includeMessages.map { $0._asMessage() }, excludeMessages: excludeMessages.map { $0._asMessage() })
+            let account = self.account
+            return vgKeptDeletedMessages(postbox: account.postbox)
+            |> mapToSignal { kept -> Signal<Float, NoError> in
+                return _internal_clearStorage(account: account, peerIds: peerIds, includeMessages: includeMessages.map { $0._asMessage() }, excludeMessages: excludeMessages.map { $0._asMessage() } + kept)
+            }
         }
 
         public func clearStorage(messages: [EngineMessage]) -> Signal<Never, NoError> {

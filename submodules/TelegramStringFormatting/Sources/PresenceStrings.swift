@@ -719,3 +719,20 @@ public func stringForGiftUpgradeTimestamp(strings: PresentationStrings, dateTime
     
     return "\(time), \(date)"
 }
+
+// MARK: VGRAM — the read time of a message with seconds: the server gives the read date to the second, Telegram shows only hours and minutes
+public func vgReadTimeWithSeconds(_ text: String, timestamp: Int32, dateTimeFormat: PresentationDateTimeFormat) -> String {
+    var t: time_t = time_t(timestamp)
+    var timeinfo: tm = tm()
+    localtime_r(&t, &timeinfo)
+    let short = stringForShortTimestamp(hours: timeinfo.tm_hour, minutes: timeinfo.tm_min, dateTimeFormat: dateTimeFormat)
+    let full = stringForShortTimestamp(hours: timeinfo.tm_hour, minutes: timeinfo.tm_min, seconds: timeinfo.tm_sec, dateTimeFormat: dateTimeFormat)
+    if let range = text.range(of: short) {
+        return text.replacingCharacters(in: range, with: full)
+    }
+    let plainShort = short.replacingOccurrences(of: "\u{00a0}", with: " ")
+    if let range = text.range(of: plainShort) {
+        return text.replacingCharacters(in: range, with: full.replacingOccurrences(of: "\u{00a0}", with: " "))
+    }
+    return text + ", " + full
+}

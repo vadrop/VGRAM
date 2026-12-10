@@ -2440,9 +2440,89 @@ private final class VGSongsScreen: VGLibraryListScreen, UITextFieldDelegate {
         self.tableView.tableHeaderView = header
     }
 
+    // MARK: VGRAM — item 306: «Выбрать» — tick several songs, then add them to a playlist, download them or take them out
+    private var selecting = false
+
+    private func updateSelectButton() {
+        if self.isSearch {
+            return
+        }
+        self.navigationItem.rightBarButtonItem = UIBarButtonItem(title: self.selecting ? (self.ru ? "Действия" : "Actions") : (self.ru ? "Выбрать" : "Select"), style: self.selecting ? .done : .plain, target: self, action: #selector(self.selectPressed))
+        self.navigationItem.leftBarButtonItem = self.selecting ? UIBarButtonItem(title: self.presentationData.strings.Common_Cancel, style: .plain, target: self, action: #selector(self.cancelSelectPressed)) : nil
+    }
+
+    @objc private func selectPressed() {
+        if !self.selecting {
+            self.selecting = true
+            self.tableView.allowsMultipleSelectionDuringEditing = true
+            self.tableView.setEditing(true, animated: true)
+            self.updateSelectButton()
+            return
+        }
+        let chosen = (self.tableView.indexPathsForSelectedRows ?? []).filter { $0.section == 0 && $0.row < self.songs.count }.map { self.songs[$0.row] }
+        guard !chosen.isEmpty else {
+            return
+        }
+        let ru = self.ru
+        let context = self.context
+        let accountId = self.accountId
+        let ids = chosen.map { VGPlaylistStore.idString($0.message.id) }
+        let sheet = ActionSheetController(presentationData: self.presentationData)
+        var items: [ActionSheetItem] = [ActionSheetTextItem(title: ru ? "Выбрано песен: \(chosen.count)" : "\(chosen.count) songs chosen")]
+        for (index, playlist) in VGPlaylistStore.load(accountId).enumerated() {
+            items.append(ActionSheetButtonItem(title: (ru ? "В плейлист «" : "To «") + playlist.displayName(ru: ru) + "»", action: { [weak sheet, weak self] in
+                sheet?.dismissAnimated()
+                var list = VGPlaylistStore.load(accountId)
+                if index < list.count {
+                    for id in ids where !list[index].ids.contains(id) {
+                        list[index].ids.append(id)
+                    }
+                    VGPlaylistStore.save(list, accountId)
+                }
+                self?.cancelSelectPressed()
+            }))
+        }
+        items.append(ActionSheetButtonItem(title: ru ? "Скачать" : "Download", action: { [weak sheet, weak self] in
+            sheet?.dismissAnimated()
+            for song in chosen {
+                let trackId = VGPlaylistStore.idString(song.message.id)
+                if !VGDownloads.isDownloaded(trackId, accountId) && !VGDownloads.isInProgress(trackId) {
+                    VGDownloads.download(context: context, message: song.message, completion: { _ in })
+                }
+            }
+            self?.cancelSelectPressed()
+        }))
+        if let playlistIndex = self.playlistIndex {
+            items.append(ActionSheetButtonItem(title: ru ? "Убрать из плейлиста" : "Remove from playlist", color: .destructive, action: { [weak sheet, weak self] in
+                sheet?.dismissAnimated()
+                var list = VGPlaylistStore.load(accountId)
+                if playlistIndex < list.count {
+                    list[playlistIndex].ids.removeAll(where: { ids.contains($0) })
+                    VGPlaylistStore.save(list, accountId)
+                }
+                self?.cancelSelectPressed()
+            }))
+        }
+        sheet.setItemGroups([ActionSheetItemGroup(items: items), ActionSheetItemGroup(items: [ActionSheetButtonItem(title: self.presentationData.strings.Common_Cancel, action: { [weak sheet] in
+            sheet?.dismissAnimated()
+        })])])
+        self.presentController(sheet)
+    }
+
+    @objc func tableView(_ tableView: UITableView, canEditRowAt indexPath: IndexPath) -> Bool {
+        return indexPath.section == 0
+    }
+
+    @objc private func cancelSelectPressed() {
+        self.selecting = false
+        self.tableView.setEditing(false, animated: true)
+        self.updateSelectButton()
+    }
+
     override func loadDisplayNode() {
         super.loadDisplayNode()
         self.tableView.register(UITableViewCell.self, forCellReuseIdentifier: "action")
+        self.updateSelectButton()
         self.reload()
         let refresh: (Notification) -> Void = { [weak self] _ in
             self?.reload()
@@ -2833,6 +2913,9 @@ private final class VGSongsScreen: VGLibraryListScreen, UITextFieldDelegate {
     }
 
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        if self.selecting {
+            return
+        }
         tableView.deselectRow(at: indexPath, animated: true)
         if indexPath.section == 1 {
             if vgMusicSearchBot() == nil {
