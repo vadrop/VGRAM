@@ -546,7 +546,7 @@ private final class VGReminderCell: UITableViewCell, UITextFieldDelegate {
     let field = UITextField()
     let dueLabel = UILabel()
     let flagView = UIImageView()
-    let infoButton = UIButton(type: .detailButton)
+    let infoButton = UIButton(type: .detailDisclosure)
     var toggled: (() -> Void)?
     var committed: ((String) -> Void)?
     var returned: (() -> Void)?
