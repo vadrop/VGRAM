@@ -8416,6 +8416,18 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
             VGGhostExceptions.setChatOpen(peerId, open: false)
         }
         self.chatDisplayNode.companionIsVisible = false
+        // MARK: VGRAM — 313 again: after a send and a swipe back the keyboard stayed over the chat list. Whoever holds it
+        // lets it go once the chat is gone, and again a moment later (the field took it back during the swipe).
+        if self.navigationController == nil {
+            vgForceHideKeyboard()
+            for delay in [0.15, 0.4] {
+                Queue.mainQueue().after(delay, { [weak self] in
+                    if self == nil || self?.navigationController == nil {
+                        vgForceHideKeyboard()
+                    }
+                })
+            }
+        }
         // Covered by another screen or popped: its unread counters are not on screen.
         self.context.account.viewTracker.updateMessageCounterContextShown(context: self.messageCounterContext, isShown: false)
     }
@@ -8427,6 +8439,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         // MARK: VGRAM — 313: keyboard must not stay after leaving the chat
         self.view.window?.endEditing(true)
         self.chatDisplayNode.dismissInput()
+        vgForceHideKeyboard()
 
         // MARK: VadoGram — JS plugins: onChatClose
         if let peerId = self.chatLocation.peerId {
