@@ -156,6 +156,27 @@ private let vgWhatsNewEntries: [VGWhatsNewEntry] = [
 """, en: """
 • A round video you watched with sound no longer starts again: it plays to the end, stops and closes (with «Repeat round» off)
 """),
+    VGWhatsNewEntry(sinceBuild: 4050, ru: """
+• Субтитры к видео: в меню ⋯ видео «Субтитры» — речь распознаётся прямо на телефоне; «Субтитры с переводом» — сразу на языке Telegram
+• Чужую историю можно показать своим фото или видео: ⋯ истории → «Заменить своим фото или видео» (видно только тебе), вернуть — «Вернуть историю»
+• Музыка: совместный плейлист — ⋯ плейлиста → «Сделать совместным с чатом»: в плейлисте все песни из чата, добавленная песня уходит в чат
+• Музыка: песня, найденная поиском, сохраняется в чате музыкального бота, а не в «Избранном»
+• «Деньги» (GRAM): исправлен доступ кошелька к ключам в установке через Sideloadly — из-за него «Пополнить» и «Отправить» не работали
+• Профиль в «Настройках» с подарками в стеклянных шарах, как в «Моём профиле»
+• Плеер в горизонтали: кнопка караоке больше не наезжает на «⋯»
+• Журнал удалённых: раздел «Сообщества»
+• Пузыри подарков в шапке профиля рисуются реже — меньше нагрузка и нагрев
+""", en: """
+• Video subtitles: ⋯ on a video → Subtitles, recognised on the phone; Translated subtitles come in Telegram's language
+• Someone's story can show your own photo or video: ⋯ on the story → Replace with my photo or video (only you see it), Restore story brings it back
+• Music: joint playlist, ⋯ on a playlist → Make it joint with a chat: the playlist has every song from that chat, a song you add is sent there
+• Music: a song found by search is kept in the music bot's chat, not in Saved Messages
+• Wallet (GRAM): fixed the wallet's access to its keys in a Sideloadly install, which kept Add funds and Send from working
+• The profile in Settings shows gifts in glass bubbles, like My Profile
+• Landscape player: the karaoke button no longer covers the ⋯ button
+• Deleted messages log: a Communities section
+• The gift bubbles in the profile header redraw less often: less load and heat
+"""),
 ]
 
 private func vgWhatsNewText(newerThan previous: Int?, current: Int, ru: Bool) -> String {

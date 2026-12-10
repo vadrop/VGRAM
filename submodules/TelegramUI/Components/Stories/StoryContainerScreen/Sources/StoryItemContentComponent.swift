@@ -292,13 +292,24 @@ final class StoryItemContentComponent: Component {
                 }
                 self.state?.updated(transition: .immediate, isLocal: true)
             }
+            self.vgReplacementObserver = NotificationCenter.default.addObserver(forName: vgStoryReplacementChanged, object: nil, queue: .main, using: { [weak self] _ in
+                self?.state?.updated(transition: .immediate, isLocal: true)
+            })
 		}
         
         required init?(coder: NSCoder) {
             fatalError("init(coder:) has not been implemented")
         }
         
+        // MARK: VGRAM — item 315
+        private var vgReplacementView: VGStoryReplacementView?
+        private var vgReplacementObserver: NSObjectProtocol?
+        
         deinit {
+            if let vgReplacementObserver = self.vgReplacementObserver {
+                NotificationCenter.default.removeObserver(vgReplacementObserver)
+            }
+            self.vgReplacementView?.stop()
             self.fetchDisposable?.dispose()
             self.priorityDisposable?.dispose()
             self.currentProgressTimer?.invalidate()
@@ -1473,6 +1484,24 @@ final class StoryItemContentComponent: Component {
                     self.mediaAreasEffectView = nil
                     mediaAreasEffectView.removeFromSuperview()
                 }
+            }
+            
+            // MARK: VGRAM — item 315: your own photo or video over someone's story
+            if let replacement = vgStoryReplacement(peerId: component.peer.id, storyId: component.item.id) {
+                let replacementView: VGStoryReplacementView
+                if let current = self.vgReplacementView {
+                    replacementView = current
+                } else {
+                    replacementView = VGStoryReplacementView(frame: CGRect(origin: .zero, size: availableSize))
+                    self.vgReplacementView = replacementView
+                }
+                self.insertSubview(replacementView, belowSubview: self.overlaysView)
+                replacementView.frame = CGRect(origin: .zero, size: availableSize)
+                replacementView.update(url: replacement.url, isVideo: replacement.isVideo, playing: component.isCurrent)
+            } else if let replacementView = self.vgReplacementView {
+                self.vgReplacementView = nil
+                replacementView.stop()
+                replacementView.removeFromSuperview()
             }
             
             return availableSize

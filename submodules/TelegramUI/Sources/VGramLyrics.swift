@@ -1402,8 +1402,8 @@ final class VGPlayerViewController: UIViewController {
             let coverSide = max(60.0, min(contentWidth, available))
             self.bigCover.frame = CGRect(x: contentLeft + (contentWidth - coverSide) / 2.0, y: headerY, width: coverSide, height: coverSide)
             let titleY = self.bigCover.frame.maxY + 10.0
-            self.titleLabel.frame = CGRect(x: contentLeft, y: titleY, width: contentWidth - 120.0, height: 22.0)
-            self.artistLabel.frame = CGRect(x: contentLeft, y: titleY + 22.0, width: contentWidth - 120.0, height: 20.0)
+            self.titleLabel.frame = CGRect(x: contentLeft, y: titleY, width: contentWidth - 172.0, height: 22.0)
+            self.artistLabel.frame = CGRect(x: contentLeft, y: titleY + 22.0, width: contentWidth - 172.0, height: 20.0)
             self.starButton.frame = CGRect(x: contentLeft + contentWidth - 76.0, y: titleY + 2.0, width: 36.0, height: 36.0)
             self.moreButton.frame = CGRect(x: contentLeft + contentWidth - 36.0, y: titleY + 2.0, width: 36.0, height: 36.0)
             self.downloadButton.frame = self.starButton.frame.offsetBy(dx: -40.0, dy: 0.0)
@@ -1436,7 +1436,14 @@ final class VGPlayerViewController: UIViewController {
         self.lyricsScroll.isHidden = self.queueMode || !(landscape || self.lyricsMode)
         self.queueTable.frame = self.lyricsScroll.frame.width > 0.0 && self.lyricsScroll.frame.height > 0.0 ? self.lyricsScroll.frame : CGRect(x: 0.0, y: headerY, width: bounds.width, height: 0.0)
         self.queueTable.isHidden = !self.queueMode
-        self.karaokeButton.frame = CGRect(x: contentLeft + contentWidth - 40.0, y: progressY - 52.0, width: 40.0, height: 40.0)
+        if landscape {
+            // MARK: VGRAM — item 299: in landscape the title row is where the karaoke button stood, so it sat on top of
+            // the "⋯" button; it goes into the row, left of the download button.
+            let rowButton = self.downloadButton.isHidden ? self.starButton.frame : self.downloadButton.frame
+            self.karaokeButton.frame = CGRect(x: rowButton.minX - 46.0, y: rowButton.midY - 20.0, width: 40.0, height: 40.0)
+        } else {
+            self.karaokeButton.frame = CGRect(x: contentLeft + contentWidth - 40.0, y: progressY - 52.0, width: 40.0, height: 40.0)
+        }
         self.karaokeButton.isHidden = !(self.lyricsMode || landscape) || self.queueMode || self.lines.isEmpty
         self.statusLabel.frame = CGRect(x: self.lyricsScroll.frame.minX + side, y: self.lyricsScroll.frame.minY + 20.0, width: max(0.0, self.lyricsScroll.frame.width - side * 2.0), height: 60.0)
         self.statusLabel.isHidden = self.lyricsScroll.isHidden || self.statusLabel.text == nil

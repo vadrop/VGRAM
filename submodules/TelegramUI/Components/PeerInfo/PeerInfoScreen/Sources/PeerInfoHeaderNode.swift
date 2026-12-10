@@ -2630,9 +2630,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         }
 
         if let profileGiftsContext, let peer {
-            let giftsCoverSize = self.giftsCover.update(
-                transition: ComponentTransition(transition),
-                component: AnyComponent(PeerInfoGiftsCoverComponent(
+            let vgGiftsCoverComponent = PeerInfoGiftsCoverComponent(
                     context: self.context,
                     peerId: peer.id,
                     giftsContext: profileGiftsContext,
@@ -2654,7 +2652,11 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                         }
                         self.openUniqueGift?(self.view, gift.slug)
                     }
-                )),
+                )
+            vgGiftsCoverComponent.vgProfileLook = self.isSettings
+            let giftsCoverSize = self.giftsCover.update(
+                transition: ComponentTransition(transition),
+                component: AnyComponent(vgGiftsCoverComponent),
                 environment: {},
                 containerSize: CGSize(width: width, height: apparentBackgroundHeight)
             )

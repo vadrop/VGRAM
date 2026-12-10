@@ -914,6 +914,10 @@ private final class NativePictureInPictureContentImpl: NSObject, AVPictureInPict
 final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
     private let context: AccountContext
     private let presentationData: PresentationData
+    // MARK: VGRAM — item 288: subtitles
+    private var vgSubtitlesView: VGSubtitlesView?
+    private let vgSubtitlesStatusDisposable = MetaDisposable()
+    private let vgSubtitlesTranslateDisposable = MetaDisposable()
     
     fileprivate let _ready = Promise<Void>()
     fileprivate let _title = Promise<String>()
@@ -1202,6 +1206,8 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
     }
     
     deinit {
+        self.vgSubtitlesStatusDisposable.dispose()
+        self.vgSubtitlesTranslateDisposable.dispose()
         self.statusDisposable.dispose()
         self.moreButtonStateDisposable.dispose()
         self.mediaPlaybackStateDisposable.dispose()
@@ -1246,12 +1252,84 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
         self.subnodeTransform = CATransform3DMakeTranslation(-center * 0.16, 0.0, 0.0)
     }
     
+    // MARK: VGRAM — item 288
+    private func vgStopSubtitles() {
+        self.vgSubtitlesStatusDisposable.set(nil)
+        self.vgSubtitlesTranslateDisposable.set(nil)
+        self.vgSubtitlesView?.removeFromSuperview()
+        self.vgSubtitlesView = nil
+    }
+    
+    private func vgStartSubtitles(translate: Bool) {
+        guard let (_, maybeFile, _) = self.contentInfo(), let file = maybeFile, let videoNode = self.videoNode else {
+            return
+        }
+        self.vgStopSubtitles()
+        let ru = self.presentationData.strings.baseLanguageCode.hasPrefix("ru")
+        let view = VGSubtitlesView(frame: .zero)
+        self.vgSubtitlesView = view
+        self.view.addSubview(view)
+        if let (layout, _) = self.validLayout {
+            view.frame = CGRect(x: 0.0, y: 0.0, width: layout.size.width, height: layout.size.height - max(layout.intrinsicInsets.bottom, 20.0) - 110.0)
+        }
+        guard let path = self.context.account.postbox.mediaBox.completedResourcePath(file.resource) else {
+            view.showMessage(ru ? "Субтитры появятся, когда видео загрузится целиком — включи их ещё раз" : "Subtitles need the whole video: turn them on again once it has loaded")
+            Queue.mainQueue().after(4.0, { [weak self, weak view] in
+                if let view, self?.vgSubtitlesView === view {
+                    self?.vgStopSubtitles()
+                }
+            })
+            return
+        }
+        view.showMessage(ru ? "Распознаю речь…" : "Recognising speech…")
+        let context = self.context
+        let toLang = self.presentationData.strings.baseLanguageCode
+        vgRecognizeSubtitles(videoPath: path, completion: { [weak self, weak view] lines, error in
+            guard let self, let view, self.vgSubtitlesView === view else {
+                return
+            }
+            guard let lines, !lines.isEmpty else {
+                view.showMessage(error ?? (ru ? "Речь в видео не найдена" : "No speech found"))
+                Queue.mainQueue().after(4.0, { [weak self, weak view] in
+                    if let view, self?.vgSubtitlesView === view {
+                        self?.vgStopSubtitles()
+                    }
+                })
+                return
+            }
+            let start: ([VGSubtitleLine]) -> Void = { [weak self, weak view] lines in
+                guard let self, let view, self.vgSubtitlesView === view else {
+                    return
+                }
+                view.lines = lines
+                view.showMessage("")
+                self.vgSubtitlesStatusDisposable.set((videoNode.status
+                |> deliverOnMainQueue).start(next: { [weak view] status in
+                    guard let view, let status else {
+                        return
+                    }
+                    view.update(time: status.timestamp)
+                }))
+            }
+            if translate {
+                view.showMessage(ru ? "Перевожу…" : "Translating…")
+                self.vgSubtitlesTranslateDisposable.set(vgTranslateSubtitles(context: context, lines: lines, toLang: toLang, completion: start))
+            } else {
+                start(lines)
+            }
+        })
+    }
+    
     override func containerLayoutUpdated(_ layout: ContainerViewLayout, navigationBarHeight: CGFloat, transition: ContainedViewLayoutTransition) {
         if let _ = self.customUnembedWhenPortrait, layout.size.width < layout.size.height {
             self.expandIntoCustomPiP()
         }
         
         super.containerLayoutUpdated(layout, navigationBarHeight: navigationBarHeight, transition: transition)
+        
+        if let vgSubtitlesView = self.vgSubtitlesView {
+            vgSubtitlesView.frame = CGRect(x: 0.0, y: 0.0, width: layout.size.width, height: layout.size.height - max(layout.intrinsicInsets.bottom, 20.0) - 110.0)
+        }
         
         var dismiss = false
         if let (previousLayout, _) = self.validLayout, self.dismissOnOrientationChange, previousLayout.size.width > previousLayout.size.height && previousLayout.size.height == layout.size.width {
@@ -3740,6 +3818,23 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
                 )
                 items.append(contentsOf: sgVideoControlItems)
                 //
+                // MARK: VGRAM — item 288: subtitles from the video's speech, and the same translated into the app's language
+                let vgRu = strongSelf.presentationData.strings.baseLanguageCode.hasPrefix("ru")
+                if strongSelf.vgSubtitlesView != nil {
+                    items.append(.action(ContextMenuActionItem(text: vgRu ? "Убрать субтитры" : "Hide subtitles", icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Clear"), color: theme.actionSheet.primaryTextColor) }, action: { [weak self] _, f in
+                        f(.default)
+                        self?.vgStopSubtitles()
+                    })))
+                } else if strongSelf.contentInfo()?.file != nil {
+                    items.append(.action(ContextMenuActionItem(text: vgRu ? "Субтитры" : "Subtitles", icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Message"), color: theme.actionSheet.primaryTextColor) }, action: { [weak self] _, f in
+                        f(.default)
+                        self?.vgStartSubtitles(translate: false)
+                    })))
+                    items.append(.action(ContextMenuActionItem(text: vgRu ? "Субтитры с переводом" : "Translated subtitles", icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Translate"), color: theme.actionSheet.primaryTextColor) }, action: { [weak self] _, f in
+                        f(.default)
+                        self?.vgStartSubtitles(translate: true)
+                    })))
+                }
 
                 if let (message, maybeFile, _) = strongSelf.contentInfo(), let file = maybeFile, !message.isCopyProtected() && !message.containsSecretMedia && !item.peerIsCopyProtected && message.paidContent == nil {
                     if !sgVideoControlItems.isEmpty { // MARK: Swiftgram

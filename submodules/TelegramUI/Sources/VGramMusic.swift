@@ -28,6 +28,9 @@ private struct VGPlaylist: Codable, Equatable {
     var favorites: Bool? = nil
     // MARK: VGRAM — item 241: set while a playlist import is still filling this playlist
     var importId: String? = nil
+    // MARK: VGRAM — item 318: a joint playlist is tied to a chat: it shows every song sent there by anyone, and a song
+    // added to it here is sent there, so everybody in the chat shares one list.
+    var chatPeerId: Int64? = nil
 
     var isFavorites: Bool {
         return self.favorites == true
@@ -116,6 +119,9 @@ func vgReplaceSongId(accountId: Int64, from oldId: EngineMessage.Id, to newId: E
     VGDownloads.replaceId(from: oldString, to: newString, accountId)
 }
 
+/// The account the music screens show, for sending songs added to a joint playlist (item 318).
+private weak var vgMusicContext: AccountContext?
+
 private enum VGPlaylistStore {
     static let changed = Notification.Name("vadogram.musicPlaylistsChanged")
 
@@ -141,6 +147,21 @@ private enum VGPlaylistStore {
     }
 
     static func save(_ list: [VGPlaylist], _ accountId: Int64) {
+        // MARK: VGRAM — item 318: songs newly added to a joint playlist go to its chat
+        if let context = vgMusicContext, context.account.peerId.toInt64() == accountId {
+            let previous = load(accountId)
+            for (index, playlist) in list.enumerated() {
+                guard let chatPeerId = playlist.chatPeerId, index < previous.count, previous[index].chatPeerId == chatPeerId else {
+                    continue
+                }
+                let old = Set(previous[index].ids)
+                let added = playlist.ids.filter { !old.contains($0) }.compactMap(messageId).filter { $0.peerId.toInt64() != chatPeerId && $0.namespace == Namespaces.Message.Cloud }
+                if !added.isEmpty {
+                    let messages: [EnqueueMessage] = added.map { .forward(source: $0, threadId: nil, grouping: .none, attributes: [], correlationId: nil) }
+                    let _ = enqueueMessages(account: context.account, peerId: EnginePeer.Id(chatPeerId), messages: messages).startStandalone()
+                }
+            }
+        }
         if let data = try? JSONEncoder().encode(list) {
             UserDefaults.standard.set(data, forKey: key(accountId))
         }
@@ -1182,6 +1203,7 @@ final class VGMusicLibraryController: ViewController, UICollectionViewDataSource
 
     init(context: AccountContext, isTab: Bool = false) {
         self.context = context
+        vgMusicContext = context
         self.isTab = isTab
         self.presentationData = context.sharedContext.currentPresentationData.with { $0 }
         self.ru = self.presentationData.strings.baseLanguageCode.hasPrefix("ru")
@@ -2280,6 +2302,7 @@ private final class VGSongsScreen: VGLibraryListScreen, UITextFieldDelegate {
     init(context: AccountContext, kind: Kind) {
         self.kind = kind
         super.init(context: context)
+        vgMusicContext = context
         let ru = self.ru
         switch kind {
         case .all:
@@ -2556,10 +2579,29 @@ private final class VGSongsScreen: VGLibraryListScreen, UITextFieldDelegate {
                 return songs.filter { $0.artist.caseInsensitiveCompare(name) == .orderedSame }
             }
         case let .playlist(index):
-            let ids = (VGPlaylistStore.load(accountId)[safe: index]?.ids ?? []).compactMap(VGPlaylistStore.messageId)
-            signal = vgMessagesByIds(context: context, ids: ids, localOnly: false)
+            let playlist = VGPlaylistStore.load(accountId)[safe: index]
+            let ids = (playlist?.ids ?? []).compactMap(VGPlaylistStore.messageId)
+            let own = vgMessagesByIds(context: context, ids: ids, localOnly: false)
             |> map { messages in
                 return messages.compactMap { vgSongInfo($0, ru: ru) }
+            }
+            if let chatPeerId = playlist?.chatPeerId {
+                // MARK: VGRAM — item 318: a joint playlist also has every song sent to its chat, newest first
+                let chat = context.engine.messages.searchMessages(location: .peer(peerId: EnginePeer.Id(chatPeerId), fromId: nil, tags: .music, reactions: nil, threadId: nil, minDate: nil, maxDate: nil), query: "", state: nil, limit: 400)
+                |> map { result, _ -> [VGSong] in
+                    return vgUniqueSongs(result.messages.sorted(by: { $0.timestamp > $1.timestamp }), ru: ru)
+                }
+                signal = combineLatest(own |> take(1), chat |> take(1))
+                |> map { own, chat -> [VGSong] in
+                    var seen = Set(chat.map { $0.message.id })
+                    var result = chat
+                    for song in own where seen.insert(song.message.id).inserted {
+                        result.append(song)
+                    }
+                    return result
+                }
+            } else {
+                signal = own
             }
         case .downloaded:
             let ids = VGDownloads.load(accountId).compactMap { VGPlaylistStore.messageId($0.id) }
@@ -2793,6 +2835,56 @@ private final class VGSongsScreen: VGLibraryListScreen, UITextFieldDelegate {
                         messages.append(.forward(source: id, threadId: threadId, grouping: .none, attributes: [], correlationId: nil))
                     }
                     let _ = enqueueMessages(account: context.account, peerId: peer.id, messages: messages).startStandalone()
+                }
+                self?.vgPush(controller)
+            }))
+        }
+        // MARK: VGRAM — item 318: a joint playlist, shared through a chat
+        if let chatPeerId = VGPlaylistStore.load(accountId)[safe: playlistIndex]?.chatPeerId {
+            items.append(ActionSheetButtonItem(title: ru ? "Открыть чат плейлиста" : "Open the playlist's chat", action: { [weak self, weak sheet] in
+                sheet?.dismissAnimated()
+                guard let navigationController = self?.navigationController as? NavigationController else {
+                    return
+                }
+                let _ = (context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: EnginePeer.Id(chatPeerId)))
+                |> deliverOnMainQueue).startStandalone(next: { peer in
+                    guard let peer else {
+                        return
+                    }
+                    context.sharedContext.navigateToChatController(NavigateToChatControllerParams(navigationController: navigationController, context: context, chatLocation: .peer(peer)))
+                })
+            }))
+            items.append(ActionSheetButtonItem(title: ru ? "Сделать обычным плейлистом" : "Make it a regular playlist", action: { [weak sheet] in
+                sheet?.dismissAnimated()
+                var list = VGPlaylistStore.load(accountId)
+                if playlistIndex < list.count {
+                    list[playlistIndex].chatPeerId = nil
+                    VGPlaylistStore.save(list, accountId)
+                }
+            }))
+        } else if !isFavorites {
+            items.append(ActionSheetButtonItem(title: ru ? "Сделать совместным с чатом" : "Make it joint with a chat", action: { [weak self, weak sheet] in
+                sheet?.dismissAnimated()
+                let controller = context.sharedContext.makePeerSelectionController(PeerSelectionControllerParams(context: context, filter: [.onlyWriteable, .excludeDisabled]))
+                controller.peerSelected = { [weak self, weak controller] peer, _ in
+                    controller?.dismiss()
+                    var list = VGPlaylistStore.load(accountId)
+                    guard playlistIndex < list.count else {
+                        return
+                    }
+                    let songIds = list[playlistIndex].ids.compactMap(VGPlaylistStore.messageId).filter { $0.namespace == Namespaces.Message.Cloud && $0.peerId != peer.id }
+                    list[playlistIndex].chatPeerId = peer.id.toInt64()
+                    VGPlaylistStore.save(list, accountId)
+                    // The songs already in it go to the chat once, so the other side has them too
+                    if !songIds.isEmpty {
+                        let name = list[playlistIndex].displayName(ru: ru)
+                        var messages: [EnqueueMessage] = [.message(text: (ru ? "🎵 Совместный плейлист «" : "🎵 Joint playlist «") + name + "»", attributes: [], inlineStickers: [:], mediaReference: nil, threadId: nil, replyToMessageId: nil, replyToStoryId: nil, localGroupingKey: nil, correlationId: nil, bubbleUpEmojiOrStickersets: [])]
+                        for id in songIds {
+                            messages.append(.forward(source: id, threadId: nil, grouping: .none, attributes: [], correlationId: nil))
+                        }
+                        let _ = enqueueMessages(account: context.account, peerId: peer.id, messages: messages).startStandalone()
+                    }
+                    self?.presentController(textAlertController(context: context, title: ru ? "Совместный плейлист" : "Joint playlist", text: ru ? "Теперь в плейлисте все песни из этого чата. Песня, добавленная в плейлист, отправляется в чат, а песня, которую кто-то пришлёт в чат, появляется в плейлисте." : "The playlist now has every song from this chat. A song you add is sent to the chat, and a song anyone sends there shows up in the playlist.", actions: [TextAlertAction(type: .defaultAction, title: context.sharedContext.currentPresentationData.with { $0 }.strings.Common_OK, action: {})]))
                 }
                 self?.vgPush(controller)
             }))

@@ -413,10 +413,16 @@ private func vgActivityLogEntries(presentationData: PresentationData, deleted: [
         case .legacyGroup:
             return 1
         case let .channel(channel):
+            // MARK: VGRAM — item 310: chats that belong to a community get a heading of their own
+            if channel.linkedCommunityId != nil {
+                return 4
+            }
             if case .broadcast = channel.info {
                 return 2
             }
             return 1
+        case .community:
+            return 4
         default:
             return 0
         }
@@ -434,7 +440,7 @@ private func vgActivityLogEntries(presentationData: PresentationData, deleted: [
         let timeFormatter = DateFormatter()
         timeFormatter.dateStyle = .short
         timeFormatter.timeStyle = .short
-        let kindTitles = ru ? ["Личные", "Группы", "Каналы", "Секретные чаты"] : ["Personal", "Groups", "Channels", "Secret chats"]
+        let kindTitles = ru ? ["Личные", "Группы", "Каналы", "Секретные чаты", "Сообщества"] : ["Personal", "Groups", "Channels", "Secret chats", "Communities"]
         var lastKind = -1
         var running = 0
         for group in sortedGroups.prefix(500) {

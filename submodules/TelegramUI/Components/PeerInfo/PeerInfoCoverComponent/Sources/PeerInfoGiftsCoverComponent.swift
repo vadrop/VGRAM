@@ -36,6 +36,9 @@ public final class PeerInfoGiftsCoverComponent: Component {
     public let sideInsets: PeerInfoSideInsets
     public let bottomHeight: CGFloat
     public let action: (ProfileGiftsContext.State.StarGift) -> Void
+    /// MARK: VGRAM — item 302: the Settings header draws the gifts as the new profile does (glass bubbles), whatever
+    /// the gift style chosen for other profiles.
+    public var vgProfileLook: Bool = false
     
     public init(
         context: AccountContext,
@@ -78,6 +81,9 @@ public final class PeerInfoGiftsCoverComponent: Component {
             return false
         }
         if lhs.peerId != rhs.peerId {
+            return false
+        }
+        if lhs.vgProfileLook != rhs.vgProfileLook {
             return false
         }
         if lhs.hasBackground != rhs.hasBackground {
@@ -297,7 +303,7 @@ public final class PeerInfoGiftsCoverComponent: Component {
             let needed = self.isCurrentlyInHierarchy && self.vgBodies.values.contains(where: { $0.isActive })
             if needed, self.vgDisplayLink == nil {
                 let link = CADisplayLink(target: VGDisplayLinkTarget(self), selector: #selector(VGDisplayLinkTarget.step(_:)))
-                link.preferredFrameRateRange = CAFrameRateRange(minimum: 30.0, maximum: 60.0, preferred: 60.0)
+                link.preferredFrameRateRange = CAFrameRateRange(minimum: 24.0, maximum: 30.0, preferred: 30.0)
                 link.add(to: .main, forMode: .common)
                 self.vgDisplayLink = link
                 self.vgLastStep = 0.0
@@ -884,7 +890,9 @@ public final class PeerInfoGiftsCoverComponent: Component {
                 })
             }
                                                                           
-            self.vgStyle = UserDefaults.standard.string(forKey: "vadogram.giftStyle") ?? "bubbles"
+            self.vgStyle = component.vgProfileLook ? "bubbles" : (UserDefaults.standard.string(forKey: "vadogram.giftStyle") ?? "bubbles")
+            vgGiftForceGlass = component.vgProfileLook
+            defer { vgGiftForceGlass = false }
             self.vgAvatarCenter = component.avatarCenter
             self.vgAvatarRadius = component.avatarSize.width / 2.0
             var validIds = Set<AnyHashable>()
@@ -1128,10 +1136,10 @@ private class GiftIconLayer: SimpleLayer {
     private var vgShellScale: CGFloat = 1.5
 
     func vgSetupSphere(color: UIColor) {
-        guard vgGiftOrbitsEnabled() else {
+        guard vgGiftForceGlass || vgGiftOrbitsEnabled() else {
             return
         }
-        let shell = vgGiftShell()
+        let shell = vgGiftForceGlass ? "glass" : vgGiftShell()
         var tint = color
         // A gift without a backdrop has no colour of its own (white): it takes one from a soft palette instead,
         // the same for the same gift, so the glow never disappears on a light header.
@@ -1743,6 +1751,9 @@ private final class VGDisplayLinkTarget: NSObject {
         }
     }
 }
+
+/// Set while the Settings header builds its gift layers (item 302), read by the layers as they are made.
+private var vgGiftForceGlass = false
 
 func vgGiftOrbitsEnabled() -> Bool {
     return (UserDefaults.standard.object(forKey: "vadogram.giftOrbits") as? Bool) ?? true

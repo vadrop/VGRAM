@@ -7585,6 +7585,39 @@ public final class StoryItemSetContainerComponent: Component {
                         })))
                     }
                     
+                    // MARK: VGRAM — item 315: show your own photo or video instead of this story (on this phone only)
+                    if !isLiveStream {
+                        let vgPeerId = component.slice.effectivePeer.id
+                        let vgStoryId = component.slice.item.storyItem.id
+                        let vgReplaced = vgStoryReplacement(peerId: vgPeerId, storyId: vgStoryId) != nil
+                        let vgRu = component.strings.baseLanguageCode.hasPrefix("ru")
+                        items.append(.action(ContextMenuActionItem(text: vgRu ? "Заменить своим фото или видео" : "Replace with my photo or video", icon: { theme in
+                            return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Replace"), color: theme.contextMenu.primaryColor) ?? generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Edit"), color: theme.contextMenu.primaryColor)
+                        }, action: { [weak self] _, a in
+                            a(.default)
+                            guard let self, let component = self.component, let controller = component.controller() else {
+                                return
+                            }
+                            self.isEditingStory = true
+                            self.updateIsProgressPaused()
+                            vgPresentStoryReplacePicker(from: controller, peerId: vgPeerId, storyId: vgStoryId, finished: { [weak self] in
+                                guard let self else {
+                                    return
+                                }
+                                self.isEditingStory = false
+                                self.updateIsProgressPaused()
+                            })
+                        })))
+                        if vgReplaced {
+                            items.append(.action(ContextMenuActionItem(text: vgRu ? "Вернуть историю" : "Restore story", icon: { theme in
+                                return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Back"), color: theme.contextMenu.primaryColor)
+                            }, action: { _, a in
+                                a(.default)
+                                vgRemoveStoryReplacement(peerId: vgPeerId, storyId: vgStoryId)
+                            })))
+                        }
+                    }
+                    
                     if case .user = component.slice.effectivePeer, !isLiveStream {
                         items.append(.action(ContextMenuActionItem(text: component.strings.Story_ContextStealthMode, icon: { theme in
                             return generateTintedImage(image: UIImage(bundleImageName: accountUser.isPremium ? "Chat/Context Menu/Eye" : "Chat/Context Menu/EyeLocked"), color: theme.contextMenu.primaryColor)

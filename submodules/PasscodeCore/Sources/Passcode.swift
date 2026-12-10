@@ -95,8 +95,9 @@ public final class PasscodeEnvironment: @unchecked Sendable {
             throw PasscodeError.unavailable
         }
         #if !os(macOS)
-        guard !group.hasPrefix("group."),
-              group.hasSuffix("." + configuration.appGroupIdentifier.dropFirst("group.".count)) else {
+        // MARK: VGram — a re-signing tool (Sideloadly) renames the app group, so the keychain group
+        // no longer ends with the group's name; any real keychain group (team id + bundle id) is fine.
+        guard !group.hasPrefix("group."), group.contains(".") else {
             throw PasscodeError.unavailable
         }
         #endif

@@ -299,12 +299,13 @@ func vgBotResultTitle(_ result: ChatContextResult, ru: Bool) -> (String, String)
 func vgPlayBotResult(context: AccountContext, botId: EnginePeer.Id, result: ChatContextResult, present: @escaping (ViewController) -> Void, play: @escaping (EngineRawMessage, [EngineRawMessage]) -> Void) {
     let presentationData = context.sharedContext.currentPresentationData.with { $0 }
     let ru = presentationData.strings.baseLanguageCode.hasPrefix("ru")
-    let savedId = context.account.peerId
+    // MARK: VGRAM — item 318: a found song is kept in the music bot's own chat, not in «Избранное» (Saved Messages)
+    let savedId = botId
     let correlationId = Int64.random(in: 1 ... Int64.max)
     guard let message = context.engine.messages.outgoingMessageWithChatContextResult(to: savedId, threadId: nil, botId: botId, result: result, replyToMessageId: nil, replyToStoryId: nil, hideVia: true, silentPosting: true, scheduleTime: nil, sendPaidMessageStars: nil, postpone: false, correlationId: correlationId) else {
         return
     }
-    present(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: ru ? "Сохраняю в Избранное и включаю…" : "Saving to Saved Messages and playing…", timeout: 2.0, customUndoText: nil), action: { _ in return false }))
+    present(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: ru ? "Включаю…" : "Playing…", timeout: 2.0, customUndoText: nil), action: { _ in return false }))
     let _ = (enqueueMessages(account: context.account, peerId: savedId, messages: [message])
     |> mapToSignal { ids -> Signal<[EngineRawMessage], NoError> in
         let messageIds = ids.compactMap { $0 }
