@@ -43,7 +43,22 @@ enum VGNotesStore {
 
     static var sections: [String] {
         get {
-            let stored = UserDefaults.standard.stringArray(forKey: sectionsKey) ?? []
+            var stored = UserDefaults.standard.stringArray(forKey: sectionsKey) ?? []
+            // MARK: VGRAM — the first list was named in the phone's language («Reminders»); with Telegram in Russian it
+            // becomes «Напоминания», the reminders in it too
+            if vgNotesRussian(), let index = stored.firstIndex(of: "Reminders"), !stored.contains("Напоминания") {
+                stored[index] = "Напоминания"
+                UserDefaults.standard.set(stored, forKey: sectionsKey)
+                var list = notes
+                if list.contains(where: { $0.section == "Reminders" }) {
+                    for i in 0 ..< list.count where list[i].section == "Reminders" {
+                        list[i].section = "Напоминания"
+                    }
+                    if let data = try? JSONEncoder().encode(list) {
+                        UserDefaults.standard.set(data, forKey: notesKey)
+                    }
+                }
+            }
             if stored.isEmpty {
                 // the lists the kept reminders already belong to (an older build named the first one «Заметки»)
                 var found: [String] = []
@@ -61,7 +76,7 @@ enum VGNotesStore {
     }
 
     static var defaultSection: String {
-        return Locale.preferredLanguages.first?.hasPrefix("ru") == true ? "Напоминания" : "Reminders"
+        return vgNotesRussian() ? "Напоминания" : "Reminders"
     }
 
     static var notes: [VGNote] {
@@ -671,4 +686,12 @@ public func vgAddNoteFromMessage(text: String) {
     }
     let section = VGNotesStore.sections.first ?? VGNotesStore.defaultSection
     VGNotesStore.save(VGNote(id: UUID().uuidString, section: section, text: String(trimmed.prefix(4000)), due: nil, done: false, created: Date().timeIntervalSince1970))
+}
+
+/// MARK: VGRAM — Telegram's language (remembered by the app), else the phone's
+func vgNotesRussian() -> Bool {
+    if let value = UserDefaults.standard.object(forKey: "vadogram.langRu") as? Bool {
+        return value
+    }
+    return Locale.preferredLanguages.first?.hasPrefix("ru") == true
 }

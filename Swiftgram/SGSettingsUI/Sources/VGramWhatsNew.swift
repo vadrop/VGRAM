@@ -177,6 +177,13 @@ private let vgWhatsNewEntries: [VGWhatsNewEntry] = [
 • Deleted messages log: a Communities section
 • The gift bubbles in the profile header redraw less often: less load and heat
 """),
+    VGWhatsNewEntry(sinceBuild: 4055, ru: """
+• Напоминания и Заметки: панель с «Назад» и «Изменить» теперь под часами и батареей на любом iPhone (с Dynamic Island и без), большой заголовок стоит над содержимым с отступом, первая строка и карточки больше не обрезаются; при прокрутке заголовок переезжает в панель, как в iOS
+• Список напоминаний по умолчанию называется «Напоминания» (раньше было «Reminders»)
+""", en: """
+• Reminders and Notes: the bar with Back and Edit now sits below the clock and battery on every iPhone (with or without the Dynamic Island), the big title sits above the content with a margin, and the first row and cards are no longer cut off; when you scroll, the title moves into the bar like in iOS
+• The default reminders list is now named in your language
+"""),
     VGWhatsNewEntry(sinceBuild: 4051, ru: """
 • Текст песен: бэк-вокал (то, что в скобках) — маленькой строкой под строкой, как в Apple Music
 • Текст песен: «Перевести текст на…» в меню ⋯ плеера — выбираешь язык, перевод мелко под каждой строкой

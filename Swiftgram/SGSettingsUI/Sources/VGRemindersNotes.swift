@@ -14,7 +14,7 @@ import AccountContext
 
 // MARK: - The host: a UIKit navigation stack inside a Telegram screen
 
-public final class VGUIKitHostController: ViewController {
+public final class VGUIKitHostController: ViewController, UINavigationControllerDelegate {
     private let root: UIViewController
     private let isTab: Bool
     private let isDark: Bool
@@ -37,9 +37,12 @@ public final class VGUIKitHostController: ViewController {
     override public func viewDidLoad() {
         super.viewDidLoad()
         let navigation = UINavigationController(rootViewController: self.root)
-        navigation.navigationBar.prefersLargeTitles = true
+        // MARK: VGRAM — UIKit's large titles need the safe area that Telegram's screens don't hand on, so the big title
+        // is drawn by the screens themselves (`vgInstallLargeTitle`)
+        navigation.navigationBar.prefersLargeTitles = false
         navigation.overrideUserInterfaceStyle = self.isDark ? .dark : .light
         self.view.backgroundColor = self.isDark ? .black : .systemGroupedBackground
+        navigation.delegate = self
         self.addChild(navigation)
         self.view.addSubview(navigation.view)
         navigation.didMove(toParent: self)
@@ -57,6 +60,14 @@ public final class VGUIKitHostController: ViewController {
         }
     }
 
+    // MARK: VGRAM — the strip under the clock shows the host's own background, so it takes the colour of the screen
+    // that is showing (white for a plain list, grey for grouped ones)
+    public func navigationController(_ navigationController: UINavigationController, willShow viewController: UIViewController, animated: Bool) {
+        let fallback: UIColor = self.isDark ? .black : .systemGroupedBackground
+        let color = (viewController as? UITableViewController)?.tableView.backgroundColor ?? viewController.view.backgroundColor ?? fallback
+        self.view.backgroundColor = self.isDark ? .black : color.resolvedColor(with: UITraitCollection(userInterfaceStyle: .light))
+    }
+
     @objc private func closePressed() {
         let _ = (self.navigationController as? NavigationController)?.popViewController(animated: true)
     }
@@ -65,15 +76,25 @@ public final class VGUIKitHostController: ViewController {
         guard let inner = self.inner else {
             return
         }
-        inner.view.frame = CGRect(origin: CGPoint(), size: layout.size)
-        // MARK: VGRAM — Telegram's screens report no safe area to UIKit, so the bar went under the clock and the
-        // Dynamic Island. The status bar, the home indicator, the tab bar and the side insets are given here instead,
-        // minus whatever UIKit already counts.
-        let known = self.view.safeAreaInsets
+        // MARK: VGRAM — Telegram's screens hand UIKit no safe area (or a wrong one), so the bar went under the clock
+        // and the Dynamic Island. The UIKit screens are placed below the status bar by their frame, whatever UIKit
+        // thinks; the home indicator and the sides are given as extra safe area, minus what UIKit already counts.
         let top = max(layout.statusBarHeight ?? 0.0, layout.safeInsets.top)
         let bottom = max(layout.intrinsicInsets.bottom, layout.safeInsets.bottom)
+        inner.additionalSafeAreaInsets = .zero
+        inner.view.frame = CGRect(origin: CGPoint(), size: layout.size)
+        inner.view.setNeedsLayout()
+        inner.view.layoutIfNeeded()
+        let known = inner.view.safeAreaInsets
+        // Moved down by `offset`, the view overlaps less of UIKit's (too small) top inset, which then drops to zero, so
+        // the whole status bar height is the offset.
+        var offset: CGFloat = 0.0
+        if known.top + 1.0 < top {
+            offset = top
+        }
+        inner.view.frame = CGRect(x: 0.0, y: offset, width: layout.size.width, height: max(0.0, layout.size.height - offset))
         inner.additionalSafeAreaInsets = UIEdgeInsets(
-            top: max(0.0, top - known.top),
+            top: 0.0,
             left: max(0.0, layout.safeInsets.left - known.left),
             bottom: max(0.0, bottom - known.bottom),
             right: max(0.0, layout.safeInsets.right - known.right)
@@ -98,7 +119,9 @@ public final class VGUIKitHostController: ViewController {
 private var vgLanguageRu: Bool?
 
 private func vgSetLanguage(context: AccountContext) {
-    vgLanguageRu = context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode.hasPrefix("ru")
+    let ru = context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode.hasPrefix("ru")
+    vgLanguageRu = ru
+    UserDefaults.standard.set(ru, forKey: "vadogram.langRu")
 }
 
 private func vgRu() -> Bool {
@@ -361,6 +384,7 @@ private final class VGSmartListCard: UIControl {
 }
 
 final class VGRemindersHomeController: UITableViewController, UISearchResultsUpdating {
+    private var vgLargeTitle: UILabel?
 
     @objc private func vgEditPressed() {
         self.setEditing(!self.isEditing, animated: true)
@@ -391,7 +415,8 @@ final class VGRemindersHomeController: UITableViewController, UISearchResultsUpd
         super.viewDidLoad()
         self.vgFixMargins()
         self.title = self.ru ? "Напоминания" : "Reminders"
-        self.navigationItem.largeTitleDisplayMode = .always
+        self.navigationItem.largeTitleDisplayMode = .never
+        self.vgLargeTitle = self.vgInstallLargeTitle(self.title ?? "", inHeader: self.header)
         self.tableView.register(UITableViewCell.self, forCellReuseIdentifier: "list")
         let results = VGReminderListController(filter: .search(""))
         self.results = results
@@ -439,6 +464,10 @@ final class VGRemindersHomeController: UITableViewController, UISearchResultsUpd
         let cardWidth = floor((width - side * 2.0 - spacing) / 2.0)
         let cardHeight: CGFloat = 82.0
         var y: CGFloat = 8.0
+        if let vgLargeTitle = self.vgLargeTitle {
+            vgLargeTitle.frame = CGRect(x: side, y: 2.0, width: width - side * 2.0, height: 44.0)
+            y = 54.0
+        }
         for (i, card) in self.cards.enumerated() {
             let column = i % 2
             if column == 0 && i > 0 {
@@ -725,7 +754,8 @@ private final class VGReminderListController: UITableViewController {
         super.viewDidLoad()
         self.vgFixMargins()
         self.title = self.filter.title(ru: self.ru)
-        self.navigationItem.largeTitleDisplayMode = .always
+        self.navigationItem.largeTitleDisplayMode = .never
+        let _ = self.vgInstallLargeTitle(self.title ?? "", inHeader: nil)
         self.tableView.register(VGReminderCell.self, forCellReuseIdentifier: "reminder")
         self.tableView.rowHeight = UITableView.automaticDimension
         self.tableView.estimatedRowHeight = 60.0
@@ -1392,7 +1422,8 @@ final class VGNotesFoldersController: UITableViewController, UISearchResultsUpda
         super.viewDidLoad()
         self.vgFixMargins()
         self.title = self.ru ? "Папки" : "Folders"
-        self.navigationItem.largeTitleDisplayMode = .always
+        self.navigationItem.largeTitleDisplayMode = .never
+        let _ = self.vgInstallLargeTitle(self.title ?? "", inHeader: nil)
         self.navigationController?.navigationBar.tintColor = vgNotesTint
         self.navigationItem.rightBarButtonItem = VGEditButton.make(for: self, action: #selector(self.vgEditPressed))
         let results = VGNotesListController(folder: nil)
@@ -1588,7 +1619,10 @@ private final class VGNotesListController: UITableViewController {
         super.viewDidLoad()
         self.vgFixMargins()
         self.title = self.folder ?? (self.ru ? "Поиск" : "Search")
-        self.navigationItem.largeTitleDisplayMode = .always
+        self.navigationItem.largeTitleDisplayMode = .never
+        if !self.isSearchResults {
+            let _ = self.vgInstallLargeTitle(self.title ?? "", inHeader: nil)
+        }
         self.tableView.register(VGNoteCell.self, forCellReuseIdentifier: "note")
         self.tableView.rowHeight = UITableView.automaticDimension
         self.tableView.estimatedRowHeight = 64.0
@@ -2214,4 +2248,83 @@ func vgPresentTabOrderEditor() {
         navigation.overrideUserInterfaceStyle = window.overrideUserInterfaceStyle
     }
     host.present(navigation, animated: true)
+}
+
+
+// MARK: VGRAM — a big title like iOS's, drawn as the table's first line; the bar shows the small title once it has
+// scrolled away. UIKit's own large titles broke here (no safe area from Telegram's screens).
+private final class VGLargeTitleHeader: UIView {
+    let label = UILabel()
+    var observation: NSKeyValueObservation?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        self.addSubview(self.label)
+    }
+
+    required init?(coder: NSCoder) {
+        preconditionFailure()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let side = max(16.0, self.layoutMargins.left)
+        self.label.frame = CGRect(x: side, y: 2.0, width: self.bounds.width - side * 2.0, height: 44.0)
+    }
+}
+
+private final class VGTitleObservationHolder: UIView {
+    var observation: NSKeyValueObservation?
+}
+
+private func vgMakeLargeTitleLabel(_ text: String) -> UILabel {
+    let label = UILabel()
+    label.text = text
+    label.font = .systemFont(ofSize: 34.0, weight: .bold)
+    label.textColor = .label
+    label.adjustsFontSizeToFitWidth = true
+    label.minimumScaleFactor = 0.6
+    return label
+}
+
+extension UITableViewController {
+    /// Puts the big title at the top of the table (or into `inHeader`, laid out by its owner) and shows the small title
+    /// in the bar once it has scrolled under it. Returns the big title's label.
+    func vgInstallLargeTitle(_ text: String, inHeader: UIView?) -> UILabel {
+        let small = UILabel()
+        small.text = text
+        small.font = .systemFont(ofSize: 17.0, weight: .semibold)
+        small.textColor = .label
+        small.alpha = 0.0
+        small.sizeToFit()
+        self.navigationItem.titleView = small
+        let label: UILabel
+        let observer: UIView
+        if let inHeader {
+            label = vgMakeLargeTitleLabel(text)
+            inHeader.addSubview(label)
+            let holder = VGTitleObservationHolder()
+            holder.isHidden = true
+            inHeader.addSubview(holder)
+            observer = holder
+            holder.observation = self.tableView.observe(\.contentOffset, options: [.new], changeHandler: { [weak small] tableView, _ in
+                small?.alpha = tableView.contentOffset.y + tableView.adjustedContentInset.top > 40.0 ? 1.0 : 0.0
+            })
+        } else {
+            let header = VGLargeTitleHeader(frame: CGRect(x: 0.0, y: 0.0, width: self.tableView.bounds.width, height: 52.0))
+            header.label.text = text
+            header.label.font = .systemFont(ofSize: 34.0, weight: .bold)
+            header.label.textColor = .label
+            header.label.adjustsFontSizeToFitWidth = true
+            header.label.minimumScaleFactor = 0.6
+            header.observation = self.tableView.observe(\.contentOffset, options: [.new], changeHandler: { [weak small] tableView, _ in
+                small?.alpha = tableView.contentOffset.y + tableView.adjustedContentInset.top > 40.0 ? 1.0 : 0.0
+            })
+            self.tableView.tableHeaderView = header
+            label = header.label
+            observer = header
+        }
+        _ = observer
+        return label
+    }
 }
