@@ -77,6 +77,116 @@ func vgRecognizeSubtitles(videoPath: String, completion: @escaping ([VGSubtitleL
 
 private var vgSubtitleTask: SFSpeechRecognitionTask?
 
+/// Languages to translate into (item 288: the language is chosen).
+let vgTranslateLanguages: [(code: String, ru: String, en: String)] = [
+    ("ru", "Русский", "Russian"), ("en", "Английский", "English"), ("uk", "Украинский", "Ukrainian"), ("be", "Белорусский", "Belarusian"),
+    ("kk", "Казахский", "Kazakh"), ("de", "Немецкий", "German"), ("fr", "Французский", "French"), ("es", "Испанский", "Spanish"),
+    ("it", "Итальянский", "Italian"), ("pt", "Португальский", "Portuguese"), ("pl", "Польский", "Polish"), ("tr", "Турецкий", "Turkish"),
+    ("ar", "Арабский", "Arabic"), ("zh", "Китайский", "Chinese"), ("ja", "Японский", "Japanese"), ("ko", "Корейский", "Korean")
+]
+
+/// MARK: VGRAM — item 288: the video's speech is recognised in short pieces, so the first lines show within seconds
+/// instead of after the whole video; each piece's lines come to `piece` as soon as they are ready.
+final class VGSubtitleRecognition {
+    private var cancelled = false
+    private var task: SFSpeechRecognitionTask?
+
+    func cancel() {
+        self.cancelled = true
+        self.task?.cancel()
+    }
+
+    func start(videoPath: String, piece: @escaping ([VGSubtitleLine]) -> Void, finished: @escaping (String?) -> Void) {
+        let main: (@escaping () -> Void) -> Void = { f in
+            DispatchQueue.main.async(execute: f)
+        }
+        SFSpeechRecognizer.requestAuthorization { [weak self] status in
+            guard let self, !self.cancelled else {
+                return
+            }
+            guard status == .authorized else {
+                main { finished("Нет доступа к распознаванию речи: разреши его в Настройках iOS") }
+                return
+            }
+            let source = URL(fileURLWithPath: videoPath)
+            let videoUrl = FileManager.default.temporaryDirectory.appendingPathComponent("vg-sub-\(Int64.random(in: 1 ... Int64.max)).mp4")
+            guard (try? FileManager.default.linkItem(at: source, to: videoUrl)) != nil || (try? FileManager.default.copyItem(at: source, to: videoUrl)) != nil else {
+                main { finished("Не удалось открыть видео") }
+                return
+            }
+            let asset = AVURLAsset(url: videoUrl)
+            let duration = CMTimeGetSeconds(asset.duration)
+            guard duration.isFinite, duration > 0.0 else {
+                try? FileManager.default.removeItem(at: videoUrl)
+                main { finished("В видео нет звука") }
+                return
+            }
+            let recognizer = SFSpeechRecognizer(locale: Locale(identifier: Locale.preferredLanguages.first ?? "ru-RU")) ?? SFSpeechRecognizer()
+            guard let recognizer, recognizer.isAvailable else {
+                try? FileManager.default.removeItem(at: videoUrl)
+                main { finished("Распознавание речи сейчас недоступно") }
+                return
+            }
+            let pieceLength: Double = 20.0
+            var found = false
+            func run(from start: Double) {
+                if self.cancelled || start >= duration {
+                    try? FileManager.default.removeItem(at: videoUrl)
+                    main { finished(found ? nil : "Речь в видео не распознана") }
+                    return
+                }
+                guard let export = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetAppleM4A) else {
+                    try? FileManager.default.removeItem(at: videoUrl)
+                    main { finished("В видео нет звука") }
+                    return
+                }
+                let audioUrl = FileManager.default.temporaryDirectory.appendingPathComponent("vg-sub-\(Int64.random(in: 1 ... Int64.max)).m4a")
+                export.outputURL = audioUrl
+                export.outputFileType = .m4a
+                export.timeRange = CMTimeRange(start: CMTime(seconds: start, preferredTimescale: 600), duration: CMTime(seconds: min(pieceLength, duration - start), preferredTimescale: 600))
+                export.exportAsynchronously {
+                    guard export.status == .completed, !self.cancelled else {
+                        try? FileManager.default.removeItem(at: audioUrl)
+                        if start == 0.0 && export.status != .completed {
+                            try? FileManager.default.removeItem(at: videoUrl)
+                            main { finished("В видео нет звука") }
+                        } else {
+                            run(from: start + pieceLength)
+                        }
+                        return
+                    }
+                    let request = SFSpeechURLRecognitionRequest(url: audioUrl)
+                    request.shouldReportPartialResults = false
+                    if recognizer.supportsOnDeviceRecognition {
+                        request.requiresOnDeviceRecognition = true
+                    }
+                    var handled = false
+                    self.task = recognizer.recognitionTask(with: request, resultHandler: { result, error in
+                        if handled {
+                            return
+                        }
+                        if let result, result.isFinal {
+                            handled = true
+                            try? FileManager.default.removeItem(at: audioUrl)
+                            let lines = vgSubtitleLines(result.bestTranscription.segments).map { VGSubtitleLine(start: $0.start + start, end: $0.end + start, text: $0.text) }
+                            if !lines.isEmpty {
+                                found = true
+                                main { piece(lines) }
+                            }
+                            run(from: start + pieceLength)
+                        } else if error != nil {
+                            handled = true
+                            try? FileManager.default.removeItem(at: audioUrl)
+                            run(from: start + pieceLength)
+                        }
+                    })
+                }
+            }
+            run(from: 0.0)
+        }
+    }
+}
+
 /// Words become lines of up to about seven words or four seconds; a pause starts a new line.
 private func vgSubtitleLines(_ segments: [SFTranscriptionSegment]) -> [VGSubtitleLine] {
     var lines: [VGSubtitleLine] = []

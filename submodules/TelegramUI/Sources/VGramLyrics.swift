@@ -1464,7 +1464,7 @@ final class VGPlayerViewController: UIViewController {
         guard !self.lines.isEmpty else {
             return
         }
-        let toLang = self.context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode
+        let toLang = UserDefaults.standard.string(forKey: "vadogram.lyricsTranslateLang") ?? self.context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode
         let texts = self.lines.enumerated().map { index, line -> (String, [MessageTextEntity]) in
             let main = self.mainTexts[index] ?? line.text
             return (main == "•••" ? "" : main, [])
@@ -2675,9 +2675,22 @@ final class VGPlayerViewController: UIViewController {
         let share = UIAction(title: self.ru ? "Поделиться" : "Share", image: UIImage(systemName: "square.and.arrow.up"), handler: { [weak self] _ in
             self?.shareSongFile()
         })
-        let translate = UIAction(title: self.showsTranslation ? (self.ru ? "Скрыть перевод" : "Hide the translation") : (self.ru ? "Перевести текст" : "Translate the lyrics"), image: UIImage(systemName: "character.bubble"), handler: { [weak self] _ in
-            self?.toggleTranslation()
-        })
+        // MARK: VGRAM — item 319: the translation's language is chosen; it shows small under each line
+        let translate: UIMenuElement
+        if self.showsTranslation {
+            translate = UIAction(title: self.ru ? "Скрыть перевод" : "Hide the translation", image: UIImage(systemName: "character.bubble"), handler: { [weak self] _ in
+                self?.toggleTranslation()
+            })
+        } else {
+            let current = UserDefaults.standard.string(forKey: "vadogram.lyricsTranslateLang")
+            translate = UIMenu(title: self.ru ? "Перевести текст на…" : "Translate the lyrics into…", image: UIImage(systemName: "character.bubble"), children: vgLyricsTranslateLanguages.map { language in
+                return UIAction(title: self.ru ? language.ru : language.en, state: language.code == current ? .on : .off, handler: { [weak self] _ in
+                    UserDefaults.standard.set(language.code, forKey: "vadogram.lyricsTranslateLang")
+                    self?.translatedTexts = [:]
+                    self?.toggleTranslation()
+                })
+            })
+        }
         self.moreButton.menu = UIMenu(children: [edit, copy, own, timing, reload, translate, queue, order, share])
     }
 
@@ -3362,3 +3375,11 @@ private func vgColorBrightness(_ color: UIColor) -> CGFloat {
     let minValue = min(r, g, b)
     return maxValue + (maxValue - minValue) * 0.5
 }
+
+/// MARK: VGRAM — languages for translating lyrics and voice messages (items 319, voice translation)
+let vgLyricsTranslateLanguages: [(code: String, ru: String, en: String)] = [
+    ("ru", "Русский", "Russian"), ("en", "Английский", "English"), ("uk", "Украинский", "Ukrainian"), ("be", "Белорусский", "Belarusian"),
+    ("kk", "Казахский", "Kazakh"), ("de", "Немецкий", "German"), ("fr", "Французский", "French"), ("es", "Испанский", "Spanish"),
+    ("it", "Итальянский", "Italian"), ("pt", "Португальский", "Portuguese"), ("pl", "Польский", "Polish"), ("tr", "Турецкий", "Turkish"),
+    ("ar", "Арабский", "Arabic"), ("zh", "Китайский", "Chinese"), ("ja", "Японский", "Japanese"), ("ko", "Корейский", "Korean")
+]

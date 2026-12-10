@@ -918,6 +918,8 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
     private var vgSubtitlesView: VGSubtitlesView?
     private let vgSubtitlesStatusDisposable = MetaDisposable()
     private let vgSubtitlesTranslateDisposable = MetaDisposable()
+    private let vgSubtitlesFetchDisposable = MetaDisposable()
+    private var vgSubtitlesRecognition: VGSubtitleRecognition?
     
     fileprivate let _ready = Promise<Void>()
     fileprivate let _title = Promise<String>()
@@ -1208,6 +1210,8 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
     deinit {
         self.vgSubtitlesStatusDisposable.dispose()
         self.vgSubtitlesTranslateDisposable.dispose()
+        self.vgSubtitlesFetchDisposable.dispose()
+        self.vgSubtitlesRecognition?.cancel()
         self.statusDisposable.dispose()
         self.moreButtonStateDisposable.dispose()
         self.mediaPlaybackStateDisposable.dispose()
@@ -1256,12 +1260,36 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
     private func vgStopSubtitles() {
         self.vgSubtitlesStatusDisposable.set(nil)
         self.vgSubtitlesTranslateDisposable.set(nil)
+        self.vgSubtitlesFetchDisposable.set(nil)
+        self.vgSubtitlesRecognition?.cancel()
+        self.vgSubtitlesRecognition = nil
         self.vgSubtitlesView?.removeFromSuperview()
         self.vgSubtitlesView = nil
     }
     
-    private func vgStartSubtitles(translate: Bool) {
-        guard let (_, maybeFile, _) = self.contentInfo(), let file = maybeFile, let videoNode = self.videoNode else {
+    /// Asks which language the subtitles are translated into.
+    private func vgChooseSubtitlesLanguage() {
+        guard let controller = self.galleryController() else {
+            return
+        }
+        let ru = self.presentationData.strings.baseLanguageCode.hasPrefix("ru")
+        let sheet = UIAlertController(title: ru ? "Перевести субтитры на" : "Translate subtitles into", message: nil, preferredStyle: .actionSheet)
+        for language in vgTranslateLanguages {
+            sheet.addAction(UIAlertAction(title: ru ? language.ru : language.en, style: .default, handler: { [weak self] _ in
+                UserDefaults.standard.set(language.code, forKey: "vadogram.subtitlesLanguage")
+                self?.vgStartSubtitles(translateTo: language.code)
+            }))
+        }
+        sheet.addAction(UIAlertAction(title: self.presentationData.strings.Common_Cancel, style: .cancel, handler: nil))
+        if let popover = sheet.popoverPresentationController {
+            popover.sourceView = self.view
+            popover.sourceRect = CGRect(x: self.view.bounds.midX, y: self.view.bounds.midY, width: 1.0, height: 1.0)
+        }
+        controller.present(sheet, animated: true, completion: nil)
+    }
+    
+    private func vgStartSubtitles(translateTo: String?) {
+        guard let (message, maybeFile, _) = self.contentInfo(), let file = maybeFile, let videoNode = self.videoNode else {
             return
         }
         self.vgStopSubtitles()
@@ -1272,52 +1300,70 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
         if let (layout, _) = self.validLayout {
             view.frame = CGRect(x: 0.0, y: 0.0, width: layout.size.width, height: layout.size.height - max(layout.intrinsicInsets.bottom, 20.0) - 110.0)
         }
-        guard let path = self.context.account.postbox.mediaBox.completedResourcePath(file.resource) else {
-            view.showMessage(ru ? "Субтитры появятся, когда видео загрузится целиком — включи их ещё раз" : "Subtitles need the whole video: turn them on again once it has loaded")
-            Queue.mainQueue().after(4.0, { [weak self, weak view] in
-                if let view, self?.vgSubtitlesView === view {
-                    self?.vgStopSubtitles()
-                }
-            })
-            return
-        }
-        view.showMessage(ru ? "Распознаю речь…" : "Recognising speech…")
         let context = self.context
-        let toLang = self.presentationData.strings.baseLanguageCode
-        vgRecognizeSubtitles(videoPath: path, completion: { [weak self, weak view] lines, error in
+        // The lines follow the playback from the start; pieces fill them in as they are recognised
+        self.vgSubtitlesStatusDisposable.set((videoNode.status
+        |> deliverOnMainQueue).start(next: { [weak view] status in
+            guard let view, let status, !view.lines.isEmpty else {
+                return
+            }
+            view.update(time: status.timestamp)
+        }))
+        let begin: (String) -> Void = { [weak self, weak view] path in
             guard let self, let view, self.vgSubtitlesView === view else {
                 return
             }
-            guard let lines, !lines.isEmpty else {
+            view.showMessage(ru ? "Распознаю речь…" : "Recognising speech…")
+            let recognition = VGSubtitleRecognition()
+            self.vgSubtitlesRecognition = recognition
+            recognition.start(videoPath: path, piece: { [weak self, weak view] lines in
+                guard let self, let view, self.vgSubtitlesView === view else {
+                    return
+                }
+                let add: ([VGSubtitleLine]) -> Void = { [weak view] lines in
+                    guard let view else {
+                        return
+                    }
+                    let wasEmpty = view.lines.isEmpty
+                    view.lines.append(contentsOf: lines)
+                    if wasEmpty {
+                        view.showMessage("")
+                    }
+                }
+                if let translateTo {
+                    let _ = vgTranslateSubtitles(context: context, lines: lines, toLang: translateTo, completion: add)
+                } else {
+                    add(lines)
+                }
+            }, finished: { [weak self, weak view] error in
+                guard let self, let view, self.vgSubtitlesView === view, view.lines.isEmpty else {
+                    return
+                }
                 view.showMessage(error ?? (ru ? "Речь в видео не найдена" : "No speech found"))
                 Queue.mainQueue().after(4.0, { [weak self, weak view] in
                     if let view, self?.vgSubtitlesView === view {
                         self?.vgStopSubtitles()
                     }
                 })
-                return
-            }
-            let start: ([VGSubtitleLine]) -> Void = { [weak self, weak view] lines in
-                guard let self, let view, self.vgSubtitlesView === view else {
-                    return
-                }
-                view.lines = lines
-                view.showMessage("")
-                self.vgSubtitlesStatusDisposable.set((videoNode.status
-                |> deliverOnMainQueue).start(next: { [weak view] status in
-                    guard let view, let status else {
-                        return
-                    }
-                    view.update(time: status.timestamp)
-                }))
-            }
-            if translate {
-                view.showMessage(ru ? "Перевожу…" : "Translating…")
-                self.vgSubtitlesTranslateDisposable.set(vgTranslateSubtitles(context: context, lines: lines, toLang: toLang, completion: start))
-            } else {
-                start(lines)
-            }
-        })
+            })
+        }
+        if let path = context.account.postbox.mediaBox.completedResourcePath(file.resource) {
+            begin(path)
+        } else {
+            // MARK: VGRAM — item 288: no waiting for the player: the video is fetched in full at once for the subtitles
+            view.showMessage(ru ? "Готовлю субтитры…" : "Preparing subtitles…")
+            let fetch = fetchedMediaResource(mediaBox: context.account.postbox.mediaBox, userLocation: .peer(message.id.peerId), userContentType: .video, reference: .media(media: .message(message: MessageReference(message), media: file), resource: file.resource)).startStrict()
+            let wait = (context.account.postbox.mediaBox.resourceData(file.resource, option: .complete(waitUntilFetchStatus: false))
+            |> filter { $0.complete }
+            |> take(1)
+            |> deliverOnMainQueue).startStrict(next: { data in
+                begin(data.path)
+            })
+            self.vgSubtitlesFetchDisposable.set(ActionDisposable {
+                fetch.dispose()
+                wait.dispose()
+            })
+        }
     }
     
     override func containerLayoutUpdated(_ layout: ContainerViewLayout, navigationBarHeight: CGFloat, transition: ContainedViewLayoutTransition) {
@@ -3825,14 +3871,16 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
                         f(.default)
                         self?.vgStopSubtitles()
                     })))
-                } else if strongSelf.contentInfo()?.file != nil {
+                } else if strongSelf.contentInfo()?.file != nil, strongSelf.contentInfo()?.message.id.namespace == Namespaces.Message.Cloud {
                     items.append(.action(ContextMenuActionItem(text: vgRu ? "Субтитры" : "Subtitles", icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Message"), color: theme.actionSheet.primaryTextColor) }, action: { [weak self] _, f in
                         f(.default)
-                        self?.vgStartSubtitles(translate: false)
+                        self?.vgStartSubtitles(translateTo: nil)
                     })))
-                    items.append(.action(ContextMenuActionItem(text: vgRu ? "Субтитры с переводом" : "Translated subtitles", icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Translate"), color: theme.actionSheet.primaryTextColor) }, action: { [weak self] _, f in
+                    items.append(.action(ContextMenuActionItem(text: vgRu ? "Субтитры с переводом…" : "Translated subtitles…", icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Translate"), color: theme.actionSheet.primaryTextColor) }, action: { [weak self] _, f in
                         f(.default)
-                        self?.vgStartSubtitles(translate: true)
+                        Queue.mainQueue().after(0.3, {
+                            self?.vgChooseSubtitlesLanguage()
+                        })
                     })))
                 }
 

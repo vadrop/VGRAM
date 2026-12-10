@@ -179,14 +179,18 @@ private let vgWhatsNewEntries: [VGWhatsNewEntry] = [
 """),
     VGWhatsNewEntry(sinceBuild: 4051, ru: """
 • Текст песен: бэк-вокал (то, что в скобках) — маленькой строкой под строкой, как в Apple Music
-• Текст песен: «Перевести текст» в меню ⋯ плеера — перевод мелко под каждой строкой, на языке Telegram
+• Текст песен: «Перевести текст на…» в меню ⋯ плеера — выбираешь язык, перевод мелко под каждой строкой
+• Перевод голосовых и кружков: удержи сообщение → «Перевести голосовое» → выбери язык (сначала расшифруй его кнопкой «→А»)
+• Субтитры к видео не ждут, пока видео догрузится в плеере: видео сразу загружается целиком, первые строки появляются через несколько секунд и дальше дополняются; «Субтитры с переводом…» — с выбором языка
 • Текст песен: долгие высокие ноты светятся неоном в цвет обложки
 • Фон плеера медленно переливается цветами обложки
 • Нажатие на чат больше не зависает на затемнении: если чат долго готовится, он всё равно открывается
 • Автозамена и подсказки клавиатуры снова вставляются в поле ввода: поле больше не перезаписывается при каждой букве
 """, en: """
 • Lyrics: backing vocals (the parts in brackets) go in a small line under the line, like Apple Music
-• Lyrics: Translate the lyrics in the player's ⋯ menu shows a small translation under each line, in Telegram's language
+• Lyrics: Translate the lyrics into… in the player's ⋯ menu: pick a language, a small translation goes under each line
+• Voice and round messages can be translated: hold the message → Translate the voice message → pick a language (transcribe it with →A first)
+• Video subtitles don't wait for the player: the video loads in full at once, the first lines show within seconds and the rest follow; Translated subtitles… lets you pick the language
 • Lyrics: long high notes glow neon in the cover's colour
 • The player's background slowly shimmers in the cover's colours
 • A tap on a chat no longer gets stuck on a dimmed row: if the chat takes long to get ready, it opens anyway

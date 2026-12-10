@@ -1272,6 +1272,48 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                 controllerInteraction.presentControllerInCurrent(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: presentationData.strings.baseLanguageCode.hasPrefix("ru") ? "Добавлено в заметки" : "Added to notes", timeout: 2.0, customUndoText: nil), elevatedLayout: false, animateInAsReplacement: false, action: { _ in return true }), nil)
             })))
         }
+        // MARK: VGRAM — translate a voice message or a round: its transcription, into the chosen language
+        if messages.count == 1, message.media.contains(where: { ($0 as? TelegramMediaFile)?.isVoice == true || ($0 as? TelegramMediaFile)?.isInstantVideo == true }) {
+            let vgRu = chatPresentationInterfaceState.strings.baseLanguageCode.hasPrefix("ru")
+            actions.append(.action(ContextMenuActionItem(text: vgRu ? "Перевести голосовое" : "Translate the voice message", icon: { theme in
+                generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Translate"), color: theme.actionSheet.primaryTextColor)
+            }, action: { _, f in
+                f(.default)
+                let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+                var spoken: String?
+                if case let .success(text, _)? = transcribedText(message: EngineMessage(message)), !text.isEmpty {
+                    spoken = text
+                }
+                guard let spoken else {
+                    controllerInteraction.presentControllerInCurrent(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: vgRu ? "Сначала расшифруй сообщение кнопкой «→А» на нём, потом переведи" : "First transcribe it with the →A button on the message, then translate", timeout: 4.0, customUndoText: nil), elevatedLayout: false, animateInAsReplacement: false, action: { _ in return true }), nil)
+                    return
+                }
+                let sheet = ActionSheetController(presentationData: presentationData)
+                var items: [ActionSheetItem] = [ActionSheetTextItem(title: vgRu ? "Перевести на" : "Translate into")]
+                for language in vgLyricsTranslateLanguages {
+                    items.append(ActionSheetButtonItem(title: vgRu ? language.ru : language.en, action: { [weak sheet] in
+                        sheet?.dismissAnimated()
+                        UserDefaults.standard.set(language.code, forKey: "vadogram.voiceTranslateLang")
+                        let _ = (context.engine.messages.translate(text: spoken, toLang: language.code)
+                        |> deliverOnMainQueue).startStandalone(next: { result in
+                            let translated = result?.0 ?? spoken
+                            controllerInteraction.presentControllerInCurrent(textAlertController(context: context, title: vgRu ? language.ru : language.en, text: translated, actions: [
+                                TextAlertAction(type: .genericAction, title: vgRu ? "Скопировать" : "Copy", action: {
+                                    UIPasteboard.general.string = translated
+                                }),
+                                TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})
+                            ]), nil)
+                        }, error: { _ in
+                            controllerInteraction.presentControllerInCurrent(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: vgRu ? "Не удалось перевести" : "Couldn't translate", timeout: 3.0, customUndoText: nil), elevatedLayout: false, animateInAsReplacement: false, action: { _ in return true }), nil)
+                        })
+                    }))
+                }
+                sheet.setItemGroups([ActionSheetItemGroup(items: items), ActionSheetItemGroup(items: [ActionSheetButtonItem(title: presentationData.strings.Common_Cancel, action: { [weak sheet] in
+                    sheet?.dismissAnimated()
+                })])])
+                controllerInteraction.presentControllerInCurrent(sheet, nil)
+            })))
+        }
         // MARK: VGram — copy the message ID
         if messages.count == 1, VadoGramSettings.messageIdMenu, message.id.namespace == Namespaces.Message.Cloud {
             actions.append(.action(ContextMenuActionItem(text: i18n("VGram.CopyMessageId", chatPresentationInterfaceState.strings.baseLanguageCode) + " \(message.id.id)", icon: { theme in
