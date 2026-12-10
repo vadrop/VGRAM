@@ -3136,6 +3136,13 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         }
         // The field as it is over a voice draft (`voiceDraftTextWidthDelta`).
         var voiceDraftFieldInsets = textFieldInsets
+        // MARK: VGRAM — the field keeps its width while typing: the send button takes the mic's place beside the field,
+        // as Telegram had it before, instead of the field widening and taking the send button inside it
+        var vgCustomRightActionIsNone = false
+        if case .none = self.customRightAction {
+            vgCustomRightActionIsNone = true
+        }
+        let vgSendInMicSlot = !isAgentLayout && !isDictating && (inputHasText || hasForward || isEditingMedia) && !hasMediaDraft && !self.extendedSearchLayout && !hasSlowmodeButton && vgCustomRightActionIsNone && starReactionButtonSize == nil && liveMicrophoneButtonSize == nil && sendActionButtonsSize.width <= 52.0 && !SGSimpleSettings.shared.hideRecordingButton
         if SGSimpleSettings.shared.hideRecordingButton || inputHasText || self.extendedSearchLayout || hasMediaDraft || hasForward || hasSlowmodeButton || isEditingMedia {
         } else {
             if let customRightAction = self.customRightAction, case .empty = customRightAction {
@@ -3149,6 +3156,9 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
             } else {
                 textFieldInsets.right = 54.0
             }
+        }
+        if vgSendInMicSlot {
+            textFieldInsets.right = 54.0
         }
         if mediaRecordingState != nil {
             textFieldInsets.left = 8.0
@@ -3552,7 +3562,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
             // (same condition that scales it in / shifts the accessory buttons below). When the input is
             // empty the send button is hidden (scaled to ~0), so reserving its width over-insets the field;
             // the right inset then only needs to clear the in-field accessory buttons.
-            let sendButtonShown = inputHasText || hasMediaDraft || hasForward || isEditingMedia
+            let sendButtonShown = (inputHasText || hasMediaDraft || hasForward || isEditingMedia) && !vgSendInMicSlot
             let actionControlsWidth = chatTextInputActionControlsWidth(isAgentLayout: isAgentLayout, agentTextRightReserve: self.agentTextRightReserve, sendButtonShown: sendButtonShown, sendButtonWidth: sendActionButtonsSize.width)
             textInputViewRealInsets = calculateTextFieldRealInsets(presentationInterfaceState: presentationInterfaceState, accessoryButtonsWidth: isAgentLayout ? 0.0 : accessoryButtonsWidth, actionControlsWidth: actionControlsWidth)
             if !sendButtonShown && !isAgentLayout {
@@ -3890,7 +3900,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         } else if self.extendedSearchLayout {
             nextButtonTopRight.x -= 46.0
         } else if hasSlowmodeButton {
-        } else if inputHasText || hasMediaDraft || hasForward || isEditingMedia {
+        } else if (inputHasText || hasMediaDraft || hasForward || isEditingMedia) && !vgSendInMicSlot {
             nextButtonTopRight.x -= sendActionButtonsSize.width
         }
         // Dictation's stop button stands where the field's last accessory button (32 pt wide) puts its glyph.
@@ -4124,7 +4134,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         // it goes with the glass as that gives under a finger (a drag on a voice draft's trim handles, a tap in the
         // text). Except where it is live glass of its own (bubble-free mode, outside the agent layout): live glass in a
         // glass's content renders nothing, so that one stays on the panel's glass, as it was.
-        let sendActionButtonsInField = isAgentLayout || !self.sendActionButtons.usesSendButtonGlass(interfaceState: interfaceState)
+        let sendActionButtonsInField = isAgentLayout || (!self.sendActionButtons.usesSendButtonGlass(interfaceState: interfaceState) && !vgSendInMicSlot)
         let sendActionButtonsParent: UIView = sendActionButtonsInField ? self.textInputContainerBackgroundView.contentView : self.glassBackgroundContainer.contentView
         let sendActionButtonsOffset: CGPoint = sendActionButtonsInField ? textInputContainerBackgroundFrame.origin : CGPoint()
         var sendActionButtonsTransition = transition
@@ -4188,6 +4198,10 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         }
         
         var sendActionButtonsFrame = CGRect(origin: CGPoint(x: textInputContainerBackgroundFrame.maxX - sendActionButtonsSize.width, y: textInputContainerBackgroundFrame.maxY - sendActionButtonsSize.height), size: sendActionButtonsSize)
+        if vgSendInMicSlot {
+            // MARK: VGRAM — in the mic's place, beside the field
+            sendActionButtonsFrame.origin = CGPoint(x: floorToScreenPixels(textInputContainerBackgroundFrame.maxX + 6.0 + (mediaActionButtonsSize.width - sendActionButtonsSize.width) * 0.5), y: textInputContainerBackgroundFrame.maxY - floorToScreenPixels((mediaActionButtonsSize.height + sendActionButtonsSize.height) * 0.5))
+        }
         if isAgentLayout {
             // The capsule (inset 3pt in its node) keeps the same distance from the container's right and bottom edges.
             let sendEdgeInset: CGFloat = 6.0
