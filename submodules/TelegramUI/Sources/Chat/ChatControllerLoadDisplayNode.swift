@@ -668,6 +668,9 @@ extension ChatControllerImpl {
         }
         |> filter { $0 }
         |> take(1)
+        // MARK: VGRAM — item 311: a chat whose content, wallpaper or theme never reports ready kept the tap stuck on a
+        // dimmed row (the push waits for ready with no limit); after a moment the chat opens anyway and fills in
+        |> timeout(2.0, queue: Queue.mainQueue(), alternate: .single(true))
         |> distinctUntilChanged
         |> beforeNext { value in
             if measure_isFirstTime {

@@ -177,6 +177,21 @@ private let vgWhatsNewEntries: [VGWhatsNewEntry] = [
 • Deleted messages log: a Communities section
 • The gift bubbles in the profile header redraw less often: less load and heat
 """),
+    VGWhatsNewEntry(sinceBuild: 4051, ru: """
+• Текст песен: бэк-вокал (то, что в скобках) — маленькой строкой под строкой, как в Apple Music
+• Текст песен: «Перевести текст» в меню ⋯ плеера — перевод мелко под каждой строкой, на языке Telegram
+• Текст песен: долгие высокие ноты светятся неоном в цвет обложки
+• Фон плеера медленно переливается цветами обложки
+• Нажатие на чат больше не зависает на затемнении: если чат долго готовится, он всё равно открывается
+• Автозамена и подсказки клавиатуры снова вставляются в поле ввода: поле больше не перезаписывается при каждой букве
+""", en: """
+• Lyrics: backing vocals (the parts in brackets) go in a small line under the line, like Apple Music
+• Lyrics: Translate the lyrics in the player's ⋯ menu shows a small translation under each line, in Telegram's language
+• Lyrics: long high notes glow neon in the cover's colour
+• The player's background slowly shimmers in the cover's colours
+• A tap on a chat no longer gets stuck on a dimmed row: if the chat takes long to get ready, it opens anyway
+• Keyboard autocorrections and predictions go into the input field again: the field is no longer rewritten at every letter
+"""),
 ]
 
 private func vgWhatsNewText(newerThan previous: Int?, current: Int, ru: Bool) -> String {

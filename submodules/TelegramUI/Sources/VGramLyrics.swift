@@ -23,6 +23,63 @@ struct VGLyricsWord: Codable {
     let time: Double?
 }
 
+// MARK: VGRAM — item 319: backing vocals are the parts of a line in brackets, «(Кто?)»; they go under the line in a
+// small font, like Apple Music, and the big line fills without them.
+func vgSplitBackingVocals(_ text: String) -> (main: String, backing: String?) {
+    guard text.contains("("), text.contains(")") else {
+        return (text, nil)
+    }
+    var main = ""
+    var backing: [String] = []
+    var current = ""
+    var depth = 0
+    for character in text {
+        if character == "(" {
+            depth += 1
+            if depth == 1 {
+                current = ""
+                continue
+            }
+        } else if character == ")" && depth > 0 {
+            depth -= 1
+            if depth == 0 {
+                let part = current.trimmingCharacters(in: .whitespaces)
+                if !part.isEmpty {
+                    backing.append(part)
+                }
+                continue
+            }
+        }
+        if depth > 0 {
+            current.append(character)
+        } else {
+            main.append(character)
+        }
+    }
+    let cleanMain = main.split(separator: " ", omittingEmptySubsequences: true).joined(separator: " ")
+    if cleanMain.isEmpty || backing.isEmpty {
+        return (text, nil)
+    }
+    return (cleanMain, backing.joined(separator: " · "))
+}
+
+/// The line's words without the bracketed backing vocals.
+private func vgMainWords(_ words: [VGLyricsWord]) -> [VGLyricsWord] {
+    var result: [VGLyricsWord] = []
+    var depth = 0
+    for word in words {
+        let opens = word.text.filter { $0 == "(" }.count
+        let closes = word.text.filter { $0 == ")" }.count
+        let wasInside = depth > 0
+        depth = max(0, depth + opens - closes)
+        if wasInside || opens > 0 {
+            continue
+        }
+        result.append(word)
+    }
+    return result
+}
+
 struct VGLyricsLine: Codable {
     let time: Double?
     let text: String
@@ -979,6 +1036,16 @@ final class VGPlayerViewController: UIViewController {
     private let statusLabel = UILabel()
     private var lineLabels: [UILabel] = []
     private let hintLabel = UILabel()
+    // MARK: VGRAM — item 319: backing vocals and the translation, small under each line
+    private var subLabels: [Int: UILabel] = [:]
+    private var backingTexts: [Int: String] = [:]
+    private var mainTexts: [Int: String] = [:]
+    private var translatedTexts: [Int: String] = [:]
+    private var showsTranslation = false
+    private var translationDisposable: Disposable?
+    private var currentPalette: [UIColor] = []
+    private var paletteTimer: Foundation.Timer?
+    private var paletteShift = 0
     private var lines: [VGLyricsLine] = []
     private var currentIndex: Int = -2
     private var lastWordProgress: Int = -1
@@ -1043,6 +1110,8 @@ final class VGPlayerViewController: UIViewController {
     }
 
     deinit {
+        self.translationDisposable?.dispose()
+        self.paletteTimer?.invalidate()
         if let vgDownloadsObserver = self.vgDownloadsObserver {
             NotificationCenter.default.removeObserver(vgDownloadsObserver)
         }
@@ -1323,6 +1392,7 @@ final class VGPlayerViewController: UIViewController {
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        self.startPaletteCycle()
         if self.displayLink == nil {
             let link = CADisplayLink(target: VGPlayerLinkTarget(self), selector: #selector(VGPlayerLinkTarget.step))
             link.preferredFramesPerSecond = 30
@@ -1335,6 +1405,96 @@ final class VGPlayerViewController: UIViewController {
         super.viewWillDisappear(animated)
         self.displayLink?.invalidate()
         self.displayLink = nil
+        self.paletteTimer?.invalidate()
+        self.paletteTimer = nil
+    }
+
+    // MARK: VGRAM — item 319: the small line under a lyrics line: backing vocals, then the translation
+    private func updateSubLabels() {
+        for (index, _) in self.lineLabels.enumerated() {
+            let backing = self.backingTexts[index]
+            let translation = self.showsTranslation ? self.translatedTexts[index] : nil
+            if backing == nil && (translation == nil || translation?.isEmpty == true) {
+                self.subLabels[index]?.removeFromSuperview()
+                self.subLabels[index] = nil
+                continue
+            }
+            let label: UILabel
+            if let current = self.subLabels[index] {
+                label = current
+            } else {
+                label = UILabel()
+                label.numberOfLines = 0
+                label.isUserInteractionEnabled = false
+                self.lyricsScroll.addSubview(label)
+                self.subLabels[index] = label
+            }
+            let text = NSMutableAttributedString()
+            if let backing {
+                text.append(NSAttributedString(string: backing, attributes: [.font: UIFont.systemFont(ofSize: 20.0, weight: .semibold), .foregroundColor: UIColor(white: 1.0, alpha: 0.55)]))
+            }
+            if let translation, !translation.isEmpty {
+                if text.length > 0 {
+                    text.append(NSAttributedString(string: "\n"))
+                }
+                text.append(NSAttributedString(string: translation, attributes: [.font: UIFont.italicSystemFont(ofSize: 19.0), .foregroundColor: UIColor(white: 1.0, alpha: 0.7)]))
+            }
+            label.attributedText = text
+        }
+        self.layoutLines()
+    }
+
+    private func toggleTranslation() {
+        if self.showsTranslation {
+            self.showsTranslation = false
+            self.updateSubLabels()
+            self.updateMoreMenu()
+            return
+        }
+        self.showsTranslation = true
+        self.updateMoreMenu()
+        if self.translatedTexts.count == self.lines.count && !self.translatedTexts.isEmpty {
+            self.updateSubLabels()
+            return
+        }
+        self.requestTranslation()
+    }
+
+    private func requestTranslation() {
+        guard !self.lines.isEmpty else {
+            return
+        }
+        let toLang = self.context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode
+        let texts = self.lines.enumerated().map { index, line -> (String, [MessageTextEntity]) in
+            let main = self.mainTexts[index] ?? line.text
+            return (main == "•••" ? "" : main, [])
+        }
+        let lineCount = self.lines.count
+        self.translationDisposable?.dispose()
+        self.translationDisposable = (self.context.engine.messages.translate(texts: texts, toLang: toLang)
+        |> deliverOnMainQueue).start(next: { [weak self] result in
+            guard let self, self.lines.count == lineCount else {
+                return
+            }
+            var translated: [Int: String] = [:]
+            for (index, item) in result.enumerated() where index < lineCount {
+                let original = texts[index].0
+                // A line already in this language comes back the same: no need to show it twice
+                if !item.0.isEmpty && item.0.lowercased() != original.lowercased() {
+                    translated[index] = item.0
+                } else {
+                    translated[index] = ""
+                }
+            }
+            self.translatedTexts = translated
+            self.updateSubLabels()
+        }, error: { [weak self] _ in
+            guard let self else {
+                return
+            }
+            self.showsTranslation = false
+            self.updateMoreMenu()
+        })
     }
 
     private func thumbImage(side: CGFloat) -> UIImage? {
@@ -1523,15 +1683,41 @@ final class VGPlayerViewController: UIViewController {
 
     // MARK: Living background
     private func applyPalette(_ palette: [UIColor]) {
+        self.currentPalette = palette
+        self.paletteShift = 0
+        self.applyPaletteColors(palette, duration: 1.2)
+    }
+
+    /// MARK: VGRAM — item 319: the cover's colours slowly move from one spot to another, so the background shimmers
+    /// like Apple Music's
+    private func startPaletteCycle() {
+        self.paletteTimer?.invalidate()
+        let timer = Foundation.Timer(timeInterval: 6.0, repeats: true, block: { [weak self] _ in
+            guard let self, self.currentPalette.count > 1 else {
+                return
+            }
+            self.paletteShift += 1
+            let count = self.currentPalette.count
+            let rotated = (0 ..< count).map { self.currentPalette[($0 + self.paletteShift) % count] }
+            self.applyPaletteColors(rotated, duration: 5.5)
+        })
+        RunLoop.main.add(timer, forMode: .common)
+        self.paletteTimer = timer
+    }
+
+    private func applyPaletteColors(_ palette: [UIColor], duration: Double) {
+        guard !palette.isEmpty else {
+            return
+        }
         CATransaction.begin()
-        CATransaction.setAnimationDuration(1.2)
+        CATransaction.setAnimationDuration(duration)
         for (i, blob) in self.blobLayers.enumerated() {
             let color = palette[i % palette.count]
             let colors = [color.withAlphaComponent(0.95).cgColor, color.withAlphaComponent(0.55).cgColor, color.withAlphaComponent(0.0).cgColor]
             let fade = CABasicAnimation(keyPath: "colors")
-            fade.fromValue = blob.colors
+            fade.fromValue = blob.presentation()?.colors ?? blob.colors
             fade.toValue = colors
-            fade.duration = 1.2
+            fade.duration = duration
             blob.add(fade, forKey: "colors")
             blob.colors = colors
             blob.locations = [0.0, 0.45, 1.0]
@@ -1850,6 +2036,14 @@ final class VGPlayerViewController: UIViewController {
             label.removeFromSuperview()
         }
         self.lineLabels = []
+        for (_, label) in self.subLabels {
+            label.removeFromSuperview()
+        }
+        self.subLabels = [:]
+        self.backingTexts = [:]
+        self.mainTexts = [:]
+        self.translatedTexts = [:]
+        self.translationDisposable?.dispose()
         self.currentIndex = -2
         self.lastWordProgress = -1
         let font = self.lineFont(landscape: self.view.bounds.width > self.view.bounds.height)
@@ -1857,13 +2051,22 @@ final class VGPlayerViewController: UIViewController {
             let label = UILabel()
             label.numberOfLines = 0
             label.font = self.isSynced ? font : .systemFont(ofSize: 22.0, weight: .bold)
-            label.text = line.text
+            let split = vgSplitBackingVocals(line.text)
+            self.mainTexts[index] = split.main
+            if let backing = split.backing {
+                self.backingTexts[index] = backing
+            }
+            label.text = split.main
             label.textColor = UIColor(white: 1.0, alpha: self.isSynced ? 0.6 : 0.9)
             label.tag = index
             label.isUserInteractionEnabled = self.isSynced
             label.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(self.lineTapped(_:))))
             self.lyricsScroll.addSubview(label)
             self.lineLabels.append(label)
+        }
+        self.updateSubLabels()
+        if self.showsTranslation {
+            self.requestTranslation()
         }
         // MARK: VGRAM — item 274: what to do when the found lyrics are of another song
         self.hintLabel.removeFromSuperview()
@@ -1883,11 +2086,17 @@ final class VGPlayerViewController: UIViewController {
             return
         }
         var y: CGFloat = 16.0
-        for label in self.lineLabels {
+        for (index, label) in self.lineLabels.enumerated() {
             let size = label.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
             label.bounds = CGRect(x: 0.0, y: 0.0, width: width, height: ceil(size.height))
             label.center = CGPoint(x: 24.0 + width / 2.0, y: y + ceil(size.height) / 2.0)
-            y += ceil(size.height) + 26.0
+            y += ceil(size.height)
+            if let subLabel = self.subLabels[index] {
+                let subSize = subLabel.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
+                subLabel.frame = CGRect(x: 24.0, y: y + 4.0, width: width, height: ceil(subSize.height))
+                y += ceil(subSize.height) + 4.0
+            }
+            y += 26.0
         }
         if self.hintLabel.superview != nil {
             let size = self.hintLabel.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
@@ -1949,7 +2158,7 @@ final class VGPlayerViewController: UIViewController {
             self.lastWordProgress = -1
             if previous >= 0, previous < self.lineLabels.count {
                 self.lineLabels[previous].attributedText = nil
-                self.lineLabels[previous].text = self.lines[previous].text
+                self.lineLabels[previous].text = self.mainTexts[previous] ?? self.lines[previous].text
                 self.lineLabels[previous].layer.shadowOpacity = 0.0
             }
             UIView.animate(withDuration: 0.45, delay: 0.0, options: [.curveEaseOut, .allowUserInteraction], animations: {
@@ -1959,6 +2168,7 @@ final class VGPlayerViewController: UIViewController {
                     label.alpha = (index < 0 || i == index) ? 1.0 : (distance == 1 ? 0.8 : 0.65)
                     label.textColor = UIColor(white: 1.0, alpha: i == index ? 1.0 : 0.6)
                     label.transform = i == index ? CGAffineTransform(scaleX: 1.03, y: 1.03) : .identity
+                    self.subLabels[i]?.alpha = (index < 0 || i == index) ? 1.0 : 0.6
                 }
             })
             for (i, label) in self.lineLabels.enumerated() {
@@ -1981,7 +2191,14 @@ final class VGPlayerViewController: UIViewController {
         if index >= 0, index < self.lines.count, let lineStart = self.lines[index].time {
             let line = self.lines[index]
             let lineEnd = index + 1 < self.lines.count ? (self.lines[index + 1].time ?? lineStart + 4.0) : lineStart + 5.0
-            let words = line.words.isEmpty ? [VGLyricsWord(text: line.text, time: lineStart)] : line.words
+            let mainText = self.mainTexts[index] ?? line.text
+            var words = line.words.isEmpty ? [VGLyricsWord(text: mainText, time: lineStart)] : line.words
+            if self.backingTexts[index] != nil && !line.words.isEmpty {
+                words = vgMainWords(words)
+                if words.isEmpty {
+                    words = [VGLyricsWord(text: mainText, time: lineStart)]
+                }
+            }
             // MARK: VGRAM — without word times the words are paced like singing (about 12 letters a second), not
             // stretched over the whole gap to the next line, which made the fill run behind or ahead of the voice
             let letterCount = Double(words.reduce(0) { $0 + $1.text.count + 1 })
@@ -2034,11 +2251,13 @@ final class VGPlayerViewController: UIViewController {
                     }
                 }
                 label.attributedText = text
-                label.layer.shadowColor = UIColor.white.cgColor
+                // MARK: VGRAM — item 319: a long held note (where the singer pulls a high or big note) glows in neon, in
+                // the cover's brightest colour
+                label.layer.shadowColor = (self.currentPalette.max(by: { vgColorBrightness($0) < vgColorBrightness($1) }) ?? .white).cgColor
                 label.layer.shadowOffset = .zero
-                label.layer.shadowRadius = 8.0
+                label.layer.shadowRadius = glow > 0.05 ? CGFloat(8.0 + 10.0 * glow) : 8.0
                 // The glow only while a long word is held: a text shadow is drawn off-screen, so not on every line
-                label.layer.shadowOpacity = glow > 0.05 ? Float(0.15 + 0.45 * glow) : 0.0
+                label.layer.shadowOpacity = glow > 0.05 ? Float(0.35 + 0.6 * glow) : 0.0
             }
         }
     }
@@ -2456,7 +2675,10 @@ final class VGPlayerViewController: UIViewController {
         let share = UIAction(title: self.ru ? "Поделиться" : "Share", image: UIImage(systemName: "square.and.arrow.up"), handler: { [weak self] _ in
             self?.shareSongFile()
         })
-        self.moreButton.menu = UIMenu(children: [edit, copy, own, timing, reload, queue, order, share])
+        let translate = UIAction(title: self.showsTranslation ? (self.ru ? "Скрыть перевод" : "Hide the translation") : (self.ru ? "Перевести текст" : "Translate the lyrics"), image: UIImage(systemName: "character.bubble"), handler: { [weak self] _ in
+            self?.toggleTranslation()
+        })
+        self.moreButton.menu = UIMenu(children: [edit, copy, own, timing, reload, translate, queue, order, share])
     }
 
     /// Hands the song's file to the share sheet (Save to Files, AirDrop, other apps).
@@ -3128,4 +3350,15 @@ private final class VGLyricsEditorController: UIViewController {
             delete()
         })
     }
+}
+
+/// MARK: VGRAM — item 319: how bright a colour looks, to pick the neon one
+private func vgColorBrightness(_ color: UIColor) -> CGFloat {
+    var r: CGFloat = 0.0, g: CGFloat = 0.0, b: CGFloat = 0.0, a: CGFloat = 0.0
+    guard color.getRed(&r, green: &g, blue: &b, alpha: &a) else {
+        return 0.0
+    }
+    let maxValue = max(r, g, b)
+    let minValue = min(r, g, b)
+    return maxValue + (maxValue - minValue) * 0.5
 }
