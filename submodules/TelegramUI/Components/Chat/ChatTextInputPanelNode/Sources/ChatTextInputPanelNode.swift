@@ -1,8 +1,3 @@
-import TelegramUIPreferences // MARK: Swiftgram
-import SGSimpleSettings // MARK: Swiftgram
-import SwiftUI // MARK: Swiftgram
-import SGInputToolbar // MARK: Swiftgram
-
 import Foundation
 import UniformTypeIdentifiers
 import UIKit
@@ -407,18 +402,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
     
     private let hapticFeedback = HapticFeedback()
     
-    // MARK: Swiftgram
-//    private var toolbarHostingController: UIViewController? //Any? //  UIHostingController<ChatToolbarView>?
-    private var toolbarNode: ASDisplayNode?
-    private var sgToolbarFormatting = false
-    //
-    
-    // MARK: VGram — "Hide Telegram AI" hides the AI button in the input field
-    public var isAIEnabled: Bool {
-        get { return self.vgIsAIEnabled && !VadoGramSettings.hideTelegramAI }
-        set { self.vgIsAIEnabled = newValue }
-    }
-    private var vgIsAIEnabled: Bool = false
+    public var isAIEnabled: Bool = false
 
     /// A control floating over the panel (the dictation's Enhance control), in the panel: the chat lines its own
     /// floating buttons up with it.
@@ -810,6 +794,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         self.presentationContext = presentationContext
         
         self.textInputViewInternalInsets = UIEdgeInsets(top: 5.0, left: 12.0, bottom: 4.0, right: 11.0)
+
         var hasSpoilers = true
         var hasQuotes = true
         if presentationInterfaceState.chatLocation.peerId?.namespace == Namespaces.Peer.SecretChat {
@@ -980,9 +965,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
             self.alwaysUseNativeInput = true
             self.useInputDecEngineEditor = true
         }
-
-        self.initToolbarIfNeeded(context: context) // MARK: Swiftgram
-
+        
         self.sendAsAvatarContainerNode.activated = { [weak self] gesture, _ in
             guard let strongSelf = self else {
                 return
@@ -1047,11 +1030,6 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
             }
         }
         self.attachmentButtonDisabledNode.addTarget(self, action: #selector(self.attachmentButtonPressed), forControlEvents: .touchUpInside)
-        // MARK: Swiftgram
-        let longPressGesture = UILongPressGestureRecognizer(target: self, action: #selector(self.attachmentButtonLongPressed(_:)))
-        longPressGesture.minimumPressDuration = 0.45
-        self.attachmentButton.addGestureRecognizer(longPressGesture)
-        //
   
         self.sendActionButtons.sendButtonLongPressed = { [weak self] node, gesture in
             self?.interfaceInteraction?.displaySendMessageOptions(node, gesture)
@@ -1507,7 +1485,6 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         self.textInputNodeClippingContainer.addSubnode(richTextInputNode.asNode)
         richTextInputNode.inputView.disablesInteractiveTransitionGestureRecognizer = true
         richTextInputNode.inputIsUserInteractionEnabled = !self.sendingTextDisabled
-        richTextInputNode.returnKeyType = SGSimpleSettings.shared.sendWithReturnKey ? .send : .default // MARK: Swiftgram
         self.richTextInputNode = richTextInputNode
         richTextInputNode.emojiViewProvider = { [weak self] emoji in
             return self?.emojiViewProvider?(emoji)
@@ -2382,7 +2359,6 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         var updatedPlaceholder: String?
         var placeholderHasStar = false
         
-        self.toolbarNode?.view.overrideUserInterfaceStyle = interfaceState.theme.overallDarkAppearance ? .dark : .light // MARK: Swiftgram
         let themeUpdated = self.presentationInterfaceState?.theme !== interfaceState.theme
         // Text Size changes the placeholder font and the live text's decoration; neither is theme-keyed.
         // False on the first layout (no previous state): the placeholder is built by `initializedPlaceholder`
@@ -2942,7 +2918,6 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         if buttonTitleUpdated && !transition.isAnimated {
             transition = .animated(duration: 0.3, curve: .easeInOut)
         }
-        let originalLeftInset = leftInset // MARK: Swiftgram
         
         let textInputBackgroundWidthOffset: CGFloat = 0.0
         var attachmentButtonX: CGFloat = hideOffset.x + leftInset + leftMenuInset + 8.0
@@ -3136,14 +3111,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         }
         // The field as it is over a voice draft (`voiceDraftTextWidthDelta`).
         var voiceDraftFieldInsets = textFieldInsets
-        // MARK: VGRAM — the field keeps its width while typing: the send button takes the mic's place beside the field,
-        // as Telegram had it before, instead of the field widening and taking the send button inside it
-        var vgCustomRightActionIsNone = false
-        if case .none = self.customRightAction {
-            vgCustomRightActionIsNone = true
-        }
-        let vgSendInMicSlot = !isAgentLayout && !isDictating && (inputHasText || hasForward || isEditingMedia) && !hasMediaDraft && !self.extendedSearchLayout && !hasSlowmodeButton && vgCustomRightActionIsNone && starReactionButtonSize == nil && liveMicrophoneButtonSize == nil && sendActionButtonsSize.width <= 52.0 && !SGSimpleSettings.shared.hideRecordingButton
-        if SGSimpleSettings.shared.hideRecordingButton || inputHasText || self.extendedSearchLayout || hasMediaDraft || hasForward || hasSlowmodeButton || isEditingMedia {
+        if inputHasText || self.extendedSearchLayout || hasMediaDraft || hasForward || hasSlowmodeButton || isEditingMedia {
         } else {
             if let customRightAction = self.customRightAction, case .empty = customRightAction {
                 textFieldInsets.right = 8.0
@@ -3156,9 +3124,6 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
             } else {
                 textFieldInsets.right = 54.0
             }
-        }
-        if vgSendInMicSlot {
-            textFieldInsets.right = 54.0
         }
         if mediaRecordingState != nil {
             textFieldInsets.left = 8.0
@@ -3562,7 +3527,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
             // (same condition that scales it in / shifts the accessory buttons below). When the input is
             // empty the send button is hidden (scaled to ~0), so reserving its width over-insets the field;
             // the right inset then only needs to clear the in-field accessory buttons.
-            let sendButtonShown = (inputHasText || hasMediaDraft || hasForward || isEditingMedia) && !vgSendInMicSlot
+            let sendButtonShown = inputHasText || hasMediaDraft || hasForward || isEditingMedia
             let actionControlsWidth = chatTextInputActionControlsWidth(isAgentLayout: isAgentLayout, agentTextRightReserve: self.agentTextRightReserve, sendButtonShown: sendButtonShown, sendButtonWidth: sendActionButtonsSize.width)
             textInputViewRealInsets = calculateTextFieldRealInsets(presentationInterfaceState: presentationInterfaceState, accessoryButtonsWidth: isAgentLayout ? 0.0 : accessoryButtonsWidth, actionControlsWidth: actionControlsWidth)
             if !sendButtonShown && !isAgentLayout {
@@ -3900,7 +3865,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         } else if self.extendedSearchLayout {
             nextButtonTopRight.x -= 46.0
         } else if hasSlowmodeButton {
-        } else if (inputHasText || hasMediaDraft || hasForward || isEditingMedia) && !vgSendInMicSlot {
+        } else if inputHasText || hasMediaDraft || hasForward || isEditingMedia {
             nextButtonTopRight.x -= sendActionButtonsSize.width
         }
         // Dictation's stop button stands where the field's last accessory button (32 pt wide) puts its glyph.
@@ -4134,7 +4099,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         // it goes with the glass as that gives under a finger (a drag on a voice draft's trim handles, a tap in the
         // text). Except where it is live glass of its own (bubble-free mode, outside the agent layout): live glass in a
         // glass's content renders nothing, so that one stays on the panel's glass, as it was.
-        let sendActionButtonsInField = isAgentLayout || (!self.sendActionButtons.usesSendButtonGlass(interfaceState: interfaceState) && !vgSendInMicSlot)
+        let sendActionButtonsInField = isAgentLayout || !self.sendActionButtons.usesSendButtonGlass(interfaceState: interfaceState)
         let sendActionButtonsParent: UIView = sendActionButtonsInField ? self.textInputContainerBackgroundView.contentView : self.glassBackgroundContainer.contentView
         let sendActionButtonsOffset: CGPoint = sendActionButtonsInField ? textInputContainerBackgroundFrame.origin : CGPoint()
         var sendActionButtonsTransition = transition
@@ -4198,10 +4163,6 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         }
         
         var sendActionButtonsFrame = CGRect(origin: CGPoint(x: textInputContainerBackgroundFrame.maxX - sendActionButtonsSize.width, y: textInputContainerBackgroundFrame.maxY - sendActionButtonsSize.height), size: sendActionButtonsSize)
-        if vgSendInMicSlot {
-            // MARK: VGRAM — in the mic's place, beside the field
-            sendActionButtonsFrame.origin = CGPoint(x: floorToScreenPixels(textInputContainerBackgroundFrame.maxX + 6.0 + (mediaActionButtonsSize.width - sendActionButtonsSize.width) * 0.5), y: textInputContainerBackgroundFrame.maxY - floorToScreenPixels((mediaActionButtonsSize.height + sendActionButtonsSize.height) * 0.5))
-        }
         if isAgentLayout {
             // The capsule (inset 3pt in its node) keeps the same distance from the container's right and bottom edges.
             let sendEdgeInset: CGFloat = 6.0
@@ -4686,11 +4647,10 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
             overscrollIsland.updateAnchor(container: container, anchorFrame: anchorFrame)
         }
 
-        // MARK: Swiftgram
-        let sgPanelHeight = contentHeight + ((isAgentLayout && !isAgentCollapsed) ? self.agentContainerExtraBottomInset : 0.0)
-        let sgToolbarOffset = layoutToolbar(transition: transition, panelHeight: sgPanelHeight, width: width, leftInset: originalLeftInset, rightInset: rightInset, displayBotStartButton: displayBotStartButton)
-        return sgPanelHeight + sgToolbarOffset
-        //
+        if isAgentLayout && !isAgentCollapsed {
+            return contentHeight + self.agentContainerExtraBottomInset
+        }
+        return contentHeight
     }
     
     private func overscrollIslandAnchor() -> (container: UIView, anchorFrame: CGRect) {
@@ -5449,8 +5409,8 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         let blurTransitionOut: ComponentTransition = transition.isAnimated ? .easeInOut(duration: 0.18) : .immediate
         let sendButtonBlurOut: CGFloat = 4.0
         
-        var hideMicButton = SGSimpleSettings.shared.hideRecordingButton // MARK: Swiftgram
-        var hideMicButtonBackground = SGSimpleSettings.shared.hideRecordingButton // MARK: Swiftgram
+        var hideMicButton = false
+        var hideMicButtonBackground = false
         
         if self.customRightAction != nil {
             self.mediaActionButtons.isHidden = true
@@ -5538,7 +5498,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
             // screen (a pending forward, a media draft, a media edit): the mic/expand button is moved off screen
             // then, so it is the only way to send. Otherwise the button is laid out at scale 0.001, and making it
             // opaque would only let a hardware Return send through a button the user cannot see.
-            if (SGSimpleSettings.shared.hideRecordingButton || hasText || (keepSendButtonEnabled && (sendButtonIsLaidOut || !mediaInputIsActive) && !hasSlowModeButton)) { // MARK: Swiftgram
+            if hasText || (keepSendButtonEnabled && (sendButtonIsLaidOut || !mediaInputIsActive) && !hasSlowModeButton) {
                 if self.sendActionButtons.sendContainerNode.alpha.isZero && self.rightSlowModeInset.isZero {
                     alphaTransition.updateAlpha(node: self.sendActionButtons.sendContainerNode, alpha: 1.0)
                     self.sendActionButtons.updateSendButtonGlassVisibility(true, transition: alphaTransition)
@@ -6229,7 +6189,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
     
     private final func updateFormattingAttribute(_ attribute: NSAttributedString.Key, value: Any?) {
         self.interfaceInteraction?.updateTextInputStateAndMode { current, inputMode in
-            return (chatTextInputAddFormattingAttribute(self.sgToolbarFormatting ? sgChatTextInputStateSelectingLastWordIfIdle(current) : current, attribute: attribute, value: value), inputMode) // MARK: Swiftgram
+            return (chatTextInputAddFormattingAttribute(current, attribute: attribute, value: value), inputMode)
         }
     }
     
@@ -6306,13 +6266,6 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         }
 
         self.updateActivity()
-        
-        // MARK: Swiftgram
-        if SGSimpleSettings.shared.sendWithReturnKey && text == "\n" {
-            self.sendButtonPressed()
-            return false
-        }
-        //
         
         var cleanText = text
         let removeSequences: [String] = ["\u{202d}", "\u{202c}"]
@@ -7229,98 +7182,6 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         }
     }
     
-    // MARK: Swiftgram
-    @objc func attachmentButtonLongPressed(_ gesture: UILongPressGestureRecognizer) {
-        guard gesture.state == .began else { return }
-        self.vgPresentQuickReplies()
-    }
-
-    // MARK: VGRAM — quick replies: holding the paperclip opens your saved message templates. A tap puts one into the
-    // input field at the cursor; the field's text can be saved as a new template; templates can be removed.
-    // Stored on this phone only (UserDefaults).
-    private static let vgQuickRepliesKey = "vadogram.quickReplies"
-
-    private var vgQuickReplies: [String] {
-        get { return UserDefaults.standard.stringArray(forKey: ChatTextInputPanelNode.vgQuickRepliesKey) ?? [] }
-        set { UserDefaults.standard.set(newValue, forKey: ChatTextInputPanelNode.vgQuickRepliesKey) }
-    }
-
-    private func vgPresentQuickReplies() {
-        guard let context = self.context, let interfaceInteraction = self.interfaceInteraction else {
-            return
-        }
-        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-        let presentationData = context.sharedContext.currentPresentationData.with { $0 }
-        let isRu = presentationData.strings.baseLanguageCode == "ru"
-        let currentText = (self.presentationInterfaceState?.interfaceState.effectiveInputState.inputText.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let templates = self.vgQuickReplies
-        let actionSheet = ActionSheetController(presentationData: presentationData)
-        var items: [ActionSheetItem] = []
-        items.append(ActionSheetTextItem(title: templates.isEmpty ? (isRu ? "Шаблонов пока нет. Напиши текст в поле и сохрани его здесь." : "No templates yet. Type a text in the field and save it here.") : (isRu ? "Быстрые ответы" : "Quick replies")))
-        for template in templates {
-            let title = template.count > 60 ? String(template.prefix(60)) + "…" : template
-            items.append(ActionSheetButtonItem(title: title.replacingOccurrences(of: "\n", with: " "), action: { [weak self, weak actionSheet] in
-                actionSheet?.dismissAnimated()
-                self?.insertText(text: NSAttributedString(string: template))
-            }))
-        }
-        if !currentText.isEmpty && !templates.contains(currentText) {
-            items.append(ActionSheetButtonItem(title: isRu ? "Сохранить текст из поля как шаблон" : "Save the field's text as a template", action: { [weak self, weak actionSheet] in
-                actionSheet?.dismissAnimated()
-                guard let self else {
-                    return
-                }
-                var updated = self.vgQuickReplies
-                updated.insert(currentText, at: 0)
-                self.vgQuickReplies = updated
-            }))
-        }
-        if !templates.isEmpty {
-            items.append(ActionSheetButtonItem(title: isRu ? "Удалить шаблон…" : "Remove a template…", color: .destructive, action: { [weak self, weak actionSheet] in
-                actionSheet?.dismissAnimated()
-                self?.vgPresentQuickReplyRemoval()
-            }))
-        }
-        actionSheet.setItemGroups([
-            ActionSheetItemGroup(items: items),
-            ActionSheetItemGroup(items: [ActionSheetButtonItem(title: presentationData.strings.Common_Cancel, action: { [weak actionSheet] in
-                actionSheet?.dismissAnimated()
-            })])
-        ])
-        interfaceInteraction.presentController(actionSheet, nil)
-    }
-
-    private func vgPresentQuickReplyRemoval() {
-        guard let context = self.context, let interfaceInteraction = self.interfaceInteraction else {
-            return
-        }
-        let presentationData = context.sharedContext.currentPresentationData.with { $0 }
-        let actionSheet = ActionSheetController(presentationData: presentationData)
-        var items: [ActionSheetItem] = []
-        for (index, template) in self.vgQuickReplies.enumerated() {
-            let title = template.count > 60 ? String(template.prefix(60)) + "…" : template
-            items.append(ActionSheetButtonItem(title: title.replacingOccurrences(of: "\n", with: " "), color: .destructive, action: { [weak self, weak actionSheet] in
-                actionSheet?.dismissAnimated()
-                guard let self else {
-                    return
-                }
-                var updated = self.vgQuickReplies
-                if index < updated.count {
-                    updated.remove(at: index)
-                }
-                self.vgQuickReplies = updated
-            }))
-        }
-        actionSheet.setItemGroups([
-            ActionSheetItemGroup(items: items),
-            ActionSheetItemGroup(items: [ActionSheetButtonItem(title: presentationData.strings.Common_Cancel, action: { [weak actionSheet] in
-                actionSheet?.dismissAnimated()
-            })])
-        ])
-        interfaceInteraction.presentController(actionSheet, nil)
-    }
-    //
-    
     @objc func searchLayoutClearButtonPressed() {
         if let interfaceInteraction = self.interfaceInteraction {
             interfaceInteraction.updateTextInputStateAndMode { textInputState, inputMode in
@@ -7660,102 +7521,6 @@ private final class AgentChipMenuReferenceSource: ContextReferenceContentSource 
         )
     }
 }
-
-// MARK: Swiftgram
-extension ChatTextInputPanelNode {
-    
-    func initToolbarIfNeeded(context: AccountContext) {
-        guard #available(iOS 13.0, *) else { return }
-        guard SGSimpleSettings.shared.inputToolbar else { return }
-        guard context.sharedContext.immediateSGStatus.status > 1 else { return }
-        guard self.toolbarNode == nil else { return }
-        let toolbarView = ChatToolbarView(
-            showsDateAction: true,
-            showNewLine: .constant(true),
-            hasInputSelection: { [weak self] in
-                return (self?.richTextInputNode?.selectedRange.length ?? 0) > 0
-            },
-            onAction: { [weak self] action in
-                guard let strongSelf = self else { return }
-                strongSelf.sgToolbarFormatting = true
-                defer { strongSelf.sgToolbarFormatting = false }
-                switch action {
-                case .quote:
-                    strongSelf.formatAttributesQuote(strongSelf)
-                case .spoiler:
-                    strongSelf.formatAttributesSpoiler(strongSelf)
-                case .bold:
-                    strongSelf.formatAttributesBold(strongSelf)
-                case .italic:
-                    strongSelf.formatAttributesItalic(strongSelf)
-                case .date:
-                    strongSelf.interfaceInteraction?.sgSelectLastWordIfIdle()
-                    strongSelf.formatAttributesDate(strongSelf)
-                case .monospace:
-                    strongSelf.formatAttributesMonospace(strongSelf)
-                case .link:
-                    strongSelf.interfaceInteraction?.sgSelectLastWordIfIdle()
-                    strongSelf.formatAttributesLink(strongSelf)
-                case .underline:
-                    strongSelf.formatAttributesUnderline(strongSelf)
-                case .strikethrough:
-                    strongSelf.formatAttributesStrikethrough(strongSelf)
-                case .code:
-                    strongSelf.formatAttributesCodeBlock(strongSelf)
-                case .newLine:
-                    strongSelf.interfaceInteraction?.sgSetNewLine()
-                case .clearFormatting:
-                    strongSelf.interfaceInteraction?.updateTextInputStateAndMode { current, inputMode in
-                        return (chatTextInputAddFormattingAttribute(forceRemoveAll: true, current, attribute: ChatTextInputAttributes.allAttributes[0], value: nil), inputMode)
-                    }
-                }
-            }
-        )
-        let toolbarHostingController = UIHostingController(rootView: toolbarView)
-        toolbarHostingController.view.backgroundColor = .clear
-        let theme = self.presentationInterfaceState?.theme ?? context.sharedContext.currentPresentationData.with { $0 }.theme
-        toolbarHostingController.view.overrideUserInterfaceStyle = theme.overallDarkAppearance ? .dark : .light
-        let toolbarNode = ASDisplayNode { toolbarHostingController.view }
-        self.toolbarNode = toolbarNode
-        // assigning toolbarHostingController bugs responsivness and overrides layout
-        // self.toolbarHostingController = toolbarHostingController
-        
-        // Disable "Swipe to go back" gesture when touching scrollview
-        self.view.interactiveTransitionGestureRecognizerTest = { [weak self] point in
-            if let self, let _ = self.toolbarNode?.view.hitTest(point, with: nil) {
-                return false
-            }
-            return true
-        }
-        self.addSubnode(toolbarNode)
-    }
-    
-    func layoutToolbar(transition: ContainedViewLayoutTransition, panelHeight: CGFloat, width: CGFloat, leftInset: CGFloat, rightInset: CGFloat, displayBotStartButton: Bool) -> CGFloat {
-        var toolbarHeight: CGFloat = 0.0
-        var toolbarSpacing: CGFloat = 0.0
-        if let toolbarNode = self.toolbarNode {
-            if displayBotStartButton {
-                toolbarNode.view.alpha = 0.0
-//                transition.updateAlpha(node: toolbarNode, alpha: 0.0)
-            /*} else if !self.isFocused {
-                transition.updateAlpha(node: toolbarNode, alpha: 0.0, completion: { _ in
-                    toolbarNode.isHidden = true
-                })*/
-            } else {
-                if !self.isFocused {
-                    transition.updateAlpha(node: toolbarNode, alpha: 0.0)
-                } else {
-                    toolbarHeight = 44.0
-                    toolbarSpacing = 6.0
-                    transition.updateFrame(node: toolbarNode, frame: CGRect(origin: CGPoint(x: leftInset, y: panelHeight + toolbarSpacing), size: CGSize(width: width - rightInset - leftInset, height: toolbarHeight)))
-                    transition.updateAlpha(node: toolbarNode, alpha: 1.0)
-                }
-            }
-        }
-        return toolbarHeight + toolbarSpacing
-    }
-}
-//
 
 extension ChatTextInputPanelNode: UIGestureRecognizerDelegate {
     // Only a touch that reached the panel's own view, past every control: one on a control, which the recognizer on

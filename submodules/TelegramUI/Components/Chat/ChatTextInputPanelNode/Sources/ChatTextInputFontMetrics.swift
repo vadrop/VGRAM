@@ -16,23 +16,8 @@ import TelegramPresentationData
 /// node loaded. `ChatTextInputFontMetricsTests` pins the minimum height to what the empty field measures.
 
 /// The base font size the composer types, decorates and measures with. Floored at `chatTextInputMinFontSize`.
-/// VGRAM (303): the input field keeps the standard iOS size (17pt) even when the chat text is made larger.
-/// Off with `vadogram.inputSystemFont = false`.
-private func vgInputFontStep(_ fontSize: PresentationFontSize) -> PresentationFontSize {
-    let enabled = UserDefaults.standard.object(forKey: "vadogram.inputSystemFont") as? Bool ?? true
-    guard enabled else {
-        return fontSize
-    }
-    switch fontSize {
-    case .large, .extraLarge, .extraLargeX2:
-        return .regular
-    default:
-        return fontSize
-    }
-}
-
 public func chatTextInputBaseFontSize(for fontSize: PresentationFontSize) -> CGFloat {
-    return max(chatTextInputMinFontSize, vgInputFontStep(fontSize).baseDisplaySize)
+    return max(chatTextInputMinFontSize, fontSize.baseDisplaySize)
 }
 
 /// The empty field's height: one line of the typing font plus the vertical insets, never below the 17pt
@@ -41,7 +26,7 @@ public func chatTextInputBaseFontSize(for fontSize: PresentationFontSize) -> CGF
 /// Switched on the step, not on a `CGFloat`, so a new step fails to compile here instead of silently
 /// taking 31 and reintroducing the jump.
 public func chatTextInputFieldMinHeight(for fontSize: PresentationFontSize) -> CGFloat {
-    switch vgInputFontStep(fontSize) {
+    switch fontSize {
     case .extraSmall, .small, .medium, .regular:
         return 31.0
     case .large:
@@ -59,7 +44,7 @@ public func chatTextInputFieldMinHeight(for fontSize: PresentationFontSize) -> C
 public func chatTextInputFieldVerticalInsets(for fontSize: PresentationFontSize) -> UIEdgeInsets {
     let top: CGFloat
     let bottom: CGFloat
-    switch vgInputFontStep(fontSize) {
+    switch fontSize {
     case .extraSmall:
         top = 2.0
         bottom = 1.0

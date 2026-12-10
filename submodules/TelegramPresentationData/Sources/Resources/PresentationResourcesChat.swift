@@ -389,14 +389,8 @@ public struct PresentationResourcesChat {
                 }
                 
                 context.clear(CGRect(origin: CGPoint(), size: size))
-                // MARK: VGRAM — item 267: the arrow contrasts with a light (white) button: black on it
-                var accentWhite: CGFloat = 0.0
-                var accentAlpha: CGFloat = 0.0
-                let lightButton = theme.chat.inputPanel.panelControlAccentColor.getWhite(&accentWhite, alpha: &accentAlpha) && accentWhite > 0.65 && accentAlpha > 0.5
                 let color: UIColor
-                if lightButton {
-                    color = .black
-                } else if [.day, .night].contains(theme.referenceTheme.baseTheme) && !theme.chat.message.outgoing.bubble.withWallpaper.hasSingleFillColor {
+                if [.day, .night].contains(theme.referenceTheme.baseTheme) && !theme.chat.message.outgoing.bubble.withWallpaper.hasSingleFillColor {
                     color = .white
                 } else {
                     color = theme.chat.inputPanel.actionControlForegroundColor
