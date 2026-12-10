@@ -379,11 +379,11 @@ extension ChatControllerImpl {
                 return
             }
             // MARK: VGRAM — a text message is drawn by VGRAM itself, so its text is always readable on its bubble
-            if nodeMessages.allSatisfy({ vgIsPlainTextMessage($0) }) {
+            if nodeMessages.allSatisfy({ vgIsPlainTextMessage(EngineMessage($0)) }) {
                 let isGroup = item.chatLocation.peerId?.namespace != Namespaces.Peer.CloudUser
                 let ru = presentationData.strings.baseLanguageCode == "ru"
                 for message in nodeMessages.sorted(by: { $0.index < $1.index }) where !coveredNow.contains(message.id) {
-                    if let image = vgDrawnBubble(message: message, width: size.width, theme: presentationData.theme, accountPeerId: accountPeerId, showAuthor: isGroup, ru: ru) {
+                    if let image = vgDrawnBubble(message: EngineMessage(message), width: size.width, theme: presentationData.theme, accountPeerId: accountPeerId, showAuthor: isGroup, ru: ru) {
                         pieces.append((message.index, image))
                     }
                     coveredNow.insert(message.id)
