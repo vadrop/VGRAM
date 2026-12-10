@@ -150,7 +150,12 @@ private let vgWhatsNewEntries: [VGWhatsNewEntry] = [
 • Hide mod traces is only in settings, no ≡ button, turning it on shows how to bring the mod back (tap Settings 10 times); the News tab is hidden too
 • Reminders and Notes stay clear of the clock and the Dynamic Island, margins like on iOS, in Telegram's language
 • The Deleted story / Expired story marks are in Telegram's language
-""")
+"""),
+    VGWhatsNewEntry(sinceBuild: 4048, ru: """
+• Кружок, который посмотрел со звуком, больше не начинается заново: доиграл — остановился и закрылся (если «Повторять кружок» выключен)
+""", en: """
+• A round video you watched with sound no longer starts again: it plays to the end, stops and closes (with «Repeat round» off)
+"""),
 ]
 
 private func vgWhatsNewText(newerThan previous: Int?, current: Int, ru: Bool) -> String {
