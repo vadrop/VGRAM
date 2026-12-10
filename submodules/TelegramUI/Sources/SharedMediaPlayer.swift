@@ -285,6 +285,9 @@ final class SharedMediaPlayer {
                                             // closes): it doesn't start again and the next one doesn't start by itself
                                             if case .voice = strongSelf.type {
                                                 strongSelf.stop()
+                                                if case .instantVideo? = strongSelf.playbackItem {
+                                                    strongSelf.mediaManager?.setPlaylist(nil, type: .voice, control: .playback(.pause))
+                                                }
                                                 return
                                             }
                                             strongSelf.scheduledPlaybackAction = .play

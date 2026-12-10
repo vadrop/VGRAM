@@ -135,8 +135,14 @@ final class OverlayInstantVideoNode: OverlayMediaItemNode {
     func setSoundEnabled(_ soundEnabled: Bool) {
         if soundEnabled {
             self.videoNode.playOnceWithSound(playAndRecord: true, actionAtEnd: vgRoundActionAtEnd())
-        } else {
+        } else if UserDefaults.standard.bool(forKey: "vadogram.repeatRound") {
             self.videoNode.continuePlayingWithoutSound()
+            self.videoNode.setBaseRate(1.0)
+        } else {
+            // MARK: VGRAM — a round that played with sound stops here. Telegram goes on playing it without sound from the
+            // start, again and again (that was the round "playing forever" after it ended); with «Повторять кружок» off
+            // it stays still.
+            self.videoNode.pause()
             self.videoNode.setBaseRate(1.0)
         }
     }
