@@ -4880,7 +4880,7 @@ func vgCleanTelegramMenu(_ items: [ContextMenuItem], lang: String) -> [ContextMe
     for key in ["VGram.CopyMessageId", "VGram.EditLocally", "VGram.EditLocally.Restore", "VGram.MediaInfo", "VGram.MessageShot", "VGram.RecordRoundLocally", "VGram.Repeat", "VGram.ReplaceMediaLocally", "VGram.ReplaceRoundLocally", "VGram.SaveSticker", "VGram.ViewOnce.MarkViewed", "VGram.ViewOnce.Save", "VGram.Bookmark.Remove", "VGram.Bookmark.Add", "Ayu.Plugins.InstallFromMessage", "ContextMenu.EditHistory", "ContextMenu.SendReadReceipt", "ContextMenu.MessageDetails", "ContextMenu.SaveToCloud", "ContextMenu.SelectFromUser"] {
         titles.insert(i18n(key, lang))
     }
-    for title in ["В заметки", "To notes", "В плейлист", "Add to playlist", "Изменить текст", "Edit text", "Скачать в музыку", "Download to Music", "Спам", "Spam", "Удалить бесследно", "Delete without a trace", "Заменить на текст", "Replace with text", "JSON"] {
+    for title in ["В заметки", "To notes", "В плейлист", "Add to playlist", "Изменить текст", "Edit text", "Скачать в музыку", "Download to Music", "Спам", "Spam", "Удалить бесследно", "Delete without a trace", "Заменить на текст", "Replace with text", "JSON", "Перевести голосовое", "Translate the voice message"] {
         titles.insert(title)
     }
     var result: [ContextMenuItem] = []

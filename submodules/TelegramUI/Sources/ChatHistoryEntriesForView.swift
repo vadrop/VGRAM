@@ -172,6 +172,8 @@ func chatHistoryEntriesForView(
     var count = 0
     let vgHideServiceMessages = UserDefaults.standard.bool(forKey: "vadogram.hideServiceMessages") // MARK: VGram
     let vgHiddenMessages = vgHiddenMessageKeys() // MARK: VGRAM — 301: messages hidden on this device
+    // MARK: VGRAM — with the mod hidden, the deleted messages it kept are hidden too, so the chat looks like Telegram's
+    let vgHideKeptDeleted = UserDefaults.standard.bool(forKey: "vadogram.hideModButton")
     loop: for entry in view.entries {
         var message = entry.message.withAppliedEphemeralReplacementMessage()
         var isRead = entry.isRead
@@ -185,6 +187,9 @@ func chatHistoryEntriesForView(
             continue
         }
         if !vgHiddenMessages.isEmpty, vgHiddenMessages.contains(vgHiddenMessageKey(message.id)) {
+            continue
+        }
+        if vgHideKeptDeleted, message.attributes.contains(where: { $0 is SGDeletedMessageAttribute }) {
             continue
         }
         

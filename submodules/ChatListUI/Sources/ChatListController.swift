@@ -8199,6 +8199,27 @@ private final class ChatListLocationContext {
                     if VadoGramSettings.hideModButton {
                         menuEntries = []
                     }
+                    // MARK: VGRAM — «Спрятать мод» right in the ≡ menu: everything of the mod hides at once; it comes back
+                    // only through the hidden settings (10 taps on the Settings tab)
+                    if case .chatList(.root) = self.location, !VadoGramSettings.hideModButton {
+                        let hideButton = NavigationBarComponent.Button(id: "vgHideMod", content: .image(vgSymbolButtonIcon("eye.slash.fill")), action: { [weak self] _ in
+                            guard let self, let parentController = self.parentController else {
+                                return
+                            }
+                            let context = parentController.context
+                            let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+                            let ru = presentationData.strings.baseLanguageCode.hasPrefix("ru")
+                            parentController.present(textAlertController(context: context, title: ru ? "Спрятать мод?" : "Hide the mod?", text: ru ? "Всё от VGRAM пропадёт: кнопка ≡, призрак, вкладки «Музыка» и «Новости», пункты мода в меню сообщений, сохранённые удалённые сообщения и строка VGRAM в настройках. Приложение будет выглядеть как обычный Telegram.\n\nКак вернуть: нажми на вкладку «Настройки» внизу 10 раз подряд, в скрытых настройках включи «Показывать VGRAM в настройках»." : "Everything from VGRAM goes away: the ≡ button, ghost, the Music and News tabs, the mod's message menu items, the kept deleted messages and the VGRAM row in Settings. The app looks like plain Telegram.\n\nTo bring it back: tap the Settings tab at the bottom 10 times in a row and turn on Show VGRAM in Settings in the hidden settings.", actions: [
+                                TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {}),
+                                TextAlertAction(type: .defaultAction, title: ru ? "Спрятать" : "Hide", action: {
+                                    VadoGramSettings.hideModButton = true
+                                    UserDefaults.standard.set(true, forKey: "vadogram.hideModButton")
+                                    parentController.present(textAlertController(context: context, title: nil, text: ru ? "Мод спрятан. Закрой и снова открой приложение, чтобы спрятались вкладки и всё остальное." : "The mod is hidden. Close and reopen the app so the tabs and everything else hide too.", actions: [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})]), in: .window(.root))
+                                })
+                            ]), in: .window(.root))
+                        })
+                        menuEntries.append((title: isRussian ? "Спрятать мод" : "Hide the mod", symbol: "eye.slash.fill", button: hideButton))
+                    }
                     if case .chatList(.root) = self.location, !VadoGramSettings.hideModButton {
                         let editButton = NavigationBarComponent.Button(id: "vgEditMenu", content: .image(vgSymbolButtonIcon("slider.horizontal.3")), action: { [weak self] sourceView in
                             guard let self, let parentController = self.parentController else {

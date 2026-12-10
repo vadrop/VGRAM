@@ -180,6 +180,7 @@ private let vgWhatsNewEntries: [VGWhatsNewEntry] = [
     VGWhatsNewEntry(sinceBuild: 4051, ru: """
 • Текст песен: бэк-вокал (то, что в скобках) — маленькой строкой под строкой, как в Apple Music
 • Текст песен: «Перевести текст на…» в меню ⋯ плеера — выбираешь язык, перевод мелко под каждой строкой
+• В меню ≡ на экране чатов снова есть кнопка «Спрятать мод»: прячется всё — ≡, призрак, вкладки, пункты мода в меню сообщений и сохранённые удалённые сообщения; вернуть — 10 нажатий на «Настройки»
 • Музыка: «Поделиться ссылкой» — плейлист уходит одним сообщением-ссылкой; у друга с VGRAM по нажатию плейлист добавляется в его Музыку (песни находятся через музыкального бота)
 • Перевод голосовых и кружков: удержи сообщение → «Перевести голосовое» → выбери язык (сначала расшифруй его кнопкой «→А»)
 • Субтитры к видео не ждут, пока видео догрузится в плеере: видео сразу загружается целиком, первые строки появляются через несколько секунд и дальше дополняются; «Субтитры с переводом…» — с выбором языка
@@ -190,6 +191,7 @@ private let vgWhatsNewEntries: [VGWhatsNewEntry] = [
 """, en: """
 • Lyrics: backing vocals (the parts in brackets) go in a small line under the line, like Apple Music
 • Lyrics: Translate the lyrics into… in the player's ⋯ menu: pick a language, a small translation goes under each line
+• The ≡ menu on the chats screen has Hide the mod again: it hides everything (≡, ghost, tabs, the mod's message menu items and kept deleted messages); tap Settings 10 times to bring it back
 • Music: Share a link sends the playlist as one link message; a friend with VGRAM taps it and the playlist is added to their Music (songs are found with the music bot)
 • Voice and round messages can be translated: hold the message → Translate the voice message → pick a language (transcribe it with →A first)
 • Video subtitles don't wait for the player: the video loads in full at once, the first lines show within seconds and the rest follow; Translated subtitles… lets you pick the language
