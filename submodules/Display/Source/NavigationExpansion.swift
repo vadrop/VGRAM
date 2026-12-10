@@ -150,6 +150,11 @@ public func navigationTransitionStyle(top: ViewController, bottom: ViewControlle
     guard !reduceMotion, !isFlat, !layout.presentedInFormSheet, case .compact = layout.metrics.widthClass else {
         return .slide
     }
+    // MARK: VGRAM — a chat opened as a card growing out of its row with rounded corners, and the screen, the input
+    // field with it, kept widening for about a second. The usual slide is used unless this is turned back on.
+    if !UserDefaults.standard.bool(forKey: "vadogram.expandTransition") {
+        return .slide
+    }
     guard let destination = top.navigationExpansionDestination(below: bottom, operation: operation), let source = bottom.navigationExpansionSource(above: top, operation: operation), let makeRenderer = defaultNavigationExpansionRenderer, let renderer = makeRenderer(source, destination, operation) else {
         return .slide
     }
