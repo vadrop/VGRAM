@@ -180,12 +180,14 @@ private let vgWhatsNewEntries: [VGWhatsNewEntry] = [
     VGWhatsNewEntry(sinceBuild: 4058, ru: """
 • Напоминания и Заметки: большой заголовок опущен ниже, с отступом под панелью, как в iOS
 • Клавиатура убирается, когда выходишь из чата свайпом сразу после отправки
+• Удаление выбранных сообщений: вместо одного «Удалить» три кнопки — «Удалить у себя», «Удалить у обоих» (в группе «у всех») и «Удалить бесследно»
 • Удалённый чат остаётся у тебя: если удалить чат свайпом (у себя или у обоих), Telegram удалит его, а на телефоне переписка останется целиком, каждое сообщение со значком «удалено». Удалить такой чат насовсем — удалить его ещё раз. Работает, когда включено сохранение удалённых сообщений
 • Поле ввода больше не расширяется, когда начинаешь печатать: кнопка отправки встаёт на место микрофона рядом с полем, как раньше в Telegram; стрелка на ней по-прежнему видна
 • Текст песен: подсветка больше не убегает вперёд на долгих нотах и передышках. Слова, которые телефон расслышал в песне, подсвечиваются ровно пока их поют, а в паузе подсветка стоит. Песня слушается частями, поэтому подсветка по словам появляется уже через несколько секунд после открытия текста. Где слова не расслышаны, подсветка растягивается до следующей строки, а не бежит в быстром темпе
 """, en: """
 • Reminders and Notes: the big title sits lower, with space under the bar, like iOS
 • The keyboard goes away when you swipe out of a chat right after sending
+• Deleting selected messages: three buttons instead of one, Delete for me, Delete for both (for everyone in a group) and Delete without a trace
 • A deleted chat stays with you: delete a chat by swiping (for you or for both) and Telegram deletes it, but the whole conversation stays on the phone with every message marked deleted. Delete it again to remove it for good. Works when keeping deleted messages is on
 • The input field no longer widens when you start typing: the send button takes the mic's place beside the field, as Telegram had it before; its arrow stays visible
 • Lyrics: the highlight no longer runs ahead on held notes and breaths. Words the phone heard in the song stay lit exactly while they are sung, and the highlight waits through pauses. The song is heard in parts, so word timing starts a few seconds after the lyrics open. Where words weren't heard, the highlight stretches to the next line instead of racing ahead

@@ -17,6 +17,7 @@ import OverlayStatusController
 import ComponentFlow
 import AlertComponent
 import AlertCheckComponent
+import SGSimpleSettings // MARK: VGRAM
 
 fileprivate struct InitialBannedRights {
     var value: TelegramChatBannedRights?
@@ -567,6 +568,19 @@ extension ChatControllerImpl {
                 return
             }
             
+            // MARK: VGRAM — the delete button of selected messages (and «Удалить» on messages) offers every way plainly:
+            // for you, for both (or everyone) and without a trace (gone for everyone and not kept on this phone)
+            if !VadoGramSettings.hideModButton, !options.contains(.cancelSending), options.contains(.deleteLocally), options.contains(.unsendPersonal) || options.contains(.deleteGlobally), case let .peer(peerId) = self.chatLocation, peerId != self.context.account.peerId, peerId.namespace != Namespaces.Peer.SecretChat {
+                var isScheduled = false
+                if case .scheduledMessages = self.presentationInterfaceState.subject {
+                    isScheduled = true
+                }
+                if !isScheduled {
+                    self.vgPresentDeleteChoices(messageIds: messageIds, contextController: contextController, completion: completion)
+                    return
+                }
+            }
+
             var alertActions: [AlertScreen.Action] = []
             var personalPeerName: String?
             var isChannel = false
@@ -779,6 +793,54 @@ extension ChatControllerImpl {
         })
     }
     
+    /// MARK: VGRAM — «Удалить у себя», «Удалить у обоих» and «Удалить бесследно» for the chosen messages.
+    func vgPresentDeleteChoices(messageIds: Set<EngineMessage.Id>, contextController: ContextControllerProtocol?, completion: @escaping (ContextMenuActionResult) -> Void) {
+        let ru = self.presentationData.strings.baseLanguageCode.hasPrefix("ru")
+        let isPersonal = self.presentationInterfaceState.renderedPeer?.peer is TelegramUser
+        let count = messageIds.count
+        let title: String
+        if ru {
+            let tail = count % 10 == 1 && count % 100 != 11 ? "сообщение" : ((2 ... 4).contains(count % 10) && !(12 ... 14).contains(count % 100) ? "сообщения" : "сообщений")
+            title = "Удалить \(count) \(tail)?"
+        } else {
+            title = count == 1 ? "Delete 1 message?" : "Delete \(count) messages?"
+        }
+        let finish: (InteractiveMessagesDeletionType, Bool) -> Void = { [weak self] type, traceless in
+            guard let self else {
+                return
+            }
+            self.updateChatPresentationInterfaceState(animated: true, interactive: true, { $0.updatedInterfaceState { $0.withoutSelectionState() } })
+            if traceless {
+                vgMarkTracelessDelete(Array(messageIds))
+            }
+            self.beginDeleteMessagesWithUndo(messageIds: messageIds, type: type)
+        }
+        var actions: [TextAlertAction] = []
+        actions.append(TextAlertAction(type: .destructiveAction, title: ru ? "Удалить у себя" : "Delete for me", action: {
+            finish(.forLocalPeer, false)
+        }))
+        actions.append(TextAlertAction(type: .destructiveAction, title: isPersonal ? (ru ? "Удалить у обоих" : "Delete for both") : (ru ? "Удалить у всех" : "Delete for everyone"), action: {
+            finish(.forEveryone, false)
+        }))
+        if SGSimpleSettings.shared.keepDeletedMessages {
+            actions.append(TextAlertAction(type: .destructiveAction, title: ru ? "Удалить бесследно" : "Delete without a trace", action: {
+                finish(.forEveryone, true)
+            }))
+        }
+        actions.append(TextAlertAction(type: .genericAction, title: self.presentationData.strings.Common_Cancel, action: {}))
+        let text: String? = SGSimpleSettings.shared.keepDeletedMessages ? (ru ? "«Бесследно» — удалится у всех и не сохранится на этом телефоне." : "Without a trace: deleted for everyone and not kept on this phone.") : nil
+        let alert = textAlertController(context: self.context, title: title, text: text ?? "", actions: actions, actionLayout: .vertical)
+        if let contextController {
+            contextController.dismiss(completion: { [weak self] in
+                self?.present(alert, in: .window(.root))
+            })
+        } else {
+            self.chatDisplayNode.dismissInput()
+            self.present(alert, in: .window(.root))
+            completion(.default)
+        }
+    }
+
     func presentClearCacheSuggestion() {
         guard let peer = self.presentationInterfaceState.renderedPeer?.peer else {
             return
