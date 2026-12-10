@@ -1057,7 +1057,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
             return false
         })
         // MARK: VGRAM — item 294: an album (several photos and videos in one bubble) gets the same local menu
-        let vgAlbumIds: [MessageId] = messages.count > 1 && message.groupingKey != nil && messages.allSatisfy({ $0.groupingKey == message.groupingKey }) ? messages.sorted(by: { $0.index < $1.index }).map { $0.id } : []
+        let vgAlbumIds: [EngineMessage.Id] = messages.count > 1 && message.groupingKey != nil && messages.allSatisfy({ $0.groupingKey == message.groupingKey }) ? messages.sorted(by: { $0.index < $1.index }).map { $0.id } : []
         if messages.count == 1 || !vgAlbumIds.isEmpty, VadoGramSettings.localEditMenu, message.id.namespace == Namespaces.Message.Cloud || message.id.namespace == Namespaces.Message.Local, vgIsCallMessage || !message.media.contains(where: { $0 is TelegramMediaAction }) {
             var vgLocalItems: [ContextMenuItem] = []
             vgLocalItems.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Common_Back, textColor: .primary, icon: { theme in
