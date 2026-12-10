@@ -19,6 +19,21 @@ struct VGNote: Codable, Equatable {
     var due: Double?
     var done: Bool
     var created: Double
+    // MARK: VGRAM — Reminders like the iPhone's: a flag, notes under the title, priority, a day without a time
+    var flagged: Bool?
+    var notes: String?
+    var priority: Int?
+    var hasTime: Bool?
+    var completedAt: Double?
+
+    init(id: String, section: String, text: String, due: Double?, done: Bool, created: Double) {
+        self.id = id
+        self.section = section
+        self.text = text
+        self.due = due
+        self.done = done
+        self.created = created
+    }
 }
 
 enum VGNotesStore {
@@ -29,7 +44,15 @@ enum VGNotesStore {
     static var sections: [String] {
         get {
             let stored = UserDefaults.standard.stringArray(forKey: sectionsKey) ?? []
-            return stored.isEmpty ? [defaultSection] : stored
+            if stored.isEmpty {
+                // the lists the kept reminders already belong to (an older build named the first one «Заметки»)
+                var found: [String] = []
+                for note in notes where !found.contains(note.section) {
+                    found.append(note.section)
+                }
+                return found.isEmpty ? [defaultSection] : found
+            }
+            return stored
         }
         set {
             UserDefaults.standard.set(newValue, forKey: sectionsKey)
@@ -38,7 +61,7 @@ enum VGNotesStore {
     }
 
     static var defaultSection: String {
-        return Locale.preferredLanguages.first?.hasPrefix("ru") == true ? "Заметки" : "Notes"
+        return Locale.preferredLanguages.first?.hasPrefix("ru") == true ? "Напоминания" : "Reminders"
     }
 
     static var notes: [VGNote] {
@@ -89,8 +112,8 @@ enum VGNotesStore {
         }
         center.requestAuthorization(options: [.alert, .sound, .badge], completionHandler: { _, _ in
             let content = UNMutableNotificationContent()
-            content.title = note.section
-            content.body = note.text
+            content.title = note.text
+            content.body = note.notes ?? note.section
             content.sound = .default
             content.threadIdentifier = "vg-notes"
             let components = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: Date(timeIntervalSince1970: due))

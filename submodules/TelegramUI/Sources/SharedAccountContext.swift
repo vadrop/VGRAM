@@ -5819,7 +5819,11 @@ extension SharedAccountContextImpl {
     }
 
     public func makeVGNotesController(context: AccountContext) -> ViewController {
-        return vgNotesController(context: context)
+        return vgRemindersController(context: context) // MARK: VGRAM — «Напоминания», like the iPhone's Reminders
+    }
+
+    public func makeVGINotesController(context: AccountContext) -> ViewController {
+        return vgINotesController(context: context) // MARK: VGRAM — «Заметки», like the iPhone's Notes
     }
 
     public func makeVGBookmarksController(context: AccountContext) -> ViewController {

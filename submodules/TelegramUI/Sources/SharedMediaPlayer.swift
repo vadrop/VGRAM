@@ -281,6 +281,11 @@ final class SharedMediaPlayer {
                                                 strongSelf.playbackItem?.play()
                                                 return
                                             }
+                                            // MARK: VGRAM — a round that played to its end stops and closes (no next one, no replay)
+                                            if case .voice = strongSelf.type, case .instantVideo? = strongSelf.playbackItem {
+                                                strongSelf.stop()
+                                                return
+                                            }
                                             // MARK: VGram — stop after one voice message or round video instead of playing the next one
                                             if case .voice = strongSelf.type, UserDefaults.standard.bool(forKey: "vadogram.stopAfterVoice") {
                                                 strongSelf.stop()

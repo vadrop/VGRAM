@@ -1175,7 +1175,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                 generateTintedImage(image: UIImage(systemName: "note.text.badge.plus"), color: theme.actionSheet.primaryTextColor)
             }, action: { _, f in
                 f(.default)
-                vgAddNoteFromMessage(text: message.text)
+                vgAddINoteFromMessage(text: message.text)
                 let presentationData = context.sharedContext.currentPresentationData.with { $0 }
                 controllerInteraction.presentControllerInCurrent(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: presentationData.strings.baseLanguageCode.hasPrefix("ru") ? "Добавлено в заметки" : "Added to notes", timeout: 2.0, customUndoText: nil), elevatedLayout: false, animateInAsReplacement: false, action: { _ in return true }), nil)
             })))
@@ -2857,6 +2857,14 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                             }), nil)
                         })))
                     }
+                    // MARK: VGRAM — choose several messages and delete them from the journal at once
+                    journalItems.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Conversation_ContextMenuSelect, icon: { theme in
+                        return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Select"), color: theme.actionSheet.primaryTextColor)
+                    }, action: { _, f in
+                        interfaceInteraction.beginMessageSelection(messages.map { $0.id }, { transition in
+                            f(.custom(transition))
+                        })
+                    })))
                     journalItems.append(.action(ContextMenuActionItem(text: messages.count == 1 ? (ru ? "Удалить из журнала" : "Delete from journal") : (ru ? "Удалить из журнала (\(messages.count))" : "Delete from journal (\(messages.count))"), textColor: .destructive, icon: { theme in
                         return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Delete"), color: theme.actionSheet.destructiveActionTextColor)
                     }, action: { [weak customChatContents] _, f in
@@ -3008,6 +3016,9 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
             }
         }
         
+        if VadoGramSettings.hideModButton {
+            actions = vgCleanTelegramMenu(actions, lang: chatPresentationInterfaceState.strings.baseLanguageCode)
+        }
         return ContextController.Items(content: .list(vgFilterMenu(actions, menu: "message")), tip: nil) // MARK: VGRAM — menu editor
     }
 }
@@ -4727,4 +4738,32 @@ private func vgMediaInfoText(message: EngineMessage, lang: String) -> String? {
     formatter.dateFormat = "dd.MM.yyyy HH:mm:ss"
     lines.append(i18n("VGram.MediaInfo.Date", lang) + ": " + formatter.string(from: Date(timeIntervalSince1970: Double(message.timestamp))))
     return lines.joined(separator: "\n")
+}
+
+// MARK: VGRAM — «Спрятать следы мода»: the message menu as Telegram has it, without the mod's items
+func vgCleanTelegramMenu(_ items: [ContextMenuItem], lang: String) -> [ContextMenuItem] {
+    var titles = Set<String>()
+    for key in ["VGram.CopyMessageId", "VGram.EditLocally", "VGram.EditLocally.Restore", "VGram.MediaInfo", "VGram.MessageShot", "VGram.RecordRoundLocally", "VGram.Repeat", "VGram.ReplaceMediaLocally", "VGram.ReplaceRoundLocally", "VGram.SaveSticker", "VGram.ViewOnce.MarkViewed", "VGram.ViewOnce.Save", "VGram.Bookmark.Remove", "VGram.Bookmark.Add", "Ayu.Plugins.InstallFromMessage", "ContextMenu.EditHistory", "ContextMenu.SendReadReceipt", "ContextMenu.MessageDetails", "ContextMenu.SaveToCloud", "ContextMenu.SelectFromUser"] {
+        titles.insert(i18n(key, lang))
+    }
+    for title in ["В заметки", "To notes", "В плейлист", "Add to playlist", "Изменить текст", "Edit text", "Скачать в музыку", "Download to Music", "Спам", "Spam", "Удалить бесследно", "Delete without a trace", "Заменить на текст", "Replace with text", "JSON"] {
+        titles.insert(title)
+    }
+    var result: [ContextMenuItem] = []
+    for item in items {
+        if case let .action(action) = item, titles.contains(action.text) {
+            continue
+        }
+        if case .separator = item, case .separator? = result.last {
+            continue
+        }
+        result.append(item)
+    }
+    while case .separator? = result.last {
+        result.removeLast()
+    }
+    while case .separator? = result.first {
+        result.removeFirst()
+    }
+    return result
 }

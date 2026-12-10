@@ -246,10 +246,16 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
         interaction.openSettings(.savedMessages)
     }))
     // MARK: VGRAM — Notes: sections with notes, due dates and reminders
-    items[.shortcuts]!.append(PeerInfoScreenDisclosureItem(id: 22, text: presentationData.strings.baseLanguageCode == "ru" ? "Заметки" : "Notes", icon: vgNotesSettingsIcon, action: {
+    if !VadoGramSettings.hideModButton {
+    items[.shortcuts]!.append(PeerInfoScreenDisclosureItem(id: 22, text: presentationData.strings.baseLanguageCode == "ru" ? "Напоминания" : "Reminders", icon: vgRemindersSettingsIcon, action: {
         let controller = context.sharedContext.makeVGNotesController(context: context)
         (context.sharedContext.mainWindow?.viewController as? NavigationController)?.pushViewController(controller)
     }))
+    items[.shortcuts]!.append(PeerInfoScreenDisclosureItem(id: 23, text: presentationData.strings.baseLanguageCode == "ru" ? "Заметки" : "Notes", icon: vgNotesSettingsIcon, action: {
+        let controller = context.sharedContext.makeVGINotesController(context: context)
+        (context.sharedContext.mainWindow?.viewController as? NavigationController)?.pushViewController(controller)
+    }))
+    }
     items[.shortcuts]!.append(PeerInfoScreenDisclosureItem(id: 2, text: presentationData.strings.CallSettings_RecentCalls, icon: PresentationResourcesSettings.recentCalls, action: {
         interaction.openSettings(.recentCalls)
     }))
@@ -626,6 +632,21 @@ func settingsEditingItems(data: PeerInfoScreenData?, state: PeerInfoState, conte
     }
     return result
 }
+
+// MARK: VGRAM — the Reminders row's icon: a white checklist on blue
+private let vgRemindersSettingsIcon: UIImage? = {
+    let size = CGSize(width: 30.0, height: 30.0)
+    return UIGraphicsImageRenderer(size: size).image { context in
+        let rect = CGRect(origin: .zero, size: size)
+        UIBezierPath(roundedRect: rect, cornerRadius: 7.0).addClip()
+        UIColor(red: 0.0, green: 0.48, blue: 1.0, alpha: 1.0).setFill()
+        context.fill(rect)
+        let configuration = UIImage.SymbolConfiguration(pointSize: 15.0, weight: .semibold)
+        if let glyph = UIImage(systemName: "checklist", withConfiguration: configuration)?.withTintColor(.white, renderingMode: .alwaysOriginal) {
+            glyph.draw(in: CGRect(x: floor((size.width - glyph.size.width) / 2.0), y: floor((size.height - glyph.size.height) / 2.0), width: glyph.size.width, height: glyph.size.height))
+        }
+    }
+}()
 
 // MARK: VGRAM — the Notes row's icon: a white note on yellow, like the other Settings icons
 private let vgNotesSettingsIcon: UIImage? = {

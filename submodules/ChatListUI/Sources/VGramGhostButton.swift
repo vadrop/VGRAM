@@ -188,6 +188,10 @@ func vgPresentGhostQuickSettings(presentationData: PresentationData, present: @e
             ActionSheetSwitchItem(title: i18n("VGram.ReadOnSend", lang), isOn: VadoGramSettings.readOnSend, action: { value in
                 VadoGramSettings.readOnSend = value
                 vgGhostChanged()
+            }),
+            ActionSheetSwitchItem(title: i18n("VGram.ReadOnReaction", lang), isOn: VadoGramSettings.readOnReaction, action: { value in
+                VadoGramSettings.readOnReaction = value
+                vgGhostChanged()
             })
         ]),
         ActionSheetItemGroup(items: [

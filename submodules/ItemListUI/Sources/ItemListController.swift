@@ -129,6 +129,10 @@ open class ItemListController: ViewController, KeyShortcutResponder, Presentable
     var controllerNode: ItemListControllerNode {
         return (self.displayNode as! ItemListControllerNode)
     }
+    /// MARK: VGRAM — the list, for a finger drawn over the rows to tick them one after another
+    public var vgListView: ListView {
+        return self.controllerNode.listNode
+    }
     
     private let state: Signal<(ItemListControllerState, (ItemListNodeState, Any)), NoError>
     

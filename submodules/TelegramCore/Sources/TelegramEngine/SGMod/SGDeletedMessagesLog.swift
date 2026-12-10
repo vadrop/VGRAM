@@ -65,6 +65,8 @@ public struct SGDeletedMessageLogItem: Equatable {
     public let entry: SGDeletedMessageLogEntry
     public let chat: EnginePeer?
     public let author: EnginePeer?
+    /// MARK: VGRAM — the message is still kept in this account, so its chat in the journal can show it
+    public var isKept: Bool = true
 }
 
 private func sgDeletedMessagesLogItemId(_ messageId: MessageId) -> MemoryBuffer {
@@ -190,7 +192,8 @@ public func sgDeletedMessagesLog(account: Account) -> Signal<[SGDeletedMessageLo
             return entries.map { entry in
                 let chat = transaction.getPeer(entry.messageId.peerId).flatMap { EnginePeer($0) }
                 let author = entry.authorId.flatMap { transaction.getPeer($0) }.flatMap { EnginePeer($0) }
-                return SGDeletedMessageLogItem(entry: entry, chat: chat, author: author)
+                // MARK: VGRAM — an entry whose message is gone opened as an empty chat; it is left out of the chat rows
+                return SGDeletedMessageLogItem(entry: entry, chat: chat, author: author, isKept: transaction.getMessage(entry.messageId) != nil)
             }
         }
     }
@@ -309,7 +312,20 @@ public func vgEditLog(account: Account) -> Signal<[VGEditLogItem], NoError> {
         return postbox.transaction { transaction -> [VGEditLogItem] in
             // MARK: VGRAM — edits are kept in one list for all accounts; each account shows only the ones whose message
             // is in its own chats
-            return entries.filter { transaction.getMessage($0.messageId) != nil }.map { entry in
+            // MARK: VGRAM — message ids repeat between accounts (a chat with the same person has its own numbering in each
+            // account), so an edit belongs to this account only when this account's copy of the message carries it
+            return entries.filter { entry in
+                guard let message = transaction.getMessage(entry.messageId) else {
+                    return false
+                }
+                if message.text == entry.newText {
+                    return true
+                }
+                if let history = message.attributes.first(where: { $0 is SGEditHistoryAttribute }) as? SGEditHistoryAttribute {
+                    return history.entries.contains(where: { $0.text == entry.oldText })
+                }
+                return false
+            }.map { entry in
                 let chat = transaction.getPeer(entry.messageId.peerId).flatMap { EnginePeer($0) }
                 let author = entry.authorId.flatMap { transaction.getPeer($0) }.flatMap { EnginePeer($0) }
                 return VGEditLogItem(entry: entry, chat: chat, author: author)

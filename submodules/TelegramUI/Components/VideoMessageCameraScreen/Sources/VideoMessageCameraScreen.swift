@@ -500,11 +500,9 @@ private final class VideoMessageCameraScreenComponent: CombinedComponent {
                                 controller.node.setupLiveUpload(filePath: recordingData.filePath)
                             }
                             if duration > 59.5 {
-                                // MARK: VGram — long rounds: each full minute goes out as its own round and recording goes on
-                                if UserDefaults.standard.bool(forKey: "vadogram.longRounds") && controller.node.results.isEmpty && !controller.vgAutoContinue {
-                                    controller.vgAutoContinue = true
-                                    controller.sendVideoRecording()
-                                } else if !controller.vgAutoContinue {
+                                // MARK: VGRAM — long rounds: recording goes on without a limit; after it stops you watch the
+                                // whole thing, and only «Отправить» cuts it into rounds and sends them together
+                                if !UserDefaults.standard.bool(forKey: "vadogram.longRounds") && !controller.vgAutoContinue {
                                     controller.onStop()
                                 }
                             }
@@ -1844,7 +1842,12 @@ public class VideoMessageCameraScreen: ViewController {
             }
             
             self.progressView.frame = previewBounds
-            self.progressView.value = CGFloat(self.cameraState.duration / 60.0)
+            // MARK: VGRAM — long rounds: the ring is no limit any more; it fills once per round of the recording
+            if UserDefaults.standard.bool(forKey: "vadogram.longRounds") {
+                self.progressView.value = CGFloat(self.cameraState.duration.truncatingRemainder(dividingBy: 60.0) / 60.0)
+            } else {
+                self.progressView.value = CGFloat(self.cameraState.duration / 60.0)
+            }
             
             transition.setAlpha(view: self.additionalPreviewView, alpha: self.cameraState.position == .front ? 1.0 : 0.0)
             
@@ -1996,6 +1999,8 @@ public class VideoMessageCameraScreen: ViewController {
 
     /// MARK: VGram — this round was cut at the minute mark; the chat starts the next one right after sending it
     public var vgAutoContinue = false
+    /// MARK: VGRAM — long rounds: the rounds after the first one, sent by the chat right after it
+    public var vgSendMore: ((EnqueueMessage, Bool?, Int32?, Int32?) -> Void)?
 
     public var onStop: () -> Void = {
     }
@@ -2296,6 +2301,11 @@ public class VideoMessageCameraScreen: ViewController {
                     qualityPreset: .videoMessage
                 )
                 
+                // MARK: VGRAM — a long round is cut into rounds of under a minute, all sent together
+                if UserDefaults.standard.bool(forKey: "vadogram.longRounds"), finalDuration > 60.5, !self.cameraState.isViewOnceEnabled, self.vgSendMore != nil {
+                    self.vgSendSplit(results: results, start: startTime, duration: finalDuration, values: values, dimensions: dimensions, thumbnail: thumbnailImage, silentPosting: silentPosting, scheduleTime: scheduleTime, repeatPeriod: repeatPeriod, messageEffect: messageEffect)
+                    return
+                }
                 var resourceAdjustments: VideoMediaResourceAdjustments? = nil
                 if let valuesData = try? JSONEncoder().encode(values) {
                     let data = EngineMemoryBuffer(data: valuesData)
@@ -2381,6 +2391,92 @@ public class VideoMessageCameraScreen: ViewController {
         })
     }
     
+    private func vgSendSplit(results: [VideoMessageCameraScreen.CaptureResult], start: Double, duration: Double, values: MediaEditorValues, dimensions: PixelDimensions, thumbnail: UIImage, silentPosting: Bool?, scheduleTime: Int32?, repeatPeriod: Int32?, messageEffect: ChatSendMessageEffect?) {
+        let asset = composition(with: results)
+        let count = max(2, Int(ceil(duration / 59.0)))
+        let chunkLength = duration / Double(count)
+        let folder = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("vg-long-round-" + UUID().uuidString)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        var pieces: [(path: String, length: Double, thumbnail: UIImage)] = []
+        let use60 = self.node.vgRecord60FPS
+
+        func finish() {
+            guard !pieces.isEmpty else {
+                self.completion(nil, nil, nil, nil)
+                return
+            }
+            var messages: [EnqueueMessage] = []
+            for (index, piece) in pieces.enumerated() {
+                let pieceValues = values.withUpdatedVideoTrimRange(0.0 ..< piece.length)
+                var adjustments: VideoMediaResourceAdjustments?
+                if let valuesData = try? JSONEncoder().encode(pieceValues) {
+                    let data = EngineMemoryBuffer(data: valuesData)
+                    adjustments = VideoMediaResourceAdjustments(data: data, digest: EngineMemoryBuffer(data: data.md5Digest()), isStory: false)
+                }
+                let resource = LocalFileVideoMediaResource(randomId: Int64.random(in: Int64.min ... Int64.max), paths: [piece.path], adjustments: adjustments)
+                let exportConfiguration = recommendedVideoExportConfiguration(values: pieceValues, duration: piece.length, frameRate: use60 ? 60.0 : 30.0)
+                let outputDimensions = PixelDimensions(
+                    width: Int32(exportConfiguration.videoSettings[AVVideoWidthKey] as? Int ?? Int(dimensions.width)),
+                    height: Int32(exportConfiguration.videoSettings[AVVideoHeightKey] as? Int ?? Int(dimensions.height))
+                )
+                var previewRepresentations: [TelegramMediaImageRepresentation] = []
+                let thumbnailResource = LocalFileMediaResource(fileId: Int64.random(in: Int64.min ... Int64.max))
+                let thumbnailSize = dimensions.cgSize.aspectFitted(CGSize(width: 320.0, height: 320.0))
+                if let thumbnailData = scaleImageToPixelSize(image: piece.thumbnail, size: thumbnailSize)?.jpegData(compressionQuality: 0.4) {
+                    self.context.engine.resources.storeResourceData(id: EngineMediaResource.Id(thumbnailResource.id), data: thumbnailData)
+                    previewRepresentations.append(TelegramMediaImageRepresentation(dimensions: PixelDimensions(thumbnailSize), resource: thumbnailResource, progressiveSizes: [], immediateThumbnailData: nil, hasVideo: false, isPersonal: false))
+                }
+                let media = TelegramMediaFile(fileId: EngineMedia.Id(namespace: Namespaces.Media.LocalFile, id: Int64.random(in: Int64.min ... Int64.max)), partialReference: nil, resource: resource, previewRepresentations: previewRepresentations, videoThumbnails: [], immediateThumbnailData: nil, mimeType: "video/mp4", size: nil, attributes: [.FileName(fileName: "video.mp4"), .Video(duration: piece.length, size: outputDimensions, flags: [.instantRoundVideo], preloadSize: nil, coverTime: nil, videoCodec: nil)], alternativeRepresentations: [])
+                var attributes: [EngineMessage.Attribute] = []
+                if index == 0, let messageEffect {
+                    attributes.append(EffectMessageAttribute(id: messageEffect.id))
+                }
+                messages.append(.message(text: "", attributes: attributes, inlineStickers: [:], mediaReference: .standalone(media: media), threadId: nil, replyToMessageId: nil, replyToStoryId: nil, localGroupingKey: nil, correlationId: nil, bubbleUpEmojiOrStickersets: []))
+            }
+            let sendMore = self.vgSendMore
+            self.completion(messages[0], silentPosting, scheduleTime, repeatPeriod)
+            for (index, message) in messages.enumerated() where index > 0 {
+                Queue.mainQueue().after(0.3 * Double(index), {
+                    sendMore?(message, silentPosting, scheduleTime, repeatPeriod)
+                })
+            }
+        }
+
+        func step(_ index: Int) {
+            guard index < count else {
+                finish()
+                return
+            }
+            let from = start + Double(index) * chunkLength
+            let length = min(chunkLength, start + duration - from)
+            guard length > 0.5, let export = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetHighestQuality) else {
+                step(index + 1)
+                return
+            }
+            let url = folder.appendingPathComponent("round-\(index).mp4")
+            export.outputURL = url
+            export.outputFileType = .mp4
+            export.timeRange = CMTimeRange(start: CMTime(seconds: from, preferredTimescale: 600), duration: CMTime(seconds: length, preferredTimescale: 600))
+            export.exportAsynchronously {
+                var pieceThumbnail = thumbnail
+                if export.status == .completed {
+                    let generator = AVAssetImageGenerator(asset: AVAsset(url: url))
+                    generator.appliesPreferredTrackTransform = true
+                    if let image = try? generator.copyCGImage(at: .zero, actualTime: nil) {
+                        pieceThumbnail = UIImage(cgImage: image)
+                    }
+                }
+                Queue.mainQueue().async {
+                    if export.status == .completed {
+                        pieces.append((url.path, length, pieceThumbnail))
+                    }
+                    step(index + 1)
+                }
+            }
+        }
+        step(0)
+    }
+
     fileprivate var waitingForNextResult = false
     /// From a press until its segment's recorder has written something.
     fileprivate var isAwaitingFirstRecordedFrame = false

@@ -1,3 +1,4 @@
+import SGSimpleSettings
 import SGStrings // MARK: VGram
 import SGSettingsUI // MARK: VGram
 import Foundation
@@ -1325,7 +1326,22 @@ extension PeerInfoScreenNode {
                 default:
                     break
                 }
+                if VadoGramSettings.hideModButton { // MARK: VGRAM — «Спрятать следы мода»: the menu is Telegram's own
+                    vgCanFloat = false
+                }
                 if vgCanFloat {
+                    // MARK: VGRAM — item 317: «Экспорт чата» right in the profile's «⋯»: the chat opens and asks how to export
+                    let exportPeer = chatPeer
+                    let exportItem: ContextMenuItem = .action(ContextMenuActionItem(text: presentationData.strings.baseLanguageCode == "ru" ? "Экспорт чата" : "Export chat", icon: { theme in
+                        generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Share"), color: theme.contextMenu.primaryColor)
+                    }, action: { [weak self] _, f in
+                        f(.dismissWithoutContent)
+                        guard let self, let navigationController = self.controller?.navigationController as? NavigationController else {
+                            return
+                        }
+                        UserDefaults.standard.set(exportPeer.id.toInt64(), forKey: "vadogram.pendingChatExport")
+                        self.context.sharedContext.navigateToChatController(NavigateToChatControllerParams(navigationController: navigationController, context: self.context, chatLocation: .peer(exportPeer), keepStack: .always))
+                    }))
                     let floatPeer = chatPeer
                     let floatTitle = peer.debugDisplayTitle
                     let floatIsGroup = vgFloatIsGroup
@@ -1365,9 +1381,11 @@ extension PeerInfoScreenNode {
                     }) {
                         items.insert(floatItem, at: separatorIndex)
                         items.insert(localNameItem, at: separatorIndex + 1)
+                        items.insert(exportItem, at: separatorIndex + 2)
                     } else {
                         items.append(floatItem)
                         items.append(localNameItem)
+                        items.append(exportItem)
                     }
                 }
                 

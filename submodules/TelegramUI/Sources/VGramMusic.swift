@@ -1322,6 +1322,23 @@ final class VGMusicLibraryController: ViewController, UICollectionViewDataSource
             result.boundarySupplementaryItems = [header]
             return result
         case .playlists:
+            // MARK: VGRAM — on a phone turned sideways the playlists are a grid that scrolls up and down with the page,
+            // not a row that takes every swipe left and right
+            if environment.traitCollection.verticalSizeClass == .compact {
+                let columns = max(3, Int(environment.container.effectiveContentSize.width / 190.0))
+                let available = environment.container.effectiveContentSize.width - side * 2.0 + 14.0
+                let cellWidth = available / CGFloat(columns) - 14.0
+                let gridItem = NSCollectionLayoutItem(layoutSize: NSCollectionLayoutSize(widthDimension: .fractionalWidth(1.0 / CGFloat(columns)), heightDimension: .fractionalHeight(1.0)))
+                gridItem.contentInsets = NSDirectionalEdgeInsets(top: 0.0, leading: 7.0, bottom: 0.0, trailing: 7.0)
+                let gridGroup = NSCollectionLayoutGroup.horizontal(layoutSize: NSCollectionLayoutSize(widthDimension: .fractionalWidth(1.0), heightDimension: .absolute(cellWidth + 48.0)), subitem: gridItem, count: columns)
+                let grid = NSCollectionLayoutSection(group: gridGroup)
+                grid.interGroupSpacing = 12.0
+                grid.contentInsets = NSDirectionalEdgeInsets(top: 8.0, leading: side - 7.0, bottom: 8.0, trailing: side - 7.0)
+                let gridTitle = NSCollectionLayoutBoundarySupplementaryItem(layoutSize: NSCollectionLayoutSize(widthDimension: .fractionalWidth(1.0), heightDimension: .absolute(48.0)), elementKind: "title", alignment: .top)
+                gridTitle.contentInsets = NSDirectionalEdgeInsets(top: 0.0, leading: 7.0, bottom: 0.0, trailing: 7.0)
+                grid.boundarySupplementaryItems = [gridTitle]
+                return grid
+            }
             let item = NSCollectionLayoutItem(layoutSize: NSCollectionLayoutSize(widthDimension: .fractionalWidth(1.0), heightDimension: .fractionalHeight(1.0)))
             let width: CGFloat = 170.0
             let group = NSCollectionLayoutGroup.horizontal(layoutSize: NSCollectionLayoutSize(widthDimension: .absolute(width), heightDimension: .absolute(width + 48.0)), subitems: [item])
@@ -1333,11 +1350,13 @@ final class VGMusicLibraryController: ViewController, UICollectionViewDataSource
             result.boundarySupplementaryItems = [title]
             return result
         case .recent:
-            let item = NSCollectionLayoutItem(layoutSize: NSCollectionLayoutSize(widthDimension: .fractionalWidth(0.5), heightDimension: .fractionalHeight(1.0)))
+            // MARK: VGRAM — more columns when the phone is turned sideways, so the covers stay their size
+            let columns = environment.traitCollection.verticalSizeClass == .compact ? max(3, Int(environment.container.effectiveContentSize.width / 190.0)) : 2
+            let item = NSCollectionLayoutItem(layoutSize: NSCollectionLayoutSize(widthDimension: .fractionalWidth(1.0 / CGFloat(columns)), heightDimension: .fractionalHeight(1.0)))
             item.contentInsets = NSDirectionalEdgeInsets(top: 0.0, leading: 7.0, bottom: 0.0, trailing: 7.0)
             let available = environment.container.effectiveContentSize.width - side * 2.0 + 14.0
-            let cellWidth = available / 2.0 - 14.0
-            let group = NSCollectionLayoutGroup.horizontal(layoutSize: NSCollectionLayoutSize(widthDimension: .fractionalWidth(1.0), heightDimension: .absolute(cellWidth + 56.0)), subitems: [item, item])
+            let cellWidth = available / CGFloat(columns) - 14.0
+            let group = NSCollectionLayoutGroup.horizontal(layoutSize: NSCollectionLayoutSize(widthDimension: .fractionalWidth(1.0), heightDimension: .absolute(cellWidth + 56.0)), subitem: item, count: columns)
             let result = NSCollectionLayoutSection(group: group)
             result.interGroupSpacing = 12.0
             result.contentInsets = NSDirectionalEdgeInsets(top: 8.0, leading: side - 7.0, bottom: 24.0, trailing: side - 7.0)

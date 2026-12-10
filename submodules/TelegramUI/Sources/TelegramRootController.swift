@@ -1,5 +1,6 @@
 // MARK: Swiftgram
 import SGSimpleSettings
+import SGSettingsUI // MARK: VGRAM — Notes, Reminders and Spotify tabs
 //
 import Foundation
 import UIKit
@@ -214,7 +215,75 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
 
     private var vgMusicTabEnabled: Bool {
         // On by default (item 171): the Music tab sits right after Contacts
-        return VadoGramSettings.musicTab
+        return VadoGramSettings.musicTab && !VadoGramSettings.hideModButton // MARK: VGRAM — «Спрятать следы мода» looks like plain Telegram
+    }
+    private var vgShownHidden = VadoGramSettings.hideModButton
+    // MARK: VGRAM — items 293 and the Notes/Reminders tabs: extra tabs (Notes, Reminders, Spotify) and the order of all
+    private var vgExtraTabControllers: [String: ViewController] = [:]
+    private var vgTabsSignature = vgCurrentTabsSignature()
+
+    private func vgExtraTab(_ id: String) -> ViewController? {
+        if let current = self.vgExtraTabControllers[id] {
+            return current
+        }
+        let controller: ViewController
+        switch id {
+        case "notes":
+            controller = vgINotesController(context: self.context, isTab: true)
+        case "reminders":
+            controller = vgRemindersController(context: self.context, isTab: true)
+        case "spotify":
+            let host = VGUIKitHostController(context: self.context, root: VGSpotifySettingsController(), isTab: true)
+            host.tabBarItem.title = "Spotify"
+            let icon = UIImage(systemName: "beats.headphones", withConfiguration: UIImage.SymbolConfiguration(pointSize: 22.0, weight: .semibold))?.withRenderingMode(.alwaysTemplate)
+            host.tabBarItem.image = icon
+            host.tabBarItem.selectedImage = icon
+            controller = host
+        default:
+            return nil
+        }
+        self.vgExtraTabControllers[id] = controller
+        return controller
+    }
+
+    private func vgArrangeTabs(_ base: [ViewController]) -> [ViewController] {
+        self.vgTabsSignature = vgCurrentTabsSignature()
+        var pairs: [(String, ViewController)] = []
+        for controller in base {
+            if controller === self.contactsController {
+                pairs.append(("contacts", controller))
+            } else if controller === self.vgMusicTabController {
+                pairs.append(("music", controller))
+            } else if controller === self.callListController {
+                pairs.append(("calls", controller))
+            } else if controller === self.newsController {
+                pairs.append(("news", controller))
+            } else if controller === self.chatListController {
+                pairs.append(("chats", controller))
+            } else if controller === self.accountSettingsController {
+                pairs.append(("settings", controller))
+            } else {
+                pairs.append(("other", controller))
+            }
+        }
+        if !VadoGramSettings.hideModButton {
+            for (id, isOn) in [("notes", VadoGramSettings.notesTab), ("reminders", VadoGramSettings.remindersTab), ("spotify", VadoGramSettings.spotifyTab)] where isOn {
+                if let controller = self.vgExtraTab(id) {
+                    let chatsIndex = pairs.firstIndex(where: { $0.0 == "chats" }) ?? pairs.count
+                    pairs.insert((id, controller), at: chatsIndex)
+                }
+            }
+        }
+        let order = VadoGramSettings.tabOrder
+        if !order.isEmpty {
+            let original = pairs.map { $0.0 }
+            pairs.sort(by: { lhs, rhs in
+                let li = order.firstIndex(of: lhs.0) ?? (1000 + (original.firstIndex(of: lhs.0) ?? 0))
+                let ri = order.firstIndex(of: rhs.0) ?? (1000 + (original.firstIndex(of: rhs.0) ?? 0))
+                return li < ri
+            })
+        }
+        return pairs.map { $0.1 }
     }
 
     private func vgObserveMusicTab() {
@@ -222,7 +291,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
             return
         }
         self.vgMusicTabObserver = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main, using: { [weak self] _ in
-            guard let self, self.vgMusicTabEnabled != self.vgMusicTabShown else {
+            guard let self, self.vgMusicTabEnabled != self.vgMusicTabShown || self.vgShownHidden != VadoGramSettings.hideModButton || self.vgTabsSignature != vgCurrentTabsSignature() else {
                 return
             }
             self.updateRootControllers(showCallsTab: self.vgLastTabFlags.calls, showContactsTab: self.vgLastTabFlags.contacts, showNewsTab: self.vgLastTabFlags.news)
@@ -254,6 +323,8 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         let musicTab = vgMakeMusicTabController(context: self.context)
         self.vgMusicTabController = musicTab
         self.vgMusicTabShown = self.vgMusicTabEnabled
+        self.vgShownHidden = VadoGramSettings.hideModButton
+        let showNewsTab = showNewsTab && VadoGramSettings.newsTab
         self.vgObserveMusicTab()
         
         let contactsController = ContactsController(context: self.context)
@@ -303,6 +374,12 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
             strongSelf.pushViewController(debugController(sharedContext: strongSelf.context.sharedContext, context: strongSelf.context))
         }
         controllers.append(accountSettingsController)
+        self.contactsController = contactsController
+        self.callListController = callListController
+        self.newsController = newsController
+        self.chatListController = chatListController
+        self.accountSettingsController = accountSettingsController
+        controllers = self.vgArrangeTabs(controllers)
                 
         let chatsIndex = controllers.firstIndex(where: { $0 === chatListController }) ?? 0
         tabBarController.setControllers(controllers, selectedIndex: restoreSettignsController != nil ? (controllers.count - 1) : chatsIndex)
@@ -323,6 +400,8 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         self.vgLastTabFlags = (showCallsTab, showContactsTab, showNewsTab)
         var controllers: [ViewController] = []
         self.vgMusicTabShown = self.vgMusicTabEnabled
+        self.vgShownHidden = VadoGramSettings.hideModButton
+        let showNewsTab = showNewsTab && VadoGramSettings.newsTab
         if showContactsTab, let contactsController = self.contactsController { // MARK: Swiftgram — the Contacts tab follows the setting
             controllers.append(contactsController)
         }
@@ -337,6 +416,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         }
         controllers.append(self.chatListController!)
         controllers.append(self.accountSettingsController!)
+        controllers = self.vgArrangeTabs(controllers)
 
         // A removed selected tab would otherwise fall back to index 0 (Contacts): select Chats instead.
         var selectedIndex: Int?
@@ -1059,3 +1139,8 @@ extension MediaEditorScreenImpl.Result: @retroactive MediaEditorScreenResult {
     }
 }
 #endif
+
+// MARK: VGRAM — what decides the tab bar besides Telegram's own switches
+private func vgCurrentTabsSignature() -> String {
+    return "\(VadoGramSettings.notesTab)\(VadoGramSettings.remindersTab)\(VadoGramSettings.spotifyTab)\(VadoGramSettings.newsTab)" + VadoGramSettings.tabOrder.joined(separator: ",")
+}

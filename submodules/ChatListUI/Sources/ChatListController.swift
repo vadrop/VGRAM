@@ -6880,14 +6880,16 @@ public func presentChatListTabBarMenu(
         // MARK: VGram — hold the Chats tab to switch ghost mode (from AyuGram by mapix)
         let vgGhostOn = vgGhostModeEnabled()
         let vgIsRussian = presentationData.strings.baseLanguageCode == "ru"
+        if !VadoGramSettings.hideModButton { // MARK: VGRAM — none with «Спрятать следы мода»
         items.append(.action(ContextMenuActionItem(text: vgGhostOn ? (vgIsRussian ? "Выключить режим призрака" : "Turn off ghost mode") : (vgIsRussian ? "Включить режим призрака" : "Turn on ghost mode"), icon: { theme in
             return vgGhostGlyph(side: 24.0, color: theme.contextMenu.primaryColor, filled: !vgGhostOn) // MARK: VGram — item 257
         }, action: { _, f in
             f(.dismissWithoutContent)
             vgSetGhostMode(!vgGhostOn)
         })))
+        }
         // MARK: VGram — item 256: change the tab bar (which tabs, names, search, style)
-        if VGUIHooks.openTabBarSettings != nil {
+        if VGUIHooks.openTabBarSettings != nil, !VadoGramSettings.hideModButton {
             items.append(.action(ContextMenuActionItem(text: vgIsRussian ? "Изменить вкладки" : "Edit tabs", icon: { theme in
                 return generateTintedImage(image: UIImage(systemName: "square.grid.2x2"), color: theme.contextMenu.primaryColor)
             }, action: { c, _ in
@@ -7980,7 +7982,7 @@ private final class ChatListLocationContext {
                 }
                 
                 // MARK: VGram — one tap turns ghost mode on or off (like AyuGram by mapix)
-                if case .chatList(.root) = self.location, VadoGramSettings.ghostButton {
+                if case .chatList(.root) = self.location, VadoGramSettings.ghostButton, !VadoGramSettings.hideModButton { // MARK: VGRAM — none with «Спрятать следы мода»
                     let ghostEnabled = vgGhostModeEnabled()
                     self.ghostButton = NavigationBarComponent.Button(id: "vgGhost",
                         content: .image(ayuGramGhostButtonIcon(enabled: ghostEnabled)),
@@ -8104,7 +8106,18 @@ private final class ChatListLocationContext {
                         menuEntries.append((title: isRussian ? "Удалённые и изменённые" : "Deleted and edited", symbol: "clock.arrow.circlepath", button: button))
                     }
                     if let button = self.notesButton {
-                        menuEntries.append((title: isRussian ? "Заметки" : "Notes", symbol: "note.text", button: button))
+                        menuEntries.append((title: isRussian ? "Напоминания" : "Reminders", symbol: "checklist", button: button))
+                    }
+                    // MARK: VGRAM — «Заметки» like the iPhone's Notes
+                    if case .chatList(.root) = self.location {
+                        let inotesButton = NavigationBarComponent.Button(id: "vgINotes", content: .image(vgSymbolButtonIcon("note.text")), action: { [weak self] _ in
+                            guard let self, let parentController = self.parentController else {
+                                return
+                            }
+                            let controller = parentController.context.sharedContext.makeVGINotesController(context: parentController.context)
+                            (parentController.navigationController as? NavigationController)?.pushViewController(controller)
+                        })
+                        menuEntries.append((title: isRussian ? "Заметки" : "Notes", symbol: "note.text", button: inotesButton))
                     }
                     if let button = self.bookmarksButton {
                         menuEntries.append((title: isRussian ? "Закладки" : "Bookmarks", symbol: "bookmark", button: button))
@@ -8181,7 +8194,27 @@ private final class ChatListLocationContext {
                     }
                     // MARK: VGRAM — item 281: what the user hid is left out, the rest goes in their order; «Изменить» last
                     menuEntries = vgArrangeHeaderMenu(menuEntries, id: { "\($0.button.id)" })
+                    // MARK: VGRAM — «Спрятать следы мода» right here: on, the app looks like plain Telegram and this menu
+                    // keeps only the switch to bring the mod back
                     if case .chatList(.root) = self.location {
+                        let hidden = VadoGramSettings.hideModButton
+                        let traceButton = NavigationBarComponent.Button(id: hidden ? "vgShowTraces" : "vgHideTraces", content: .image(vgSymbolButtonIcon(hidden ? "eye" : "eye.slash")), action: { [weak self] _ in
+                            guard let self, let parentController = self.parentController else {
+                                return
+                            }
+                            VadoGramSettings.hideModButton = !hidden
+                            let presentationData = parentController.context.sharedContext.currentPresentationData.with { $0 }
+                            let ru = presentationData.strings.baseLanguageCode == "ru"
+                            let text = !hidden ? (ru ? "Следы мода спрятаны: всё выглядит как обычный Telegram. Вернуть: ≡ → «Показать мод»." : "Mod traces hidden: everything looks like plain Telegram. Bring back: ≡ → Show the mod.") : (ru ? "Мод снова виден." : "The mod is visible again.")
+                            parentController.present(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: text, timeout: 3.0, customUndoText: nil), elevatedLayout: false, action: { _ in return false }), in: .current)
+                        })
+                        if hidden {
+                            menuEntries = [(title: isRussian ? "Показать мод" : "Show the mod", symbol: "eye", button: traceButton)]
+                        } else {
+                            menuEntries.append((title: isRussian ? "Спрятать следы мода" : "Hide mod traces", symbol: "eye.slash", button: traceButton))
+                        }
+                    }
+                    if case .chatList(.root) = self.location, !VadoGramSettings.hideModButton {
                         let editButton = NavigationBarComponent.Button(id: "vgEditMenu", content: .image(vgSymbolButtonIcon("slider.horizontal.3")), action: { [weak self] sourceView in
                             guard let self, let parentController = self.parentController else {
                                 return

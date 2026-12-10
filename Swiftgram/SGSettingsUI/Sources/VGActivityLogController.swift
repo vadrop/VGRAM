@@ -56,6 +56,7 @@ private enum VGActivityLogEntryId: Hashable {
     case deleted(EngineMessage.Id)
     case edited(EngineMessage.Id, Int32)
     case chat(EnginePeer.Id)
+    case kindHeader(Int)
     case export
     case clear
 }
@@ -70,6 +71,8 @@ private enum VGActivityLogEntry: ItemListNodeEntry {
     case empty(String)
     case row(index: Int, id: VGActivityLogEntryId, chat: EnginePeer?, messageId: EngineMessage.Id?, label: String, text: String)
     case chat(index: Int, peer: EnginePeer, messageIds: [EngineMessage.Id], text: String, label: String, selecting: Bool, selected: Bool)
+    // MARK: VGRAM — item 310: the chats in sections — personal, groups, channels, secret chats
+    case kindHeader(index: Int, kind: Int, text: String)
     // MARK: VGRAM — save the whole journal as a text file (share sheet)
     case export(String)
     case clear(String)
@@ -83,7 +86,7 @@ private enum VGActivityLogEntry: ItemListNodeEntry {
             return VGActivityLogSection.info.rawValue
         case .clearedHeader, .clearedToggle, .cleared:
             return VGActivityLogSection.cleared.rawValue
-        case .listHeader, .empty, .row, .chat:
+        case .listHeader, .empty, .row, .chat, .kindHeader:
             return VGActivityLogSection.list.rawValue
         case .export, .clear:
             return VGActivityLogSection.actions.rawValue
@@ -110,6 +113,8 @@ private enum VGActivityLogEntry: ItemListNodeEntry {
             return id
         case let .chat(_, peer, _, _, _, _, _):
             return .chat(peer.id)
+        case let .kindHeader(_, kind, _):
+            return .kindHeader(kind)
         case .export:
             return .export
         case .clear:
@@ -139,6 +144,8 @@ private enum VGActivityLogEntry: ItemListNodeEntry {
             return 100002 + index
         case let .chat(index, _, _, _, _, _, _):
             return 100002 + index
+        case let .kindHeader(index, _, _):
+            return 100002 + index
         case .export:
             return Int.max - 1
         case .clear:
@@ -167,6 +174,8 @@ private enum VGActivityLogEntry: ItemListNodeEntry {
                 return false
             }
             return li == ri && lp == rp && lm == rm && lt == rt && ll == rl
+        case let (.kindHeader(li, lk, lt), .kindHeader(ri, rk, rt)):
+            return li == ri && lk == rk && lt == rt
         case let (.clearedToggle(lt, lc, le), .clearedToggle(rt, rc, re)):
             return lt == rt && lc == rc && le == re
         case let (.accountsHeader(l), .accountsHeader(r)):
@@ -183,7 +192,7 @@ private enum VGActivityLogEntry: ItemListNodeEntry {
         switch self {
         case let .info(text), let .empty(text):
             return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
-        case let .clearedHeader(text), let .listHeader(text), let .accountsHeader(text):
+        case let .clearedHeader(text), let .listHeader(text), let .accountsHeader(text), let .kindHeader(_, _, text):
             return ItemListSectionHeaderItem(presentationData: presentationData, text: text, sectionId: self.section)
         case let .account(index, peer, count):
             return ItemListPeerItem(presentationData: presentationData, dateTimeFormat: PresentationDateTimeFormat(), nameDisplayOrder: .firstLast, context: arguments.context, peer: peer, presence: nil, text: .text(presentationData.strings.baseLanguageCode.hasPrefix("ru") ? "Удалено и изменено в этом аккаунте" : "Deleted and edited in this account", .secondary), label: .badge("\(count)"), editing: ItemListPeerItemEditing(editable: false, editing: false, revealed: nil), switchValue: nil, enabled: true, selectable: true, sectionId: self.section, action: {
@@ -381,7 +390,7 @@ private func vgActivityLogEntries(presentationData: PresentationData, deleted: [
         }
         chatGroups[peerId] = group
     }
-    for item in deleted {
+    for item in deleted where item.isKept {
         var text = item.entry.text
         // MARK: VGram — an expired timed or view-once photo or video: "Истекло: Фото"
         let isExpired = item.entry.mediaKind.hasPrefix("expired_")
@@ -396,17 +405,50 @@ private func vgActivityLogEntries(presentationData: PresentationData, deleted: [
     for item in edited {
         note(item.chat, peerId: item.entry.messageId.peerId.toInt64(), id: item.entry.messageId, date: item.entry.date, text: (ru ? "Изменено: " : "Edited: ") + item.entry.newText, isEdit: true)
     }
-    let sortedGroups = chatGroups.values.filter { $0.peer != nil }.sorted(by: { $0.lastDate > $1.lastDate })
+    // MARK: VGRAM — item 310: personal chats, groups, channels and secret chats each under their own heading
+    func kind(_ peer: EnginePeer?) -> Int {
+        switch peer {
+        case .secretChat:
+            return 3
+        case .legacyGroup:
+            return 1
+        case let .channel(channel):
+            if case .broadcast = channel.info {
+                return 2
+            }
+            return 1
+        default:
+            return 0
+        }
+    }
+    let sortedGroups = chatGroups.values.filter { $0.peer != nil }.sorted(by: { lhs, rhs in
+        let lk = kind(lhs.peer), rk = kind(rhs.peer)
+        if lk != rk {
+            return lk < rk
+        }
+        return lhs.lastDate > rhs.lastDate
+    })
     if sortedGroups.isEmpty {
         entries.append(.empty(i18n("DeletedLog.Empty", lang)))
     } else {
         let timeFormatter = DateFormatter()
         timeFormatter.dateStyle = .short
         timeFormatter.timeStyle = .short
-        for (index, group) in sortedGroups.prefix(500).enumerated() {
+        let kindTitles = ru ? ["Личные", "Группы", "Каналы", "Секретные чаты"] : ["Personal", "Groups", "Channels", "Secret chats"]
+        var lastKind = -1
+        var running = 0
+        for group in sortedGroups.prefix(500) {
             guard let peer = group.peer else {
                 continue
             }
+            let peerKind = kind(peer)
+            if peerKind != lastKind {
+                lastKind = peerKind
+                entries.append(.kindHeader(index: running, kind: peerKind, text: kindTitles[peerKind]))
+                running += 1
+            }
+            let index = running
+            running += 1
             var counts: [String] = []
             if group.deleted > 0 {
                 counts.append((ru ? "удалено " : "deleted ") + "\(group.deleted)")
@@ -625,6 +667,26 @@ public func vgActivityLogController(context: AccountContext) -> ViewController {
     }
 
     let controller = ItemListController(context: context, state: signal)
+    // MARK: VGRAM — while choosing: put a finger on a tick and draw it down (or up), every chat it passes is ticked
+    // (or unticked, when the first one was ticked), like choosing photos in Photos
+    let swipeSelect = VGSwipeSelect()
+    swipeSelect.isActive = { selecting }
+    swipeSelect.listView = { [weak controller] in controller?.vgListView }
+    swipeSelect.isSelected = { selected.contains($0) }
+    swipeSelect.setSelected = { peerId, value in
+        if value {
+            selected.insert(peerId)
+        } else {
+            selected.remove(peerId)
+        }
+        updateSelection()
+    }
+    controller.didAppear = { [weak controller] _ in
+        guard let controller, swipeSelect.recognizer == nil else {
+            return
+        }
+        swipeSelect.attach(to: controller.view)
+    }
     presentControllerImpl = { [weak controller] c in
         controller?.present(c, in: .window(.root), with: nil)
     }
@@ -692,4 +754,77 @@ private func vgActivitySearchController(context: AccountContext, query: String, 
         return controller?.navigationController as? NavigationController
     }
     return controller
+}
+
+// MARK: VGRAM — ticking chats by drawing a finger over their ticks
+final class VGSwipeSelect: NSObject, UIGestureRecognizerDelegate {
+    var isActive: () -> Bool = { false }
+    var listView: () -> ListView? = { nil }
+    var isSelected: (EnginePeer.Id) -> Bool = { _ in false }
+    var setSelected: (EnginePeer.Id, Bool) -> Void = { _, _ in }
+    private(set) var recognizer: UIPanGestureRecognizer?
+    private var mode: Bool?
+    private var touched = Set<EnginePeer.Id>()
+
+    func attach(to view: UIView) {
+        let recognizer = UIPanGestureRecognizer(target: self, action: #selector(self.pan(_:)))
+        recognizer.delegate = self
+        recognizer.maximumNumberOfTouches = 1
+        view.addGestureRecognizer(recognizer)
+        self.recognizer = recognizer
+    }
+
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard self.isActive(), let pan = gestureRecognizer as? UIPanGestureRecognizer, let view = pan.view else {
+            return false
+        }
+        // Only from the ticks on the left, and more down than sideways, so scrolling elsewhere still scrolls
+        let location = pan.location(in: view)
+        let velocity = pan.velocity(in: view)
+        return location.x < 80.0 && abs(velocity.y) >= abs(velocity.x)
+    }
+
+    private func peerId(at point: CGPoint, in view: UIView) -> EnginePeer.Id? {
+        guard let listView = self.listView() else {
+            return nil
+        }
+        var result: EnginePeer.Id?
+        listView.forEachVisibleItemNode { node in
+            guard result == nil, let peerNode = node as? ItemListPeerItemNode, let peerId = peerNode.vgPeerId else {
+                return
+            }
+            let frame = peerNode.view.convert(peerNode.view.bounds, to: view)
+            if frame.contains(CGPoint(x: frame.midX, y: point.y)) {
+                result = peerId
+            }
+        }
+        return result
+    }
+
+    @objc private func pan(_ recognizer: UIPanGestureRecognizer) {
+        guard let view = recognizer.view else {
+            return
+        }
+        switch recognizer.state {
+        case .began:
+            self.touched = []
+            self.mode = nil
+            fallthrough
+        case .changed:
+            let point = recognizer.location(in: view)
+            guard let peerId = self.peerId(at: point, in: view), !self.touched.contains(peerId) else {
+                return
+            }
+            if self.mode == nil {
+                self.mode = !self.isSelected(peerId)
+            }
+            self.touched.insert(peerId)
+            if let mode = self.mode, self.isSelected(peerId) != mode {
+                self.setSelected(peerId, mode)
+            }
+        default:
+            self.touched = []
+            self.mode = nil
+        }
+    }
 }

@@ -111,7 +111,7 @@ final class OverlayInstantVideoNode: OverlayMediaItemNode {
     }
     
     func playOnceWithSound(playAndRecord: Bool) {
-        self.videoNode.playOnceWithSound(playAndRecord: playAndRecord)
+        self.videoNode.playOnceWithSound(playAndRecord: playAndRecord, actionAtEnd: vgRoundActionAtEnd())
     }
     
     func setSoundMuted(soundMuted: Bool) {
@@ -134,7 +134,7 @@ final class OverlayInstantVideoNode: OverlayMediaItemNode {
     
     func setSoundEnabled(_ soundEnabled: Bool) {
         if soundEnabled {
-            self.videoNode.playOnceWithSound(playAndRecord: true)
+            self.videoNode.playOnceWithSound(playAndRecord: true, actionAtEnd: vgRoundActionAtEnd())
         } else {
             self.videoNode.continuePlayingWithoutSound()
             self.videoNode.setBaseRate(1.0)
@@ -148,4 +148,9 @@ final class OverlayInstantVideoNode: OverlayMediaItemNode {
     func setForceAudioToSpeaker(_ forceAudioToSpeaker: Bool) {
         self.videoNode.setForceAudioToSpeaker(forceAudioToSpeaker)
     }
+}
+
+// MARK: VGRAM — a round played with sound stops at its end and closes; it plays again only with «Повторять кружок»
+private func vgRoundActionAtEnd() -> MediaPlayerPlayOnceWithSoundActionAtEnd {
+    return UserDefaults.standard.bool(forKey: "vadogram.repeatRound") ? .loop : .stop
 }

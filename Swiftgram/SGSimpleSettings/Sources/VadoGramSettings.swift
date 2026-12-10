@@ -47,6 +47,11 @@ public enum VadoGramSettings {
         get { return bool("vadogram.readOnSend", true) }
         set { set("vadogram.readOnSend", newValue) }
     }
+    /// MARK: VGRAM — part of «Читать чат при ответе»: a reaction you put also marks the chat read
+    public static var readOnReaction: Bool {
+        get { return bool("vadogram.readOnReaction", true) }
+        set { set("vadogram.readOnReaction", newValue) }
+    }
     public static var offlineAfterSending: Bool {
         get { return bool("vadogram.offlineAfterSending", true) }
         set { set("vadogram.offlineAfterSending", newValue) }
@@ -738,6 +743,33 @@ public enum VadoGramSettings {
         set { set("vadogram.hideCommentButton", newValue) }
     }
 
+    /// MARK: VGRAM — extra tabs of the bottom bar, each added or removed in the tab settings
+    public static var notesTab: Bool {
+        get { return bool("vadogram.notesTab", false) }
+        set { set("vadogram.notesTab", newValue) }
+    }
+    public static var remindersTab: Bool {
+        get { return bool("vadogram.remindersTab", false) }
+        set { set("vadogram.remindersTab", newValue) }
+    }
+    public static var spotifyTab: Bool {
+        get { return bool("vadogram.spotifyTab", false) }
+        set { set("vadogram.spotifyTab", newValue) }
+    }
+    /// Telegram's own «Новости» tab, when Telegram offers it
+    public static var newsTab: Bool {
+        get { return bool("vadogram.newsTab", true) }
+        set { set("vadogram.newsTab", newValue) }
+    }
+    /// The order of the tabs by id (contacts, music, calls, news, notes, reminders, spotify, chats, settings)
+    public static var tabOrder: [String] {
+        get { return UserDefaults.standard.stringArray(forKey: "vadogram.tabOrder") ?? [] }
+        set {
+            UserDefaults.standard.set(newValue, forKey: "vadogram.tabOrder")
+            NotificationCenter.default.post(name: AyuGramSettings.didChange, object: nil)
+        }
+    }
+
     public static var musicTab: Bool {
         get { return bool("vadogram.musicTab", true) }
         set { set("vadogram.musicTab", newValue) }
@@ -1367,6 +1399,9 @@ public extension VadoGramSettings {
         "vadogram.musicBeatHaptics",
         "vadogram.musicMenu",
         "vadogram.musicTab",
+        "vadogram.notesTab",
+        "vadogram.remindersTab",
+        "vadogram.spotifyTab",
         "vadogram.noJsMiniApps",
         "vadogram.noLinkPreviews",
         "vadogram.noSwipeReply",
@@ -1385,6 +1420,7 @@ public extension VadoGramSettings {
         "vadogram.prefetchAllMedia",
         "vadogram.previewVoiceBeforeSending",
         "vadogram.reactionGlow",
+        "vadogram.readOnReaction",
         "vadogram.readOnSend",
         "vadogram.recordCalls",
         "vadogram.recordCallsOwnVoice",

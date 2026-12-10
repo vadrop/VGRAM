@@ -65,10 +65,93 @@ private func vgMessageSummary(_ message: EngineMessage, ru: Bool) -> String {
     return parts.joined(separator: "\n")
 }
 
+// MARK: VGRAM — the export must always be readable: the glass bubbles of 13.5 are not caught by a snapshot, and a
+// theme's "with wallpaper" fill can be the same colour as its text. Colours are taken from the theme and, where text
+// and fill would be too close, the fill is moved to the opposite side of the text.
+private func vgLuminance(_ color: UIColor) -> CGFloat {
+    var r: CGFloat = 0.0, g: CGFloat = 0.0, b: CGFloat = 0.0, a: CGFloat = 0.0
+    if !color.getRed(&r, green: &g, blue: &b, alpha: &a) {
+        var w: CGFloat = 0.0
+        color.getWhite(&w, alpha: &a)
+        r = w; g = w; b = w
+    }
+    func channel(_ c: CGFloat) -> CGFloat {
+        return c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
+    }
+    return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b)
+}
+
+private func vgContrast(_ a: UIColor, _ b: UIColor) -> CGFloat {
+    let la = vgLuminance(a), lb = vgLuminance(b)
+    return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
+}
+
+struct VGExportBubbleColors {
+    let fill: [UIColor]
+    let text: UIColor
+    let secondary: UIColor
+    let accent: UIColor
+}
+
+func vgExportBubbleColors(theme: PresentationTheme, incoming: Bool) -> VGExportBubbleColors {
+    let colors = incoming ? theme.chat.message.incoming : theme.chat.message.outgoing
+    var text = colors.primaryTextColor.withAlphaComponent(1.0)
+    var fill = colors.bubble.withWallpaper.fill.map { $0.withAlphaComponent(1.0) }
+    if fill.isEmpty {
+        fill = [theme.list.itemBlocksBackgroundColor.withAlphaComponent(1.0)]
+    }
+    let lightText = vgLuminance(text) > 0.4
+    if fill.contains(where: { vgContrast($0, text) < 3.0 }) {
+        if incoming {
+            fill = [lightText ? UIColor(white: 0.16, alpha: 1.0) : UIColor(white: 1.0, alpha: 1.0)]
+        } else {
+            fill = [lightText ? UIColor(white: 0.08, alpha: 1.0) : UIColor(white: 0.93, alpha: 1.0)]
+        }
+    }
+    if vgContrast(fill[0], text) < 3.0 {
+        text = vgLuminance(fill[0]) > 0.4 ? .black : .white
+    }
+    let fillIsLight = vgLuminance(fill[0]) > 0.4
+    var secondary = colors.secondaryTextColor.withAlphaComponent(1.0)
+    if vgContrast(fill[0], secondary) < 2.2 {
+        secondary = fillIsLight ? UIColor(white: 0.45, alpha: 1.0) : UIColor(white: 0.7, alpha: 1.0)
+    }
+    var accent = colors.accentTextColor.withAlphaComponent(1.0)
+    if vgContrast(fill[0], accent) < 2.2 {
+        accent = fillIsLight ? UIColor(rgb: 0x2481cc) : UIColor(rgb: 0x7ec4ff)
+    }
+    return VGExportBubbleColors(fill: fill, text: text, secondary: secondary, accent: accent)
+}
+
+private func vgIsPlainTextMessage(_ message: EngineMessage) -> Bool {
+    for media in message.media {
+        if media is TelegramMediaWebpage {
+            continue
+        }
+        return false
+    }
+    return !message.text.isEmpty
+}
+
+private func vgReplyPreview(_ message: EngineMessage, ru: Bool) -> (String, String)? {
+    let raw = message._asMessage()
+    for attribute in raw.attributes {
+        if let reply = attribute as? ReplyMessageAttribute {
+            guard let replied = raw.associatedMessages[reply.messageId] else {
+                return nil
+            }
+            let name = replied.author.flatMap { EnginePeer($0).compactDisplayTitle } ?? ""
+            let text = vgMessageSummary(EngineMessage(replied), ru: ru).replacingOccurrences(of: "\n", with: " ")
+            return (name, text)
+        }
+    }
+    return nil
+}
+
 /// A message whose bubble is not on screen any more is drawn plainly in the chat's own bubble colours.
 private func vgDrawnBubble(message: EngineMessage, width: CGFloat, theme: PresentationTheme, accountPeerId: EnginePeer.Id, showAuthor: Bool, ru: Bool) -> UIImage? {
     let incoming = message.effectivelyIncoming(accountPeerId)
-    let colors = incoming ? theme.chat.message.incoming : theme.chat.message.outgoing
+    let colors = vgExportBubbleColors(theme: theme, incoming: incoming)
     let text = vgMessageSummary(message, ru: ru)
     if text.isEmpty {
         return nil
@@ -77,35 +160,64 @@ private func vgDrawnBubble(message: EngineMessage, width: CGFloat, theme: Presen
     let inset = UIEdgeInsets(top: 7.0, left: 12.0, bottom: 6.0, right: 12.0)
     let textWidth = maxBubbleWidth - inset.left - inset.right
 
-    let body = NSAttributedString(string: text, attributes: [.font: UIFont.systemFont(ofSize: 17.0), .foregroundColor: colors.primaryTextColor])
+    let body = NSAttributedString(string: text, attributes: [.font: UIFont.systemFont(ofSize: 17.0), .foregroundColor: colors.text])
     let formatter = DateFormatter()
     formatter.dateFormat = "HH:mm"
-    let time = NSAttributedString(string: formatter.string(from: Date(timeIntervalSince1970: Double(message.timestamp))), attributes: [.font: UIFont.systemFont(ofSize: 11.0), .foregroundColor: colors.secondaryTextColor])
+    let time = NSAttributedString(string: formatter.string(from: Date(timeIntervalSince1970: Double(message.timestamp))), attributes: [.font: UIFont.systemFont(ofSize: 11.0), .foregroundColor: colors.secondary])
     var author: NSAttributedString?
     if showAuthor && incoming, let peer = message.author {
-        author = NSAttributedString(string: peer.compactDisplayTitle, attributes: [.font: UIFont.systemFont(ofSize: 14.0, weight: .semibold), .foregroundColor: colors.accentTextColor])
+        author = NSAttributedString(string: peer.compactDisplayTitle, attributes: [.font: UIFont.systemFont(ofSize: 14.0, weight: .semibold), .foregroundColor: colors.accent])
+    }
+    var replyName: NSAttributedString?
+    var replyText: NSAttributedString?
+    if let (name, quoted) = vgReplyPreview(message, ru: ru) {
+        replyName = NSAttributedString(string: name.isEmpty ? (ru ? "Ответ" : "Reply") : name, attributes: [.font: UIFont.systemFont(ofSize: 14.0, weight: .semibold), .foregroundColor: colors.accent])
+        replyText = NSAttributedString(string: quoted, attributes: [.font: UIFont.systemFont(ofSize: 14.0), .foregroundColor: colors.text.withAlphaComponent(0.75)])
     }
 
     let bodySize = body.boundingRect(with: CGSize(width: textWidth, height: 10000.0), options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil).integral.size
     let timeSize = time.size()
     let authorSize = author.map { $0.boundingRect(with: CGSize(width: textWidth, height: 40.0), options: [.usesLineFragmentOrigin], context: nil).integral.size } ?? .zero
-    let contentWidth = max(bodySize.width, authorSize.width, timeSize.width)
+    let replyInnerWidth = textWidth - 10.0
+    let replyNameSize = replyName.map { $0.boundingRect(with: CGSize(width: replyInnerWidth, height: 20.0), options: [.usesLineFragmentOrigin], context: nil).integral.size } ?? .zero
+    let replyTextSize = replyText.map { $0.boundingRect(with: CGSize(width: replyInnerWidth, height: 20.0), options: [.usesLineFragmentOrigin], context: nil).integral.size } ?? .zero
+    let replyHeight: CGFloat = replyName != nil ? replyNameSize.height + replyTextSize.height + 8.0 : 0.0
+    let replyWidth: CGFloat = replyName != nil ? max(replyNameSize.width, replyTextSize.width) + 16.0 : 0.0
+    let contentWidth = max(bodySize.width, authorSize.width, timeSize.width, replyWidth)
     let bubbleWidth = min(maxBubbleWidth, contentWidth + inset.left + inset.right)
-    let bubbleHeight = inset.top + (author != nil ? authorSize.height + 2.0 : 0.0) + bodySize.height + 2.0 + timeSize.height + inset.bottom
+    let bubbleHeight = inset.top + (author != nil ? authorSize.height + 2.0 : 0.0) + (replyName != nil ? replyHeight + 4.0 : 0.0) + bodySize.height + 2.0 + timeSize.height + inset.bottom
     let size = CGSize(width: width, height: bubbleHeight + 4.0)
 
     let format = UIGraphicsImageRendererFormat()
     format.scale = UIScreen.main.scale
     format.opaque = false
-    return UIGraphicsImageRenderer(size: size, format: format).image { _ in
+    return UIGraphicsImageRenderer(size: size, format: format).image { rendererContext in
         let x = incoming ? 8.0 : width - 8.0 - bubbleWidth
         let bubbleRect = CGRect(x: x, y: 2.0, width: bubbleWidth, height: bubbleHeight)
-        (colors.bubble.withWallpaper.fill.first ?? theme.list.itemBlocksBackgroundColor).setFill()
-        UIBezierPath(roundedRect: bubbleRect, cornerRadius: 17.0).fill()
+        let path = UIBezierPath(roundedRect: bubbleRect, cornerRadius: min(17.0, bubbleRect.height / 2.0))
+        if colors.fill.count > 1, let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors.fill.map { $0.cgColor } as CFArray, locations: nil) {
+            rendererContext.cgContext.saveGState()
+            path.addClip()
+            rendererContext.cgContext.drawLinearGradient(gradient, start: CGPoint(x: bubbleRect.midX, y: bubbleRect.minY), end: CGPoint(x: bubbleRect.midX, y: bubbleRect.maxY), options: [])
+            rendererContext.cgContext.restoreGState()
+        } else {
+            colors.fill[0].setFill()
+            path.fill()
+        }
         var y = bubbleRect.minY + inset.top
         if let author {
             author.draw(in: CGRect(x: bubbleRect.minX + inset.left, y: y, width: textWidth, height: authorSize.height))
             y += authorSize.height + 2.0
+        }
+        if let replyName, let replyText {
+            let replyRect = CGRect(x: bubbleRect.minX + inset.left, y: y, width: min(textWidth, bubbleWidth - inset.left - inset.right), height: replyHeight)
+            colors.accent.withAlphaComponent(0.12).setFill()
+            UIBezierPath(roundedRect: replyRect, cornerRadius: 6.0).fill()
+            colors.accent.setFill()
+            UIBezierPath(roundedRect: CGRect(x: replyRect.minX, y: replyRect.minY, width: 3.0, height: replyRect.height), cornerRadius: 1.5).fill()
+            replyName.draw(in: CGRect(x: replyRect.minX + 9.0, y: replyRect.minY + 4.0, width: replyRect.width - 12.0, height: replyNameSize.height))
+            replyText.draw(with: CGRect(x: replyRect.minX + 9.0, y: replyRect.minY + 4.0 + replyNameSize.height, width: replyRect.width - 12.0, height: replyTextSize.height), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], context: nil)
+            y += replyHeight + 4.0
         }
         body.draw(with: CGRect(x: bubbleRect.minX + inset.left, y: y, width: textWidth, height: bodySize.height), options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
         y += bodySize.height + 2.0
@@ -266,16 +378,30 @@ extension ChatControllerImpl {
             guard size.width > 1.0, size.height > 1.0, view.window != nil else {
                 return
             }
+            // MARK: VGRAM — a text message is drawn by VGRAM itself, so its text is always readable on its bubble
+            if nodeMessages.allSatisfy({ vgIsPlainTextMessage($0) }) {
+                let isGroup = item.chatLocation.peerId?.namespace != Namespaces.Peer.CloudUser
+                let ru = presentationData.strings.baseLanguageCode == "ru"
+                for message in nodeMessages.sorted(by: { $0.index < $1.index }) where !coveredNow.contains(message.id) {
+                    if let image = vgDrawnBubble(message: message, width: size.width, theme: presentationData.theme, accountPeerId: accountPeerId, showAuthor: isGroup, ru: ru) {
+                        pieces.append((message.index, image))
+                    }
+                    coveredNow.insert(message.id)
+                }
+                return
+            }
             let format = UIGraphicsImageRendererFormat()
             format.scale = UIScreen.main.scale
             format.opaque = false
             // MARK: VGRAM — item 283: the glass bubble of your own messages is not caught by the snapshot (only its
             // text was), so the bubble's colour is drawn under it first
             var bubbleUnder: CGRect?
-            if let bubbleNode = itemNode as? ChatMessageBubbleItemNode, let first = nodeMessages.first, !first.effectivelyIncoming(accountPeerId) {
+            var underIncoming = false
+            if let bubbleNode = itemNode as? ChatMessageBubbleItemNode, let first = nodeMessages.first {
                 bubbleUnder = bubbleNode.vgBubbleFrameInView
+                underIncoming = first.effectivelyIncoming(accountPeerId)
             }
-            let outgoingFill = presentationData.theme.chat.message.outgoing.bubble.withWallpaper.fill
+            let outgoingFill = vgExportBubbleColors(theme: presentationData.theme, incoming: underIncoming).fill
             let image = UIGraphicsImageRenderer(size: size, format: format).image { rendererContext in
                 if let bubbleUnder, !outgoingFill.isEmpty {
                     let rect = bubbleUnder.insetBy(dx: 1.0, dy: 1.0)

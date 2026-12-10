@@ -622,7 +622,8 @@
 "VGram.StopWords.Prompt" = "Stop words, separated by commas or new lines";
 "VGram.StopWords.Placeholder" = "spam, crypto";
 "VGram.ReadOnSend" = "Read chat when replying";
-"VGram.ReadOnSend.Notice" = "In ghost mode, sending a message marks the chat as read.";
+"VGram.ReadOnSend.Notice" = "In ghost mode, sending a message marks the chat as read. «And on a reaction»: a reaction you put marks it read too.";
+"VGram.ReadOnReaction" = "↳ and on a reaction";
 "Ayu.RoundEditor.Title" = "Round Video";
 "Ayu.RoundEditor.Send" = "Send";
 "Ayu.RoundEditor.Start" = "Fragment";
@@ -912,7 +913,7 @@
 "VGram.OfflineDot" = "Grey offline dot";
 "VGram.WhatsNew.Text" = "• Settings grouped by meaning: ghost, online, deleted and so on each in its own group with one icon colour\n• Every item's explanation is behind «More»\n• Gift shells in the profile: 10 new looks, including the gift's colour flowing across the whole header\n• VGRAM theme wallpapers look like a newspaper page, and the print is no longer upside down\n• Where to keep deleted: private chats, groups, channels and bots separately\n• Save the deleted and edited journal to a file\n• «Delete without a trace» in your message's menu\n• Default text style: bold, italic, monospace and more\n• Ask before reacting in a channel you haven't joined\n• Connection check: network, data centre, proxy and server answer time";
 "VGram.Camera60" = "Camera at 60 FPS everywhere";
-"VGram.NotesButton" = "Notes button in the chat list";
+"VGram.NotesButton" = "Reminders in the chat list ≡ menu";
 "VGram.ForwardSenderLink" = "Link to the sender when forwarding";
 "VGram.GradientTheme" = "Gradient theme";
 "VGram.ProfileEffect" = "Profile effect";
@@ -943,7 +944,7 @@
 
 "VGram.GiftStyle" = "Gift style";
 "VGram.StoryRingColor" = "Story ring colour";
-"VGram.HideModButton" = "Hide the VGRAM button";
+"VGram.HideModButton" = "Hide mod traces";
 "VGram.WhatsNew.Button" = "What's new in this version?";
 "VGram.FpsMeter" = "Frame rate counter (FPS)";
 "VGram.NoJsMiniApps" = "Mini apps without JavaScript";

@@ -158,6 +158,7 @@ private enum SGBoolSetting: String {
     case vgGhostButton
     case vgOfflineAfterSending
     case vgReadOnSend
+    case vgReadOnReaction
     case vgDimDeleted
     case vgConfirmStickers
     case vgConfirmGifs
@@ -195,6 +196,10 @@ private enum SGBoolSetting: String {
     case vgCallbackData
     case vgVideoMaxQuality
     case vgMusicTab
+    case vgNotesTab
+    case vgRemindersTab
+    case vgSpotifyTab
+    case vgNewsTab
     case vgHideCommentButton
     case vgNoJsMiniApps
     case vgFpsMeter
@@ -415,6 +420,7 @@ private enum SGDisclosureLink: String {
     case vgMenuEditor // MARK: VGRAM — turn long-press menu items on and off, and reorder them
     case hiddenAccounts // MARK: VGram — hidden accounts
     case ghostExceptions // MARK: VGRAM — chats ghost mode leaves alone
+    case vgTabOrder // MARK: VGRAM — the order of the bottom tabs
     case vgOpenPrivacy // MARK: VGRAM — shortcuts to Telegram's privacy and security screen and active sessions
     case vgOpenSessions
     case vgResetSettings // MARK: VGRAM — settings back to how they came, data stays
@@ -560,6 +566,7 @@ private func SGControllerEntries(presentationData: PresentationData, callListSet
     entries.append(.toggle(id: id.count, section: .vgGhost, settingName: .vgOfflineAfterSending, value: VadoGramSettings.offlineAfterSending, text: i18n("VGram.OfflineAfterSending", lang), enabled: true))
     entries.append(.notice(id: id.count, section: .vgGhost, text: i18n("VGram.OfflineAfterSending.Notice", lang)))
     entries.append(.toggle(id: id.count, section: .vgGhost, settingName: .vgReadOnSend, value: VadoGramSettings.readOnSend, text: i18n("VGram.ReadOnSend", lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgGhost, settingName: .vgReadOnReaction, value: VadoGramSettings.readOnReaction, text: i18n("VGram.ReadOnReaction", lang), enabled: VadoGramSettings.readOnSend))
     entries.append(.notice(id: id.count, section: .vgGhost, text: i18n("VGram.ReadOnSend.Notice", lang)))
     entries.append(.toggle(id: id.count, section: .vgGhost, settingName: .vgGhostButton, value: VadoGramSettings.ghostButton, text: i18n("VGram.GhostButton", lang), enabled: true))
     entries.append(.notice(id: id.count, section: .vgGhost, text: i18n("VGram.GhostButton.Notice", lang)))
@@ -745,6 +752,11 @@ private func SGControllerEntries(presentationData: PresentationData, callListSet
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgNoJsMiniApps, value: VadoGramSettings.noJsMiniApps, text: i18n("VGram.NoJsMiniApps", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgHideCommentButton, value: VadoGramSettings.hideCommentButton, text: i18n("VGram.HideCommentButton", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgMusicTab, value: VadoGramSettings.musicTab, text: i18n("VGram.MusicTab", lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgNotesTab, value: VadoGramSettings.notesTab, text: lang == "ru" ? "Вкладка «Заметки»" : "Notes tab", enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgRemindersTab, value: VadoGramSettings.remindersTab, text: lang == "ru" ? "Вкладка «Напоминания»" : "Reminders tab", enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgSpotifyTab, value: VadoGramSettings.spotifyTab, text: lang == "ru" ? "Вкладка «Spotify»" : "Spotify tab", enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgNewsTab, value: VadoGramSettings.newsTab, text: lang == "ru" ? "Вкладка «Новости»" : "News tab", enabled: true))
+    entries.append(.disclosure(id: id.count, section: .vgSending, link: .vgTabOrder, text: lang == "ru" ? "Порядок вкладок" : "Tab order"))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgVideoMaxQuality, value: VadoGramSettings.videoMaxQuality, text: i18n("VGram.VideoMaxQuality", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgCallbackData, value: VadoGramSettings.callbackData, text: i18n("VGram.CallbackData", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgFolderAfterJoin, value: VadoGramSettings.folderAfterJoin, text: i18n("VGram.FolderAfterJoin", lang), enabled: true))
@@ -1651,6 +1663,14 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
         case .vgMusicTab:
             VadoGramSettings.musicTab = value
             askForRestart?() // MARK: VGRAM — applies after a restart (item 199)
+        case .vgNotesTab:
+            VadoGramSettings.notesTab = value
+        case .vgRemindersTab:
+            VadoGramSettings.remindersTab = value
+        case .vgSpotifyTab:
+            VadoGramSettings.spotifyTab = value
+        case .vgNewsTab:
+            VadoGramSettings.newsTab = value
         case .vgVideoMaxQuality:
             VadoGramSettings.videoMaxQuality = value
         case .vgCallbackData:
@@ -1725,6 +1745,8 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
             VadoGramSettings.roundVideoHighQuality = value
         case .vgReadOnSend:
             VadoGramSettings.readOnSend = value
+        case .vgReadOnReaction:
+            VadoGramSettings.readOnReaction = value
         case .vgNoCallRating:
             VadoGramSettings.disableCallRating = value
         case .vgNoProfileMusic:
@@ -2227,6 +2249,8 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
                 pushControllerImpl?(vgCallRecordingsController(context: context))
             case .ghostExceptions:
                 pushControllerImpl?(vgGhostExceptionsController(context: context))
+            case .vgTabOrder:
+                vgPresentTabOrderEditor()
             case .vgApplyThemes:
                 let presentationData = context.sharedContext.currentPresentationData.with { $0 }
                 let lang = presentationData.strings.baseLanguageCode
@@ -2585,7 +2609,7 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
         ]
     case .ghost:
         return [
-            VGBlock(vgT("Режим призрака", "Ghost mode"), [.bool(.ghostModeAll), .bool(.ghostReadReceipts), .bool(.ghostOnlineStatus), .bool(.ghostTyping), .bool(.vgOfflineAfterSending), .bool(.vgReadOnSend), .bool(.vgGhostSendDelay), .bool(.vgGhostSilentSend), .bool(.vgGhostHideListened), .bool(.vgGhostButton), .link(.ghostExceptions)], footer: vgT("Режим призрака включает все пункты «Не…». Каждый можно изменить отдельно. В исключениях — чаты, где призрак не работает.", "Ghost mode turns on every \"Don't…\" item. Each can be changed separately. Exceptions are chats ghost mode leaves alone.")),
+            VGBlock(vgT("Режим призрака", "Ghost mode"), [.bool(.ghostModeAll), .bool(.ghostReadReceipts), .bool(.ghostOnlineStatus), .bool(.ghostTyping), .bool(.vgOfflineAfterSending), .bool(.vgReadOnSend), .bool(.vgReadOnReaction), .bool(.vgGhostSendDelay), .bool(.vgGhostSilentSend), .bool(.vgGhostHideListened), .bool(.vgGhostButton), .link(.ghostExceptions)], footer: vgT("Режим призрака включает все пункты «Не…». Каждый можно изменить отдельно. В исключениях — чаты, где призрак не работает.", "Ghost mode turns on every \"Don't…\" item. Each can be changed separately. Exceptions are chats ghost mode leaves alone.")),
             VGBlock(vgT("Призрак по отдельности", "Ghost item by item"), [.bool(.vgGhostHideTyping), .bool(.vgGhostHideRecording), .bool(.vgGhostHideUploading)], footer: vgT("Работают, когда общий пункт выключен.", "They work when the general item is off.")),
             VGBlock(vgT("Онлайн", "Online"), [.bool(.vgAlwaysOnline), .bool(.vgShowOwnLastSeen)]),
             VGBlock(vgT("Тайный просмотр историй", "Stealth story viewing"), [.bool(.warnOnStoriesOpen), .bool(.storyStealthMode), .bool(.stealthViewOnce)])
@@ -2667,7 +2691,7 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
         ]
     case .tabBar:
         return [
-            VGBlock(vgT("Вкладки", "Tabs"), [.bool(.hideTabBar), .bool(.showContactsTab), .bool(.vgMusicTab), .bool(.showCallsTab), .bool(.wideTabBar), .bool(.tabBarSearchEnabled), .bool(.showTabNames), .many(.bottomTabStyle)])
+            VGBlock(vgT("Вкладки", "Tabs"), [.bool(.hideTabBar), .bool(.showContactsTab), .bool(.vgMusicTab), .bool(.vgNotesTab), .bool(.vgRemindersTab), .bool(.vgSpotifyTab), .bool(.vgNewsTab), .link(.vgTabOrder), .bool(.showCallsTab), .bool(.wideTabBar), .bool(.tabBarSearchEnabled), .bool(.showTabNames), .many(.bottomTabStyle)])
         ]
     case .appearance:
         return [
@@ -2892,7 +2916,7 @@ private let vgRowDescriptions: [VGRow: VGText] = [
     .bool(.vgRoundVideo60FPS): vgT("Кружки снимаются с 60 кадрами в секунду, с тем же углом обзора, что и в 30.", "Round videos record at 60 frames per second, as wide as at 30."),
     .bool(.vgPinBeyondLimit): vgT("Закрепляй сколько угодно чатов. Сверх лимита Telegram чат закрепляется только на этом телефоне, под остальными закреплёнными во «Всех чатах».", "Pin as many chats as you like. Past Telegram's limit a chat is pinned on this phone only, under the other pinned chats in All Chats."),
     .bool(.vgKeepOwnDeleted): vgT("Сообщение, которое ты удалил сам, у собеседника пропадает, а у тебя остаётся в чате с пометкой «ты удалил» и попадает в корзину. Удали его ещё раз, чтобы убрать насовсем.", "A message you delete disappears for the other person but stays in your chat marked \"you deleted\" and goes to the bin. Delete it again to remove it for good."),
-    .bool(.vgHideModButton): vgT("Убирает все следы VGRAM: строку в настройках Telegram, пункт в меню «три полоски», встряска тоже не открывает мод. Открыть его можно только через скрытые настройки Telegram: нажми 10 раз подряд на вкладку «Настройки» внизу, там строка «VGRAM» и переключатель «Показывать VGRAM в настройках».", "Removes every trace of VGRAM: the row in Telegram settings, the item in the three-lines menu, and a shake no longer opens it. It opens only from Telegram's hidden settings: tap the Settings tab 10 times in a row, there is a VGRAM row and a Show VGRAM in Settings switch."),
+    .bool(.vgHideModButton): vgT("Приложение выглядит как обычный Telegram: нет кнопки призрака, вкладок «Музыка» и «Новости», пунктов мода в меню сообщений и чата, строки VGRAM в настройках и в профиле. В меню «три полоски» остаётся только «Показать мод». Сами функции продолжают работать. Ещё открыть мод можно через скрытые настройки Telegram: нажми 10 раз подряд на вкладку «Настройки».", "The app looks like plain Telegram: no ghost button, no Music and News tabs, no mod items in the message and chat menus, no VGRAM row in settings and the profile. The three-lines menu keeps only Show the mod. The features keep working. The mod also opens from Telegram's hidden settings: tap the Settings tab 10 times in a row."),
     .bool(.vgShakeToOpenMenu): vgT("Встряхни телефон в любом месте VGRAM, и откроется меню VGRAM.", "Shake the phone anywhere in VGRAM to open the VGRAM menu."),
     .bool(.vgKeepHiddenStories): vgT("Если человек заблокировал тебя или скрыл от тебя истории, те его истории, которые ты уже смотрел (были на телефоне), остаются в чате с ним и в журнале удалённых. Работает для всех историй, пропавших раньше 24 часов.", "If someone blocks you or hides their stories from you, their stories you had already watched stay in your chat with them and in the deleted log. Works for any story gone before its 24 hours."),
     .bool(.vgKeepDeletedStories): vgT("Если человек удалил историю, которую ты уже успел загрузить, она остаётся в чате с ним и в журнале удалённых.", "If someone deletes a story you had already loaded, it stays in your chat with them and in the deleted log."),

@@ -237,6 +237,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
     let contentContainerNode: ChatNodeContainer
     private var bananaSnowView: BananaSnowView? // MARK: VGram
     private var vgLiveBackgroundTimer: SwiftSignalKit.Timer? // MARK: VGram — live chat background
+    private let vgOpenedAt: CFAbsoluteTime = CFAbsoluteTimeGetCurrent() // MARK: VGRAM — when this chat was opened
     let contentDimNode: ASDisplayNode
     let backgroundNode: WallpaperBackgroundNode
     /// False for a wallpaper its host owns (`ChatExternalWallpaper`, a profile's chat tabs): the chat only reads it
@@ -1245,7 +1246,8 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
             if let strongSelf = self, let _ = strongSelf.inputPanelNode as? ChatTextInputPanelNode, !strongSelf.ignoreUpdateHeight {
                 if strongSelf.scheduledLayoutTransitionRequest == nil {
                     let transition: ContainedViewLayoutTransition
-                    if !animated {
+                    // MARK: VGRAM — the field settles at once while the chat opens, so it does not grow in front of you
+                    if !animated || CFAbsoluteTimeGetCurrent() - strongSelf.vgOpenedAt < 1.2 {
                         transition = .immediate
                     } else if let overrideUpdateTextInputHeightTransition = strongSelf.overrideUpdateTextInputHeightTransition {
                         transition = overrideUpdateTextInputHeightTransition

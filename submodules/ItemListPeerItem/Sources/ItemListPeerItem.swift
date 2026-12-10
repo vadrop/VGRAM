@@ -794,6 +794,10 @@ public class ItemListPeerItemNode: ItemListRevealOptionsItemNode, ItemListItemNo
     
     private var peerPresenceManager: PeerPresenceStatusManager?
     private var layoutParams: (ItemListPeerItem, ListViewItemLayoutParams, ItemListNeighbors, Bool)?
+    /// MARK: VGRAM — whose row this is, for ticking rows with one finger drawn down the list
+    public var vgPeerId: EnginePeer.Id? {
+        return self.layoutParams?.0.peer.id
+    }
     
     private var editableControlNode: ItemListEditableControlNode?
     private var reorderControlNode: ItemListEditableReorderControlNode?

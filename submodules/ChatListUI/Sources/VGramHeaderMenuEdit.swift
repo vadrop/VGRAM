@@ -14,7 +14,8 @@ struct VGHeaderMenuCatalogItem {
 
 let vgHeaderMenuCatalog: [VGHeaderMenuCatalogItem] = [
     VGHeaderMenuCatalogItem(id: "vgActivity", ru: "Удалённые и изменённые", en: "Deleted and edited", symbol: "clock.arrow.circlepath"),
-    VGHeaderMenuCatalogItem(id: "vgNotes", ru: "Заметки", en: "Notes", symbol: "note.text"),
+    VGHeaderMenuCatalogItem(id: "vgNotes", ru: "Напоминания", en: "Reminders", symbol: "checklist"),
+    VGHeaderMenuCatalogItem(id: "vgINotes", ru: "Заметки", en: "Notes", symbol: "note.text"),
     VGHeaderMenuCatalogItem(id: "vgBookmarks", ru: "Закладки", en: "Bookmarks", symbol: "bookmark"),
     VGHeaderMenuCatalogItem(id: "vgMusic", ru: "Музыка", en: "Music", symbol: "music.note.list"),
     VGHeaderMenuCatalogItem(id: "vgCallRecordings", ru: "Записи звонков", en: "Call recordings", symbol: "waveform.circle"),

@@ -157,8 +157,13 @@ private func vgLyricsFitScript(_ lines: [VGLyricsLine], title: String, artist: S
 
 func vgFetchLyrics(title: String, artist: String, duration: Double, completion originalCompletion: @escaping ([VGLyricsLine]) -> Void) {
     vgLyricsTempoVariant = vgIsTempoVariant(title)
+    var wordQueries: [String] = []
+    var wordArtist = artist
     let completion: ([VGLyricsLine]) -> Void = { lines in
-        originalCompletion(vgLyricsFitScript(lines, title: title, artist: artist))
+        let fitted = vgLyricsFitScript(lines, title: title, artist: artist)
+        vgAddWordTimes(fitted, queries: wordQueries, expectedArtist: wordArtist, duration: duration, completion: { withWords in
+            originalCompletion(withWords)
+        })
     }
     var attempts: [(String, String)] = [(title, artist)]
     func add(_ t: String, _ a: String) {
@@ -224,6 +229,8 @@ func vgFetchLyrics(title: String, artist: String, duration: Double, completion o
             }
         }
     }
+    wordQueries = queries
+    wordArtist = cleanArtist
     func finish() {
         if !plainFallback.isEmpty {
             completion(plainFallback)
@@ -423,6 +430,34 @@ private func vgSimilarity(_ a: String, _ b: String) -> Double {
 // way through, so its words are shown without times: right words, no wrong highlighting.
 let vgSyncedLengthTolerance: Double = 3.0
 
+// MARK: VGRAM — item 319: a long pause without singing shows three dots, like Apple Music; they fill while it lasts
+func vgWithInterludeDots(_ lines: [VGLyricsLine]) -> [VGLyricsLine] {
+    guard lines.count > 1, lines.allSatisfy({ $0.time != nil }) else {
+        return lines
+    }
+    let dots = "•••"
+    var result: [VGLyricsLine] = []
+    if let first = lines.first?.time, first > 7.0 {
+        result.append(VGLyricsLine(time: 0.5, text: dots, words: [VGLyricsWord(text: dots, time: 0.5)]))
+    }
+    for (i, line) in lines.enumerated() {
+        result.append(line)
+        guard i + 1 < lines.count, let start = line.time, let next = lines[i + 1].time, line.text != dots, lines[i + 1].text != dots else {
+            continue
+        }
+        // when this line is over: its last word's start plus a little, or its length in singing pace
+        let letters = Double(line.words.reduce(0) { $0 + $1.text.count + 1 })
+        var end = start + 0.6 + letters * 0.085
+        if let lastWord = line.words.last?.time, lastWord > start {
+            end = max(end, lastWord + 0.8)
+        }
+        if next - end > 6.0 {
+            result.append(VGLyricsLine(time: end, text: dots, words: [VGLyricsWord(text: dots, time: end)]))
+        }
+    }
+    return result
+}
+
 func vgLyricsWithoutTimes(_ lines: [VGLyricsLine]) -> [VGLyricsLine] {
     return lines.map { line in
         VGLyricsLine(time: nil, text: line.text, words: line.words.map { VGLyricsWord(text: $0.text, time: nil) })
@@ -488,18 +523,17 @@ private func vgLyricsRequest(_ url: URL?, headers: [String: String] = [:], compl
     }).resume()
 }
 
-/// NetEase Cloud Music: the song closest in length, then its lines with times.
-private func vgFetchNetEaseLyrics(query: String, expectedArtist: String, duration: Double, completion: @escaping ([VGLyricsLine]) -> Void) {
+/// NetEase Cloud Music: the song closest in length.
+private func vgNetEaseFindSong(query: String, expectedArtist: String, duration: Double, completion: @escaping ((id: Int64, length: Double)?) -> Void) {
     guard !query.isEmpty else {
-        completion([])
+        completion(nil)
         return
     }
     var components = URLComponents(string: "https://music.163.com/api/search/get")
     components?.queryItems = [URLQueryItem(name: "s", value: query), URLQueryItem(name: "type", value: "1"), URLQueryItem(name: "limit", value: "6")]
-    let headers = ["Referer": "https://music.163.com/"]
-    vgLyricsRequest(components?.url, headers: headers, completion: { result in
+    vgLyricsRequest(components?.url, headers: ["Referer": "https://music.163.com/"], completion: { result in
         guard let root = result as? [String: Any], let songs = (root["result"] as? [String: Any])?["songs"] as? [[String: Any]], !songs.isEmpty else {
-            completion([])
+            completion(nil)
             return
         }
         var best: (id: Int64, difference: Double, length: Double)?
@@ -519,13 +553,89 @@ private func vgFetchNetEaseLyrics(query: String, expectedArtist: String, duratio
         }
         // Another song with the same name is far off in length
         guard let chosen = best, chosen.difference < 15.0 || duration <= 1.0 else {
+            completion(nil)
+            return
+        }
+        completion((chosen.id, chosen.length))
+    })
+}
+
+// MARK: VGRAM — word-by-word lyrics: NetEase's «yrc» gives every word its own start and length
+// ("[16210,3460](16210,670,0)Tell (16880,410,0)me"), so the fill follows the singing, not the gap to the next line
+func vgParseYrc(_ text: String) -> [VGLyricsLine] {
+    var lines: [VGLyricsLine] = []
+    for raw in text.components(separatedBy: .newlines) {
+        let row = raw.trimmingCharacters(in: .whitespaces)
+        guard row.hasPrefix("["), let close = row.firstIndex(of: "]") else {
+            continue
+        }
+        let head = row[row.index(after: row.startIndex) ..< close].split(separator: ",")
+        guard head.count >= 1, let lineStartMs = Double(head[0]) else {
+            continue
+        }
+        let body = String(row[row.index(after: close)...])
+        // Split into (timing, words) pieces; a timing tag is "(digits,digits[,digits])"
+        let pattern = try? NSRegularExpression(pattern: "\\((\\d+),(\\d+)(?:,\\d+)?\\)", options: [])
+        let ns = body as NSString
+        let matches = pattern?.matches(in: body, options: [], range: NSRange(location: 0, length: ns.length)) ?? []
+        var words: [VGLyricsWord] = []
+        var plain = ""
+        var lastEndedWithSpace = true
+        for (n, match) in matches.enumerated() {
+            let chunkStart = match.range.location + match.range.length
+            let chunkEnd = n + 1 < matches.count ? matches[n + 1].range.location : ns.length
+            guard chunkEnd >= chunkStart else {
+                continue
+            }
+            let chunk = ns.substring(with: NSRange(location: chunkStart, length: chunkEnd - chunkStart))
+            let startMs = Double(ns.substring(with: match.range(at: 1))) ?? lineStartMs
+            plain += chunk
+            let trimmed = chunk.trimmingCharacters(in: .whitespaces)
+            if !trimmed.isEmpty {
+                if !words.isEmpty, !lastEndedWithSpace, !chunk.hasPrefix(" ") {
+                    // a syllable of the same word: it joins the word, which keeps the first syllable's start
+                    let last = words[words.count - 1]
+                    words[words.count - 1] = VGLyricsWord(text: last.text + trimmed, time: last.time)
+                } else {
+                    words.append(VGLyricsWord(text: trimmed, time: startMs / 1000.0))
+                }
+            }
+            if !chunk.isEmpty {
+                lastEndedWithSpace = chunk.hasSuffix(" ")
+            }
+        }
+        let text = plain.trimmingCharacters(in: .whitespaces)
+        if text.isEmpty || text.contains(" : ") || text.contains("作词") || text.contains("作曲") || text.contains("编曲") {
+            continue
+        }
+        lines.append(VGLyricsLine(time: lineStartMs / 1000.0, text: text, words: words))
+    }
+    lines.sort(by: { ($0.time ?? 0.0) < ($1.time ?? 0.0) })
+    return lines
+}
+
+/// NetEase Cloud Music: its lines with times, word by word when it has them.
+private func vgFetchNetEaseLyrics(query: String, expectedArtist: String, duration: Double, completion: @escaping ([VGLyricsLine]) -> Void) {
+    vgNetEaseFindSong(query: query, expectedArtist: expectedArtist, duration: duration, completion: { found in
+        guard let chosen = found else {
             completion([])
             return
         }
-        var lyricComponents = URLComponents(string: "https://music.163.com/api/song/lyric")
-        lyricComponents?.queryItems = [URLQueryItem(name: "id", value: "\(chosen.id)"), URLQueryItem(name: "lv", value: "1"), URLQueryItem(name: "kv", value: "1"), URLQueryItem(name: "tv", value: "-1")]
-        vgLyricsRequest(lyricComponents?.url, headers: headers, completion: { result in
-            guard let root = result as? [String: Any], let lrc = (root["lrc"] as? [String: Any])?["lyric"] as? String else {
+        var lyricComponents = URLComponents(string: "https://music.163.com/api/song/lyric/v1")
+        lyricComponents?.queryItems = [URLQueryItem(name: "id", value: "\(chosen.id)"), URLQueryItem(name: "lv", value: "1"), URLQueryItem(name: "kv", value: "1"), URLQueryItem(name: "tv", value: "-1"), URLQueryItem(name: "yv", value: "1")]
+        vgLyricsRequest(lyricComponents?.url, headers: ["Referer": "https://music.163.com/"], completion: { result in
+            guard let root = result as? [String: Any] else {
+                completion([])
+                return
+            }
+            if let yrc = (root["yrc"] as? [String: Any])?["lyric"] as? String {
+                let wordLines = vgParseYrc(yrc)
+                if wordLines.count > 2 {
+                    completion(vgFitLyrics(wordLines, candidateDuration: chosen.length, duration: duration))
+                    return
+                }
+            }
+            guard let lrc = (root["lrc"] as? [String: Any])?["lyric"] as? String else {
                 completion([])
                 return
             }
@@ -537,6 +647,61 @@ private func vgFetchNetEaseLyrics(query: String, expectedArtist: String, duratio
             completion(lines.first?.time != nil && lines.count > 2 ? vgFitLyrics(lines, candidateDuration: chosen.length, duration: duration) : [])
         })
     })
+}
+
+private func vgLyricsKey(_ text: String) -> String {
+    return String(text.lowercased().unicodeScalars.filter { CharacterSet.letters.contains($0) || CharacterSet.decimalDigits.contains($0) }.map(Character.init))
+}
+
+private func vgHasWordTimes(_ lines: [VGLyricsLine]) -> Bool {
+    let timed = lines.filter { line in line.words.count > 1 && line.words.contains(where: { $0.time != nil && $0.time != line.time }) }
+    return timed.count * 3 >= max(1, lines.count)
+}
+
+/// MARK: VGRAM — lyrics with line times only get word times from NetEase's word-by-word lyrics of the same song,
+/// when the two have the same lines; NetEase's times are moved to the found lines' clock.
+private func vgAddWordTimes(_ lines: [VGLyricsLine], queries: [String], expectedArtist: String, duration: Double, completion: @escaping ([VGLyricsLine]) -> Void) {
+    guard lines.count > 2, lines.first?.time != nil, !vgHasWordTimes(lines), !queries.isEmpty else {
+        completion(lines)
+        return
+    }
+    func attempt(_ index: Int) {
+        guard index < queries.count, index < 3 else {
+            completion(lines)
+            return
+        }
+        vgFetchNetEaseLyrics(query: queries[index], expectedArtist: expectedArtist, duration: duration, completion: { found in
+            guard vgHasWordTimes(found) else {
+                attempt(index + 1)
+                return
+            }
+            var foundKeys: [String: [VGLyricsLine]] = [:]
+            for line in found {
+                foundKeys[vgLyricsKey(line.text), default: []].append(line)
+            }
+            var used: [String: Int] = [:]
+            var merged: [VGLyricsLine] = []
+            var matched = 0
+            for line in lines {
+                let key = vgLyricsKey(line.text)
+                let n = used[key] ?? 0
+                if let candidates = foundKeys[key], n < candidates.count, let lineTime = line.time, let candidateTime = candidates[n].time {
+                    used[key] = n + 1
+                    matched += 1
+                    let shift = lineTime - candidateTime
+                    merged.append(VGLyricsLine(time: lineTime, text: line.text, words: candidates[n].words.map { VGLyricsWord(text: $0.text, time: $0.time.map { $0 + shift }) }))
+                } else {
+                    merged.append(line)
+                }
+            }
+            guard matched * 10 >= lines.count * 6 else {
+                attempt(index + 1)
+                return
+            }
+            completion(merged)
+        })
+    }
+    attempt(0)
 }
 
 /// lyrics.ovh: the words without times.
@@ -1485,6 +1650,16 @@ final class VGPlayerViewController: UIViewController {
         // MARK: VGRAM — lyrics kept with a download come first, so they show without the network
         if useSaved, let fileId = self.currentFileId, let saved = VGDownloads.lyrics(fileId: fileId, self.accountId), !vgLyricsFitScript(saved, title: title, artist: artist).isEmpty {
             self.showLyrics(saved)
+            // MARK: VGRAM — kept lyrics with line times only get word times when the network has them
+            let cleanTitle = vgCleanSongTitle(title)
+            let cleanArtist = vgCleanSongTitle(artist)
+            let queries = vgUnique([(cleanArtist + " " + cleanTitle).trimmingCharacters(in: .whitespaces), cleanTitle])
+            vgAddWordTimes(saved, queries: queries, expectedArtist: cleanArtist, duration: duration, completion: { [weak self] withWords in
+                guard let self, self.loadedKey == key, self.currentFileId == fileId, vgHasWordTimes(withWords) else {
+                    return
+                }
+                self.showLyrics(withWords)
+            })
             return
         }
         // MARK: VGRAM — the built-in Shazam (item 228): the song's own sound tells its real name first, so a file
@@ -1632,7 +1807,7 @@ final class VGPlayerViewController: UIViewController {
             self.alignCancel = nil
             self.evenTimedKey = nil
         }
-        self.lines = lines
+        self.lines = vgWithInterludeDots(lines)
         if fromTiming {
             // item 275: lines just timed for this song; nothing more to fit
         } else if lines.first?.time != nil {
@@ -1800,7 +1975,10 @@ final class VGPlayerViewController: UIViewController {
             let line = self.lines[index]
             let lineEnd = index + 1 < self.lines.count ? (self.lines[index + 1].time ?? lineStart + 4.0) : lineStart + 5.0
             let words = line.words.isEmpty ? [VGLyricsWord(text: line.text, time: lineStart)] : line.words
-            let span = max(0.3, (lineEnd - lineStart) * 0.9)
+            // MARK: VGRAM — without word times the words are paced like singing (about 12 letters a second), not
+            // stretched over the whole gap to the next line, which made the fill run behind or ahead of the voice
+            let letterCount = Double(words.reduce(0) { $0 + $1.text.count + 1 })
+            let span = line.text == "•••" ? max(0.3, (lineEnd - lineStart) * 0.95) : max(0.3, min((lineEnd - lineStart) * 0.9, 0.35 + letterCount * 0.085))
             var starts: [Double] = []
             if words.contains(where: { $0.time != nil && $0.time != lineStart }) {
                 var last = lineStart
@@ -1824,7 +2002,7 @@ final class VGPlayerViewController: UIViewController {
                 let letters = word.text.count + (i == 0 ? 0 : 1)
                 let wordStart = starts[i]
                 let wordEnd = i + 1 < starts.count ? max(wordStart + 0.15, starts[i + 1]) : max(wordStart + 0.3, lineStart + span)
-                let duration = min(wordEnd - wordStart, 2.5)
+                let duration = line.text == "•••" ? wordEnd - wordStart : min(wordEnd - wordStart, 2.5)
                 let progress = max(0.0, min(1.0, (lyricsTime - wordStart) / max(0.12, duration)))
                 filled += Double(letters) * progress
                 if progress > 0.0 && progress < 1.0 && duration > 0.9 {

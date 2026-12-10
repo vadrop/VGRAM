@@ -6188,6 +6188,10 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                             f(.dismissWithoutContent)
                             self?.interfaceInteraction?.beginMessageSearch(.everything, "")
                         })))
+                        // MARK: VGRAM — «Спрятать следы мода»: the menu is Telegram's own
+                        if VadoGramSettings.hideModButton {
+                            return items
+                        }
                         // MARK: VGRAM — "To the beginning": jump to the first message of the chat
                         items.append(.action(ContextMenuActionItem(text: strongSelf.presentationData.strings.baseLanguageCode == "ru" ? "В начало" : "To the beginning", icon: { theme in
                             return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/MoveUp"), color: theme.actionSheet.primaryTextColor)
@@ -7915,6 +7919,13 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         super.viewDidAppear(animated)
         self.forwardSideListAppearance(.didAppear, animated: animated)
         self.vgBeatBubbles.start(context: self.context, historyNode: self.chatDisplayNode.historyNode)
+        // MARK: VGRAM — item 317: «Экспорт чата» chosen in this chat's profile
+        if case let .peer(peerId) = self.chatLocation, let pending = UserDefaults.standard.object(forKey: "vadogram.pendingChatExport") as? NSNumber, pending.int64Value == peerId.toInt64() {
+            UserDefaults.standard.removeObject(forKey: "vadogram.pendingChatExport")
+            Queue.mainQueue().after(0.4, { [weak self] in
+                self?.vgPresentChatExport(peerId: peerId)
+            })
+        }
         // MARK: VGRAM — the open chat, for ghost-mode exceptions (online shows while one of them is open)
         if self.vgGhostOpenPeerId == nil, case let .peer(peerId) = self.chatLocation {
             self.vgGhostOpenPeerId = peerId.toInt64()

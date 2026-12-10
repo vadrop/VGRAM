@@ -1782,6 +1782,19 @@ extension ChatControllerImpl {
             }
             self.updateChatPresentationInterfaceState(transition: transition, interactive: true, { $0.updatedInterfaceState { $0.withoutSelectionState() } })
         }, deleteSelectedMessages: { [weak self] sourceView in
+            // MARK: VGRAM — in a chat of the deleted-messages journal the chosen messages leave the journal
+            if let strongSelf = self, case let .customChatContents(contents) = strongSelf.presentationInterfaceState.subject, let titled = contents as? VGTitledChatContents, titled.vgIsJournal, let messageIds = strongSelf.presentationInterfaceState.interfaceState.selectionState?.selectedIds, !messageIds.isEmpty {
+                let ru = strongSelf.presentationData.strings.baseLanguageCode.hasPrefix("ru")
+                let ids = Array(messageIds)
+                strongSelf.present(textAlertController(context: strongSelf.context, title: nil, text: ru ? "Удалить из журнала выбранные сообщения (\(ids.count))?" : "Delete the chosen messages (\(ids.count)) from the journal?", actions: [
+                    TextAlertAction(type: .genericAction, title: strongSelf.presentationData.strings.Common_Cancel, action: {}),
+                    TextAlertAction(type: .destructiveAction, title: ru ? "Удалить" : "Delete", action: { [weak contents] in
+                        contents?.deleteMessages(ids: ids)
+                        self?.updateChatPresentationInterfaceState(animated: true, interactive: true, { $0.updatedInterfaceState { $0.withoutSelectionState() } })
+                    })
+                ]), in: .window(.root))
+                return
+            }
             if let strongSelf = self {
                 if let messageIds = strongSelf.presentationInterfaceState.interfaceState.selectionState?.selectedIds, !messageIds.isEmpty {
                     strongSelf.messageContextDisposable.set((strongSelf.context.sharedContext.chatAvailableMessageActions(engine: strongSelf.context.engine, accountPeerId: strongSelf.context.account.peerId, messageIds: messageIds, keepUpdated: false)

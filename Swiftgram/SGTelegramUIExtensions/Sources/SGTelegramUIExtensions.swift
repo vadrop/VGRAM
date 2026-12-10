@@ -1,3 +1,4 @@
+import SGSimpleSettings
 import SGDebugUI
 import SGSettingsUI
 import SGStrings
@@ -194,6 +195,16 @@ func sgMakeSelectFromUserContextMenuAction(context: AccountContext, chatPresenta
 
 func sgInsertContextMenu(actions: inout [ContextMenuItem], sgActions: inout [ContextMenuItem], index: Int?, chatPresentationInterfaceState: ChatPresentationInterfaceState) {
     guard !sgActions.isEmpty else {
+        return
+    }
+    // MARK: VGRAM — «Спрятать следы мода»: Telegram's own items stay in the menu itself, no "VGRAM" submenu
+    if VadoGramSettings.hideModButton {
+        if let index, index <= actions.count {
+            actions.insert(contentsOf: sgActions, at: index)
+        } else {
+            actions.append(contentsOf: sgActions)
+        }
+        sgActions = []
         return
     }
     if !actions.isEmpty {

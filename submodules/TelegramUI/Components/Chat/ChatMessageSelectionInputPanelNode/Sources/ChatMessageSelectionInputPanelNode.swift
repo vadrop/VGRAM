@@ -547,6 +547,10 @@ public final class ChatMessageSelectionInputPanelNode: ChatInputPanelNode {
             self.shareButton.isImplicitlyDisabled = actions.options.intersection(.forward).isEmpty || actions.options.intersection(.externalShare).isEmpty
             self.reportButton.isEnabled = !actions.options.intersection([.report]).isEmpty
             
+            // MARK: VGRAM — in a chat of the deleted-messages journal the chosen messages can always leave the journal
+            if case let .customChatContents(contents) = interfaceState.subject, let titled = contents as? VGTitledChatContents, titled.vgIsJournal {
+                self.deleteButton.isEnabled = true
+            }
             if self.peerMedia {
                 self.deleteButton.isHidden = !self.deleteButton.isEnabled
             } else {
