@@ -177,6 +177,13 @@ private let vgWhatsNewEntries: [VGWhatsNewEntry] = [
 • Deleted messages log: a Communities section
 • The gift bubbles in the profile header redraw less often: less load and heat
 """),
+    VGWhatsNewEntry(sinceBuild: 4058, ru: """
+• Напоминания и Заметки: большой заголовок опущен ниже, с отступом под панелью, как в iOS
+• Текст песен: подсветка больше не убегает вперёд на долгих нотах и передышках. Слова, которые телефон расслышал в песне, подсвечиваются ровно пока их поют, а в паузе подсветка стоит. Песня слушается частями, поэтому подсветка по словам появляется уже через несколько секунд после открытия текста. Где слова не расслышаны, подсветка растягивается до следующей строки, а не бежит в быстром темпе
+""", en: """
+• Reminders and Notes: the big title sits lower, with space under the bar, like iOS
+• Lyrics: the highlight no longer runs ahead on held notes and breaths. Words the phone heard in the song stay lit exactly while they are sung, and the highlight waits through pauses. The song is heard in parts, so word timing starts a few seconds after the lyrics open. Where words weren't heard, the highlight stretches to the next line instead of racing ahead
+"""),
     VGWhatsNewEntry(sinceBuild: 4055, ru: """
 • Напоминания и Заметки: панель с «Назад» и «Изменить» теперь под часами и батареей на любом iPhone (с Dynamic Island и без), большой заголовок стоит над содержимым с отступом, первая строка и карточки больше не обрезаются; при прокрутке заголовок переезжает в панель, как в iOS
 • Список напоминаний по умолчанию называется «Напоминания» (раньше было «Reminders»)

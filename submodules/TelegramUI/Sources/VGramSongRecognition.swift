@@ -97,6 +97,8 @@ final class VGSongRecognition {
     private let path: String
     private let status: (String) -> Void
     private let wordsHandler: ([VGHeardWord]) -> Void
+    // MARK: VGRAM — the words heard so far, after each part of the song, so the karaoke fill gets word times early
+    private var partialHandler: (([VGHeardWord]) -> Void)?
     private let maxDuration: Double
     private let ru: Bool
     private var transcription: ChatInputDictationMessageTranscription?
@@ -105,7 +107,8 @@ final class VGSongRecognition {
     private var windows: [(start: Double, samples: [Float])] = []
     private var holdsModels = false
 
-    private static let windowLength: Double = 120.0
+    // Shorter parts: the first words are ready sooner (the karaoke fill is timed part by part)
+    private static let windowLength: Double = 45.0
     static let defaultMaxDuration: Double = 600.0
 
     static var isSupported: Bool {
@@ -121,9 +124,10 @@ final class VGSongRecognition {
     }
 
     /// Starts recognising the first `maxDuration` seconds; `words` gets every heard word with its time (item 264).
-    static func start(context: AccountContext, path: String, ru: Bool, maxDuration: Double, status: @escaping (String) -> Void, words: @escaping ([VGHeardWord]) -> Void) -> () -> Void {
+    static func start(context: AccountContext, path: String, ru: Bool, maxDuration: Double, status: @escaping (String) -> Void, partial: (([VGHeardWord]) -> Void)? = nil, words: @escaping ([VGHeardWord]) -> Void) -> () -> Void {
         self.current?.cancel()
         let job = VGSongRecognition(context: context, path: path, ru: ru, maxDuration: maxDuration, status: status, words: words)
+        job.partialHandler = partial
         self.current = job
         job.run()
         return { [weak job] in
@@ -221,6 +225,9 @@ final class VGSongRecognition {
                         }
                     }
                 }
+            }
+            if index + 1 < self.windows.count {
+                self.partialHandler?(self.heard)
             }
             self.next(index: index + 1)
         })
@@ -455,7 +462,7 @@ private func vgEarSame(_ a: String, _ b: String) -> Bool {
     return false
 }
 
-func vgTimeWordsByEar(lines: [VGLyricsLine], heard: [VGHeardWord], offset: Double) -> [VGLyricsLine]? {
+func vgTimeWordsByEar(lines: [VGLyricsLine], heard: [VGHeardWord], offset: Double, minimumShare: Double = 0.3) -> [VGLyricsLine]? {
     // The heard words in the lyrics' own time
     let shifted = heard.map { VGHeardWord(text: $0.text, start: $0.start - offset, end: $0.end - offset) }
     let heardKeys = shifted.map { vgEarKey($0.text) }
@@ -578,7 +585,7 @@ func vgTimeWordsByEar(lines: [VGLyricsLine], heard: [VGHeardWord], offset: Doubl
         }
         result.append(VGLyricsLine(time: lineStart, text: line.text, words: words))
     }
-    guard wordyLines > 0, Double(timedLines) >= Double(wordyLines) * 0.3 else {
+    guard wordyLines > 0, timedLines > 0, Double(timedLines) >= Double(wordyLines) * minimumShare else {
         return nil
     }
     return result

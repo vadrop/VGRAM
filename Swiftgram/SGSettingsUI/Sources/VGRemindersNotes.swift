@@ -465,8 +465,8 @@ final class VGRemindersHomeController: UITableViewController, UISearchResultsUpd
         let cardHeight: CGFloat = 82.0
         var y: CGFloat = 8.0
         if let vgLargeTitle = self.vgLargeTitle {
-            vgLargeTitle.frame = CGRect(x: side, y: 2.0, width: width - side * 2.0, height: 44.0)
-            y = 54.0
+            vgLargeTitle.frame = CGRect(x: side, y: 16.0, width: width - side * 2.0, height: 44.0)
+            y = 70.0
         }
         for (i, card) in self.cards.enumerated() {
             let column = i % 2
@@ -2269,7 +2269,8 @@ private final class VGLargeTitleHeader: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         let side = max(16.0, self.layoutMargins.left)
-        self.label.frame = CGRect(x: side, y: 2.0, width: self.bounds.width - side * 2.0, height: 44.0)
+        // MARK: VGRAM — the big title sits lower, with air under the bar, like iOS's own Notes and Reminders
+        self.label.frame = CGRect(x: side, y: 16.0, width: self.bounds.width - side * 2.0, height: 44.0)
     }
 }
 
@@ -2308,17 +2309,17 @@ extension UITableViewController {
             inHeader.addSubview(holder)
             observer = holder
             holder.observation = self.tableView.observe(\.contentOffset, options: [.new], changeHandler: { [weak small] tableView, _ in
-                small?.alpha = tableView.contentOffset.y + tableView.adjustedContentInset.top > 40.0 ? 1.0 : 0.0
+                small?.alpha = tableView.contentOffset.y + tableView.adjustedContentInset.top > 54.0 ? 1.0 : 0.0
             })
         } else {
-            let header = VGLargeTitleHeader(frame: CGRect(x: 0.0, y: 0.0, width: self.tableView.bounds.width, height: 52.0))
+            let header = VGLargeTitleHeader(frame: CGRect(x: 0.0, y: 0.0, width: self.tableView.bounds.width, height: 68.0))
             header.label.text = text
             header.label.font = .systemFont(ofSize: 34.0, weight: .bold)
             header.label.textColor = .label
             header.label.adjustsFontSizeToFitWidth = true
             header.label.minimumScaleFactor = 0.6
             header.observation = self.tableView.observe(\.contentOffset, options: [.new], changeHandler: { [weak small] tableView, _ in
-                small?.alpha = tableView.contentOffset.y + tableView.adjustedContentInset.top > 40.0 ? 1.0 : 0.0
+                small?.alpha = tableView.contentOffset.y + tableView.adjustedContentInset.top > 54.0 ? 1.0 : 0.0
             })
             self.tableView.tableHeaderView = header
             label = header.label
