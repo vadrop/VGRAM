@@ -180,9 +180,15 @@ private let vgWhatsNewEntries: [VGWhatsNewEntry] = [
     VGWhatsNewEntry(sinceBuild: 4055, ru: """
 • Напоминания и Заметки: панель с «Назад» и «Изменить» теперь под часами и батареей на любом iPhone (с Dynamic Island и без), большой заголовок стоит над содержимым с отступом, первая строка и карточки больше не обрезаются; при прокрутке заголовок переезжает в панель, как в iOS
 • Список напоминаний по умолчанию называется «Напоминания» (раньше было «Reminders»)
+• Субтитры к видео сами определяют язык речи; перевод — отдельной кнопкой «Перевести субтитры…» в меню ⋯ видео, когда субтитры уже включены
+• Если телефон не может распознать речь сам, субтитры распознаются через сервер Apple; если выключена Диктовка, субтитры подскажут, где её включить
+• Поле ввода снова как в обычном Telegram: убраны правки поля из прошлых сборок
 """, en: """
 • Reminders and Notes: the bar with Back and Edit now sits below the clock and battery on every iPhone (with or without the Dynamic Island), the big title sits above the content with a margin, and the first row and cards are no longer cut off; when you scroll, the title moves into the bar like in iOS
 • The default reminders list is now named in your language
+• Video subtitles find the spoken language by themselves; translating is a separate Translate subtitles… item in the video's ⋯ menu once subtitles are on
+• If the phone can't recognise the speech itself, Apple's server is used; if Dictation is off, the subtitles say where to turn it on
+• The input field is the same as in regular Telegram again: the field changes from earlier builds are gone
 """),
     VGWhatsNewEntry(sinceBuild: 4051, ru: """
 • Текст песен: бэк-вокал (то, что в скобках) — маленькой строкой под строкой, как в Apple Music
