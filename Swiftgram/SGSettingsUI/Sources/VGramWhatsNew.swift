@@ -128,6 +128,7 @@ private let vgWhatsNewEntries: [VGWhatsNewEntry] = [
 • Замена на кружок становится кружком (раньше оставалась видео с подписью), кружок из галереи можно двигать
 • «Импорт чата» в ⋯ чата и профиля: удалённые сообщения из выгрузки встают на свои места
 • Если выгнали или забанили в канале или группе, чат и всё загруженное остаются; удалённый собеседником секретный чат тоже остаётся (при включённом сохранении удалённого)
+• Кружки больше не крутятся заново: с выключенным «Повторять кружок» кружок в чате не играет сам по кругу, а после прослушивания останавливается
 • Призрак: «записывает голосовое» и «записывает кружок» не отправляются
 • Призрак: «Не отмечать прочитанным» больше не отдельный переключатель — включается и выключается вместе с режимом призрака
 • Музыка: «Поделиться плейлистом» — название и все песни в выбранный чат
@@ -140,6 +141,7 @@ private let vgWhatsNewEntries: [VGWhatsNewEntry] = [
 • Replacing with a round makes a round (it used to stay a video with a caption), a round from the gallery can be moved
 • Import chat in the chat and profile ⋯: deleted messages from an export go back into their places
 • Kicked or banned from a channel or group, the chat and what was loaded stay; a secret chat the other person deleted stays too (with keeping deleted messages on)
+• Rounds no longer start over: with Repeat round off a round in the chat doesn't loop by itself and stops after you've played it
 • Ghost: "recording a voice message" and "recording a round" are not sent
 • Ghost: Don't mark as read is no longer a separate switch, it goes on and off with ghost mode
 • Music: Share the playlist sends its name and all its songs to the chosen chat
