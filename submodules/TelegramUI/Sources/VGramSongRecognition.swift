@@ -402,3 +402,184 @@ func vgTimeLinesEvenly(lines: [VGLyricsLine], duration: Double, heard: [VGHeardW
     }
     return result
 }
+
+
+// MARK: VGRAM — the karaoke fill by words: lyrics that have times only for their lines get a time for every word, from
+// the words heard in the song. Within each line, its words are matched in order to the heard words between this line
+// and the next (a word matches when it is the same, one starts the other, or they differ by a letter); a matched word
+// takes the heard word's start and end, so a long held word keeps its fill as long as it is sung. Words not heard are
+// spread between their heard neighbours by their length.
+
+/// Whether these timed lyrics lack word times (most lines have no word of their own time).
+func vgLyricsNeedWordTimes(_ lines: [VGLyricsLine]) -> Bool {
+    let sung = lines.filter { $0.time != nil && $0.text != "•••" && vgLineKeys($0).count > 1 }
+    guard !sung.isEmpty else {
+        return false
+    }
+    let timed = sung.filter { line in line.words.contains(where: { $0.end != nil || ($0.time != nil && $0.time != line.time) }) }
+    return Double(timed.count) < Double(sung.count) * 0.5
+}
+
+private func vgEarDistance(_ a: [Character], _ b: [Character]) -> Int {
+    if a.isEmpty {
+        return b.count
+    }
+    if b.isEmpty {
+        return a.count
+    }
+    var previous = Array(0 ... b.count)
+    var current = Array(repeating: 0, count: b.count + 1)
+    for i in 1 ... a.count {
+        current[0] = i
+        for j in 1 ... b.count {
+            current[j] = min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1))
+        }
+        swap(&previous, &current)
+    }
+    return previous[b.count]
+}
+
+private func vgEarSame(_ a: String, _ b: String) -> Bool {
+    if a.isEmpty || b.isEmpty {
+        return false
+    }
+    if a == b {
+        return true
+    }
+    if min(a.count, b.count) >= 3 && (a.hasPrefix(b) || b.hasPrefix(a)) {
+        return true
+    }
+    if min(a.count, b.count) >= 4 && abs(a.count - b.count) <= 1 {
+        return vgEarDistance(Array(a), Array(b)) <= 1
+    }
+    return false
+}
+
+func vgTimeWordsByEar(lines: [VGLyricsLine], heard: [VGHeardWord], offset: Double) -> [VGLyricsLine]? {
+    // The heard words in the lyrics' own time
+    let shifted = heard.map { VGHeardWord(text: $0.text, start: $0.start - offset, end: $0.end - offset) }
+    let heardKeys = shifted.map { vgEarKey($0.text) }
+    var result: [VGLyricsLine] = []
+    var timedLines = 0
+    var wordyLines = 0
+    var used = 0
+    for (index, line) in lines.enumerated() {
+        guard let lineStart = line.time else {
+            result.append(line)
+            continue
+        }
+        let texts = line.text.split(separator: " ").map(String.init)
+        let keys = texts.map(vgEarKey)
+        if keys.filter({ !$0.isEmpty }).count < 1 || line.text == "•••" {
+            result.append(line)
+            continue
+        }
+        wordyLines += 1
+        var nextStart = lineStart + 8.0
+        if let next = lines[(index + 1)...].first(where: { $0.time != nil })?.time {
+            nextStart = max(lineStart + 0.5, next)
+        }
+        // The heard words of this line: from a little before it starts to a little before the next line
+        var candidates: [Int] = []
+        var h = used
+        while h < shifted.count && shifted[h].start < lineStart - 1.0 {
+            h += 1
+        }
+        while h < shifted.count && shifted[h].start < nextStart - 0.15 {
+            candidates.append(h)
+            h += 1
+        }
+        // Longest in-order matching of the line's words to the heard ones
+        let n = keys.count
+        let m = candidates.count
+        var table = Array(repeating: Array(repeating: 0, count: m + 1), count: n + 1)
+        if m > 0 {
+            for i in stride(from: n - 1, through: 0, by: -1) {
+                for j in stride(from: m - 1, through: 0, by: -1) {
+                    if vgEarSame(keys[i], heardKeys[candidates[j]]) {
+                        table[i][j] = table[i + 1][j + 1] + 1
+                    } else {
+                        table[i][j] = max(table[i + 1][j], table[i][j + 1])
+                    }
+                }
+            }
+        }
+        var matches: [Int: Int] = [:]
+        var i = 0
+        var j = 0
+        while i < n && j < m {
+            if vgEarSame(keys[i], heardKeys[candidates[j]]) && table[i][j] == table[i + 1][j + 1] + 1 {
+                matches[i] = candidates[j]
+                i += 1
+                j += 1
+            } else if table[i + 1][j] >= table[i][j + 1] {
+                i += 1
+            } else {
+                j += 1
+            }
+        }
+        let sungWords = keys.filter { !$0.isEmpty }.count
+        guard !matches.isEmpty, Double(matches.count) >= Double(sungWords) * 0.34 || matches.count >= 2 else {
+            result.append(line)
+            continue
+        }
+        if let lastHeard = matches.values.max() {
+            used = lastHeard + 1
+        }
+        timedLines += 1
+        // Starts and ends: heard words as heard, the rest spread between their neighbours by length
+        var starts: [Double?] = Array(repeating: nil, count: n)
+        var ends: [Double?] = Array(repeating: nil, count: n)
+        for (wordIndex, heardIndex) in matches {
+            starts[wordIndex] = shifted[heardIndex].start
+            ends[wordIndex] = max(shifted[heardIndex].start + 0.12, shifted[heardIndex].end)
+        }
+        var k = 0
+        while k < n {
+            if starts[k] != nil {
+                k += 1
+                continue
+            }
+            var e = k
+            while e < n && starts[e] == nil {
+                e += 1
+            }
+            // Words k ..< e were not heard
+            let from = k > 0 ? (ends[k - 1] ?? lineStart) : min(lineStart, starts[e < n ? e : k] ?? lineStart)
+            let letters = texts[k ..< e].reduce(0) { $0 + $1.count + 1 }
+            let to: Double
+            if e < n, let nextWord = starts[e] {
+                to = max(from, nextWord)
+            } else {
+                to = min(nextStart - 0.1, from + 0.3 + Double(letters) * 0.085)
+            }
+            var acc = 0
+            for w in k ..< e {
+                let wordLetters = texts[w].count + 1
+                let start = from + (to - from) * Double(acc) / Double(max(1, letters))
+                acc += wordLetters
+                let end = from + (to - from) * Double(acc) / Double(max(1, letters))
+                starts[w] = start
+                ends[w] = max(start + 0.1, end)
+            }
+            k = e
+        }
+        // Times only go forward, and no word ends after the next one starts
+        var words: [VGLyricsWord] = []
+        var last = min(lineStart, starts[0] ?? lineStart)
+        for w in 0 ..< n {
+            let start = max(last, starts[w] ?? last)
+            var end = max(start + 0.1, ends[w] ?? start + 0.3)
+            if w + 1 < n, let nextWordStart = starts[w + 1], nextWordStart > start {
+                end = min(end, max(start + 0.1, nextWordStart))
+            }
+            words.append(VGLyricsWord(text: texts[w], time: start, end: end))
+            last = start
+        }
+        result.append(VGLyricsLine(time: lineStart, text: line.text, words: words))
+    }
+    guard wordyLines > 0, Double(timedLines) >= Double(wordyLines) * 0.3 else {
+        return nil
+    }
+    return result
+}

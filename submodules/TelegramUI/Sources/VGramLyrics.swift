@@ -21,6 +21,8 @@ import UndoUI
 struct VGLyricsWord: Codable {
     let text: String
     let time: Double?
+    // MARK: VGRAM — when the word stops being sung (heard in the song): a held word keeps its fill until then
+    var end: Double? = nil
 }
 
 // MARK: VGRAM — item 319: backing vocals are the parts of a line in brackets, «(Кто?)»; they go under the line in a
@@ -2226,7 +2228,14 @@ final class VGPlayerViewController: UIViewController {
                 let letters = word.text.count + (i == 0 ? 0 : 1)
                 let wordStart = starts[i]
                 let wordEnd = i + 1 < starts.count ? max(wordStart + 0.15, starts[i + 1]) : max(wordStart + 0.3, lineStart + span)
-                let duration = line.text == "•••" ? wordEnd - wordStart : min(wordEnd - wordStart, 2.5)
+                // MARK: VGRAM — a word heard in the song fills exactly while it is sung: a long held word fills slowly to
+                // its very end, and the fill waits at the word's end through a pause, so it can be sung along to
+                let duration: Double
+                if let heardEnd = word.end, heardEnd > wordStart {
+                    duration = heardEnd - wordStart
+                } else {
+                    duration = line.text == "•••" ? wordEnd - wordStart : min(wordEnd - wordStart, 2.5)
+                }
                 let progress = max(0.0, min(1.0, (lyricsTime - wordStart) / max(0.12, duration)))
                 filled += Double(letters) * progress
                 if progress > 0.0 && progress < 1.0 && duration > 0.9 {
@@ -2380,12 +2389,14 @@ final class VGPlayerViewController: UIViewController {
                 return
             }
             let cancel = VGSongRecognition.start(context: self.context, path: path, ru: ru, maxDuration: VGSongRecognition.defaultMaxDuration, status: { _ in }, words: { [weak self] heard in
-                guard let timed = vgTimeLinesByEar(lines: plain, heard: heard) else {
+                guard let lineTimed = vgTimeLinesByEar(lines: plain, heard: heard) else {
                     UserDefaults.standard.set(true, forKey: "vadogram.lyricsTimedFailed.\(fileId)")
                     applyEven(heard)
                     return
                 }
                 UserDefaults.standard.set(true, forKey: "vadogram.lyricsAligned.\(fileId)")
+                UserDefaults.standard.set(true, forKey: "vadogram.lyricsWordsTried.\(fileId)")
+                let timed = vgTimeWordsByEar(lines: lineTimed, heard: heard, offset: 0.0) ?? lineTimed
                 if VGUserLyrics.load(fileId: fileId) != nil {
                     VGUserLyrics.save(timed, fileId: fileId)
                 } else {
@@ -2417,6 +2428,29 @@ final class VGPlayerViewController: UIViewController {
         }
     }
 
+    /// MARK: VGRAM — the karaoke fill follows the words as they are sung: each word of the found lyrics gets the time it is
+    /// heard in the song and how long it is held, and the lyrics are kept with these times for next time.
+    private func applyWordTimes(heard: [VGHeardWord], offset: Double, fileId: Int64) {
+        UserDefaults.standard.set(true, forKey: "vadogram.lyricsWordsTried.\(fileId)")
+        let current = self.lines.filter { $0.text != "•••" }
+        guard let timed = vgTimeWordsByEar(lines: current, heard: heard, offset: offset) else {
+            return
+        }
+        if VGUserLyrics.load(fileId: fileId) != nil {
+            VGUserLyrics.save(timed, fileId: fileId)
+        } else {
+            VGDownloads.saveLyrics(timed, fileId: fileId, self.accountId)
+        }
+        let withDots = vgWithInterludeDots(timed)
+        if withDots.count == self.lines.count && zip(withDots, self.lines).allSatisfy({ $0.text == $1.text }) {
+            self.lines = withDots
+            self.currentIndex = -2
+            self.lastWordProgress = -1
+        } else {
+            self.showLyrics(timed, fromTiming: true)
+        }
+    }
+
     /// Hears the start of the song and shifts the found lyrics to where they are really sung.
     private func alignLyricsByEar(manual: Bool) {
         guard self.isSynced, let fileReference = self.currentFileReference, let fileId = self.currentFileId, let key = self.loadedKey else {
@@ -2431,7 +2465,7 @@ final class VGPlayerViewController: UIViewController {
             }
             return
         }
-        if !manual && UserDefaults.standard.bool(forKey: "vadogram.lyricsAligned.\(fileId)") {
+        if !manual && UserDefaults.standard.bool(forKey: "vadogram.lyricsAligned.\(fileId)") && (!vgLyricsNeedWordTimes(self.lines) || UserDefaults.standard.bool(forKey: "vadogram.lyricsWordsTried.\(fileId)")) {
             return
         }
         self.alignCancel?()
@@ -2445,11 +2479,16 @@ final class VGPlayerViewController: UIViewController {
             guard let self, self.loadedKey == key else {
                 return
             }
-            let cancel = VGSongRecognition.start(context: self.context, path: path, ru: ru, maxDuration: 120.0, status: { _ in }, words: { [weak self] heard in
+            let needsWords = vgLyricsNeedWordTimes(lines)
+            let cancel = VGSongRecognition.start(context: self.context, path: path, ru: ru, maxDuration: needsWords ? VGSongRecognition.defaultMaxDuration : 120.0, status: { _ in }, words: { [weak self] heard in
                 guard let self, self.loadedKey == key, self.currentFileId == fileId else {
                     return
                 }
-                if let offset = vgLyricsOffsetByEar(lines: lines, heard: heard) {
+                let offset = vgLyricsOffsetByEar(lines: lines, heard: heard)
+                if needsWords {
+                    self.applyWordTimes(heard: heard, offset: offset ?? self.lyricsOffset, fileId: fileId)
+                }
+                if let offset {
                     self.setLyricsOffset(offset, toast: manual || abs(offset) >= 0.5)
                 } else if manual {
                     self.vgToast(ru ? "Не получилось расслышать слова, сдвинь текст вручную" : "Couldn't hear the words, shift the lyrics by hand")

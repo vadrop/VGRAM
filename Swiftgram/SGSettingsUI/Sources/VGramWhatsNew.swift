@@ -183,12 +183,14 @@ private let vgWhatsNewEntries: [VGWhatsNewEntry] = [
 • Субтитры к видео сами определяют язык речи; перевод — отдельной кнопкой «Перевести субтитры…» в меню ⋯ видео, когда субтитры уже включены
 • Если телефон не может распознать речь сам, субтитры распознаются через сервер Apple; если выключена Диктовка, субтитры подскажут, где её включить
 • Поле ввода снова как в обычном Telegram: убраны правки поля из прошлых сборок
+• Текст песен: подсветка идёт по словам, как их поют. Телефон слушает песню и для каждого слова берёт, когда его начинают и когда заканчивают петь; протяжное слово подсвечивается до конца, пока его тянут, и подсветка не убегает вперёд. Нужно один раз дать песне прослушаться (это делается само при первом открытии текста)
 """, en: """
 • Reminders and Notes: the bar with Back and Edit now sits below the clock and battery on every iPhone (with or without the Dynamic Island), the big title sits above the content with a margin, and the first row and cards are no longer cut off; when you scroll, the title moves into the bar like in iOS
 • The default reminders list is now named in your language
 • Video subtitles find the spoken language by themselves; translating is a separate Translate subtitles… item in the video's ⋯ menu once subtitles are on
 • If the phone can't recognise the speech itself, Apple's server is used; if Dictation is off, the subtitles say where to turn it on
 • The input field is the same as in regular Telegram again: the field changes from earlier builds are gone
+• Lyrics: the highlight follows the words as they are sung. The phone listens to the song and takes when each word starts and ends; a held word stays lit while it is held and the highlight no longer runs ahead. The song is listened to once, by itself, the first time its lyrics open
 """),
     VGWhatsNewEntry(sinceBuild: 4051, ru: """
 • Текст песен: бэк-вокал (то, что в скобках) — маленькой строкой под строкой, как в Apple Music
