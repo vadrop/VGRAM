@@ -2400,6 +2400,7 @@ final class VGPlayerViewController: UIViewController {
                 }
                 UserDefaults.standard.set(true, forKey: "vadogram.lyricsAligned.\(fileId)")
                 UserDefaults.standard.set(true, forKey: "vadogram.lyricsWordsTried2.\(fileId)")
+                UserDefaults.standard.set(true, forKey: "vadogram.lyricsWordsTried3.\(fileId)")
                 let timed = vgTimeWordsByEar(lines: lineTimed, heard: heard, offset: 0.0) ?? lineTimed
                 if VGUserLyrics.load(fileId: fileId) != nil {
                     VGUserLyrics.save(timed, fileId: fileId)
@@ -2437,6 +2438,7 @@ final class VGPlayerViewController: UIViewController {
     private func applyWordTimes(heard: [VGHeardWord], offset: Double, fileId: Int64, final: Bool = true) {
         if final {
             UserDefaults.standard.set(true, forKey: "vadogram.lyricsWordsTried2.\(fileId)")
+            UserDefaults.standard.set(true, forKey: "vadogram.lyricsWordsTried3.\(fileId)")
         }
         let current = self.lines.filter { $0.text != "•••" }
         // The parts heard so far time their own lines at once; the whole song is kept only when it is all heard
@@ -2474,7 +2476,10 @@ final class VGPlayerViewController: UIViewController {
             }
             return
         }
-        if !manual && UserDefaults.standard.bool(forKey: "vadogram.lyricsAligned.\(fileId)") && (!vgLyricsNeedWordTimes(self.lines) || UserDefaults.standard.bool(forKey: "vadogram.lyricsWordsTried2.\(fileId)")) {
+        // MARK: VGRAM — songs whose words were timed by ear before the second ear (the sound's own starts and drops) are
+        // timed again once, since those times ran late
+        let redoWords = UserDefaults.standard.bool(forKey: "vadogram.lyricsWordsTried2.\(fileId)") && !UserDefaults.standard.bool(forKey: "vadogram.lyricsWordsTried3.\(fileId)")
+        if !manual && !redoWords && UserDefaults.standard.bool(forKey: "vadogram.lyricsAligned.\(fileId)") && (!vgLyricsNeedWordTimes(self.lines) || UserDefaults.standard.bool(forKey: "vadogram.lyricsWordsTried3.\(fileId)")) {
             return
         }
         self.alignCancel?()
@@ -2488,21 +2493,27 @@ final class VGPlayerViewController: UIViewController {
             guard let self, self.loadedKey == key else {
                 return
             }
-            let needsWords = vgLyricsNeedWordTimes(lines)
+            let needsWords = vgLyricsNeedWordTimes(lines) || redoWords
             var partial: (([VGHeardWord]) -> Void)?
             if needsWords {
                 partial = { [weak self] heard in
                     guard let self, self.loadedKey == key, self.currentFileId == fileId else {
                         return
                     }
-                    self.applyWordTimes(heard: heard, offset: vgLyricsOffsetByEar(lines: lines, heard: heard) ?? self.lyricsOffset, fileId: fileId, final: false)
+                    // MARK: VGRAM — the lyrics' shift found so far is the one the player uses too, so the word times
+                    // (kept in the lyrics' own time) and the playing time agree from the first part on
+                    let offset = vgLyricsOffsetByEar(lines: lines, heard: heard).map { ($0 * 10.0).rounded() / 10.0 }
+                    if let offset {
+                        self.setLyricsOffset(offset, toast: false)
+                    }
+                    self.applyWordTimes(heard: heard, offset: offset ?? self.lyricsOffset, fileId: fileId, final: false)
                 }
             }
             let cancel = VGSongRecognition.start(context: self.context, path: path, ru: ru, maxDuration: needsWords ? VGSongRecognition.defaultMaxDuration : 120.0, status: { _ in }, partial: partial, words: { [weak self] heard in
                 guard let self, self.loadedKey == key, self.currentFileId == fileId else {
                     return
                 }
-                let offset = vgLyricsOffsetByEar(lines: lines, heard: heard)
+                let offset = vgLyricsOffsetByEar(lines: lines, heard: heard).map { ($0 * 10.0).rounded() / 10.0 }
                 if needsWords {
                     self.applyWordTimes(heard: heard, offset: offset ?? self.lyricsOffset, fileId: fileId)
                 }

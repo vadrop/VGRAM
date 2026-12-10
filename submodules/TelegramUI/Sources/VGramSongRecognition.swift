@@ -4,6 +4,7 @@
 // Singing over music is harder to hear than speech, so the words may be inexact; the player says they were recognised.
 import Foundation
 import AVFoundation
+import Accelerate
 import SwiftSignalKit
 import AccountContext
 import ChatInputDictation
@@ -105,6 +106,9 @@ final class VGSongRecognition {
     private var isCancelled = false
     private var heard: [VGHeardWord] = []
     private var windows: [(start: Double, samples: [Float])] = []
+    // MARK: VGRAM — the second ear: the song's own sound in the voice's band, to put the heard words exactly where
+    // they are sung and held
+    private var features: VGVocalFeatures?
     private var holdsModels = false
 
     // Shorter parts: the first words are ready sooner (the karaoke fill is timed part by part)
@@ -171,10 +175,12 @@ final class VGSongRecognition {
         let maxDuration = self.maxDuration
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let samples = vgReadSongSamples(path: path, maxDuration: maxDuration) ?? []
+            let features = VGVocalFeatures.make(samples: samples)
             DispatchQueue.main.async {
                 guard let self, !self.isCancelled else {
                     return
                 }
+                self.features = features
                 let windowCount = Int(VGSongRecognition.windowLength * 16000.0)
                 var offset = 0
                 while offset < samples.count {
@@ -227,7 +233,7 @@ final class VGSongRecognition {
                 }
             }
             if index + 1 < self.windows.count {
-                self.partialHandler?(self.heard)
+                self.partialHandler?(vgRefineHeardWords(self.heard, features: self.features))
             }
             self.next(index: index + 1)
         })
@@ -238,7 +244,7 @@ final class VGSongRecognition {
         if VGSongRecognition.current === self {
             VGSongRecognition.current = nil
         }
-        self.wordsHandler(self.heard)
+        self.wordsHandler(vgRefineHeardWords(self.heard, features: self.features))
     }
 }
 
@@ -587,6 +593,260 @@ func vgTimeWordsByEar(lines: [VGLyricsLine], heard: [VGHeardWord], offset: Doubl
     }
     guard wordyLines > 0, timedLines > 0, Double(timedLines) >= Double(wordyLines) * minimumShare else {
         return nil
+    }
+    return result
+}
+
+
+// MARK: VGRAM — two ears for the karaoke fill. The first (TinyASR) hears which words are sung; it gives each word a
+// little late and cuts held notes short. The second listens to the sound itself in the voice's band (300–3400 Hz,
+// 10 ms steps): where a sung sound starts (a rise across the band) and where the voice drops away. The words heard by
+// the first are moved to the starts the second hears, and each is held until the voice drops or the next word starts.
+
+struct VGVocalFeatures {
+    static let step: Double = 0.01
+    /// Loudness in the voice's band, dB, slightly smoothed
+    let energy: [Float]
+    /// How sharply a sound starts at each step, relative to the second around it (1 is average)
+    let onset: [Float]
+    /// The clear starts: steps where `onset` peaks
+    let peaks: [(time: Double, strength: Float)]
+
+    static func make(samples: [Float]) -> VGVocalFeatures? {
+        let n = 1024
+        let hop = 160
+        guard samples.count > n * 4 else {
+            return nil
+        }
+        let log2n = vDSP_Length(10)
+        guard let setup = vDSP_create_fftsetup(log2n, FFTRadix(kFFTRadix2)) else {
+            return nil
+        }
+        defer {
+            vDSP_destroy_fftsetup(setup)
+        }
+        var window = [Float](repeating: 0.0, count: n)
+        vDSP_hann_window(&window, vDSP_Length(n), Int32(vDSP_HANN_NORM))
+        // 15.625 Hz a bin: 300 Hz to 3400 Hz
+        let lowBin = 19
+        let highBin = 218
+        let bandCount = highBin - lowBin + 1
+        let frameCount = (samples.count - n) / hop + 1
+        var rawEnergy = [Float](repeating: -120.0, count: frameCount)
+        var flux = [Float](repeating: 0.0, count: frameCount)
+        var previous = [Float](repeating: 0.0, count: bandCount)
+        var frame = [Float](repeating: 0.0, count: n)
+        var real = [Float](repeating: 0.0, count: n / 2)
+        var imag = [Float](repeating: 0.0, count: n / 2)
+        var mags = [Float](repeating: 0.0, count: n / 2)
+        samples.withUnsafeBufferPointer { source in
+            guard let base = source.baseAddress else {
+                return
+            }
+            for f in 0 ..< frameCount {
+                vDSP_vmul(base + f * hop, 1, window, 1, &frame, 1, vDSP_Length(n))
+                real.withUnsafeMutableBufferPointer { realPointer in
+                    imag.withUnsafeMutableBufferPointer { imagPointer in
+                        var split = DSPSplitComplex(realp: realPointer.baseAddress!, imagp: imagPointer.baseAddress!)
+                        frame.withUnsafeBufferPointer { framePointer in
+                            framePointer.baseAddress!.withMemoryRebound(to: DSPComplex.self, capacity: n / 2) { complexPointer in
+                                vDSP_ctoz(complexPointer, 2, &split, 1, vDSP_Length(n / 2))
+                            }
+                        }
+                        vDSP_fft_zrip(setup, &split, 1, log2n, FFTDirection(FFT_FORWARD))
+                        mags.withUnsafeMutableBufferPointer { magsPointer in
+                            vDSP_zvmags(&split, 1, magsPointer.baseAddress!, 1, vDSP_Length(n / 2))
+                        }
+                    }
+                }
+                var sum: Float = 0.0
+                var rise: Float = 0.0
+                for b in 0 ..< bandCount {
+                    let power = mags[lowBin + b]
+                    sum += power
+                    let level = log1pf(sqrtf(power) * 10.0)
+                    let delta = level - previous[b]
+                    if delta > 0.0 {
+                        rise += delta
+                    }
+                    previous[b] = level
+                }
+                rawEnergy[f] = 10.0 * log10f(sum + 1e-9)
+                flux[f] = f == 0 ? 0.0 : rise
+            }
+        }
+        // Loudness over 30 ms
+        var energy = rawEnergy
+        if frameCount > 2 {
+            for f in 1 ..< frameCount - 1 {
+                energy[f] = (rawEnergy[f - 1] + rawEnergy[f] + rawEnergy[f + 1]) / 3.0
+            }
+        }
+        // Each step's rise against the second around it
+        var prefix = [Double](repeating: 0.0, count: frameCount + 1)
+        for f in 0 ..< frameCount {
+            prefix[f + 1] = prefix[f] + Double(flux[f])
+        }
+        var onset = [Float](repeating: 0.0, count: frameCount)
+        for f in 0 ..< frameCount {
+            let from = max(0, f - 50)
+            let to = min(frameCount, f + 51)
+            let mean = (prefix[to] - prefix[from]) / Double(max(1, to - from))
+            onset[f] = mean > 1e-6 ? Float(Double(flux[f]) / mean) : 0.0
+        }
+        var peaks: [(time: Double, strength: Float)] = []
+        for f in 0 ..< frameCount where onset[f] >= 1.4 {
+            var isPeak = true
+            for g in max(0, f - 4) ... min(frameCount - 1, f + 4) where g != f {
+                if flux[g] > flux[f] || (flux[g] == flux[f] && g < f) {
+                    isPeak = false
+                    break
+                }
+            }
+            if isPeak {
+                peaks.append((time: Double(f) * VGVocalFeatures.step, strength: onset[f]))
+            }
+        }
+        return VGVocalFeatures(energy: energy, onset: onset, peaks: peaks)
+    }
+
+    func index(_ time: Double) -> Int {
+        return max(0, min(self.energy.count - 1, Int((time / VGVocalFeatures.step).rounded())))
+    }
+
+    /// The onset strength around a time, softened over ±30 ms
+    func onsetNear(_ time: Double) -> Float {
+        let center = self.index(time)
+        var best: Float = 0.0
+        for f in max(0, center - 3) ... min(self.onset.count - 1, center + 3) {
+            let weight: Float = 1.0 - Float(abs(f - center)) * 0.12
+            best = max(best, self.onset[f] * weight)
+        }
+        return best
+    }
+
+    /// The strongest clear start within `radius` of a time
+    func peak(near time: Double, radius: Double) -> (time: Double, strength: Float)? {
+        var best: (time: Double, strength: Float)?
+        var low = 0
+        var high = self.peaks.count
+        while low < high {
+            let mid = (low + high) / 2
+            if self.peaks[mid].time < time - radius {
+                low = mid + 1
+            } else {
+                high = mid
+            }
+        }
+        var i = low
+        while i < self.peaks.count && self.peaks[i].time <= time + radius {
+            let candidate = self.peaks[i]
+            // Nearer starts win a close call
+            let score = candidate.strength * Float(1.0 - abs(candidate.time - time) / (radius * 3.0))
+            if let current = best {
+                let currentScore = current.strength * Float(1.0 - abs(current.time - time) / (radius * 3.0))
+                if score > currentScore {
+                    best = candidate
+                }
+            } else {
+                best = candidate
+            }
+            i += 1
+        }
+        return best
+    }
+
+    /// Where the voice drops away after `from`, before `limit`: the first moment from which the band stays 9 dB under
+    /// the word's own loudness for 100 ms
+    func drop(after start: Double, from: Double, limit: Double) -> Double? {
+        let startIndex = self.index(start)
+        let refEnd = min(self.energy.count - 1, startIndex + 25)
+        guard startIndex <= refEnd else {
+            return nil
+        }
+        var reference: Float = -120.0
+        for f in startIndex ... refEnd {
+            reference = max(reference, self.energy[f])
+        }
+        let threshold = reference - 9.0
+        var f = self.index(from)
+        let last = self.index(limit)
+        while f + 10 <= last {
+            if self.energy[f] < threshold {
+                var stays = true
+                for g in f ... f + 10 where self.energy[g] >= threshold {
+                    stays = false
+                    break
+                }
+                if stays {
+                    return Double(f) * VGVocalFeatures.step
+                }
+            }
+            f += 1
+        }
+        return nil
+    }
+}
+
+/// The heard words moved to where they are really sung: the recognizer's delay found over the whole song (the shift at
+/// which its words line up best with sound starts), each word set on the nearest clear start, and held until the
+/// voice drops or the next word comes.
+func vgRefineHeardWords(_ heard: [VGHeardWord], features: VGVocalFeatures?) -> [VGHeardWord] {
+    guard let features, heard.count >= 4, !features.peaks.isEmpty else {
+        return heard
+    }
+    // The recognizer's delay: 0 to 0.6 s, where its word starts meet sound starts most
+    var bestLag = 0.0
+    var bestScore: Float = -1.0
+    var scores: [Float] = []
+    var lag = 0.0
+    while lag <= 0.6001 {
+        var score: Float = 0.0
+        for word in heard {
+            score += min(4.0, features.onsetNear(word.start - lag))
+        }
+        scores.append(score)
+        if score > bestScore {
+            bestScore = score
+            bestLag = lag
+        }
+        lag += 0.02
+    }
+    let meanScore = scores.reduce(0.0, +) / Float(max(1, scores.count))
+    if bestScore < meanScore * 1.08 {
+        // No clear delay: the words keep the recognizer's own times
+        bestLag = 0.0
+    }
+    var result: [VGHeardWord] = []
+    var lastStart = -1.0
+    for word in heard {
+        let target = word.start - bestLag
+        var start = target
+        if let peak = features.peak(near: target, radius: 0.12), peak.strength >= 1.6 {
+            start = peak.time
+        }
+        start = max(start, lastStart + 0.05, 0.0)
+        lastStart = start
+        result.append(VGHeardWord(text: word.text, start: start, end: max(start + 0.12, word.end - bestLag)))
+    }
+    for i in 0 ..< result.count {
+        let start = result[i].start
+        let heardEnd = result[i].end
+        let next = i + 1 < result.count ? result[i + 1].start : nil
+        let limit = min(next ?? (start + 6.0), start + 6.0)
+        let searchFrom = max(start + 0.15, heardEnd - 0.15)
+        if searchFrom < limit, let drop = features.drop(after: start, from: searchFrom, limit: limit) {
+            // The voice dropped: a breath or a pause, the fill waits from here
+            result[i].end = max(start + 0.12, drop)
+        } else if let next, next - start <= 6.0 {
+            // Held to the next word
+            result[i].end = max(start + 0.12, next)
+        } else {
+            result[i].end = max(start + 0.12, min(heardEnd, limit))
+        }
+        if let next {
+            result[i].end = min(result[i].end, max(start + 0.12, next))
+        }
     }
     return result
 }

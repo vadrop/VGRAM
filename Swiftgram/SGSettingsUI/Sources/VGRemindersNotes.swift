@@ -40,6 +40,10 @@ public final class VGUIKitHostController: ViewController, UINavigationController
         // MARK: VGRAM — UIKit's large titles need the safe area that Telegram's screens don't hand on, so the big title
         // is drawn by the screens themselves (`vgInstallLargeTitle`)
         navigation.navigationBar.prefersLargeTitles = false
+        // MARK: VGRAM — opaque bars: UIKit then lays every screen out between the top bar and the bottom toolbar
+        // itself, so nothing can lie under the buttons whatever safe area Telegram's screens hand on
+        navigation.navigationBar.isTranslucent = false
+        navigation.toolbar.isTranslucent = false
         navigation.overrideUserInterfaceStyle = self.isDark ? .dark : .light
         self.view.backgroundColor = self.isDark ? .black : .systemGroupedBackground
         navigation.delegate = self
@@ -47,6 +51,7 @@ public final class VGUIKitHostController: ViewController, UINavigationController
         self.view.addSubview(navigation.view)
         navigation.didMove(toParent: self)
         self.inner = navigation
+        self.navigationController(navigation, willShow: self.root, animated: false)
         if !self.isTab {
             let back = UIBarButtonItem(image: UIImage(systemName: "chevron.backward", withConfiguration: UIImage.SymbolConfiguration(weight: .semibold)), style: .plain, target: self, action: #selector(self.closePressed))
             if let items = self.root.navigationItem.leftBarButtonItems, !items.isEmpty {
@@ -65,7 +70,26 @@ public final class VGUIKitHostController: ViewController, UINavigationController
     public func navigationController(_ navigationController: UINavigationController, willShow viewController: UIViewController, animated: Bool) {
         let fallback: UIColor = self.isDark ? .black : .systemGroupedBackground
         let color = (viewController as? UITableViewController)?.tableView.backgroundColor ?? viewController.view.backgroundColor ?? fallback
-        self.view.backgroundColor = self.isDark ? .black : color.resolvedColor(with: UITraitCollection(userInterfaceStyle: .light))
+        let resolved = color.resolvedColor(with: UITraitCollection(userInterfaceStyle: self.isDark ? .dark : .light))
+        self.view.backgroundColor = self.isDark ? .black : resolved
+        // MARK: VGRAM — the opaque bars take the screen's own colour and no hairline, so they look like iOS's
+        let barColor: UIColor = self.isDark ? .black : resolved
+        let barAppearance = UINavigationBarAppearance()
+        barAppearance.configureWithOpaqueBackground()
+        barAppearance.backgroundColor = barColor
+        barAppearance.shadowColor = .clear
+        viewController.navigationItem.standardAppearance = barAppearance
+        viewController.navigationItem.scrollEdgeAppearance = barAppearance
+        viewController.navigationItem.compactAppearance = barAppearance
+        let toolbarAppearance = UIToolbarAppearance()
+        toolbarAppearance.configureWithOpaqueBackground()
+        toolbarAppearance.backgroundColor = barColor
+        toolbarAppearance.shadowColor = .clear
+        navigationController.toolbar.standardAppearance = toolbarAppearance
+        navigationController.toolbar.scrollEdgeAppearance = toolbarAppearance
+        navigationController.toolbar.compactAppearance = toolbarAppearance
+        navigationController.navigationBar.isTranslucent = false
+        navigationController.toolbar.isTranslucent = false
     }
 
     @objc private func closePressed() {
@@ -76,28 +100,31 @@ public final class VGUIKitHostController: ViewController, UINavigationController
         guard let inner = self.inner else {
             return
         }
-        // MARK: VGRAM — Telegram's screens hand UIKit no safe area (or a wrong one), so the bar went under the clock
-        // and the Dynamic Island. The UIKit screens are placed below the status bar by their frame, whatever UIKit
-        // thinks; the home indicator and the sides are given as extra safe area, minus what UIKit already counts.
+        // MARK: VGRAM — Telegram's screens hand UIKit no safe area (or a wrong one). So the UIKit screens get an exact
+        // frame: below the status bar (unless UIKit already places its bar below it) and above the home indicator or
+        // Telegram's tab bar, which used to cover the bottom toolbar with its «+». The bars are opaque, so UIKit puts
+        // the content between them.
         let top = max(layout.statusBarHeight ?? 0.0, layout.safeInsets.top)
         let bottom = max(layout.intrinsicInsets.bottom, layout.safeInsets.bottom)
+        let height = layout.size.height
         inner.additionalSafeAreaInsets = .zero
-        inner.view.frame = CGRect(origin: CGPoint(), size: layout.size)
+        inner.view.frame = CGRect(x: 0.0, y: 0.0, width: layout.size.width, height: max(0.0, height - bottom))
         inner.view.setNeedsLayout()
         inner.view.layoutIfNeeded()
         let known = inner.view.safeAreaInsets
-        // Moved down by `offset`, the view overlaps less of UIKit's (too small) top inset, which then drops to zero, so
-        // the whole status bar height is the offset.
         var offset: CGFloat = 0.0
         if known.top + 1.0 < top {
             offset = top
         }
-        inner.view.frame = CGRect(x: 0.0, y: offset, width: layout.size.width, height: max(0.0, layout.size.height - offset))
+        inner.view.frame = CGRect(x: 0.0, y: offset, width: layout.size.width, height: max(0.0, height - offset - bottom))
+        inner.view.setNeedsLayout()
+        inner.view.layoutIfNeeded()
+        let moved = inner.view.safeAreaInsets
         inner.additionalSafeAreaInsets = UIEdgeInsets(
             top: 0.0,
-            left: max(0.0, layout.safeInsets.left - known.left),
-            bottom: max(0.0, bottom - known.bottom),
-            right: max(0.0, layout.safeInsets.right - known.right)
+            left: max(0.0, layout.safeInsets.left - moved.left),
+            bottom: 0.0,
+            right: max(0.0, layout.safeInsets.right - moved.right)
         )
     }
 
@@ -426,7 +453,11 @@ final class VGRemindersHomeController: UITableViewController, UISearchResultsUpd
         self.navigationItem.searchController = search
         self.navigationItem.hidesSearchBarWhenScrolling = false
         self.definesPresentationContext = true
-        self.navigationItem.rightBarButtonItem = VGEditButton.make(for: self, action: #selector(self.vgEditPressed))
+        // MARK: VGRAM — «+» at the top too, so a new reminder is always one tap away
+        self.navigationItem.rightBarButtonItems = [
+            VGEditButton.make(for: self, action: #selector(self.vgEditPressed)),
+            UIBarButtonItem(image: vgSymbol("plus", size: 18.0, weight: .semibold), style: .plain, target: self, action: #selector(self.newReminderPressed))
+        ]
         for filter in self.filters {
             let card = VGSmartListCard(filter: filter, ru: self.ru)
             card.addTarget(self, action: #selector(self.cardPressed(_:)), for: .touchUpInside)
@@ -836,7 +867,13 @@ private final class VGReminderListController: UITableViewController {
                 }
             }))
         }
-        self.navigationItem.rightBarButtonItem = UIBarButtonItem(title: nil, image: vgSymbol("ellipsis.circle"), primaryAction: nil, menu: UIMenu(children: actions))
+        let menuItem = UIBarButtonItem(title: nil, image: vgSymbol("ellipsis.circle"), primaryAction: nil, menu: UIMenu(children: actions))
+        if case .completed = self.filter {
+            self.navigationItem.rightBarButtonItems = [menuItem]
+        } else {
+            // MARK: VGRAM — «+» at the top too, so a new reminder is always one tap away
+            self.navigationItem.rightBarButtonItems = [menuItem, UIBarButtonItem(image: vgSymbol("plus", size: 18.0, weight: .semibold), style: .plain, target: self, action: #selector(self.addPressed))]
+        }
     }
 
     func reload() {
@@ -1425,7 +1462,11 @@ final class VGNotesFoldersController: UITableViewController, UISearchResultsUpda
         self.navigationItem.largeTitleDisplayMode = .never
         let _ = self.vgInstallLargeTitle(self.title ?? "", inHeader: nil)
         self.navigationController?.navigationBar.tintColor = vgNotesTint
-        self.navigationItem.rightBarButtonItem = VGEditButton.make(for: self, action: #selector(self.vgEditPressed))
+        // MARK: VGRAM — a new note at the top too, so it is always one tap away
+        self.navigationItem.rightBarButtonItems = [
+            VGEditButton.make(for: self, action: #selector(self.vgEditPressed)),
+            UIBarButtonItem(image: vgSymbol("square.and.pencil", size: 18.0), style: .plain, target: self, action: #selector(self.composePressed))
+        ]
         let results = VGNotesListController(folder: nil)
         results.isSearchResults = true
         results.openEditor = { [weak self] editor in
@@ -1622,6 +1663,8 @@ private final class VGNotesListController: UITableViewController {
         self.navigationItem.largeTitleDisplayMode = .never
         if !self.isSearchResults {
             let _ = self.vgInstallLargeTitle(self.title ?? "", inHeader: nil)
+            // MARK: VGRAM — a new note at the top too, so it is always one tap away
+            self.navigationItem.rightBarButtonItem = UIBarButtonItem(image: vgSymbol("square.and.pencil", size: 18.0), style: .plain, target: self, action: #selector(self.composePressed))
         }
         self.tableView.register(VGNoteCell.self, forCellReuseIdentifier: "note")
         self.tableView.rowHeight = UITableView.automaticDimension
