@@ -2846,6 +2846,11 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
                 if let keyboardButtonsMessageValue = keyboardButtonsMessage, keyboardButtonsMessageValue.isRestricted(platform: "ios", contentSettings: context.currentContentSettings.with({ $0 })) {
                     keyboardButtonsMessage = nil
                 }
+                // MARK: VGRAM — a bot's message that was deleted but kept on this phone (keeping deleted messages) no longer
+                // holds the bot's keyboard: it stayed on screen for good after the bot deleted its message
+                if let keyboardButtonsMessageValue = keyboardButtonsMessage, keyboardButtonsMessageValue.attributes.contains(where: { $0 is SGDeletedMessageAttribute }) {
+                    keyboardButtonsMessage = nil
+                }
                 
                 if scrollToPinToTopStableId, let strongSelf = self, let pinToTopStableId = strongSelf.pinToTopStableId {
                     for entry in processedView.filteredEntries.reversed() {

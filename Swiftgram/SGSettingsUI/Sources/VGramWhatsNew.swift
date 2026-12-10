@@ -182,11 +182,13 @@ private let vgWhatsNewEntries: [VGWhatsNewEntry] = [
 • Напоминания и Заметки: содержимое начинается под панелью с кнопками, а нижняя панель с «Напоминание» и новой заметкой стоит над нижними вкладками, а не под ними
 • Кнопка «+» вверху: в Напоминаниях — новое напоминание, в Заметках — новая заметка
 • Текст песен: слова слушают два «уха». Первое распознаёт, какие слова поются, второе слышит сам звук голоса: где слово начинается и где голос затихает. Слово подсвечивается с момента, когда его начинают петь, держится, пока его тянут, и замирает на вдохе. Песни, у которых слова уже были подогнаны, подгоняются заново при следующем открытии текста
+• Чат с ботом: если бот удалил своё сообщение с кнопками, его клавиатура больше не застревает на экране
 """, en: """
 • The input field is entirely Telegram 13.5's own: the field, the send button, the voice and round message buttons, the paperclip and every icon. All earlier changes to the field are gone
 • Reminders and Notes: the content starts under the bar with the buttons, and the bottom bar with New Reminder and new note sits above the tabs, not under them
 • A + button at the top: a new reminder in Reminders, a new note in Notes
 • Lyrics: two ears listen to the words. One hears which words are sung, the other hears the voice itself: where a word starts and where the voice falls away. A word lights up when it starts being sung, stays lit while it is held and stops at a breath. Songs whose words were fitted before are fitted again the next time their lyrics open
+• Bot chats: when a bot deletes its message with buttons, its keyboard no longer gets stuck on the screen
 """),
     VGWhatsNewEntry(sinceBuild: 4058, ru: """
 • Напоминания и Заметки: большой заголовок опущен ниже, с отступом под панелью, как в iOS

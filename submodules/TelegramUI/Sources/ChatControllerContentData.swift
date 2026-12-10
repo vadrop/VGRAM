@@ -2035,6 +2035,10 @@ extension ChatControllerImpl {
                     if let buttonKeyboardMessageValue = buttonKeyboardMessage, buttonKeyboardMessageValue.isRestricted(platform: "ios", contentSettings: context.currentContentSettings.with({ $0 })) {
                         buttonKeyboardMessage = nil
                     }
+                    // MARK: VGRAM — a deleted bot message kept on this phone holds no keyboard
+                    if let buttonKeyboardMessageValue = buttonKeyboardMessage, buttonKeyboardMessageValue.attributes.contains(where: { $0 is SGDeletedMessageAttribute }) {
+                        buttonKeyboardMessage = nil
+                    }
                     
                     // A channel at a .peer location takes its pinned panel from the cachedData closure's rule
                     // (chatPinnedPanelSource), which also covers a stored cached message. Writing it here as well
