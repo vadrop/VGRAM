@@ -143,10 +143,6 @@ func vgPresentGhostQuickSettings(presentationData: PresentationData, present: @e
     actionSheet.setItemGroups([
         ActionSheetItemGroup(items: [
             ActionSheetTextItem(title: i18n("VGram.GhostQuick.Title", lang)),
-            ActionSheetSwitchItem(title: i18n("Settings.Mod.Ghost.ReadReceipts", lang), isOn: settings.ghostReadReceipts, action: { value in
-                SGSimpleSettings.shared.ghostReadReceipts = value
-                vgGhostChanged()
-            }),
             ActionSheetSwitchItem(title: i18n("Settings.Mod.Ghost.OnlineStatus", lang), isOn: settings.ghostOnlineStatus, action: { value in
                 SGSimpleSettings.shared.ghostOnlineStatus = value
                 vgGhostChanged()

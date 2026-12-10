@@ -570,7 +570,7 @@ private func SGControllerEntries(presentationData: PresentationData, callListSet
     entries.append(.notice(id: id.count, section: .vgGhost, text: i18n("VGram.ReadOnSend.Notice", lang)))
     entries.append(.toggle(id: id.count, section: .vgGhost, settingName: .vgGhostButton, value: VadoGramSettings.ghostButton, text: i18n("VGram.GhostButton", lang), enabled: true))
     entries.append(.notice(id: id.count, section: .vgGhost, text: i18n("VGram.GhostButton.Notice", lang)))
-    entries.append(.toggle(id: id.count, section: .vgGhost, settingName: .ghostReadReceipts, value: SGSimpleSettings.shared.ghostReadReceipts, text: i18n("Settings.Mod.Ghost.ReadReceipts", lang), enabled: true))
+    // MARK: VGRAM — «Не отмечать прочитанным» is no separate switch: it goes on and off with ghost mode itself
     entries.append(.notice(id: id.count, section: .vgGhost, text: i18n("Settings.Mod.Ghost.ReadReceipts.Notice", lang)))
     entries.append(.toggle(id: id.count, section: .vgGhost, settingName: .ghostTyping, value: SGSimpleSettings.shared.ghostTyping, text: i18n("Settings.Mod.Ghost.Typing", lang), enabled: true))
     entries.append(.notice(id: id.count, section: .vgGhost, text: i18n("VadoGram.Ghost.Typing.Notice", lang)))
@@ -2618,7 +2618,7 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
         ]
     case .ghost:
         return [
-            VGBlock(vgT("Режим призрака", "Ghost mode"), [.bool(.ghostModeAll), .bool(.ghostReadReceipts), .bool(.ghostOnlineStatus), .bool(.ghostTyping), .bool(.vgOfflineAfterSending), .bool(.vgReadOnSend), .bool(.vgReadOnReaction), .bool(.vgGhostSendDelay), .bool(.vgGhostSilentSend), .bool(.vgGhostHideListened), .bool(.vgGhostButton), .link(.ghostExceptions)], footer: vgT("Режим призрака включает все пункты «Не…». Каждый можно изменить отдельно. В исключениях — чаты, где призрак не работает.", "Ghost mode turns on every \"Don't…\" item. Each can be changed separately. Exceptions are chats ghost mode leaves alone.")),
+            VGBlock(vgT("Режим призрака", "Ghost mode"), [.bool(.ghostModeAll), .bool(.ghostOnlineStatus), .bool(.ghostTyping), .bool(.vgOfflineAfterSending), .bool(.vgReadOnSend), .bool(.vgReadOnReaction), .bool(.vgGhostSendDelay), .bool(.vgGhostSilentSend), .bool(.vgGhostHideListened), .bool(.vgGhostButton), .link(.ghostExceptions)], footer: vgT("Режим призрака включает все пункты «Не…», а «Не отмечать прочитанным» включается и выключается только вместе с ним. Остальное можно изменить отдельно. В исключениях — чаты, где призрак не работает.", "Ghost mode turns on every \"Don't…\" item; Don't mark as read goes on and off only with it. The rest can be changed separately. Exceptions are chats ghost mode leaves alone.")),
             VGBlock(vgT("Призрак по отдельности", "Ghost item by item"), [.bool(.vgGhostHideTyping), .bool(.vgGhostHideRecording), .bool(.vgGhostHideUploading)], footer: vgT("Работают, когда общий пункт выключен.", "They work when the general item is off.")),
             VGBlock(vgT("Онлайн", "Online"), [.bool(.vgAlwaysOnline), .bool(.vgShowOwnLastSeen)]),
             VGBlock(vgT("Тайный просмотр историй", "Stealth story viewing"), [.bool(.warnOnStoriesOpen), .bool(.storyStealthMode), .bool(.stealthViewOnce)])

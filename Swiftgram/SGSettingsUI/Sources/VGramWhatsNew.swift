@@ -129,6 +129,7 @@ private let vgWhatsNewEntries: [VGWhatsNewEntry] = [
 • «Импорт чата» в ⋯ чата и профиля: удалённые сообщения из выгрузки встают на свои места
 • Если выгнали или забанили в канале или группе, чат и всё загруженное остаются; удалённый собеседником секретный чат тоже остаётся (при включённом сохранении удалённого)
 • Призрак: «записывает голосовое» и «записывает кружок» не отправляются
+• Призрак: «Не отмечать прочитанным» больше не отдельный переключатель — включается и выключается вместе с режимом призрака
 • Музыка: «Поделиться плейлистом» — название и все песни в выбранный чат
 • «Спрятать следы мода» — только в настройках, кнопки ≡ больше нет, при включении показывается, как вернуть мод (10 нажатий на «Настройки»); вкладка «Новости» тоже прячется
 • Напоминания и Заметки: не залезают под часы и Dynamic Island, отступы как в iOS, на языке Telegram
@@ -140,6 +141,7 @@ private let vgWhatsNewEntries: [VGWhatsNewEntry] = [
 • Import chat in the chat and profile ⋯: deleted messages from an export go back into their places
 • Kicked or banned from a channel or group, the chat and what was loaded stay; a secret chat the other person deleted stays too (with keeping deleted messages on)
 • Ghost: "recording a voice message" and "recording a round" are not sent
+• Ghost: Don't mark as read is no longer a separate switch, it goes on and off with ghost mode
 • Music: Share the playlist sends its name and all its songs to the chosen chat
 • Hide mod traces is only in settings, no ≡ button, turning it on shows how to bring the mod back (tap Settings 10 times); the News tab is hidden too
 • Reminders and Notes stay clear of the clock and the Dynamic Island, margins like on iOS, in Telegram's language
