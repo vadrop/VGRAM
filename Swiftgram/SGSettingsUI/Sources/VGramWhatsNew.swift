@@ -177,6 +177,13 @@ private let vgWhatsNewEntries: [VGWhatsNewEntry] = [
 • Deleted messages log: a Communities section
 • The gift bubbles in the profile header redraw less often: less load and heat
 """),
+    VGWhatsNewEntry(sinceBuild: 4067, ru: """
+• Поле ввода с увеличенным размером текста в чате больше не выше обычного: текст в поле обычного размера iOS, как в Telegram со стандартным размером, и кнопка отправки стоит по центру поля
+• Исправление слова, подчёркнутого красным, и подсказки клавиатуры снова вставляются: поле больше не перезаписывается при каждой букве
+""", en: """
+• With a larger chat text size the input field is no longer taller than usual: its text keeps the standard iOS size, as in Telegram at the standard size, and the send button sits in the middle of the field
+• Corrections of a word underlined in red and keyboard predictions go in again: the field is no longer rewritten at every letter
+"""),
     VGWhatsNewEntry(sinceBuild: 4063, ru: """
 • Поле ввода целиком оригинальное, из Telegram 13.5: само поле, кнопка отправки, кнопки записи голосового и кружка, скрепка и все значки. Все правки поля из прошлых сборок убраны
 • Напоминания и Заметки: содержимое начинается под панелью с кнопками, а нижняя панель с «Напоминание» и новой заметкой стоит над нижними вкладками, а не под ними
