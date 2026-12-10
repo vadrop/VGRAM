@@ -2821,20 +2821,24 @@ private final class VGSongsScreen: VGLibraryListScreen, UITextFieldDelegate {
                 }
             }))
         }
-        // MARK: VGRAM — item 318: share a playlist: its name and all its songs go to the chosen chat
-        let shareIds = songs.map { $0.message.id }.filter { $0.namespace == Namespaces.Message.Cloud }
-        if !shareIds.isEmpty {
+        // MARK: VGRAM — item 318: a playlist is shared as one link; someone with VGRAM who taps it gets the playlist
+        // (its songs are found again with the music bot), anyone else just sees the list's name
+        if !songs.isEmpty {
             let playlistName = VGPlaylistStore.load(accountId)[safe: playlistIndex]?.displayName(ru: ru) ?? (ru ? "Плейлист" : "Playlist")
-            items.append(ActionSheetButtonItem(title: ru ? "Поделиться плейлистом" : "Share the playlist", action: { [weak self, weak sheet] in
+            let tracks = songs.map { ($0.artist, $0.title) }
+            items.append(ActionSheetButtonItem(title: ru ? "Поделиться ссылкой" : "Share a link", action: { [weak self, weak sheet] in
                 sheet?.dismissAnimated()
                 let controller = context.sharedContext.makePeerSelectionController(PeerSelectionControllerParams(context: context, filter: [.onlyWriteable, .excludeDisabled]))
                 controller.peerSelected = { [weak controller] peer, threadId in
                     controller?.dismiss()
-                    var messages: [EnqueueMessage] = [.message(text: (ru ? "🎵 Плейлист «" : "🎵 Playlist «") + playlistName + "» · \(shareIds.count)", attributes: [], inlineStickers: [:], mediaReference: nil, threadId: threadId, replyToMessageId: nil, replyToStoryId: nil, localGroupingKey: nil, correlationId: nil, bubbleUpEmojiOrStickersets: [])]
-                    for id in shareIds {
-                        messages.append(.forward(source: id, threadId: threadId, grouping: .none, attributes: [], correlationId: nil))
+                    guard let link = vgPlaylistShareLink(name: playlistName, tracks: tracks) else {
+                        return
                     }
-                    let _ = enqueueMessages(account: context.account, peerId: peer.id, messages: messages).startStandalone()
+                    let title = "🎵 " + playlistName + " · " + (ru ? "\(tracks.count) песен" : "\(tracks.count) songs")
+                    let text = title + "\n" + (ru ? "Открой в VGRAM — плейлист добавится к тебе" : "Open in VGRAM to add the playlist")
+                    let entity = MessageTextEntity(range: 0 ..< (title as NSString).length, type: .TextUrl(url: link))
+                    let message: EnqueueMessage = .message(text: text, attributes: [TextEntitiesMessageAttribute(entities: [entity]), OutgoingContentInfoMessageAttribute(flags: [.disableLinkPreviews])], inlineStickers: [:], mediaReference: nil, threadId: threadId, replyToMessageId: nil, replyToStoryId: nil, localGroupingKey: nil, correlationId: nil, bubbleUpEmojiOrStickersets: [])
+                    let _ = enqueueMessages(account: context.account, peerId: peer.id, messages: [message]).startStandalone()
                 }
                 self?.vgPush(controller)
             }))
@@ -3290,4 +3294,90 @@ private final class VGPlaylistsScreen: VGLibraryListScreen {
         })
         return UISwipeActionsConfiguration(actions: [action])
     }
+}
+
+// MARK: VGRAM — item 318: a playlist in a link. The link carries the list's name and its songs (artist and title),
+// packed and compressed, so one message holds the whole playlist; VGRAM opens it, Telegram does not.
+/// An ordinary https link (Telegram keeps it as is), to VGRAM's own page: the playlist rides in the part after "#",
+/// which no browser sends anywhere; without VGRAM the link just opens the page where VGRAM is.
+private let vgPlaylistLinkPrefix = "https://github.com/vadrop/VGRAM#vgplaylist="
+
+func vgPlaylistShareLink(name: String, tracks: [(String, String)]) -> String? {
+    var list = tracks.map { [$0.0, $0.1] }
+    while true {
+        let payload: [String: Any] = ["n": name, "t": list]
+        guard let json = try? JSONSerialization.data(withJSONObject: payload), let packed = try? (json as NSData).compressed(using: .zlib) else {
+            return nil
+        }
+        let encoded = (packed as Data).base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+        if encoded.count <= 3500 || list.count <= 1 {
+            return vgPlaylistLinkPrefix + encoded
+        }
+        // Too long for one link: the last songs stay out
+        list.removeLast(max(1, list.count / 10))
+    }
+}
+
+/// Opens a playlist link: asks, then makes the playlist and finds its songs with the music bot.
+func vgHandlePlaylistLink(context: AccountContext, url: String, present: @escaping (ViewController) -> Void) -> Bool {
+    guard url.hasPrefix(vgPlaylistLinkPrefix) else {
+        return false
+    }
+    var encoded = String(url.dropFirst(vgPlaylistLinkPrefix.count)).replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+    while encoded.count % 4 != 0 {
+        encoded += "="
+    }
+    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+    let ru = presentationData.strings.baseLanguageCode.hasPrefix("ru")
+    guard let packed = Data(base64Encoded: encoded), let json = try? (packed as NSData).decompressed(using: .zlib), let payload = (try? JSONSerialization.jsonObject(with: json as Data)) as? [String: Any], let name = payload["n"] as? String, let raw = payload["t"] as? [[String]] else {
+        present(textAlertController(context: context, title: nil, text: ru ? "Ссылка на плейлист повреждена" : "The playlist link is broken", actions: [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})]))
+        return true
+    }
+    let tracks = raw.compactMap { pair -> VGImportTrack? in
+        guard pair.count == 2 else {
+            return nil
+        }
+        return VGImportTrack(title: pair[1], artist: pair[0])
+    }
+    guard let bot = vgMusicSearchBot() else {
+        present(textAlertController(context: context, title: nil, text: ru ? "Чтобы добавить плейлист, выбери музыкального бота: Музыка → поиск" : "To add the playlist, choose a music bot: Music → search", actions: [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})]))
+        return true
+    }
+    let accountId = context.account.peerId.toInt64()
+    present(textAlertController(context: context, title: "🎵 " + name, text: ru ? "Добавить плейлист себе? Песен: \(tracks.count). Они найдутся через музыкального бота." : "Add this playlist? \(tracks.count) songs, found with the music bot.", actions: [
+        TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {}),
+        TextAlertAction(type: .defaultAction, title: ru ? "Добавить" : "Add", action: {
+            vgMusicContext = context
+            let key = UUID().uuidString
+            var list = VGPlaylistStore.load(accountId)
+            list.append(VGPlaylist(name: name, ids: [], importId: key))
+            VGPlaylistStore.save(list, accountId)
+            let job = VGPlaylistImportJob(context: context, name: name, playlistKey: key, tracks: tracks, bot: bot, ru: ru, appendSong: { id in
+                var list = VGPlaylistStore.load(accountId)
+                guard let index = list.firstIndex(where: { $0.importId == key }) else {
+                    return
+                }
+                let idString = VGPlaylistStore.idString(id)
+                if !list[index].ids.contains(idString) {
+                    list[index].ids.append(idString)
+                    VGPlaylistStore.save(list, accountId)
+                }
+            }, finished: { found in
+                var list = VGPlaylistStore.load(accountId)
+                guard let index = list.firstIndex(where: { $0.importId == key }) else {
+                    return
+                }
+                if found == 0 && list[index].ids.isEmpty {
+                    list.remove(at: index)
+                } else {
+                    list[index].importId = nil
+                }
+                VGPlaylistStore.save(list, accountId)
+            })
+            job.detach()
+            job.start()
+            present(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: ru ? "Плейлист «\(name)» добавляется в Музыку" : "Adding \"\(name)\" to Music", timeout: 3.0, customUndoText: nil), elevatedLayout: false, animateInAsReplacement: false, action: { _ in return true }))
+        })
+    ]))
+    return true
 }

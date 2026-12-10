@@ -10399,6 +10399,12 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         commit: @escaping () -> Void = {}
     ) {
         self.commitPurposefulAction()
+        // MARK: VGRAM — item 318: a VGRAM playlist link adds the playlist
+        if vgHandlePlaylistLink(context: self.context, url: url, present: { [weak self] c in
+            self?.present(c, in: .window(.root))
+        }) {
+            return
+        }
         
         if allowInlineWebpageResolution, let message, let webpage = message.media.first(where: { $0 is TelegramMediaWebpage }) as? TelegramMediaWebpage, case let .Loaded(content) = webpage.content, content.url == url {
             if content.instantPage != nil {
