@@ -4,6 +4,7 @@ import SwiftSignalKit
 internal import TelegramApi
 import MtProtoKit
 import EncryptionProvider
+import SGSimpleSettings // MARK: VGRAM
 
 struct SecretChatRequestData {
     let g: Int32
@@ -85,7 +86,8 @@ func updateSecretChat(encryptionProvider: EncryptionProvider, accountPeerId: Pee
                 transaction.setPeerChatState(peer.id, state: state)
                 transaction.operationLogRemoveAllEntries(peerId: peer.id, tag: OperationLogTags.SecretOutgoing)
                 
-                if isRemoved {
+                // MARK: VGRAM — item 310: a secret chat the other person deleted stays with what it had, if deleted messages are kept
+                if isRemoved && !SGSimpleSettings.shared.keepDeletedMessages {
                     let peerId = currentPeer.id
                     _internal_clearHistory(transaction: transaction, mediaBox: mediaBox, peerId: peerId, threadId: nil, namespaces: .all)
                     transaction.updatePeerChatListInclusion(peerId, inclusion: .notIncluded)

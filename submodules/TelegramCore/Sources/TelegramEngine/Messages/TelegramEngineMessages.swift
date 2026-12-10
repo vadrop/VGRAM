@@ -490,6 +490,19 @@ public extension TelegramEngine {
             return TelegramCore.vgRestoreLocallyEditedMessage(postbox: self.account.postbox, id: id)
         }
 
+        // MARK: VGRAM — 321 / 301: a call message, hiding and adding messages on this device only
+        public func vgReplaceWithCallLocally(id: MessageId, discardReason: PhoneCallDiscardReason?, duration: Int32?, isVideo: Bool) -> Signal<Void, NoError> {
+            return TelegramCore.vgReplaceWithCallLocally(postbox: self.account.postbox, id: id, discardReason: discardReason, duration: duration, isVideo: isVideo)
+        }
+
+        public func vgSetMessagesHiddenLocally(ids: [MessageId], hidden: Bool) -> Signal<Void, NoError> {
+            return TelegramCore.vgSetMessagesHiddenLocally(postbox: self.account.postbox, ids: ids, hidden: hidden)
+        }
+
+        public func vgAddMessagesLocally(peerId: PeerId, threadId: Int64?, drafts: [VGLocalMessageDraft]) -> Signal<Void, NoError> {
+            return TelegramCore.vgAddMessagesLocally(postbox: self.account.postbox, peerId: peerId, threadId: threadId, drafts: drafts)
+        }
+
         public func installInteractiveReadMessagesAction(peerId: PeerId, threadId: Int64?) -> Disposable {
             return _internal_installInteractiveReadMessagesAction(postbox: self.account.postbox, stateManager: self.account.stateManager, peerId: peerId, threadId: threadId)
         }

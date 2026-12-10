@@ -324,7 +324,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         self.vgMusicTabController = musicTab
         self.vgMusicTabShown = self.vgMusicTabEnabled
         self.vgShownHidden = VadoGramSettings.hideModButton
-        let showNewsTab = showNewsTab && VadoGramSettings.newsTab
+        let showNewsTab = showNewsTab && VadoGramSettings.newsTab && !VadoGramSettings.hideModButton // MARK: VGRAM — the News tab is not in Telegram
         self.vgObserveMusicTab()
         
         let contactsController = ContactsController(context: self.context)
@@ -401,7 +401,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         var controllers: [ViewController] = []
         self.vgMusicTabShown = self.vgMusicTabEnabled
         self.vgShownHidden = VadoGramSettings.hideModButton
-        let showNewsTab = showNewsTab && VadoGramSettings.newsTab
+        let showNewsTab = showNewsTab && VadoGramSettings.newsTab && !VadoGramSettings.hideModButton // MARK: VGRAM — the News tab is not in Telegram
         if showContactsTab, let contactsController = self.contactsController { // MARK: Swiftgram — the Contacts tab follows the setting
             controllers.append(contactsController)
         }

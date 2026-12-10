@@ -42,6 +42,7 @@ final class AyuGramRoundVideoEditorView: UIView {
     private let minimumLength: Double = 1.0
 
     private let stage = UIView()
+    private let gestureDelegate = AyuGramSimultaneousGestures()
     private let playerView = AyuGramRoundPlayerView()
     private let ring = CAShapeLayer()
     private let spinner = UIActivityIndicatorView(style: .large)
@@ -128,6 +129,12 @@ final class AyuGramRoundVideoEditorView: UIView {
 
         let pan = UIPanGestureRecognizer(target: self, action: #selector(self.handlePan(_:)))
         let pinch = UIPinchGestureRecognizer(target: self, action: #selector(self.handlePinch(_:)))
+        // MARK: VGRAM — item 300: moving and zooming together, and the swipe back must not take the drag
+        pan.delegate = self.gestureDelegate
+        pinch.delegate = self.gestureDelegate
+        pan.maximumNumberOfTouches = 2
+        self.stage.isUserInteractionEnabled = true
+        self.playerView.isUserInteractionEnabled = false
         self.stage.addGestureRecognizer(pan)
         self.stage.addGestureRecognizer(pinch)
 
@@ -370,7 +377,27 @@ final class AyuGramRoundVideoEditorView: UIView {
     }
 }
 
+private final class AyuGramSimultaneousGestures: NSObject, UIGestureRecognizerDelegate {
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+        return otherGestureRecognizer is UIPinchGestureRecognizer || gestureRecognizer is UIPinchGestureRecognizer
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+        // The screen's own swipe back waits for the drag on the video
+        return false
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRequireFailureOf otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+        return false
+    }
+}
+
 private final class AyuGramRoundVideoEditorController: AyuGramHostController {
+    // MARK: VGRAM — item 300: no swipe back over the video, so dragging it sideways moves it
+    override var interactiveNavivationGestureEdgeWidth: InteractiveTransitionGestureRecognizerEdgeWidth? {
+        return .constant(16.0)
+    }
+
     private let editor: AyuGramRoundVideoEditorView
     private let completion: (AyuGramRoundVideoSelection) -> Void
     private var isSending = false

@@ -158,11 +158,12 @@ private func requestActivity(postbox: Postbox, network: Network, accountPeerId: 
                 return .complete()
             }
         case .recordingVoice, .recordingInstantVideo:
-            if defaults.bool(forKey: "vadogram.ghostHideRecording") {
+            // MARK: VGRAM — 322: with the ghost on (online hidden), "recording a voice message" and "recording a round" never go out
+            if defaults.bool(forKey: "vadogram.ghostHideRecording") || SGSimpleSettings.shared.ghostOnlineStatus || SGSimpleSettings.shared.ghostReadReceipts {
                 return .complete()
             }
         case .uploadingFile, .uploadingPhoto, .uploadingVideo, .uploadingInstantVideo:
-            if defaults.bool(forKey: "vadogram.ghostHideUploading") {
+            if defaults.bool(forKey: "vadogram.ghostHideUploading") || SGSimpleSettings.shared.ghostOnlineStatus {
                 return .complete()
             }
         default:

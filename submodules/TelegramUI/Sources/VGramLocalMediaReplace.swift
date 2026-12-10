@@ -272,3 +272,66 @@ private func vgReplaceWithRoundSelection(context: AccountContext, messageId: Eng
         }
     })
 }
+
+// MARK: VGRAM — item 294: an album gets several new photos and videos at once, on this device only: the picks
+// replace the album's items in order (the first pick the first item, and so on)
+private final class VGAlbumPickerDelegate: NSObject, PHPickerViewControllerDelegate {
+    let context: AccountContext
+    let messageIds: [EngineMessage.Id]
+
+    init(context: AccountContext, messageIds: [EngineMessage.Id]) {
+        self.context = context
+        self.messageIds = messageIds
+    }
+
+    func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
+        picker.dismiss(animated: true, completion: nil)
+        let context = self.context
+        for (index, result) in results.enumerated() where index < self.messageIds.count {
+            let messageId = self.messageIds[index]
+            let provider = result.itemProvider
+            if provider.hasItemConformingToTypeIdentifier(UTType.movie.identifier) {
+                provider.loadFileRepresentation(forTypeIdentifier: UTType.movie.identifier, completionHandler: { url, _ in
+                    guard let url else {
+                        return
+                    }
+                    // The picker's file goes away when this returns: keep a copy
+                    let copy = FileManager.default.temporaryDirectory.appendingPathComponent("vg-album-\(Int64.random(in: 1 ... Int64.max)).\(url.pathExtension.isEmpty ? "mov" : url.pathExtension)")
+                    guard (try? FileManager.default.copyItem(at: url, to: copy)) != nil else {
+                        return
+                    }
+                    DispatchQueue.main.async {
+                        vgReplaceWithVideo(context: context, messageId: messageId, url: copy, round: false)
+                    }
+                })
+            } else if provider.canLoadObject(ofClass: UIImage.self) {
+                provider.loadObject(ofClass: UIImage.self, completionHandler: { object, _ in
+                    guard let image = object as? UIImage else {
+                        return
+                    }
+                    DispatchQueue.main.async {
+                        vgReplaceWithImage(context: context, messageId: messageId, image: image)
+                    }
+                })
+            }
+        }
+        vgAlbumPickerDelegate = nil
+    }
+}
+
+private var vgAlbumPickerDelegate: VGAlbumPickerDelegate?
+
+func vgPresentAlbumReplace(context: AccountContext, messageIds: [EngineMessage.Id]) {
+    guard !messageIds.isEmpty else {
+        return
+    }
+    var configuration = PHPickerConfiguration()
+    configuration.selectionLimit = messageIds.count
+    configuration.filter = .any(of: [.images, .videos])
+    configuration.selection = .ordered
+    let picker = PHPickerViewController(configuration: configuration)
+    let delegate = VGAlbumPickerDelegate(context: context, messageIds: messageIds)
+    vgAlbumPickerDelegate = delegate
+    picker.delegate = delegate
+    vgTopViewController()?.present(picker, animated: true)
+}

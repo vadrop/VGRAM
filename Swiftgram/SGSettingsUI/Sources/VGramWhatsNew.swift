@@ -91,7 +91,7 @@ private let vgWhatsNewEntries: [VGWhatsNewEntry] = [
 • «Напоминания» как в iOS: умные списки «Сегодня», «Запланировано», «Все», «С флажком», «Выполнено», свои списки с цветом, дата и время, флажок, приоритет, заметки к напоминанию
 • Новые «Заметки» как в iOS: папки, закреп, поиск, чек-листы, первая строка — заголовок; «В заметки» в меню сообщения
 • «Заметки», «Напоминания», «Spotify» и «Новости» можно добавить в нижнюю панель или убрать, порядок вкладок меняется (настройки VGRAM → «Вкладки»)
-• «Спрятать следы мода» в меню ≡ и в настройках: прячет кнопку призрака, вкладку «Музыка», пункты мода в меню чатов, сообщений и профиля — вид как в обычном Telegram; вернуть — «Показать мод» в том же меню
+• «Спрятать следы мода» в настройках: прячет кнопку призрака, вкладку «Музыка», пункты мода в меню чатов, сообщений и профиля — вид как в обычном Telegram
 • Призрак: новый пункт «↳ и при реакции» под «Читать чат при ответе»
 • Текст песни заполняется по словам, в паузах — «•••»
 • Экспорт в PDF: пузыри читаются как в чате — свои и чужие с нормальным контрастом, с цитатой ответа
@@ -108,7 +108,7 @@ private let vgWhatsNewEntries: [VGWhatsNewEntry] = [
 • Reminders like on iOS: smart lists Today, Scheduled, All, Flagged, Completed, your own coloured lists, date and time, flag, priority and notes
 • New Notes like on iOS: folders, pinning, search, checklists, the first line is the title; To notes in the message menu
 • Notes, Reminders, Spotify and News can be added to the bottom bar or removed, and the tab order can be changed (VGRAM settings → Tabs)
-• Hide mod traces in the ≡ menu and in settings: hides the ghost button, the Music tab and the mod items in chat, message and profile menus so it looks like plain Telegram; Show mod in the same menu brings it back
+• Hide mod traces in settings: hides the ghost button, the Music tab and the mod items in chat, message and profile menus so it looks like plain Telegram
 • Ghost: a new "↳ and on a reaction" item under Read the chat on reply
 • Song lyrics fill word by word, with "•••" in the pauses
 • Export to PDF: bubbles are readable like in the chat, your own and incoming, with the reply quote
@@ -121,6 +121,29 @@ private let vgWhatsNewEntries: [VGWhatsNewEntry] = [
 • The input field no longer jumps when you open a chat
 • The keyboard goes away when you open the photo and file picker, scroll the photos or scroll the chat with your finger
 • The read time of a message shows seconds (in the message menu, unless the other person hides read times)
+"""),
+    VGWhatsNewEntry(sinceBuild: 4043, ru: """
+• «Изменить локально»: скрыть сообщение (вернуть — ⋯ чата → «Показать скрытые»), добавить ниже сообщение от себя или от собеседника, сделать любое сообщение звонком (пропущенный, отклонённый, с длительностью, видеозвонок)
+• «Изменить локально» работает в альбомах: «Заменить весь альбом» — выбери сразу несколько фото и видео
+• Замена на кружок становится кружком (раньше оставалась видео с подписью), кружок из галереи можно двигать
+• «Импорт чата» в ⋯ чата и профиля: удалённые сообщения из выгрузки встают на свои места
+• Если выгнали или забанили в канале или группе, чат и всё загруженное остаются; удалённый собеседником секретный чат тоже остаётся (при включённом сохранении удалённого)
+• Призрак: «записывает голосовое» и «записывает кружок» не отправляются
+• Музыка: «Поделиться плейлистом» — название и все песни в выбранный чат
+• «Спрятать следы мода» — только в настройках, кнопки ≡ больше нет, при включении показывается, как вернуть мод (10 нажатий на «Настройки»); вкладка «Новости» тоже прячется
+• Напоминания и Заметки: не залезают под часы и Dynamic Island, отступы как в iOS, на языке Telegram
+• Метки «Удалённая история» / «Истёкшая история» на языке Telegram
+""", en: """
+• Edit locally: hide a message (bring it back: chat ⋯ → Show hidden), add a message below from you or from them, turn any message into a call (missed, declined, with a length, video call)
+• Edit locally works in albums: Replace the whole album lets you pick several photos and videos at once
+• Replacing with a round makes a round (it used to stay a video with a caption), a round from the gallery can be moved
+• Import chat in the chat and profile ⋯: deleted messages from an export go back into their places
+• Kicked or banned from a channel or group, the chat and what was loaded stay; a secret chat the other person deleted stays too (with keeping deleted messages on)
+• Ghost: "recording a voice message" and "recording a round" are not sent
+• Music: Share the playlist sends its name and all its songs to the chosen chat
+• Hide mod traces is only in settings, no ≡ button, turning it on shows how to bring the mod back (tap Settings 10 times); the News tab is hidden too
+• Reminders and Notes stay clear of the clock and the Dynamic Island, margins like on iOS, in Telegram's language
+• The Deleted story / Expired story marks are in Telegram's language
 """)
 ]
 
@@ -138,6 +161,8 @@ private func vgWhatsNewText(newerThan previous: Int?, current: Int, ru: Bool) ->
 }
 
 func vgShowWhatsNewIfNeeded(context: AccountContext) {
+    // MARK: VGRAM — Telegram's language for texts made outside the screens (kept stories in a chat)
+    UserDefaults.standard.set(context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode.hasPrefix("ru"), forKey: "vadogram.langRu")
     // MARK: VGRAM — the "like VK" switch was removed at the user's word; its tab bar change is undone once
     // MARK: VGRAM — the send animation was removed at the user's word (it did not work for him)
     UserDefaults.standard.removeObject(forKey: "vadogram.sendAnimation")

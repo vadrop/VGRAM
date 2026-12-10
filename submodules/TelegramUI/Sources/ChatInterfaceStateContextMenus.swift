@@ -1049,7 +1049,16 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
         // MARK: VGram — change a message's text on this device only (idea from AorusGram)
         // MARK: VGRAM — every local change sits under one "Edit locally" item that opens its own list, so the menu
         // stays shorter than the screen (the user asked for it grouped)
-        if messages.count == 1, VadoGramSettings.localEditMenu, message.id.namespace == Namespaces.Message.Cloud, !message.media.contains(where: { $0 is TelegramMediaAction }) {
+        // MARK: VGRAM — 321: a call message can be changed locally too
+        let vgIsCallMessage = message.media.contains(where: { media in
+            if let action = media as? TelegramMediaAction, case .phoneCall = action.action {
+                return true
+            }
+            return false
+        })
+        // MARK: VGRAM — item 294: an album (several photos and videos in one bubble) gets the same local menu
+        let vgAlbumIds: [MessageId] = messages.count > 1 && message.groupingKey != nil && messages.allSatisfy({ $0.groupingKey == message.groupingKey }) ? messages.sorted(by: { $0.index < $1.index }).map { $0.id } : []
+        if messages.count == 1 || !vgAlbumIds.isEmpty, VadoGramSettings.localEditMenu, message.id.namespace == Namespaces.Message.Cloud || message.id.namespace == Namespaces.Message.Local, vgIsCallMessage || !message.media.contains(where: { $0 is TelegramMediaAction }) {
             var vgLocalItems: [ContextMenuItem] = []
             vgLocalItems.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Common_Back, textColor: .primary, icon: { theme in
                 return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Back"), color: theme.actionSheet.primaryTextColor)
@@ -1073,6 +1082,17 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
             do {
                 let lang = chatPresentationInterfaceState.strings.baseLanguageCode
                 let ru = lang.hasPrefix("ru")
+                if !vgAlbumIds.isEmpty {
+                    let albumIds = vgAlbumIds
+                    vgLocalItems.append(.action(ContextMenuActionItem(text: ru ? "Заменить весь альбом (\(albumIds.count))" : "Replace the whole album (\(albumIds.count))", icon: { theme in
+                        generateTintedImage(image: UIImage(systemName: "square.stack"), color: theme.actionSheet.primaryTextColor)
+                    }, action: { _, f in
+                        f(.default)
+                        Queue.mainQueue().after(0.3) {
+                            vgPresentAlbumReplace(context: context, messageIds: albumIds)
+                        }
+                    })))
+                }
                 vgLocalItems.append(.action(ContextMenuActionItem(text: i18n("VGram.ReplaceMediaLocally", lang), icon: { theme in
                     generateTintedImage(image: UIImage(systemName: "photo.on.rectangle.angled"), color: theme.actionSheet.primaryTextColor)
                 }, action: { _, f in
@@ -1112,12 +1132,84 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                     })))
                 }
             }
-            if vgHasLocalEditOriginal(id: message.id) {
+            // MARK: VGRAM — 321: any message becomes a call message, 301: hide it or add one below, on this device only
+            do {
+                let ru = chatPresentationInterfaceState.strings.baseLanguageCode.hasPrefix("ru")
+                let backItem: ContextMenuItem = .action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Common_Back, textColor: .primary, icon: { theme in
+                    return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Back"), color: theme.actionSheet.primaryTextColor)
+                }, iconSource: nil, iconPosition: .left, action: { c, _ in
+                    c?.popItems()
+                }))
+                func callItem(_ title: String, _ symbol: String, reason: PhoneCallDiscardReason?, isVideo: Bool, askDuration: Bool) -> ContextMenuItem {
+                    return .action(ContextMenuActionItem(text: title, icon: { theme in
+                        generateTintedImage(image: UIImage(systemName: symbol), color: theme.actionSheet.primaryTextColor)
+                    }, action: { _, f in
+                        f(.default)
+                        if askDuration {
+                            controllerInteraction.presentController(promptController(context: context, text: ru ? "Длительность звонка в минутах (можно 2:30)" : "Call length in minutes (2:30 works too)", value: "1", characterLimit: 8, apply: { value in
+                                guard let value = value?.trimmingCharacters(in: .whitespaces), !value.isEmpty else {
+                                    return
+                                }
+                                let parts = value.split(separator: ":").map { Int32($0) ?? 0 }
+                                let seconds: Int32 = parts.count >= 2 ? parts[0] * 60 + parts[1] : (parts.first ?? 0) * 60
+                                let _ = context.engine.messages.vgReplaceWithCallLocally(id: message.id, discardReason: .hangup, duration: max(1, seconds), isVideo: isVideo).startStandalone()
+                            }), nil)
+                        } else {
+                            let _ = context.engine.messages.vgReplaceWithCallLocally(id: message.id, discardReason: reason, duration: nil, isVideo: isVideo).startStandalone()
+                        }
+                    }))
+                }
+                let callItems: [ContextMenuItem] = [
+                    backItem,
+                    .separator,
+                    callItem(ru ? "Пропущенный / отменённый" : "Missed / cancelled", "phone.down", reason: .missed, isVideo: false, askDuration: false),
+                    callItem(ru ? "Отклонённый" : "Declined", "phone.down.fill", reason: .busy, isVideo: false, askDuration: false),
+                    callItem(ru ? "Звонок с длительностью…" : "Call with a length…", "phone", reason: .hangup, isVideo: false, askDuration: true),
+                    callItem(ru ? "Пропущенный видеозвонок" : "Missed video call", "video.slash", reason: .missed, isVideo: true, askDuration: false),
+                    callItem(ru ? "Видеозвонок с длительностью…" : "Video call with a length…", "video", reason: .hangup, isVideo: true, askDuration: true)
+                ]
+                vgLocalItems.append(.action(ContextMenuActionItem(text: ru ? "Сделать звонком" : "Make it a call", icon: { theme in
+                    generateTintedImage(image: UIImage(systemName: "phone.arrow.up.right"), color: theme.actionSheet.primaryTextColor)
+                }, action: { c, _ in
+                    c?.pushItems(items: .single(ContextController.Items(content: .list(callItems))))
+                })))
+                let chatPeerId = message.id.peerId
+                let threadId = chatPresentationInterfaceState.chatLocation.threadId
+                let otherAuthorId: EnginePeer.Id? = message.flags.contains(.Incoming) ? message.author?.id : (chatPeerId.namespace == Namespaces.Peer.CloudUser ? chatPeerId : nil)
+                func addItem(_ title: String, incoming: Bool, authorId: EnginePeer.Id?) -> ContextMenuItem {
+                    return .action(ContextMenuActionItem(text: title, icon: { theme in
+                        generateTintedImage(image: UIImage(systemName: incoming ? "text.bubble" : "bubble.right"), color: theme.actionSheet.primaryTextColor)
+                    }, action: { _, f in
+                        f(.default)
+                        controllerInteraction.presentController(promptController(context: context, text: ru ? "Текст нового сообщения (только у тебя)" : "New message text (only on this device)", value: "", characterLimit: 4096, apply: { value in
+                            if let value, !value.isEmpty {
+                                let _ = context.engine.messages.vgAddMessagesLocally(peerId: chatPeerId, threadId: threadId, drafts: [VGLocalMessageDraft(authorId: authorId, incoming: incoming, text: value, timestamp: message.timestamp, markedDeleted: false)]).startStandalone()
+                            }
+                        }), nil)
+                    }))
+                }
+                if let otherAuthorId {
+                    vgLocalItems.append(addItem(ru ? "Добавить ниже от собеседника" : "Add below from them", incoming: true, authorId: otherAuthorId))
+                }
+                vgLocalItems.append(addItem(ru ? "Добавить ниже своё" : "Add below from me", incoming: false, authorId: context.account.peerId))
+                vgLocalItems.append(.action(ContextMenuActionItem(text: ru ? "Скрыть сообщение" : "Hide the message", icon: { theme in
+                    generateTintedImage(image: UIImage(systemName: "eye.slash"), color: theme.actionSheet.primaryTextColor)
+                }, action: { _, f in
+                    f(.default)
+                    let _ = context.engine.messages.vgSetMessagesHiddenLocally(ids: [message.id], hidden: true).startStandalone()
+                    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+                    controllerInteraction.presentControllerInCurrent(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: ru ? "Скрыто только у тебя. Вернуть: ⋯ чата → «Показать скрытые»" : "Hidden on this device. Bring it back: chat ⋯ → Show hidden", timeout: 3.5, customUndoText: nil), elevatedLayout: false, animateInAsReplacement: false, action: { _ in return true }), nil)
+                })))
+            }
+            let vgRestoreIds = (vgAlbumIds.isEmpty ? [message.id] : vgAlbumIds).filter { vgHasLocalEditOriginal(id: $0) }
+            if !vgRestoreIds.isEmpty {
                 vgLocalItems.append(.action(ContextMenuActionItem(text: i18n("VGram.EditLocally.Restore", chatPresentationInterfaceState.strings.baseLanguageCode), icon: { theme in
                     generateTintedImage(image: UIImage(systemName: "arrow.uturn.backward"), color: theme.actionSheet.primaryTextColor)
                 }, action: { _, f in
                     f(.default)
-                    let _ = context.engine.messages.vgRestoreLocallyEditedMessage(id: message.id).startStandalone()
+                    for id in vgRestoreIds {
+                        let _ = context.engine.messages.vgRestoreLocallyEditedMessage(id: id).startStandalone()
+                    }
                 })))
             }
             let vgLocalSubItems = vgLocalItems

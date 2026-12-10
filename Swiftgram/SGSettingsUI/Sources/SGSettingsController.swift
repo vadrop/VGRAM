@@ -1652,7 +1652,16 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
             VadoGramSettings.hideViews = value
         case .vgHideModButton:
             VadoGramSettings.hideModButton = value
-            askForRestart?() // MARK: VGRAM — applies after a restart (item 199)
+            if value {
+                // MARK: VGRAM — the only way back is the hidden settings, so say how before anything is hidden
+                let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+                let ru = presentationData.strings.baseLanguageCode.hasPrefix("ru")
+                presentControllerImpl?(textAlertController(context: context, title: ru ? "Следы мода спрятаны" : "Mod traces hidden", text: ru ? "VGRAM выглядит как обычный Telegram: нет кнопки ≡, призрака, вкладки «Музыка» и пунктов мода в меню.\n\nКак вернуть: нажми на вкладку «Настройки» внизу 10 раз подряд, откроются скрытые настройки, там включи «Показывать VGRAM в настройках» и зайди в VGRAM." : "VGRAM looks like plain Telegram: no ≡ button, ghost, Music tab or mod items in the menus.\n\nTo bring it back: tap the Settings tab at the bottom 10 times in a row, the hidden settings open, turn on Show VGRAM in Settings and open VGRAM.", actions: [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {
+                    askForRestart?()
+                })]), nil)
+            } else {
+                askForRestart?() // MARK: VGRAM — applies after a restart (item 199)
+            }
         case .vgFpsMeter:
             VadoGramSettings.fpsMeter = value
             askForRestart?() // MARK: VGRAM — applies after a restart (item 199)
@@ -2916,7 +2925,7 @@ private let vgRowDescriptions: [VGRow: VGText] = [
     .bool(.vgRoundVideo60FPS): vgT("Кружки снимаются с 60 кадрами в секунду, с тем же углом обзора, что и в 30.", "Round videos record at 60 frames per second, as wide as at 30."),
     .bool(.vgPinBeyondLimit): vgT("Закрепляй сколько угодно чатов. Сверх лимита Telegram чат закрепляется только на этом телефоне, под остальными закреплёнными во «Всех чатах».", "Pin as many chats as you like. Past Telegram's limit a chat is pinned on this phone only, under the other pinned chats in All Chats."),
     .bool(.vgKeepOwnDeleted): vgT("Сообщение, которое ты удалил сам, у собеседника пропадает, а у тебя остаётся в чате с пометкой «ты удалил» и попадает в корзину. Удали его ещё раз, чтобы убрать насовсем.", "A message you delete disappears for the other person but stays in your chat marked \"you deleted\" and goes to the bin. Delete it again to remove it for good."),
-    .bool(.vgHideModButton): vgT("Приложение выглядит как обычный Telegram: нет кнопки призрака, вкладок «Музыка» и «Новости», пунктов мода в меню сообщений и чата, строки VGRAM в настройках и в профиле. В меню «три полоски» остаётся только «Показать мод». Сами функции продолжают работать. Ещё открыть мод можно через скрытые настройки Telegram: нажми 10 раз подряд на вкладку «Настройки».", "The app looks like plain Telegram: no ghost button, no Music and News tabs, no mod items in the message and chat menus, no VGRAM row in settings and the profile. The three-lines menu keeps only Show the mod. The features keep working. The mod also opens from Telegram's hidden settings: tap the Settings tab 10 times in a row."),
+    .bool(.vgHideModButton): vgT("Приложение выглядит как обычный Telegram: нет кнопки призрака, вкладок «Музыка» и «Новости», пунктов мода в меню сообщений и чата, строки VGRAM в настройках и в профиле, кнопки «три полоски». Сами функции продолжают работать. Вернуть мод: нажми 10 раз подряд на вкладку «Настройки», в скрытых настройках включи «Показывать VGRAM в настройках».", "The app looks like plain Telegram: no ghost button, no Music and News tabs, no mod items in the message and chat menus, no VGRAM row in settings and the profile, no three-lines button. The features keep working. To bring the mod back: tap the Settings tab 10 times in a row and turn on Show VGRAM in Settings in the hidden settings."),
     .bool(.vgShakeToOpenMenu): vgT("Встряхни телефон в любом месте VGRAM, и откроется меню VGRAM.", "Shake the phone anywhere in VGRAM to open the VGRAM menu."),
     .bool(.vgKeepHiddenStories): vgT("Если человек заблокировал тебя или скрыл от тебя истории, те его истории, которые ты уже смотрел (были на телефоне), остаются в чате с ним и в журнале удалённых. Работает для всех историй, пропавших раньше 24 часов.", "If someone blocks you or hides their stories from you, their stories you had already watched stay in your chat with them and in the deleted log. Works for any story gone before its 24 hours."),
     .bool(.vgKeepDeletedStories): vgT("Если человек удалил историю, которую ты уже успел загрузить, она остаётся в чате с ним и в журнале удалённых.", "If someone deletes a story you had already loaded, it stays in your chat with them and in the deleted log."),

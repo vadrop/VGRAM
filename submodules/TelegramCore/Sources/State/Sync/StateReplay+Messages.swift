@@ -805,6 +805,10 @@ public func vgReplaceMediaLocally(postbox: Postbox, id: MessageId, media: Media)
     return postbox.transaction { transaction -> Void in
         transaction.updateMessage(id, update: { current in
             vgRememberOriginal(current, includeMedia: true)
+            // MARK: VGRAM — item 300: a round can't carry text; with the text left on it showed as a plain video
+            if let file = media as? TelegramMediaFile, file.isInstantVideo {
+                return .update(vgStoreUpdate(current, text: "", entities: nil, media: [media]))
+            }
             return .update(vgStoreUpdate(current, text: current.text, entities: current.textEntitiesAttribute, media: [media]))
         })
     }
@@ -855,5 +859,99 @@ public func vgRestoreLocallyEditedMessage(postbox: Postbox, id: MessageId) -> Si
         })
         originals.removeValue(forKey: key)
         UserDefaults.standard.set(originals, forKey: vgLocalEditOriginalsKey)
+    }
+}
+
+// MARK: VGRAM — 321: any message becomes a call message (missed, cancelled, declined, with a length, video) on this
+// device only; "Restore" brings the original back
+public func vgReplaceWithCallLocally(postbox: Postbox, id: MessageId, discardReason: PhoneCallDiscardReason?, duration: Int32?, isVideo: Bool) -> Signal<Void, NoError> {
+    return postbox.transaction { transaction -> Void in
+        transaction.updateMessage(id, update: { current in
+            vgRememberOriginal(current, includeMedia: true)
+            let action = TelegramMediaAction(action: .phoneCall(callId: 0, discardReason: discardReason, duration: duration, isVideo: isVideo))
+            return .update(vgStoreUpdate(current, text: "", entities: nil, media: [action]))
+        })
+    }
+}
+
+// MARK: VGRAM — 301: hide a message on this device only and bring it back later. Nothing is sent or deleted:
+// the chat leaves the message out while its key is in this list.
+private let vgHiddenMessagesKey = "vadogram.hiddenMessages"
+
+public func vgHiddenMessageKeys() -> Set<String> {
+    return Set(UserDefaults.standard.stringArray(forKey: vgHiddenMessagesKey) ?? [])
+}
+
+public func vgHiddenMessageKey(_ id: MessageId) -> String {
+    return vgLocalEditKey(id)
+}
+
+public func vgHiddenMessageIds(peerId: PeerId) -> [MessageId] {
+    let prefix = "\(peerId.toInt64()):"
+    var result: [MessageId] = []
+    for key in vgHiddenMessageKeys() where key.hasPrefix(prefix) {
+        let parts = key.split(separator: ":")
+        if parts.count == 3, let namespace = Int32(parts[1]), let id = Int32(parts[2]) {
+            result.append(MessageId(peerId: peerId, namespace: namespace, id: id))
+        }
+    }
+    return result
+}
+
+public func vgSetMessagesHiddenLocally(postbox: Postbox, ids: [MessageId], hidden: Bool) -> Signal<Void, NoError> {
+    var keys = vgHiddenMessageKeys()
+    for id in ids {
+        if hidden {
+            keys.insert(vgLocalEditKey(id))
+        } else {
+            keys.remove(vgLocalEditKey(id))
+        }
+    }
+    UserDefaults.standard.set(Array(keys), forKey: vgHiddenMessagesKey)
+    return postbox.transaction { transaction -> Void in
+        // The same message stored again, so the open chat redraws without it (or with it back)
+        for id in ids {
+            transaction.updateMessage(id, update: { current in
+                return .update(vgStoreUpdate(current, text: current.text, entities: current.textEntitiesAttribute))
+            })
+        }
+    }
+}
+
+// MARK: VGRAM — 301 / 317: add messages that exist only on this device: one below another message, from the other
+// person or from you, or the deleted messages of an imported chat back in their places
+public struct VGLocalMessageDraft {
+    public let authorId: PeerId?
+    public let incoming: Bool
+    public let text: String
+    public let timestamp: Int32
+    public let markedDeleted: Bool
+
+    public init(authorId: PeerId?, incoming: Bool, text: String, timestamp: Int32, markedDeleted: Bool) {
+        self.authorId = authorId
+        self.incoming = incoming
+        self.text = text
+        self.timestamp = timestamp
+        self.markedDeleted = markedDeleted
+    }
+}
+
+public func vgAddMessagesLocally(postbox: Postbox, peerId: PeerId, threadId: Int64?, drafts: [VGLocalMessageDraft]) -> Signal<Void, NoError> {
+    return postbox.transaction { transaction -> Void in
+        var messages: [StoreMessage] = []
+        for draft in drafts {
+            var flags: StoreMessageFlags = []
+            if draft.incoming {
+                flags.insert(.Incoming)
+            }
+            var attributes: [MessageAttribute] = []
+            if draft.markedDeleted {
+                attributes.append(SGDeletedMessageAttribute(timestamp: draft.timestamp))
+            }
+            messages.append(StoreMessage(peerId: peerId, namespace: Namespaces.Message.Local, customStableId: nil, globallyUniqueId: Int64.random(in: 1 ... Int64.max), groupingKey: nil, threadId: threadId, timestamp: draft.timestamp, flags: flags, tags: [], globalTags: [], localTags: [], forwardInfo: nil, authorId: draft.authorId, text: draft.text, attributes: attributes, media: []))
+        }
+        if !messages.isEmpty {
+            let _ = transaction.addMessages(messages, location: .Random)
+        }
     }
 }

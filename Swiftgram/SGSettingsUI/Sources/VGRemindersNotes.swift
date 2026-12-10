@@ -66,9 +66,25 @@ public final class VGUIKitHostController: ViewController {
             return
         }
         inner.view.frame = CGRect(origin: CGPoint(), size: layout.size)
-        // Under the bottom tab bar the toolbar sits above it, like any other tab
-        let extra = max(0.0, layout.intrinsicInsets.bottom - self.view.safeAreaInsets.bottom)
-        inner.additionalSafeAreaInsets = UIEdgeInsets(top: 0.0, left: 0.0, bottom: self.isTab ? extra : 0.0, right: 0.0)
+        // MARK: VGRAM — Telegram's screens report no safe area to UIKit, so the bar went under the clock and the
+        // Dynamic Island. The status bar, the home indicator, the tab bar and the side insets are given here instead,
+        // minus whatever UIKit already counts.
+        let known = self.view.safeAreaInsets
+        let top = max(layout.statusBarHeight ?? 0.0, layout.safeInsets.top)
+        let bottom = max(layout.intrinsicInsets.bottom, layout.safeInsets.bottom)
+        inner.additionalSafeAreaInsets = UIEdgeInsets(
+            top: max(0.0, top - known.top),
+            left: max(0.0, layout.safeInsets.left - known.left),
+            bottom: max(0.0, bottom - known.bottom),
+            right: max(0.0, layout.safeInsets.right - known.right)
+        )
+    }
+
+    override public func viewSafeAreaInsetsDidChange() {
+        super.viewSafeAreaInsetsDidChange()
+        if let layout = self.validLayout {
+            self.applyLayout(layout)
+        }
     }
 
     override public func containerLayoutUpdated(_ layout: ContainerViewLayout, transition: ContainedViewLayoutTransition) {
@@ -78,8 +94,40 @@ public final class VGUIKitHostController: ViewController {
     }
 }
 
+// MARK: VGRAM — the screens speak Telegram's language (Russian when Telegram is in Russian), not the phone's
+private var vgLanguageRu: Bool?
+
+private func vgSetLanguage(context: AccountContext) {
+    vgLanguageRu = context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode.hasPrefix("ru")
+}
+
 private func vgRu() -> Bool {
-    return Locale.preferredLanguages.first?.hasPrefix("ru") ?? true
+    if let vgLanguageRu {
+        return vgLanguageRu
+    }
+    return Locale.preferredLanguages.contains(where: { $0.hasPrefix("ru") }) || Locale.current.identifier.hasPrefix("ru")
+}
+
+extension UIViewController {
+    /// Side margins like the iPhone's own Reminders and Notes: the hosted screens got none, so cards and rows ran edge to edge
+    func vgFixMargins() {
+        self.viewRespectsSystemMinimumLayoutMargins = false
+        let side: CGFloat = UIScreen.main.bounds.width >= 390.0 ? 20.0 : 16.0
+        self.view.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 8.0, leading: side, bottom: 8.0, trailing: side)
+        self.view.insetsLayoutMarginsFromSafeArea = true
+    }
+}
+
+/// «Изменить» / «Готово» in place of the system Edit button, which follows the phone's language
+private final class VGEditButton {
+    static func make(for controller: UIViewController, action: Selector) -> UIBarButtonItem {
+        return UIBarButtonItem(title: vgRu() ? "Изменить" : "Edit", style: .plain, target: controller, action: action)
+    }
+
+    static func update(_ item: UIBarButtonItem?, editing: Bool) {
+        item?.title = editing ? (vgRu() ? "Готово" : "Done") : (vgRu() ? "Изменить" : "Edit")
+        item?.style = editing ? .done : .plain
+    }
 }
 
 private func vgColor(_ rgb: UInt32) -> UIColor {
@@ -313,6 +361,11 @@ private final class VGSmartListCard: UIControl {
 }
 
 final class VGRemindersHomeController: UITableViewController, UISearchResultsUpdating {
+
+    @objc private func vgEditPressed() {
+        self.setEditing(!self.isEditing, animated: true)
+        VGEditButton.update(self.navigationItem.rightBarButtonItem, editing: self.isEditing)
+    }
     private let ru = vgRu()
     private let filters: [VGReminderFilter] = [.today, .scheduled, .all, .flagged, .completed]
     private var cards: [VGSmartListCard] = []
@@ -336,6 +389,7 @@ final class VGRemindersHomeController: UITableViewController, UISearchResultsUpd
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        self.vgFixMargins()
         self.title = self.ru ? "Напоминания" : "Reminders"
         self.navigationItem.largeTitleDisplayMode = .always
         self.tableView.register(UITableViewCell.self, forCellReuseIdentifier: "list")
@@ -347,7 +401,7 @@ final class VGRemindersHomeController: UITableViewController, UISearchResultsUpd
         self.navigationItem.searchController = search
         self.navigationItem.hidesSearchBarWhenScrolling = false
         self.definesPresentationContext = true
-        self.navigationItem.rightBarButtonItem = self.editButtonItem
+        self.navigationItem.rightBarButtonItem = VGEditButton.make(for: self, action: #selector(self.vgEditPressed))
         for filter in self.filters {
             let card = VGSmartListCard(filter: filter, ru: self.ru)
             card.addTarget(self, action: #selector(self.cardPressed(_:)), for: .touchUpInside)
@@ -380,7 +434,7 @@ final class VGRemindersHomeController: UITableViewController, UISearchResultsUpd
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         let width = self.tableView.bounds.width
-        let side = self.tableView.layoutMargins.left
+        let side = max(16.0, self.tableView.layoutMargins.left)
         let spacing: CGFloat = 12.0
         let cardWidth = floor((width - side * 2.0 - spacing) / 2.0)
         let cardHeight: CGFloat = 82.0
@@ -669,6 +723,7 @@ private final class VGReminderListController: UITableViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        self.vgFixMargins()
         self.title = self.filter.title(ru: self.ru)
         self.navigationItem.largeTitleDisplayMode = .always
         self.tableView.register(VGReminderCell.self, forCellReuseIdentifier: "reminder")
@@ -962,6 +1017,7 @@ private final class VGReminderDetailController: UITableViewController, UITextVie
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        self.vgFixMargins()
         self.title = self.ru ? "Подробнее" : "Details"
         self.navigationItem.leftBarButtonItem = UIBarButtonItem(title: self.ru ? "Отменить" : "Cancel", style: .plain, target: self, action: #selector(self.cancelPressed))
         self.navigationItem.rightBarButtonItem = UIBarButtonItem(title: self.ru ? "Готово" : "Done", style: .done, target: self, action: #selector(self.donePressed))
@@ -1309,6 +1365,11 @@ private func vgNoteDateText(_ time: Double, ru: Bool) -> String {
 // MARK: - Notes: folders
 
 final class VGNotesFoldersController: UITableViewController, UISearchResultsUpdating {
+
+    @objc private func vgEditPressed() {
+        self.setEditing(!self.isEditing, animated: true)
+        VGEditButton.update(self.navigationItem.rightBarButtonItem, editing: self.isEditing)
+    }
     private let ru = vgRu()
     private var observer: NSObjectProtocol?
     private var results: VGNotesListController?
@@ -1329,10 +1390,11 @@ final class VGNotesFoldersController: UITableViewController, UISearchResultsUpda
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        self.vgFixMargins()
         self.title = self.ru ? "Папки" : "Folders"
         self.navigationItem.largeTitleDisplayMode = .always
         self.navigationController?.navigationBar.tintColor = vgNotesTint
-        self.navigationItem.rightBarButtonItem = self.editButtonItem
+        self.navigationItem.rightBarButtonItem = VGEditButton.make(for: self, action: #selector(self.vgEditPressed))
         let results = VGNotesListController(folder: nil)
         results.isSearchResults = true
         results.openEditor = { [weak self] editor in
@@ -1524,6 +1586,7 @@ private final class VGNotesListController: UITableViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        self.vgFixMargins()
         self.title = self.folder ?? (self.ru ? "Поиск" : "Search")
         self.navigationItem.largeTitleDisplayMode = .always
         self.tableView.register(VGNoteCell.self, forCellReuseIdentifier: "note")
@@ -2008,6 +2071,7 @@ private final class VGNoteEditorController: UIViewController, UITextViewDelegate
 
 /// «Напоминания» (what «Заметки» used to be), as a screen or as a tab.
 public func vgRemindersController(context: AccountContext, isTab: Bool = false) -> ViewController {
+    vgSetLanguage(context: context)
     let controller = VGUIKitHostController(context: context, root: VGRemindersHomeController(), isTab: isTab)
     if isTab {
         let ru = vgRu()
@@ -2021,6 +2085,7 @@ public func vgRemindersController(context: AccountContext, isTab: Bool = false) 
 
 /// «Заметки» like the iPhone's Notes, as a screen or as a tab.
 public func vgINotesController(context: AccountContext, isTab: Bool = false) -> ViewController {
+    vgSetLanguage(context: context)
     let controller = VGUIKitHostController(context: context, root: VGNotesFoldersController(), isTab: isTab)
     if isTab {
         let ru = vgRu()
@@ -2087,6 +2152,7 @@ private final class VGTabOrderController: UITableViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        self.vgFixMargins()
         self.title = self.ru ? "Порядок вкладок" : "Tab Order"
         self.navigationItem.rightBarButtonItem = UIBarButtonItem(title: self.ru ? "Готово" : "Done", style: .done, target: self, action: #selector(self.donePressed))
         self.navigationItem.leftBarButtonItem = UIBarButtonItem(title: self.ru ? "Сбросить" : "Reset", style: .plain, target: self, action: #selector(self.resetPressed))

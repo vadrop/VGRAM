@@ -359,6 +359,8 @@ final class VGChatImportPicker: NSObject, UIDocumentPickerDelegate {
     private static var current: VGChatImportPicker?
     private let presentationData: PresentationData
     private weak var host: UIViewController?
+    // MARK: VGRAM — 317: importing into an open chat hands the read file over instead of showing it
+    private var onChat: ((VGImportedChat) -> Void)?
 
     private init(presentationData: PresentationData, host: UIViewController) {
         self.presentationData = presentationData
@@ -366,8 +368,9 @@ final class VGChatImportPicker: NSObject, UIDocumentPickerDelegate {
         super.init()
     }
 
-    static func present(presentationData: PresentationData, host: UIViewController) {
+    static func present(presentationData: PresentationData, host: UIViewController, onChat: ((VGImportedChat) -> Void)? = nil) {
         let picker = VGChatImportPicker(presentationData: presentationData, host: host)
+        picker.onChat = onChat
         VGChatImportPicker.current = picker
         let controller = UIDocumentPickerViewController(forOpeningContentTypes: [.plainText, .json, .text, .zip], asCopy: true)
         controller.delegate = picker
@@ -389,6 +392,10 @@ final class VGChatImportPicker: NSObject, UIDocumentPickerDelegate {
             host.present(alert, animated: true)
             return
         }
+        if let onChat = self.onChat {
+            onChat(chat)
+            return
+        }
         let navigation = UINavigationController(rootViewController: VGImportedChatViewController(chat: chat, presentationData: self.presentationData))
         navigation.modalPresentationStyle = .pageSheet
         host.present(navigation, animated: true)
@@ -397,4 +404,18 @@ final class VGChatImportPicker: NSObject, UIDocumentPickerDelegate {
     func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
         VGChatImportPicker.current = nil
     }
+}
+
+
+// MARK: VGRAM — 317: the date of an imported message as a Unix time ("dd.MM.yyyy HH:mm", with or without seconds)
+func vgImportedMessageTimestamp(_ date: String) -> Int32? {
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier: "en_US_POSIX")
+    for format in ["dd.MM.yyyy HH:mm:ss", "dd.MM.yyyy HH:mm", "dd.MM.yy, HH:mm:ss", "dd.MM.yy, HH:mm", "yyyy-MM-dd'T'HH:mm:ss"] {
+        formatter.dateFormat = format
+        if let value = formatter.date(from: date.trimmingCharacters(in: .whitespaces)) {
+            return Int32(value.timeIntervalSince1970)
+        }
+    }
+    return nil
 }

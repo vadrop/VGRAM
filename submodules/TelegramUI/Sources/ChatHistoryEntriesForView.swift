@@ -171,6 +171,7 @@ func chatHistoryEntriesForView(
     
     var count = 0
     let vgHideServiceMessages = UserDefaults.standard.bool(forKey: "vadogram.hideServiceMessages") // MARK: VGram
+    let vgHiddenMessages = vgHiddenMessageKeys() // MARK: VGRAM — 301: messages hidden on this device
     loop: for entry in view.entries {
         var message = entry.message.withAppliedEphemeralReplacementMessage()
         var isRead = entry.isRead
@@ -181,6 +182,9 @@ func chatHistoryEntriesForView(
         }
         
         if pendingRemovedMessages.contains(message.id) {
+            continue
+        }
+        if !vgHiddenMessages.isEmpty, vgHiddenMessages.contains(vgHiddenMessageKey(message.id)) {
             continue
         }
         

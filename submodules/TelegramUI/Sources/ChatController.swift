@@ -6206,6 +6206,23 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                             f(.dismissWithoutContent)
                             self?.vgPresentChatExport(peerId: peer.id)
                         })))
+                        // MARK: VGRAM — 317: an export's deleted messages back into this chat, at their dates
+                        items.append(.action(ContextMenuActionItem(text: strongSelf.presentationData.strings.baseLanguageCode == "ru" ? "Импорт чата" : "Import chat", icon: { theme in
+                            return generateTintedImage(image: UIImage(systemName: "square.and.arrow.down"), color: theme.actionSheet.primaryTextColor)
+                        }, action: { _, f in
+                            f(.dismissWithoutContent)
+                            self?.vgImportIntoChat(peerId: peer.id)
+                        })))
+                        // MARK: VGRAM — 301: messages hidden on this device come back
+                        let vgHiddenCount = vgHiddenMessageIds(peerId: peer.id).count
+                        if vgHiddenCount > 0 {
+                            items.append(.action(ContextMenuActionItem(text: strongSelf.presentationData.strings.baseLanguageCode == "ru" ? "Показать скрытые (\(vgHiddenCount))" : "Show hidden (\(vgHiddenCount))", icon: { theme in
+                                return generateTintedImage(image: UIImage(systemName: "eye"), color: theme.actionSheet.primaryTextColor)
+                            }, action: { _, f in
+                                f(.dismissWithoutContent)
+                                self?.vgShowHiddenMessages(peerId: peer.id)
+                            })))
+                        }
                         // MARK: VGRAM — 298: delete the messages of a period
                         items.append(.action(ContextMenuActionItem(text: strongSelf.presentationData.strings.baseLanguageCode == "ru" ? "Удалить за период" : "Delete for a period", textColor: .destructive, icon: { theme in
                             return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Delete"), color: theme.actionSheet.destructiveActionTextColor)
@@ -7924,6 +7941,13 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
             UserDefaults.standard.removeObject(forKey: "vadogram.pendingChatExport")
             Queue.mainQueue().after(0.4, { [weak self] in
                 self?.vgPresentChatExport(peerId: peerId)
+            })
+        }
+        // MARK: VGRAM — item 317: «Импорт чата» chosen in this chat's profile
+        if case let .peer(peerId) = self.chatLocation, let pending = UserDefaults.standard.object(forKey: "vadogram.pendingChatImport") as? NSNumber, pending.int64Value == peerId.toInt64() {
+            UserDefaults.standard.removeObject(forKey: "vadogram.pendingChatImport")
+            Queue.mainQueue().after(0.4, { [weak self] in
+                self?.vgImportIntoChat(peerId: peerId)
             })
         }
         // MARK: VGRAM — the open chat, for ghost-mode exceptions (online shows while one of them is open)

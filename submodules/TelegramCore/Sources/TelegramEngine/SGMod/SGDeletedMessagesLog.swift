@@ -480,6 +480,10 @@ func vgLogWholeChatBeforeRemoval(transaction: Transaction, peerId: PeerId, threa
 // MARK: VGram — a story kept as a local message in the author's chat and logged: an expired one as «Истекло: История»,
 // one its author deleted (item 249) as a deleted story.
 func vgKeepStoryInChat(transaction: Transaction, peerId: PeerId, item: Stories.Item, media: Media, header: String, date: Int32, deleted: Bool) {
+    // MARK: VGRAM — with «Спрятать следы мода» on, no marked story goes into the chat: it would show in the chat list
+    if UserDefaults.standard.bool(forKey: "vadogram.hideModButton") {
+        return
+    }
     // item 277: a story is kept once, whichever way it went (deleted, hidden, blocked, expired)
     let keptKey = "\(peerId.toInt64()).\(item.id)"
     var kept = UserDefaults.standard.stringArray(forKey: "vadogram.keptStoryKeys") ?? []
@@ -528,7 +532,7 @@ func vgKeepDeletedStory(transaction: Transaction, peerId: PeerId, storyId: Int32
         guard case let .item(item)? = entry.value.get(Stories.StoredItem.self), !item.isMy, !item.isLiveStream, let media = item.media, media is TelegramMediaImage || media is TelegramMediaFile else {
             continue
         }
-        let header = Locale.preferredLanguages.first?.hasPrefix("ru") == true ? "Удалённая история" : "Deleted story"
+        let header = vgTelegramLanguageRu() ? "Удалённая история" : "Deleted story"
         vgKeepStoryInChat(transaction: transaction, peerId: peerId, item: item, media: media, header: header, date: Int32(Date().timeIntervalSince1970), deleted: true)
     }
 }
@@ -554,7 +558,7 @@ public func vgRegisterVanishedStoriesHook() {
         if vanished.isEmpty || transaction.getPeer(peerId) == nil {
             return
         }
-        let ru = Locale.preferredLanguages.first?.hasPrefix("ru") == true
+        let ru = vgTelegramLanguageRu()
         let header = ru ? "История пропала раньше срока (заблокировали, скрыли или удалили)" : "Story gone early (blocked, hidden or deleted)"
         for entry in vanished {
             guard case let .item(item)? = entry.value.get(Stories.StoredItem.self), !item.isMy, !item.isLiveStream, let media = item.media, media is TelegramMediaImage || media is TelegramMediaFile else {
@@ -577,4 +581,14 @@ func vgKeptDeletedMessages(postbox: Postbox) -> Signal<[Message], NoError> {
         }
         return result
     }
+}
+
+
+// MARK: VGRAM — Telegram's own language (saved by the app at launch), not the phone's: the phone can be in English
+// while Telegram is in Russian
+public func vgTelegramLanguageRu() -> Bool {
+    if let value = UserDefaults.standard.object(forKey: "vadogram.langRu") as? Bool {
+        return value
+    }
+    return Locale.preferredLanguages.contains(where: { $0.hasPrefix("ru") })
 }

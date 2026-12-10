@@ -210,7 +210,7 @@ func managedAutoexpireStoryOperations(network: Network, postbox: Postbox) -> Sig
                             guard case let .item(item)? = entry.value.get(Stories.StoredItem.self), !item.isMy, !item.isLiveStream, let media = item.media, media is TelegramMediaImage || media is TelegramMediaFile else {
                                 continue
                             }
-                            let header = Locale.preferredLanguages.first?.hasPrefix("ru") == true ? "Истёкшая история" : "Expired story"
+                            let header = vgTelegramLanguageRu() ? "Истёкшая история" : "Expired story"
                             vgKeepStoryInChat(transaction: transaction, peerId: peerId, item: item, media: media, header: header, date: Int32(timestamp), deleted: false)
                         }
                     }

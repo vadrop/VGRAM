@@ -2779,6 +2779,24 @@ private final class VGSongsScreen: VGLibraryListScreen, UITextFieldDelegate {
                 }
             }))
         }
+        // MARK: VGRAM — item 318: share a playlist: its name and all its songs go to the chosen chat
+        let shareIds = songs.map { $0.message.id }.filter { $0.namespace == Namespaces.Message.Cloud }
+        if !shareIds.isEmpty {
+            let playlistName = VGPlaylistStore.load(accountId)[safe: playlistIndex]?.displayName(ru: ru) ?? (ru ? "Плейлист" : "Playlist")
+            items.append(ActionSheetButtonItem(title: ru ? "Поделиться плейлистом" : "Share the playlist", action: { [weak self, weak sheet] in
+                sheet?.dismissAnimated()
+                let controller = context.sharedContext.makePeerSelectionController(PeerSelectionControllerParams(context: context, filter: [.onlyWriteable, .excludeDisabled]))
+                controller.peerSelected = { [weak controller] peer, threadId in
+                    controller?.dismiss()
+                    var messages: [EnqueueMessage] = [.message(text: (ru ? "🎵 Плейлист «" : "🎵 Playlist «") + playlistName + "» · \(shareIds.count)", attributes: [], inlineStickers: [:], mediaReference: nil, threadId: threadId, replyToMessageId: nil, replyToStoryId: nil, localGroupingKey: nil, correlationId: nil, bubbleUpEmojiOrStickersets: [])]
+                    for id in shareIds {
+                        messages.append(.forward(source: id, threadId: threadId, grouping: .none, attributes: [], correlationId: nil))
+                    }
+                    let _ = enqueueMessages(account: context.account, peerId: peer.id, messages: messages).startStandalone()
+                }
+                self?.vgPush(controller)
+            }))
+        }
         if !isFavorites {
             items.append(ActionSheetButtonItem(title: ru ? "Переименовать" : "Rename", action: { [weak self, weak sheet] in
                 sheet?.dismissAnimated()

@@ -402,6 +402,9 @@ public func updatePeersCustom(transaction: Transaction, peers: [Peer], update: (
                         switch group.membership {
                             case .Member:
                                 updatePeerChatInclusionWithMinTimestamp(transaction: transaction, id: peerId, minTimestamp: group.creationDate, forceRootGroupIfNotExists: false, peer: group)
+                            case .Removed where SGSimpleSettings.shared.keepDeletedMessages:
+                                // MARK: VGRAM — item 297: removed from a group, its chat and everything loaded stay
+                                updatePeerChatInclusionWithMinTimestamp(transaction: transaction, id: peerId, minTimestamp: group.creationDate, forceRootGroupIfNotExists: false, peer: group)
                             default:
                                 transaction.updatePeerChatListInclusion(peerId, inclusion: .notIncluded)
                         }
@@ -419,6 +422,9 @@ public func updatePeersCustom(transaction: Transaction, peers: [Peer], update: (
                             transaction.updatePeerChatListInclusion(peerId, inclusion: .notIncluded)
                         case .kicked where channel.creationDate == 0:
                             transaction.updatePeerChatListInclusion(peerId, inclusion: .notIncluded)
+                        case .kicked where SGSimpleSettings.shared.keepDeletedMessages && transaction.getTopPeerMessageId(peerId: peerId, namespace: Namespaces.Message.Cloud) != nil:
+                            // MARK: VGRAM — item 297: kicked or banned from a channel or group, what this phone had loaded stays
+                            updatePeerChatInclusionWithMinTimestamp(transaction: transaction, id: peerId, minTimestamp: channel.creationDate, forceRootGroupIfNotExists: true, peer: channel)
                         default:
                             transaction.updatePeerChatListInclusion(peerId, inclusion: .notIncluded)
                         }

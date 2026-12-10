@@ -8194,25 +8194,10 @@ private final class ChatListLocationContext {
                     }
                     // MARK: VGRAM — item 281: what the user hid is left out, the rest goes in their order; «Изменить» last
                     menuEntries = vgArrangeHeaderMenu(menuEntries, id: { "\($0.button.id)" })
-                    // MARK: VGRAM — «Спрятать следы мода» right here: on, the app looks like plain Telegram and this menu
-                    // keeps only the switch to bring the mod back
-                    if case .chatList(.root) = self.location {
-                        let hidden = VadoGramSettings.hideModButton
-                        let traceButton = NavigationBarComponent.Button(id: hidden ? "vgShowTraces" : "vgHideTraces", content: .image(vgSymbolButtonIcon(hidden ? "eye" : "eye.slash")), action: { [weak self] _ in
-                            guard let self, let parentController = self.parentController else {
-                                return
-                            }
-                            VadoGramSettings.hideModButton = !hidden
-                            let presentationData = parentController.context.sharedContext.currentPresentationData.with { $0 }
-                            let ru = presentationData.strings.baseLanguageCode == "ru"
-                            let text = !hidden ? (ru ? "Следы мода спрятаны: всё выглядит как обычный Telegram. Вернуть: ≡ → «Показать мод»." : "Mod traces hidden: everything looks like plain Telegram. Bring back: ≡ → Show the mod.") : (ru ? "Мод снова виден." : "The mod is visible again.")
-                            parentController.present(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: text, timeout: 3.0, customUndoText: nil), elevatedLayout: false, action: { _ in return false }), in: .current)
-                        })
-                        if hidden {
-                            menuEntries = [(title: isRussian ? "Показать мод" : "Show the mod", symbol: "eye", button: traceButton)]
-                        } else {
-                            menuEntries.append((title: isRussian ? "Спрятать следы мода" : "Hide mod traces", symbol: "eye.slash", button: traceButton))
-                        }
+                    // MARK: VGRAM — «Спрятать следы мода» lives only in the settings now (hidden settings while it is on):
+                    // with it on there is no ≡ button at all, like plain Telegram
+                    if VadoGramSettings.hideModButton {
+                        menuEntries = []
                     }
                     if case .chatList(.root) = self.location, !VadoGramSettings.hideModButton {
                         let editButton = NavigationBarComponent.Button(id: "vgEditMenu", content: .image(vgSymbolButtonIcon("slider.horizontal.3")), action: { [weak self] sourceView in
