@@ -1355,7 +1355,8 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
             guard let self else {
                 return
             }
-            if self.chatPresentationInterfaceState.inputMode == .text {
+            if case .none = self.chatPresentationInterfaceState.inputMode {
+            } else {
                 self.dismissInput()
             }
         }
@@ -4679,8 +4680,9 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
         case .none:
             break
         case .inputButtons:
-            if let peer = self.chatPresentationInterfaceState.renderedPeer?.peer as? TelegramUser, peer.botInfo != nil, self.chatPresentationInterfaceState.keyboardButtonsMessage?.visibleButtonKeyboardMarkup?.flags.contains(.persistent) == true {
-            } else if chatDisplaysBotStartButton(self.chatPresentationInterfaceState) {
+            // MARK: VGRAM — a bot's keyboard marked as always shown came up as soon as the bot answered and could not be
+            // put away: a tap or a drag on the chat now puts it away too (the keyboard button in the field brings it back)
+            if chatDisplaysBotStartButton(self.chatPresentationInterfaceState) {
                 // The reply keyboard is hidden behind Start (a blocked bot), not shown: keep it for when Start goes.
             } else {
                 self.interfaceInteraction?.updateInputModeAndDismissedButtonKeyboardMessageId({ state in
@@ -4697,6 +4699,8 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
         if let firstResponder = self.view.window?.findFirstResponder() {
             firstResponder.resignFirstResponder()
         }
+        // MARK: VGRAM — the keyboard is let go whoever holds it, also when its field is not in this window
+        vgForceHideKeyboard()
     }
     
     func dismissTextInput() {
