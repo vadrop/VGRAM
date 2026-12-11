@@ -395,7 +395,8 @@ public final class ChatTextInputActionButtonsNode: ASDisplayNode, ChatSendMessag
     
     /// The send glyph drawn white on the blue glass (a theme's glyph is dark when its accent is white).
     public func sendButtonGlassIcon(_ image: UIImage?, interfaceState: ChatPresentationInterfaceState) -> UIImage? {
-        guard let image, self.usesSendButtonGlass(interfaceState: interfaceState) else {
+        // MARK: VGRAM — the send button keeps Telegram's own blue whatever the VGRAM theme, so its glyph is white too
+        guard let image, self.usesSendButtonGlass(interfaceState: interfaceState) || self.customSendColor == nil else {
             return image
         }
         if let cache = self.sendButtonGlassIconCache, cache.source === image {
@@ -557,7 +558,7 @@ public final class ChatTextInputActionButtonsNode: ASDisplayNode, ChatSendMessag
                 slowmodeProgressLayer.lineCap = .round
             }
             
-            slowmodeProgressLayer.strokeColor = (self.customSendColor ?? interfaceState.theme.chat.inputPanel.panelControlAccentColor).cgColor
+            slowmodeProgressLayer.strokeColor = (self.customSendColor ?? vgTelegramSendColor(interfaceState)).cgColor
             
             if slowmodeProgressLayer.bounds.size != sendButtonBackgroundFrame.size {
                 let pathFrame = CGRect(origin: CGPoint(), size: sendButtonBackgroundFrame.size).insetBy(dx: 2.0, dy: 2.0)
@@ -598,9 +599,9 @@ public final class ChatTextInputActionButtonsNode: ASDisplayNode, ChatSendMessag
         transition.updateTransformScale(layer: self.sendButtonBackgroundView.layer, scale: sendButtonBackgroundScale)
         
         if self.isSendDisabled {
-            transition.updateTintColor(view: self.sendButtonBackgroundView, color: interfaceState.theme.chat.inputPanel.panelControlAccentColor.withMultiplied(hue: 1.0, saturation: 0.0, brightness: 0.5).withMultipliedAlpha(0.25))
+            transition.updateTintColor(view: self.sendButtonBackgroundView, color: vgTelegramSendColor(interfaceState).withMultiplied(hue: 1.0, saturation: 0.0, brightness: 0.5).withMultipliedAlpha(0.25))
         } else {
-            transition.updateTintColor(view: self.sendButtonBackgroundView, color: self.customSendColor ?? interfaceState.theme.chat.inputPanel.panelControlAccentColor)
+            transition.updateTintColor(view: self.sendButtonBackgroundView, color: self.customSendColor ?? vgTelegramSendColor(interfaceState))
         }
         
         if self.usesSendButtonGlass(interfaceState: interfaceState) {
@@ -632,7 +633,7 @@ public final class ChatTextInputActionButtonsNode: ASDisplayNode, ChatSendMessag
                 glassTintColor = defaultGlassTintColor
                 self.sendButtonGlassTintColor = nil
             } else {
-                let accentColor = bubblelessSendButtonGlassColor(accentColor: interfaceState.theme.chat.inputPanel.panelControlAccentColor, dark: interfaceState.theme.overallDarkAppearance)
+                let accentColor = bubblelessSendButtonGlassColor(accentColor: vgTelegramSendColor(interfaceState), dark: interfaceState.theme.overallDarkAppearance)
                 glassTintColor = .init(kind: .custom(style: .default, color: accentColor))
                 self.sendButtonGlassTintColor = accentColor
             }
@@ -780,6 +781,12 @@ public final class ChatTextInputActionButtonsNode: ASDisplayNode, ChatSendMessag
 
 /// The send button's glass: its frame, or 4pt inside it in slow mode, as the flat disc shrinks, so that the countdown
 /// ring around it stands on the page.
+/// MARK: VGRAM — the send button in Telegram's own blue (light and dark), not in the theme's accent: VGRAM's black-and-white
+/// and colour themes turned it white, grey or black, and the arrow could vanish on it
+func vgTelegramSendColor(_ interfaceState: ChatPresentationInterfaceState) -> UIColor {
+    return interfaceState.theme.overallDarkAppearance ? UIColor(rgb: 0x0091ff) : UIColor(rgb: 0x0088ff)
+}
+
 public func bubblelessSendButtonGlassFrame(backgroundFrame: CGRect, hasSlowmodeTimer: Bool) -> CGRect {
     return hasSlowmodeTimer ? backgroundFrame.insetBy(dx: 4.0, dy: 4.0) : backgroundFrame
 }

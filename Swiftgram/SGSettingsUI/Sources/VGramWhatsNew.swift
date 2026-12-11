@@ -177,6 +177,13 @@ private let vgWhatsNewEntries: [VGWhatsNewEntry] = [
 • Deleted messages log: a Communities section
 • The gift bubbles in the profile header redraw less often: less load and heat
 """),
+    VGWhatsNewEntry(sinceBuild: 4068, ru: """
+• Кнопка отправки больше не перекрашивается под тему VGRAM: она синяя, как в Telegram, со стрелкой белого цвета, в светлой и тёмной теме
+• Поле ввода снова целиком как в Telegram 13.5, при любом размере текста
+""", en: """
+• The send button no longer takes the VGRAM theme's colour: it is Telegram's blue with a white arrow, in light and dark mode
+• The input field is entirely Telegram 13.5's own again, at any text size
+"""),
     VGWhatsNewEntry(sinceBuild: 4067, ru: """
 • Поле ввода с увеличенным размером текста в чате больше не выше обычного: текст в поле обычного размера iOS, как в Telegram со стандартным размером, и кнопка отправки стоит по центру поля
 • Исправление слова, подчёркнутого красным, и подсказки клавиатуры снова вставляются: поле больше не перезаписывается при каждой букве
