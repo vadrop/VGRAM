@@ -1,6 +1,4 @@
-// MARK: VGRAM — song lyrics in time with the music, like Apple Music. The words come from LRCLIB (a free public
-// lyrics library; only the song title, artist and length are sent). The current line is lit and the list scrolls
-// by itself; a tap on a line jumps the song there.
+// VGRAM full-screen player, queue and time-aligned lyrics.
 import Foundation
 import UIKit
 import SwiftSignalKit
@@ -91,7 +89,8 @@ struct VGLyricsLine: Codable {
 
 private func vgParseTimestamp(_ tag: Substring) -> Double? {
     let parts = tag.split(separator: ":")
-    if parts.count == 2, let minutes = Double(parts[0]), let seconds = Double(parts[1]) {
+    if parts.count == 2, let minutes = Double(parts[0]), let seconds = Double(parts[1]),
+       minutes.isFinite, seconds.isFinite, minutes >= 0, minutes < 10000, seconds >= 0, seconds < 60 {
         return minutes * 60.0 + seconds
     }
     return nil
@@ -104,6 +103,9 @@ private func vgParseWords(_ text: String) -> (plain: String, words: [VGLyricsWor
     var pendingTime: Double?
     while !rest.isEmpty {
         if rest.hasPrefix("<"), let close = rest.firstIndex(of: ">"), let time = vgParseTimestamp(rest[rest.index(after: rest.startIndex) ..< close]) {
+            if let last = words.last, let start = last.time, time > start {
+                words[words.count - 1].end = time
+            }
             pendingTime = time
             rest = rest[rest.index(after: close)...]
             continue
@@ -126,8 +128,17 @@ private func vgParseWords(_ text: String) -> (plain: String, words: [VGLyricsWor
 private func vgParseLyrics(synced: String?, plain: String?) -> [VGLyricsLine] {
     if let synced, !synced.isEmpty {
         var lines: [VGLyricsLine] = []
-        for raw in synced.components(separatedBy: .newlines) {
-            var rest = Substring(raw)
+        let rows = synced.components(separatedBy: .newlines)
+        // LRC positive offsets advance the display, including enhanced word stamps.
+        var advance = 0.0
+        for row in rows where row.lowercased().hasPrefix("[offset:") {
+            if let close = row.firstIndex(of: "]"),
+               let ms = Double(row[..<close].dropFirst(8).trimmingCharacters(in: .whitespaces)), ms.isFinite {
+                advance = ms / 1000.0
+            }
+        }
+        for raw in rows {
+            var rest = Substring(raw.trimmingCharacters(in: .whitespaces))
             var times: [Double] = []
             while rest.hasPrefix("["), let close = rest.firstIndex(of: "]") {
                 if let time = vgParseTimestamp(rest[rest.index(after: rest.startIndex) ..< close]) {
@@ -138,7 +149,12 @@ private func vgParseLyrics(synced: String?, plain: String?) -> [VGLyricsLine] {
             let parsed = vgParseWords(String(rest).trimmingCharacters(in: .whitespaces))
             for time in times {
                 let empty = parsed.plain.isEmpty
-                lines.append(VGLyricsLine(time: time, text: empty ? "♪" : parsed.plain, words: empty ? [VGLyricsWord(text: "♪", time: time)] : parsed.words))
+                let start = time - advance
+                let shift = time - (times.first ?? time) - advance
+                let words = parsed.words.map { word in
+                    VGLyricsWord(text: word.text, time: word.time.map { $0 + shift }, end: word.end.map { $0 + shift })
+                }
+                lines.append(VGLyricsLine(time: start, text: empty ? "♪" : parsed.plain, words: empty ? [VGLyricsWord(text: "♪", time: start)] : words))
             }
         }
         lines.sort(by: { ($0.time ?? 0.0) < ($1.time ?? 0.0) })
@@ -507,7 +523,9 @@ func vgWithInterludeDots(_ lines: [VGLyricsLine]) -> [VGLyricsLine] {
         // when this line is over: its last word's start plus a little, or its length in singing pace
         let letters = Double(line.words.reduce(0) { $0 + $1.text.count + 1 })
         var end = start + 0.6 + letters * 0.085
-        if let lastWord = line.words.last?.time, lastWord > start {
+        if let sungEnd = line.words.last?.end, sungEnd > start {
+            end = sungEnd
+        } else if let lastWord = line.words.last?.time, lastWord > start {
             end = max(end, lastWord + 0.8)
         }
         if next - end > 6.0 {
@@ -535,7 +553,9 @@ private func vgFitLyrics(_ lines: [VGLyricsLine], candidateDuration: Double, dur
         let ratio = duration / candidateDuration
         if ratio >= 0.62 && ratio <= 1.6 {
             return lines.map { line in
-                VGLyricsLine(time: line.time.map { $0 * ratio }, text: line.text, words: line.words.map { VGLyricsWord(text: $0.text, time: $0.time.map { $0 * ratio }) })
+                VGLyricsLine(time: line.time.map { $0 * ratio }, text: line.text, words: line.words.map { word in
+                    VGLyricsWord(text: word.text, time: word.time.map { $0 * ratio }, end: word.end.map { $0 * ratio })
+                })
             }
         }
     }
@@ -629,7 +649,7 @@ func vgParseYrc(_ text: String) -> [VGLyricsLine] {
             continue
         }
         let head = row[row.index(after: row.startIndex) ..< close].split(separator: ",")
-        guard head.count >= 1, let lineStartMs = Double(head[0]) else {
+        guard let stamp = head.first, let lineStartMs = Double(stamp), lineStartMs.isFinite, lineStartMs >= 0.0 else {
             continue
         }
         let body = String(row[row.index(after: close)...])
@@ -648,15 +668,18 @@ func vgParseYrc(_ text: String) -> [VGLyricsLine] {
             }
             let chunk = ns.substring(with: NSRange(location: chunkStart, length: chunkEnd - chunkStart))
             let startMs = Double(ns.substring(with: match.range(at: 1))) ?? lineStartMs
+            let durationMs = Double(ns.substring(with: match.range(at: 2))) ?? 0.0
+            guard startMs.isFinite, durationMs.isFinite else { continue }
+            let end = durationMs > 0.0 ? (startMs + durationMs) / 1000.0 : nil
             plain += chunk
             let trimmed = chunk.trimmingCharacters(in: .whitespaces)
             if !trimmed.isEmpty {
                 if !words.isEmpty, !lastEndedWithSpace, !chunk.hasPrefix(" ") {
                     // a syllable of the same word: it joins the word, which keeps the first syllable's start
                     let last = words[words.count - 1]
-                    words[words.count - 1] = VGLyricsWord(text: last.text + trimmed, time: last.time)
+                    words[words.count - 1] = VGLyricsWord(text: last.text + trimmed, time: last.time, end: end)
                 } else {
-                    words.append(VGLyricsWord(text: trimmed, time: startMs / 1000.0))
+                    words.append(VGLyricsWord(text: trimmed, time: startMs / 1000.0, end: end))
                 }
             }
             if !chunk.isEmpty {
@@ -748,7 +771,9 @@ private func vgAddWordTimes(_ lines: [VGLyricsLine], queries: [String], expected
                     used[key] = n + 1
                     matched += 1
                     let shift = lineTime - candidateTime
-                    merged.append(VGLyricsLine(time: lineTime, text: line.text, words: candidates[n].words.map { VGLyricsWord(text: $0.text, time: $0.time.map { $0 + shift }) }))
+                    merged.append(VGLyricsLine(time: lineTime, text: line.text, words: candidates[n].words.map { word in
+                        VGLyricsWord(text: word.text, time: word.time.map { $0 + shift }, end: word.end.map { $0 + shift })
+                    }))
                 } else {
                     merged.append(line)
                 }
@@ -1000,11 +1025,44 @@ func vgCoverPalette(_ image: UIImage) -> [UIColor] {
     return rects.compactMap { vgAverageColor(image, rect: $0) }.map { vgVivid($0) }
 }
 
-// MARK: VGRAM — the music player made like Apple Music (items 166, 167): a blurred background from the cover's
-// colours, a small cover with the title and artist, big synced lyrics where the sung word lights up and the list
-// follows the song by itself (a manual scroll pauses that for a few seconds), the progress bar with times, big
-// transport buttons, the volume and a bottom row with lyrics, AirPlay and the queue. Works upright and sideways
-// (sideways: cover and controls on the left, lyrics on the right). The lyrics load by themselves for every song.
+// Keep trustworthy word anchors. Distribute only the missing stamps in each gap.
+private func vgPlaybackWords(_ words: [VGLyricsWord], start: Double, end: Double, interlude: Bool) -> [VGLyricsWord] {
+    guard !words.isEmpty else { return [] }
+    let weights = words.map { Double(max(1, $0.text.count)) }
+    let gap = max(0.05, end - start)
+    let vocalSpan = 0.55 + weights.reduce(0.0, +) * 0.12
+    let estimatedEnd = start + (interlude ? gap : min(gap * 0.95, vocalSpan * 1.5))
+    var result: [VGLyricsWord] = []
+    var first = 0
+    var cursor = start
+    while first < words.count {
+        var next = first + 1
+        while next < words.count && words[next].time == nil {
+            next += 1
+        }
+        let anchor = max(cursor, words[first].time ?? cursor)
+        let boundary = next < words.count ? (words[next].time ?? end) : end
+        let limit = max(anchor, boundary)
+        let target = next < words.count ? limit : min(limit, max(anchor + 0.4, estimatedEnd))
+        let total = weights[first ..< next].reduce(0.0, +)
+        var accumulated = 0.0
+        for i in first ..< next {
+            let from = anchor + (target - anchor) * accumulated / total
+            accumulated += weights[i]
+            let to = anchor + (target - anchor) * accumulated / total
+            let naturalEnd = interlude ? to : min(to, from + 2.5)
+            var stop = naturalEnd
+            if let sungEnd = words[i].end, sungEnd > from {
+                stop = min(sungEnd, i + 1 == next ? limit : to)
+            }
+            result.append(VGLyricsWord(text: words[i].text, time: from, end: stop))
+        }
+        cursor = limit
+        first = next
+    }
+    return result
+}
+
 final class VGPlayerViewController: UIViewController {
     private let context: AccountContext
     var closeAll: (() -> Void)?
@@ -1023,6 +1081,9 @@ final class VGPlayerViewController: UIViewController {
     private var lastHapticTime: Double = -1.0
     private var haptic: UIImpactFeedbackGenerator?
     private let grabber = UIView()
+    private let record = UIImageView()
+    private let controlsTray = UIView()
+    private let lyricFade = CAGradientLayer()
 
     private let smallCover = UIImageView()
     private let bigCover = UIImageView()
@@ -1051,6 +1112,11 @@ final class VGPlayerViewController: UIViewController {
     private var lines: [VGLyricsLine] = []
     private var currentIndex: Int = -2
     private var lastWordProgress: Int = -1
+    private var activeWords: [VGLyricsWord] = []
+    private var followLine = true
+    private var timingGeneration = 0
+    private var songTitle = ""
+    private var songArtist = ""
     // MARK: VGRAM — the player opens on the cover (item 190); lyrics and the queue are modes of the same screen
     private var lyricsMode = false
     private var queueMode = false
@@ -1112,6 +1178,7 @@ final class VGPlayerViewController: UIViewController {
     }
 
     deinit {
+        self.alignCancel?()
         self.translationDisposable?.dispose()
         self.paletteTimer?.invalidate()
         if let vgDownloadsObserver = self.vgDownloadsObserver {
@@ -1131,6 +1198,29 @@ final class VGPlayerViewController: UIViewController {
 
     override var preferredStatusBarStyle: UIStatusBarStyle {
         return .lightContent
+    }
+
+    // Static grooves and two specular bands. Draw once, scale with the sleeve.
+    private static func recordImage() -> UIImage {
+        let size = CGSize(width: 320, height: 320)
+        return UIGraphicsImageRenderer(size: size).image { renderer in
+            let rect = CGRect(origin: .zero, size: size)
+            UIBezierPath(ovalIn: rect).addClip()
+            UIColor(white: 0.045, alpha: 1.0).setFill()
+            renderer.fill(rect)
+            let light = UIColor(white: 0.38, alpha: 1.0).cgColor
+            let dark = UIColor(white: 0.045, alpha: 1.0).cgColor
+            if let bands = CGGradient(colorsSpace: CGColorSpaceCreateDeviceGray(), colors: [dark, light, dark, dark, light, dark, dark] as CFArray, locations: [0, 0.10, 0.18, 0.36, 0.42, 0.49, 1]) {
+                renderer.cgContext.drawLinearGradient(bands, start: CGPoint(x: 320, y: 0), end: CGPoint(x: 0, y: 320), options: [])
+            }
+            for i in 0 ..< 48 {
+                let inset = 2 + CGFloat(i) * 2.15
+                let groove = UIBezierPath(ovalIn: rect.insetBy(dx: inset, dy: inset))
+                UIColor(white: 1.0, alpha: i % 10 == 0 ? 0.24 : 0.075).setStroke()
+                groove.lineWidth = 0.7
+                groove.stroke()
+            }
+        }
     }
 
     private func symbolButton(_ button: UIButton, _ name: String, size: CGFloat, weight: UIImage.SymbolWeight = .semibold) {
@@ -1158,10 +1248,21 @@ final class VGPlayerViewController: UIViewController {
             self.blobsView.layer.addSublayer(blob)
             self.blobLayers.append(blob)
         }
-        self.tintLayer.colors = [UIColor(white: 0.0, alpha: 0.1).cgColor, UIColor(white: 0.0, alpha: 0.45).cgColor]
-        self.tintLayer.startPoint = CGPoint(x: 0.0, y: 0.0)
-        self.tintLayer.endPoint = CGPoint(x: 1.0, y: 1.0)
+        self.tintLayer.colors = [
+            UIColor(white: 0.02, alpha: 0.30).cgColor,
+            UIColor(white: 0.025, alpha: 0.61).cgColor,
+            UIColor(white: 0.035, alpha: 0.96).cgColor
+        ]
+        self.tintLayer.locations = [0.0, 0.52, 1.0]
         self.view.layer.addSublayer(self.tintLayer)
+        self.record.image = Self.recordImage()
+        self.record.isAccessibilityElement = false
+        self.view.addSubview(self.record)
+        self.controlsTray.backgroundColor = UIColor(white: 1.0, alpha: 0.085)
+        self.controlsTray.layer.cornerCurve = .continuous
+        self.controlsTray.layer.cornerRadius = 26
+        self.controlsTray.isUserInteractionEnabled = false
+        self.view.addSubview(self.controlsTray)
 
         self.grabber.backgroundColor = UIColor(white: 1.0, alpha: 0.4)
         self.grabber.layer.cornerRadius = 2.5
@@ -1174,13 +1275,16 @@ final class VGPlayerViewController: UIViewController {
             cover.layer.cornerCurve = .continuous
             self.view.addSubview(cover)
         }
-        self.smallCover.layer.cornerRadius = 8.0
-        self.bigCover.layer.cornerRadius = 14.0
-
-        self.titleLabel.font = .systemFont(ofSize: 17.0, weight: .semibold)
+        self.smallCover.layer.cornerRadius = 13.0
+        self.bigCover.layer.cornerRadius = 22.0
+        self.bigCover.layer.borderWidth = 0.5
+        self.bigCover.layer.borderColor = UIColor(white: 1.0, alpha: 0.22).cgColor
+        self.titleLabel.font = .systemFont(ofSize: 22.0, weight: .bold)
+        self.titleLabel.adjustsFontSizeToFitWidth = true
+        self.titleLabel.minimumScaleFactor = 0.76
         self.titleLabel.textColor = .white
         self.artistLabel.font = .systemFont(ofSize: 15.0, weight: .regular)
-        self.artistLabel.textColor = UIColor(white: 1.0, alpha: 0.6)
+        self.artistLabel.textColor = UIColor(white: 1.0, alpha: 0.72)
         self.view.addSubview(self.titleLabel)
         self.view.addSubview(self.artistLabel)
 
@@ -1200,6 +1304,9 @@ final class VGPlayerViewController: UIViewController {
         self.lyricsScroll.showsVerticalScrollIndicator = false
         self.lyricsScroll.alwaysBounceVertical = true
         self.lyricsScroll.delegate = self
+        self.lyricFade.colors = [UIColor.clear.cgColor, UIColor.black.cgColor, UIColor.black.cgColor, UIColor.clear.cgColor]
+        self.lyricFade.locations = [0, 0.075, 0.87, 1]
+        self.lyricsScroll.layer.mask = self.lyricFade
         self.view.addSubview(self.lyricsScroll)
         self.statusLabel.font = .systemFont(ofSize: 20.0, weight: .semibold)
         self.statusLabel.textColor = UIColor(white: 1.0, alpha: 0.55)
@@ -1228,9 +1335,12 @@ final class VGPlayerViewController: UIViewController {
         }
         self.remainingLabel.textAlignment = .right
 
-        self.symbolButton(self.previousButton, "backward.fill", size: 30.0)
-        self.symbolButton(self.playButton, "pause.fill", size: 44.0)
-        self.symbolButton(self.nextButton, "forward.fill", size: 30.0)
+        self.symbolButton(self.previousButton, "backward.end.fill", size: 24.0)
+        self.symbolButton(self.nextButton, "forward.end.fill", size: 24.0)
+        self.playButton.backgroundColor = UIColor(red: 0.83, green: 1, blue: 0.94, alpha: 1)
+        self.updatePlayButton()
+        self.previousButton.accessibilityLabel = self.ru ? "Предыдущий трек" : "Previous track"
+        self.nextButton.accessibilityLabel = self.ru ? "Следующий трек" : "Next track"
         self.previousButton.addTarget(self, action: #selector(self.previousPressed), for: .touchUpInside)
         let previousHold = UILongPressGestureRecognizer(target: self, action: #selector(self.skimHeld(_:)))
         previousHold.minimumPressDuration = 0.4
@@ -1267,8 +1377,11 @@ final class VGPlayerViewController: UIViewController {
             self.view.addSubview(icon)
         }
 
-        self.symbolButton(self.lyricsButton, "quote.bubble.fill", size: 20.0)
-        self.lyricsButton.layer.cornerRadius = 18.0
+        self.symbolButton(self.lyricsButton, "text.quote", size: 19.0)
+        self.lyricsButton.accessibilityLabel = self.ru ? "Текст песни" : "Lyrics"
+        self.queueButton.accessibilityLabel = self.ru ? "Очередь" : "Queue"
+        self.karaokeButton.accessibilityLabel = self.ru ? "Караоке" : "Karaoke"
+        self.lyricsButton.layer.cornerRadius = 22.0
         self.lyricsButton.addTarget(self, action: #selector(self.lyricsPressed), for: .touchUpInside)
         self.routeButton.tintColor = UIColor(white: 1.0, alpha: 0.8)
         self.routeButton.activeTintColor = .white
@@ -1280,7 +1393,7 @@ final class VGPlayerViewController: UIViewController {
 
         // MARK: VGRAM — karaoke: takes the singer's voice down while the lyrics run (item 196)
         self.symbolButton(self.karaokeButton, "music.mic", size: 18.0)
-        self.karaokeButton.layer.cornerRadius = 20.0
+        self.karaokeButton.layer.cornerRadius = 22.0
         self.karaokeButton.backgroundColor = UIColor(white: 1.0, alpha: 0.18)
         self.karaokeButton.addTarget(self, action: #selector(self.karaokePressed), for: .touchUpInside)
         self.view.addSubview(self.karaokeButton)
@@ -1288,7 +1401,7 @@ final class VGPlayerViewController: UIViewController {
 
         // MARK: VGRAM — vibration to the beat switched right in the player, like Music Haptics (item 201)
         self.hapticsButton.titleLabel?.font = .systemFont(ofSize: 13.0, weight: .semibold)
-        self.hapticsButton.layer.cornerRadius = 6.0
+        self.hapticsButton.layer.cornerRadius = 22.0
         self.hapticsButton.addTarget(self, action: #selector(self.hapticsPressed), for: .touchUpInside)
         self.view.addSubview(self.hapticsButton)
         self.updateHapticsButton()
@@ -1376,7 +1489,7 @@ final class VGPlayerViewController: UIViewController {
             }
             self.titleLabel.text = shownTitle.isEmpty ? (self.ru ? "Без названия" : "Untitled") : shownTitle
             self.currentFileReference = fileReference
-            let key = "\(searchTitle)|\(searchArtist)"
+            let key = self.trackKey(title: searchTitle, artist: searchArtist)
             if !self.recognizedLyrics || self.loadedKey != key {
                 self.artistLabel.text = shownArtist
             }
@@ -1525,90 +1638,87 @@ final class VGPlayerViewController: UIViewController {
         let landscape = bounds.width > bounds.height
         self.grabber.frame = CGRect(x: (bounds.width - 40.0) / 2.0, y: max(safe.top, 8.0) + 4.0, width: 40.0, height: 5.0)
 
-        let side: CGFloat = 24.0
-        let leftWidth = landscape ? floor(bounds.width * 0.46) : bounds.width
-        let leftX = landscape ? safe.left + 8.0 : 0.0
-        let contentLeft = leftX + side
-        let contentWidth = (landscape ? leftWidth - 16.0 : bounds.width) - side * 2.0
-
-        // Controls, from the bottom up
-        let bottom = bounds.height - max(safe.bottom, 16.0)
-        self.lyricsButton.frame = CGRect(x: contentLeft + contentWidth * 0.17 - 22.0, y: bottom - 44.0, width: 44.0, height: 44.0)
-        self.routeButton.frame = CGRect(x: contentLeft + contentWidth * 0.5 - 22.0, y: bottom - 44.0, width: 44.0, height: 44.0)
-        self.queueButton.frame = CGRect(x: contentLeft + contentWidth * 0.83 - 22.0, y: bottom - 44.0, width: 44.0, height: 44.0)
-        let volumeY = bottom - 44.0 - (landscape ? 30.0 : 44.0)
-        self.volumeLow.frame = CGRect(x: contentLeft, y: volumeY + 4.0, width: 14.0, height: 14.0)
-        self.volumeHigh.frame = CGRect(x: contentLeft + contentWidth - 20.0, y: volumeY + 3.0, width: 20.0, height: 16.0)
-        self.volumeView.frame = CGRect(x: contentLeft + 26.0, y: volumeY, width: contentWidth - 56.0, height: 24.0)
-        let transportY = volumeY - (landscape ? 58.0 : 86.0)
-        let center = contentLeft + contentWidth / 2.0
-        self.playButton.frame = CGRect(x: center - 36.0, y: transportY, width: 72.0, height: 64.0)
-        self.previousButton.frame = CGRect(x: center - contentWidth * 0.3 - 32.0, y: transportY, width: 64.0, height: 64.0)
-        self.nextButton.frame = CGRect(x: center + contentWidth * 0.3 - 32.0, y: transportY, width: 64.0, height: 64.0)
-        let progressY = transportY - (landscape ? 44.0 : 56.0)
-        self.progressSlider.frame = CGRect(x: contentLeft, y: progressY, width: contentWidth, height: 24.0)
-        self.elapsedLabel.frame = CGRect(x: contentLeft, y: progressY + 24.0, width: 80.0, height: 16.0)
-        self.remainingLabel.frame = CGRect(x: contentLeft + contentWidth - 80.0, y: progressY + 24.0, width: 80.0, height: 16.0)
-        self.losslessLabel.frame = CGRect(x: contentLeft + (contentWidth - 66.0) / 2.0, y: progressY + 25.0, width: 66.0, height: 16.0)
-        let hapticsSize = self.hapticsButton.sizeThatFits(CGSize(width: contentWidth - 170.0, height: 26.0))
-        let hapticsWidth = min(contentWidth - 170.0, hapticsSize.width + 18.0)
-        self.hapticsButton.frame = CGRect(x: contentLeft + (contentWidth - hapticsWidth) / 2.0, y: progressY + 20.0, width: hapticsWidth, height: 24.0)
-
-        // Header with the small cover
-        let headerY = self.grabber.frame.maxY + (landscape ? 10.0 : 22.0)
-        let showSmall = landscape ? false : (self.lyricsMode || self.queueMode)
-        let coverTop = headerY
-        if landscape {
-            // Big cover on the left above the controls, title under it
-            let available = progressY - headerY - 64.0
-            let coverSide = max(60.0, min(contentWidth, available))
-            self.bigCover.frame = CGRect(x: contentLeft + (contentWidth - coverSide) / 2.0, y: headerY, width: coverSide, height: coverSide)
-            let titleY = self.bigCover.frame.maxY + 10.0
-            self.titleLabel.frame = CGRect(x: contentLeft, y: titleY, width: contentWidth - 172.0, height: 22.0)
-            self.artistLabel.frame = CGRect(x: contentLeft, y: titleY + 22.0, width: contentWidth - 172.0, height: 20.0)
-            self.starButton.frame = CGRect(x: contentLeft + contentWidth - 76.0, y: titleY + 2.0, width: 36.0, height: 36.0)
-            self.moreButton.frame = CGRect(x: contentLeft + contentWidth - 36.0, y: titleY + 2.0, width: 36.0, height: 36.0)
-            self.downloadButton.frame = self.starButton.frame.offsetBy(dx: -40.0, dy: 0.0)
-            let lyricsX = leftX + leftWidth + 8.0
-            self.lyricsScroll.frame = CGRect(x: lyricsX, y: safe.top + 8.0, width: bounds.width - lyricsX - max(safe.right, 16.0), height: bounds.height - safe.top - 8.0)
-        } else if showSmall {
-            self.smallCover.frame = CGRect(x: contentLeft, y: coverTop, width: 60.0, height: 60.0)
-            let textX = contentLeft + 72.0
-            self.titleLabel.frame = CGRect(x: textX, y: coverTop + 10.0, width: contentWidth - 72.0 - 124.0, height: 22.0)
-            self.artistLabel.frame = CGRect(x: textX, y: coverTop + 32.0, width: contentWidth - 72.0 - 124.0, height: 20.0)
-            self.starButton.frame = CGRect(x: contentLeft + contentWidth - 80.0, y: coverTop + 12.0, width: 36.0, height: 36.0)
-            self.moreButton.frame = CGRect(x: contentLeft + contentWidth - 36.0, y: coverTop + 12.0, width: 36.0, height: 36.0)
-            self.downloadButton.frame = self.starButton.frame.offsetBy(dx: -40.0, dy: 0.0)
-            let lyricsTop = coverTop + 76.0
-            self.lyricsScroll.frame = CGRect(x: 0.0, y: lyricsTop, width: bounds.width, height: progressY - lyricsTop - 12.0)
-        } else {
-            let titleY = progressY - 66.0
-            let available = titleY - headerY - 20.0
-            let coverSide = max(80.0, min(contentWidth, available))
-            self.bigCover.frame = CGRect(x: contentLeft + (contentWidth - coverSide) / 2.0, y: headerY + (available - coverSide) / 2.0, width: coverSide, height: coverSide)
-            self.titleLabel.frame = CGRect(x: contentLeft, y: titleY, width: contentWidth - 124.0, height: 24.0)
-            self.artistLabel.frame = CGRect(x: contentLeft, y: titleY + 24.0, width: contentWidth - 124.0, height: 20.0)
-            self.starButton.frame = CGRect(x: contentLeft + contentWidth - 80.0, y: titleY + 4.0, width: 36.0, height: 36.0)
-            self.moreButton.frame = CGRect(x: contentLeft + contentWidth - 36.0, y: titleY + 4.0, width: 36.0, height: 36.0)
-            self.downloadButton.frame = self.starButton.frame.offsetBy(dx: -40.0, dy: 0.0)
-            self.lyricsScroll.frame = CGRect(x: 0.0, y: headerY, width: bounds.width, height: 0.0)
+        let compact = landscape || bounds.height < 700
+        let side: CGFloat = compact ? 16.0 : 24.0
+        let usable = bounds.width - safe.left - safe.right
+        let column = landscape ? floor(usable * 0.48) : min(usable, 540.0)
+        let left = safe.left + (landscape ? 0.0 : (usable - column) * 0.5) + side
+        let width = max(1.0, column - 2 * side)
+        let right = left + width
+        let center = left + width * 0.5
+        let bottom = bounds.height - max(safe.bottom, 10.0)
+        let top = self.grabber.frame.maxY + (compact ? 6.0 : 18.0)
+        let small = !landscape && (self.lyricsMode || self.queueMode)
+        let showsLyrics = !self.queueMode && (self.lyricsMode || landscape)
+        let hasKaraoke = showsLyrics && !self.lines.isEmpty
+        self.controlsTray.frame = CGRect(x: left, y: bottom - 52, width: width, height: 52)
+        self.karaokeButton.isHidden = !hasKaraoke
+        var controls: [UIView] = [self.lyricsButton, self.queueButton, self.routeButton, self.hapticsButton]
+        if hasKaraoke { controls.insert(self.karaokeButton, at: 2) }
+        let slot = width / CGFloat(controls.count)
+        for (index, control) in controls.enumerated() {
+            let x = left + slot * (CGFloat(index) + 0.5)
+            control.frame = CGRect(x: x - 22, y: bottom - 48, width: 44, height: 44)
         }
-        self.smallCover.isHidden = !showSmall
-        self.bigCover.isHidden = !landscape && showSmall
-        self.lyricsScroll.isHidden = self.queueMode || !(landscape || self.lyricsMode)
-        self.queueTable.frame = self.lyricsScroll.frame.width > 0.0 && self.lyricsScroll.frame.height > 0.0 ? self.lyricsScroll.frame : CGRect(x: 0.0, y: headerY, width: bounds.width, height: 0.0)
+
+        let volumeY = bottom - (compact ? 84.0 : 96.0)
+        self.volumeLow.frame = CGRect(x: left, y: volumeY + 5, width: 14, height: 14)
+        self.volumeHigh.frame = CGRect(x: right - 20, y: volumeY + 4, width: 20, height: 16)
+        self.volumeView.frame = CGRect(x: left + 26, y: volumeY, width: max(1, width - 56), height: 24)
+        let playSize: CGFloat = compact ? 52 : 66
+        let transportY = volumeY - playSize - (compact ? 6 : 14)
+        self.playButton.frame = CGRect(x: center - playSize / 2, y: transportY, width: playSize, height: playSize)
+        self.playButton.layer.cornerRadius = playSize / 2
+        let spread = min(108.0, width * 0.31)
+        self.previousButton.frame = CGRect(x: center - spread - 26, y: transportY, width: 52, height: playSize)
+        self.nextButton.frame = CGRect(x: center + spread - 26, y: transportY, width: 52, height: playSize)
+        let progressY = transportY - (compact ? 44.0 : 54.0)
+        self.progressSlider.frame = CGRect(x: left, y: progressY, width: width, height: 24)
+        self.elapsedLabel.frame = CGRect(x: left, y: progressY + 23, width: 74, height: 16)
+        self.remainingLabel.frame = CGRect(x: right - 74, y: progressY + 23, width: 74, height: 16)
+        self.losslessLabel.frame = CGRect(x: center - 33, y: progressY + 23, width: 66, height: 16)
+
+        let titleY = small ? top + 3 : progressY - (compact ? 49 : 62)
+        self.smallCover.isHidden = !small
+        self.smallCover.frame = CGRect(x: left, y: top, width: 52, height: 52)
+        self.bigCover.isHidden = small
+        self.record.isHidden = small
+        if !small {
+            let available = max(1.0, titleY - top - (compact ? 6 : 16))
+            let sleeve = min(width / 1.22, available)
+            let origin = CGPoint(x: center - sleeve * 0.61, y: top + (available - sleeve) / 2)
+            self.bigCover.frame = CGRect(origin: origin, size: CGSize(width: sleeve, height: sleeve))
+            let diameter = sleeve * 0.94
+            self.record.frame = CGRect(x: origin.x + sleeve * 0.28, y: origin.y + sleeve * 0.03, width: diameter, height: diameter)
+            self.bigCover.layer.cornerRadius = min(22.0, sleeve * 0.10)
+        }
+        let textX = small ? left + 64 : left
+        self.moreButton.frame = CGRect(x: right - 44, y: titleY, width: 44, height: 44)
+        self.starButton.frame = self.moreButton.frame.offsetBy(dx: -44, dy: 0)
+        self.downloadButton.frame = self.starButton.frame.offsetBy(dx: -44, dy: 0)
+        let actionsX = self.downloadButton.isHidden ? self.starButton.frame.minX : self.downloadButton.frame.minX
+        let textWidth = max(1.0, actionsX - textX - 4.0)
+        self.titleLabel.font = .systemFont(ofSize: small || compact ? 18.0 : 22.0, weight: .bold)
+        self.titleLabel.frame = CGRect(x: textX, y: titleY, width: textWidth, height: 25)
+        self.artistLabel.frame = CGRect(x: textX, y: titleY + 25, width: textWidth, height: 20)
+
+        let lyricsTop = small ? top + 62 : top
+        let lyricsX = landscape ? safe.left + column : left - side
+        let lyricsWidth = landscape ? max(1, usable - column) : column
+        let lyricsBottom = landscape ? bottom : progressY - 6
+        let area = CGRect(x: lyricsX, y: lyricsTop, width: lyricsWidth, height: max(0, lyricsBottom - lyricsTop))
+        if self.lyricsScroll.bounds.size != area.size || self.lyricsScroll.isHidden == showsLyrics {
+            self.followLine = true
+        }
+        self.lyricsScroll.frame = area
+        self.lyricsScroll.isHidden = !showsLyrics
+        self.queueTable.frame = area
         self.queueTable.isHidden = !self.queueMode
-        if landscape {
-            // MARK: VGRAM — item 299: in landscape the title row is where the karaoke button stood, so it sat on top of
-            // the "⋯" button; it goes into the row, left of the download button.
-            let rowButton = self.downloadButton.isHidden ? self.starButton.frame : self.downloadButton.frame
-            self.karaokeButton.frame = CGRect(x: rowButton.minX - 46.0, y: rowButton.midY - 20.0, width: 40.0, height: 40.0)
-        } else {
-            self.karaokeButton.frame = CGRect(x: contentLeft + contentWidth - 40.0, y: progressY - 52.0, width: 40.0, height: 40.0)
-        }
-        self.karaokeButton.isHidden = !(self.lyricsMode || landscape) || self.queueMode || self.lines.isEmpty
-        self.statusLabel.frame = CGRect(x: self.lyricsScroll.frame.minX + side, y: self.lyricsScroll.frame.minY + 20.0, width: max(0.0, self.lyricsScroll.frame.width - side * 2.0), height: 60.0)
-        self.statusLabel.isHidden = self.lyricsScroll.isHidden || self.statusLabel.text == nil
+        self.statusLabel.frame = area.insetBy(dx: side, dy: 0)
+        self.lyricsButton.isEnabled = !landscape || self.queueMode
+        self.lyricsButton.backgroundColor = showsLyrics ? UIColor(white: 1.0, alpha: 0.22) : .clear
+        self.statusLabel.isHidden = !showsLyrics || self.statusLabel.text == nil
+        self.updateLyricFade()
         self.layoutLines()
     }
 
@@ -1619,6 +1729,10 @@ final class VGPlayerViewController: UIViewController {
 
     private var currentFileId: Int64? {
         return self.currentFileReference?.media.fileId.id
+    }
+
+    private func trackKey(title: String, artist: String) -> String {
+        return "\(self.currentFileId ?? 0)|\(title.utf8.count):\(title)|\(artist)"
     }
 
     private func loadArt(fileReference: FileMediaReference?, albumArt: SharedMediaPlaybackAlbumArt?, seed: String) {
@@ -1639,7 +1753,7 @@ final class VGPlayerViewController: UIViewController {
             return generator(TransformImageArguments(corners: ImageCorners(), imageSize: size, boundingSize: size, intrinsicInsets: .zero))?.generateImage()
         }
         |> deliverOnMainQueue).start(next: { [weak self] image in
-            guard let self, let image else {
+            guard let self, let image, self.loadedKey == seed else {
                 return
             }
             if let fileId {
@@ -1664,7 +1778,6 @@ final class VGPlayerViewController: UIViewController {
         let first = image.flatMap { vgAverageColor($0, rect: CGRect(x: 0.0, y: 0.0, width: 0.5, height: 0.5)) } ?? UIColor(hue: hue, saturation: 0.55, brightness: 0.55, alpha: 1.0)
         let second = image.flatMap { vgAverageColor($0, rect: CGRect(x: 0.5, y: 0.5, width: 0.5, height: 0.5)) } ?? UIColor(hue: (hue + 0.18).truncatingRemainder(dividingBy: 1.0), saturation: 0.6, brightness: 0.35, alpha: 1.0)
         self.view.backgroundColor = vgVivid(second, brightness: 0.2).withAlphaComponent(1.0)
-        self.tintLayer.colors = [UIColor(white: 0.0, alpha: 0.05).cgColor, UIColor(white: 0.0, alpha: 0.35).cgColor]
         var palette = image.flatMap { vgCoverPalette($0) } ?? []
         if palette.count < 4 {
             palette = [vgVivid(first), vgVivid(second), UIColor(hue: (hue + 0.5).truncatingRemainder(dividingBy: 1.0), saturation: 0.5, brightness: 0.5, alpha: 1.0), vgVivid(first, brightness: 0.3)]
@@ -1694,6 +1807,7 @@ final class VGPlayerViewController: UIViewController {
     /// like Apple Music's
     private func startPaletteCycle() {
         self.paletteTimer?.invalidate()
+        guard !UIAccessibility.isReduceMotionEnabled else { return }
         let timer = Foundation.Timer(timeInterval: 6.0, repeats: true, block: { [weak self] _ in
             guard let self, self.currentPalette.count > 1 else {
                 return
@@ -1739,6 +1853,7 @@ final class VGPlayerViewController: UIViewController {
             blob.bounds = CGRect(x: 0.0, y: 0.0, width: side, height: side)
             blob.position = CGPoint(x: anchor.x * bounds.width, y: anchor.y * bounds.height)
             blob.removeAnimation(forKey: "drift")
+            guard !UIAccessibility.isReduceMotionEnabled else { continue }
             let drift = CAKeyframeAnimation(keyPath: "position")
             let radius = side * 0.22
             var points: [NSValue] = []
@@ -1756,6 +1871,7 @@ final class VGPlayerViewController: UIViewController {
     }
 
     private func pulseBackground(strength: Double) {
+        guard !UIAccessibility.isReduceMotionEnabled else { return }
         let scale = 1.0 + 0.05 * CGFloat(strength)
         self.blobsView.layer.removeAnimation(forKey: "pulse")
         let pulse = CAKeyframeAnimation(keyPath: "transform.scale")
@@ -1830,12 +1946,19 @@ final class VGPlayerViewController: UIViewController {
 
     // MARK: Lyrics
     private func loadLyrics(title: String, artist: String, duration: Double, useSaved: Bool = true) {
+        self.alignCancel?()
+        self.alignCancel = nil
+        self.timingGeneration += 1
+        self.songTitle = title
+        self.songArtist = artist
+        self.userScrolledAt = 0.0
+        self.lyricsScroll.setContentOffset(.zero, animated: false)
         self.lines = []
         self.recognitionDisposable?.dispose()
         self.recognitionDisposable = nil
         self.recognizedLyrics = false
         self.rebuildLines()
-        let key = "\(title)|\(artist)"
+        let key = self.trackKey(title: title, artist: artist)
         // MARK: VGRAM — the user's own words for this song come before everything (item 220)
         if let fileId = self.currentFileId, let own = VGUserLyrics.load(fileId: fileId), !own.isEmpty {
             self.recognizedLyrics = false
@@ -1849,10 +1972,13 @@ final class VGPlayerViewController: UIViewController {
             let cleanTitle = vgCleanSongTitle(title)
             let cleanArtist = vgCleanSongTitle(artist)
             let queries = vgUnique([(cleanArtist + " " + cleanTitle).trimmingCharacters(in: .whitespaces), cleanTitle])
+            guard !vgHasWordTimes(saved) else { return }
             vgAddWordTimes(saved, queries: queries, expectedArtist: cleanArtist, duration: duration, completion: { [weak self] withWords in
                 guard let self, self.loadedKey == key, self.currentFileId == fileId, vgHasWordTimes(withWords) else {
                     return
                 }
+                guard !vgHasWordTimes(self.lines) else { return }
+                VGDownloads.saveLyrics(withWords, fileId: fileId, self.accountId)
                 self.showLyrics(withWords)
             })
             return
@@ -1904,9 +2030,9 @@ final class VGPlayerViewController: UIViewController {
             self.view.setNeedsLayout()
         }
         let accountId = self.accountId
-        if self.bigCover.image == nil && VGCustomCovers.cover(fileId: fileId, accountId) == nil && VGDownloads.cover(fileId: fileId, accountId) == nil {
+        if self.bigCover.contentMode == .center && VGCustomCovers.cover(fileId: fileId, accountId) == nil && VGDownloads.cover(fileId: fileId, accountId) == nil {
             vgShazamArtwork(match, completion: { [weak self] image in
-                guard let self, let image, self.loadedKey == key, self.bigCover.image == nil else {
+                guard let self, let image, self.loadedKey == key, self.bigCover.contentMode == .center else {
                     return
                 }
                 VGDownloads.saveCover(image, fileId: fileId, accountId)
@@ -2003,17 +2129,16 @@ final class VGPlayerViewController: UIViewController {
             self.evenTimedKey = nil
         }
         self.lines = vgWithInterludeDots(lines)
-        if fromTiming {
-            // item 275: lines just timed for this song; nothing more to fit
-        } else if lines.first?.time != nil {
-            // Item 264: found lyrics with times are fitted to the singing once per song
-            Queue.mainQueue().after(1.0, { [weak self] in
-                self?.alignLyricsByEar(manual: false)
-            })
-        } else if lines.count > 2 {
-            // Item 266: lyrics without times get them from the singing, so the words light up as they are sung
-            Queue.mainQueue().after(1.0, { [weak self] in
-                self?.timeLyricsByEar(lines)
+        if !fromTiming && !lines.isEmpty {
+            self.timingGeneration += 1
+            let generation = self.timingGeneration
+            Queue.mainQueue().after(0.25, { [weak self] in
+                guard let self, self.timingGeneration == generation else { return }
+                if lines.first?.time != nil {
+                    self.alignLyricsByEar(manual: false)
+                } else if lines.count > 2 {
+                    self.timeLyricsByEar(lines)
+                }
             })
         }
         self.statusLabel.text = lines.isEmpty ? (self.ru ? "Текст этой песни не нашёлся" : "No lyrics found for this song") : nil
@@ -2030,7 +2155,9 @@ final class VGPlayerViewController: UIViewController {
     }
 
     private func lineFont(landscape: Bool) -> UIFont {
-        return .systemFont(ofSize: landscape ? 28.0 : 32.0, weight: .bold)
+        let width = self.lyricsScroll.bounds.width
+        let size: CGFloat = landscape || (width > 0 && width < 360) ? 25 : 30
+        return .systemFont(ofSize: size, weight: .bold)
     }
 
     private func rebuildLines() {
@@ -2089,6 +2216,15 @@ final class VGPlayerViewController: UIViewController {
         }
         var y: CGFloat = 16.0
         for (index, label) in self.lineLabels.enumerated() {
+            if self.isSynced {
+                let font = self.lineFont(landscape: self.view.bounds.width > self.view.bounds.height)
+                if label.font.pointSize != font.pointSize {
+                    label.font = font
+                    label.attributedText = nil
+                    label.text = self.mainTexts[index] ?? self.lines[index].text
+                    self.lastWordProgress = -1
+                }
+            }
             let size = label.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
             label.bounds = CGRect(x: 0.0, y: 0.0, width: width, height: ceil(size.height))
             label.center = CGPoint(x: 24.0 + width / 2.0, y: y + ceil(size.height) / 2.0)
@@ -2098,7 +2234,7 @@ final class VGPlayerViewController: UIViewController {
                 subLabel.frame = CGRect(x: 24.0, y: y + 4.0, width: width, height: ceil(subSize.height))
                 y += ceil(subSize.height) + 4.0
             }
-            y += 26.0
+            y += 22.0
         }
         if self.hintLabel.superview != nil {
             let size = self.hintLabel.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
@@ -2115,14 +2251,16 @@ final class VGPlayerViewController: UIViewController {
         // MARK: VGRAM — what is heard comes out later than it is played by the output's own delay (a lot with
         // Bluetooth headphones), so the words wait for it (item 206)
         let now = CACurrentMediaTime()
-        if now - self.outputLatencyCheckedAt > 2.0 {
+        if now - self.outputLatencyCheckedAt > 1.0 {
             self.outputLatencyCheckedAt = now
-            self.outputLatency = min(0.5, max(0.0, AVAudioSession.sharedInstance().outputLatency))
+            self.outputLatency = min(1.5, max(0.0, AVAudioSession.sharedInstance().outputLatency))
         }
-        if case .playing = status.status {
-            return status.timestamp + (now - status.generationTimestamp) * status.baseRate - self.outputLatency
+        guard status.timestamp.isFinite else { return nil }
+        var position = status.timestamp
+        if case .playing = status.status, status.generationTimestamp > 0.0, status.baseRate.isFinite {
+            position += (now - status.generationTimestamp - self.outputLatency) * status.baseRate
         }
-        return status.timestamp
+        return max(0.0, status.duration > 0.0 ? min(status.duration, position) : position)
     }
 
     fileprivate func step() {
@@ -2143,136 +2281,85 @@ final class VGPlayerViewController: UIViewController {
             self.remainingLabel.text = "−" + vgFormatTime(max(0.0, duration - time))
         }
         self.checkBeat(time: time)
-        guard self.isSynced, !self.lineLabels.isEmpty else {
-            return
-        }
-        var index = -1
-        for (i, line) in self.lines.enumerated() {
-            if let lineTime = line.time, lineTime <= lyricsTime + 0.2 {
-                index = i
+        // Avoid typesetting hidden lyrics at display-link frequency.
+        guard self.isSynced, self.lines.count == self.lineLabels.count, !self.lyricsScroll.isHidden else { return }
+        var lower = 0
+        var upper = self.lines.count
+        while lower < upper {
+            let middle = (lower + upper) / 2
+            if let stamp = self.lines[middle].time, stamp <= lyricsTime {
+                lower = middle + 1
             } else {
-                break
+                upper = middle
             }
         }
-        if index != self.currentIndex {
+        let index = lower - 1
+        if index != self.currentIndex || self.activeWords.isEmpty && index >= 0 {
             let previous = self.currentIndex
             self.currentIndex = index
             self.lastWordProgress = -1
+            self.followLine = true
+            self.activeWords = []
+            if index >= 0, let start = self.lines[index].time {
+                let line = self.lines[index]
+                let nextTime = index + 1 < self.lines.count ? self.lines[index + 1].time : nil
+                let end = nextTime ?? (duration > start ? duration - self.lyricsOffset : start + 5.0)
+                var words = self.backingTexts[index] == nil ? line.words : vgMainWords(line.words)
+                if words.isEmpty {
+                    words = [VGLyricsWord(text: self.mainTexts[index] ?? line.text, time: start)]
+                }
+                self.activeWords = vgPlaybackWords(words, start: start, end: end, interlude: line.text == "•••")
+            }
             if previous >= 0, previous < self.lineLabels.count {
                 self.lineLabels[previous].attributedText = nil
                 self.lineLabels[previous].text = self.mainTexts[previous] ?? self.lines[previous].text
                 self.lineLabels[previous].layer.shadowOpacity = 0.0
             }
-            UIView.animate(withDuration: 0.45, delay: 0.0, options: [.curveEaseOut, .allowUserInteraction], animations: {
+            let motion = !self.isScrubbing && !UIAccessibility.isReduceMotionEnabled
+            UIView.animate(withDuration: motion ? 0.22 : 0.0, delay: 0.0, options: [.beginFromCurrentState, .curveEaseOut, .allowUserInteraction], animations: {
                 for (i, label) in self.lineLabels.enumerated() {
                     let distance = abs(i - index)
-                    // Every line stays readable like in Apple Music: the sung one bright, the rest dimmer
-                    label.alpha = (index < 0 || i == index) ? 1.0 : (distance == 1 ? 0.8 : 0.65)
-                    label.textColor = UIColor(white: 1.0, alpha: i == index ? 1.0 : 0.6)
-                    label.transform = i == index ? CGAffineTransform(scaleX: 1.03, y: 1.03) : .identity
+                    label.alpha = (index < 0 || i == index) ? 1.0 : (distance == 1 ? 0.74 : 0.50)
+                    label.textColor = UIColor(white: 1.0, alpha: i == index ? 1.0 : 0.78)
+                    label.transform = .identity
                     self.subLabels[i]?.alpha = (index < 0 || i == index) ? 1.0 : 0.6
                 }
             })
-            for (i, label) in self.lineLabels.enumerated() {
-                let distance = abs(i - index)
-                // MARK: VGRAM — no blur on the lines: a filter on every line was redrawn each frame and heated the
-                // phone (item 218); the lines fade with distance instead
-                _ = distance
-                vgSetBlur(label.layer, radius: 0.0)
-            }
-            if index >= 0, index < self.lineLabels.count, CACurrentMediaTime() - self.userScrolledAt > 3.0, !self.lyricsScroll.isTracking, !self.lyricsScroll.isDecelerating {
-                let label = self.lineLabels[index]
-                let offset = max(0.0, label.frame.minY - self.lyricsScroll.bounds.height * 0.18)
-                UIView.animate(withDuration: 0.6, delay: 0.0, usingSpringWithDamping: 0.9, initialSpringVelocity: 0.0, options: [.allowUserInteraction], animations: {
-                    self.lyricsScroll.contentOffset = CGPoint(x: 0.0, y: min(offset, max(0.0, self.lyricsScroll.contentSize.height - self.lyricsScroll.bounds.height)))
-                })
+        }
+        if self.followLine, !self.lyricsScroll.isTracking, !self.lyricsScroll.isDecelerating,
+           CACurrentMediaTime() - self.userScrolledAt > 3.0 {
+            self.followLine = false
+            let top = index < 0 ? 0.0 : self.lineLabels[index].frame.minY - self.lyricsScroll.bounds.height * 0.23
+            let last = max(0.0, self.lyricsScroll.contentSize.height - self.lyricsScroll.bounds.height)
+            let animate = !self.isScrubbing && !UIAccessibility.isReduceMotionEnabled
+            self.lyricsScroll.setContentOffset(CGPoint(x: 0.0, y: min(last, max(0.0, top))), animated: animate)
+        }
+        guard index >= 0, !self.activeWords.isEmpty else { return }
+        let label = self.lineLabels[index]
+        let words = self.activeWords
+        let active = words.lastIndex { ($0.time ?? .infinity) <= lyricsTime } ?? -1
+        var lit = 0
+        if active >= 0, let start = words[active].time, let end = words[active].end {
+            let fraction = min(1.0, max(0.0, (lyricsTime - start) / max(0.01, end - start)))
+            lit = min(words[active].text.count, 1 + Int(fraction * Double(words[active].text.count)))
+        }
+        let singing = active >= 0 && lyricsTime < (words[active].end ?? 0.0)
+        let progressKey = ((active + 1) * 65536 + lit) * 2 + (singing ? 1 : 0)
+        guard self.lastWordProgress != progressKey else { return }
+        self.lastWordProgress = progressKey
+        let text = NSMutableAttributedString()
+        for (i, word) in words.enumerated() {
+            let piece = (i == 0 ? "" : " ") + word.text
+            let color = UIColor(white: 1.0, alpha: i < active ? 0.96 : 0.44)
+            let start = text.length
+            text.append(NSAttributedString(string: piece, attributes: [.font: label.font as Any, .foregroundColor: color]))
+            if i == active {
+                let prefix = (i == 0 ? 0 : 1) + word.text.prefix(lit).utf16.count
+                let accent = UIColor(red: 0.72, green: 1.0, blue: 0.91, alpha: 1.0)
+                text.addAttribute(.foregroundColor, value: singing ? accent : UIColor.white, range: NSRange(location: start, length: prefix))
             }
         }
-        // MARK: VGRAM — the sung word fills from left to right with a soft edge and a light glow, like Apple Music
-        // (item 194): real word timings when the lyrics have them, otherwise spread over the line
-        if index >= 0, index < self.lines.count, let lineStart = self.lines[index].time {
-            let line = self.lines[index]
-            let lineEnd = index + 1 < self.lines.count ? (self.lines[index + 1].time ?? lineStart + 4.0) : lineStart + 5.0
-            let mainText = self.mainTexts[index] ?? line.text
-            var words = line.words.isEmpty ? [VGLyricsWord(text: mainText, time: lineStart)] : line.words
-            if self.backingTexts[index] != nil && !line.words.isEmpty {
-                words = vgMainWords(words)
-                if words.isEmpty {
-                    words = [VGLyricsWord(text: mainText, time: lineStart)]
-                }
-            }
-            // MARK: VGRAM — without word times the words are paced like singing (about 12 letters a second), not
-            // stretched over the whole gap to the next line, which made the fill run behind or ahead of the voice
-            let letterCount = Double(words.reduce(0) { $0 + $1.text.count + 1 })
-            // MARK: VGRAM — without heard word times the fill no longer runs ahead of a slow or held line: it takes most of
-            // the time until the next line, and only a line followed by a long instrumental part keeps a singing pace
-            let gap = max(0.3, lineEnd - lineStart)
-            let pace = 0.35 + letterCount * 0.085
-            let span = line.text == "•••" ? max(0.3, gap * 0.95) : (gap <= pace * 3.0 ? gap * 0.92 : max(0.3, pace * 1.6))
-            var starts: [Double] = []
-            if words.contains(where: { $0.time != nil && $0.time != lineStart }) {
-                var last = lineStart
-                for word in words {
-                    let value = max(last, word.time ?? last)
-                    starts.append(value)
-                    last = value
-                }
-            } else {
-                let total = Double(max(1, words.reduce(0) { $0 + $1.text.count + 1 }))
-                var acc = 0
-                for word in words {
-                    starts.append(lineStart + span * Double(acc) / total)
-                    acc += word.text.count + 1
-                }
-            }
-            // How far the fill has gone, in letters of the line (fractional, for the soft edge)
-            var filled: Double = 0.0
-            var glow: Double = 0.0
-            for (i, word) in words.enumerated() {
-                let letters = word.text.count + (i == 0 ? 0 : 1)
-                let wordStart = starts[i]
-                let wordEnd = i + 1 < starts.count ? max(wordStart + 0.15, starts[i + 1]) : max(wordStart + 0.3, lineStart + span)
-                // MARK: VGRAM — a word heard in the song fills exactly while it is sung: a long held word fills slowly to
-                // its very end, and the fill waits at the word's end through a pause, so it can be sung along to
-                let duration: Double
-                if let heardEnd = word.end, heardEnd > wordStart {
-                    duration = heardEnd - wordStart
-                } else {
-                    duration = line.text == "•••" ? wordEnd - wordStart : min(wordEnd - wordStart, 2.5)
-                }
-                let progress = max(0.0, min(1.0, (lyricsTime - wordStart) / max(0.12, duration)))
-                filled += Double(letters) * progress
-                if progress > 0.0 && progress < 1.0 && duration > 0.9 {
-                    // A long held word glows a bit while it is sung
-                    glow = max(glow, sin(progress * Double.pi))
-                }
-            }
-            let key = Int(filled * 3.0) * 10 + Int(glow * 9.0)
-            if key != self.lastWordProgress {
-                self.lastWordProgress = key
-                let label = self.lineLabels[index]
-                let text = NSMutableAttributedString()
-                var position = 0
-                let edge = 2.5
-                for (i, word) in words.enumerated() {
-                    let piece = (i == 0 ? "" : " ") + word.text
-                    for character in piece {
-                        let lit = max(0.0, min(1.0, (filled - Double(position)) / edge + 0.5))
-                        let alpha = 0.45 + 0.55 * lit
-                        text.append(NSAttributedString(string: String(character), attributes: [.font: label.font as Any, .foregroundColor: UIColor(white: 1.0, alpha: CGFloat(alpha))]))
-                        position += 1
-                    }
-                }
-                label.attributedText = text
-                // MARK: VGRAM — item 319: a long held note (where the singer pulls a high or big note) glows in neon, in
-                // the cover's brightest colour
-                label.layer.shadowColor = (self.currentPalette.max(by: { vgColorBrightness($0) < vgColorBrightness($1) }) ?? .white).cgColor
-                label.layer.shadowOffset = .zero
-                label.layer.shadowRadius = glow > 0.05 ? CGFloat(8.0 + 10.0 * glow) : 8.0
-                // The glow only while a long word is held: a text shadow is drawn off-screen, so not on every line
-                label.layer.shadowOpacity = glow > 0.05 ? Float(0.35 + 0.6 * glow) : 0.0
-            }
-        }
+        label.attributedText = text
     }
 
     @objc private func lineTapped(_ recognizer: UITapGestureRecognizer) {
@@ -2293,6 +2380,13 @@ final class VGPlayerViewController: UIViewController {
         return UserDefaults.standard.double(forKey: "vadogram.lyricsOffset.\(fileId)")
     }
 
+    private func adjustLyricsByHand(_ value: Double) {
+        self.timingGeneration += 1
+        self.alignCancel?()
+        self.alignCancel = nil
+        self.setLyricsOffset(value, toast: true)
+    }
+
     private func setLyricsOffset(_ value: Double, toast: Bool) {
         guard let fileId = self.currentFileId else {
             return
@@ -2300,7 +2394,8 @@ final class VGPlayerViewController: UIViewController {
         let rounded = (value * 10.0).rounded() / 10.0
         UserDefaults.standard.set(rounded, forKey: "vadogram.lyricsOffset.\(fileId)")
         UserDefaults.standard.set(true, forKey: "vadogram.lyricsAligned.\(fileId)")
-        self.currentIndex = -2
+        self.activeWords = []
+        self.followLine = true
         self.lastWordProgress = -1
         if toast {
             let text = rounded == 0.0 ? (self.ru ? "Текст без сдвига" : "No shift") : String(format: self.ru ? "Текст сдвинут на %@%.1f с" : "Lyrics shifted by %@%.1f s", rounded > 0.0 ? "+" : "−", abs(rounded))
@@ -2335,7 +2430,7 @@ final class VGPlayerViewController: UIViewController {
             let artist = (tag?.artist.isEmpty == false ? tag?.artist : nil) ?? fileArtist
             self.titleLabel.text = title.isEmpty ? (self.ru ? "Без названия" : "Untitled") : title
             self.artistLabel.text = artist
-            let key = "\(title)|\(artist)"
+            let key = self.trackKey(title: title, artist: artist)
             if key != self.loadedKey {
                 self.loadedKey = key
                 self.loadArt(fileReference: self.currentFileReference, albumArt: self.lastAlbumArt, seed: key)
@@ -2355,8 +2450,10 @@ final class VGPlayerViewController: UIViewController {
         }
         // MARK: VGRAM — item 275: whatever happens, the lyrics end up in time (they light up and scroll by themselves):
         // heard from the singing when the phone can, otherwise laid out by the lines' lengths over the song
+        let generation = self.timingGeneration
         let applyEven: ([VGHeardWord]) -> Void = { [weak self] heard in
-            guard let self, self.loadedKey == key, self.currentFileId == fileId, self.lines.count == plain.count, self.lines.first?.time == nil || self.evenTimedKey == key else {
+            guard let self, self.timingGeneration == generation, self.loadedKey == key, self.currentFileId == fileId,
+                  self.lines.first?.time == nil || self.evenTimedKey == key else {
                 return
             }
             let duration = self.status?.duration ?? 0.0
@@ -2393,8 +2490,11 @@ final class VGPlayerViewController: UIViewController {
                 return
             }
             let cancel = VGSongRecognition.start(context: self.context, path: path, ru: ru, maxDuration: VGSongRecognition.defaultMaxDuration, status: { _ in }, words: { [weak self] heard in
+                guard let self, self.timingGeneration == generation, self.loadedKey == key, self.currentFileId == fileId else { return }
                 guard let lineTimed = vgTimeLinesByEar(lines: plain, heard: heard) else {
-                    UserDefaults.standard.set(true, forKey: "vadogram.lyricsTimedFailed.\(fileId)")
+                    if !heard.isEmpty {
+                        UserDefaults.standard.set(true, forKey: "vadogram.lyricsTimedFailed.\(fileId)")
+                    }
                     applyEven(heard)
                     return
                 }
@@ -2407,7 +2507,7 @@ final class VGPlayerViewController: UIViewController {
                 } else {
                     VGDownloads.saveLyrics(timed, fileId: fileId, accountId)
                 }
-                guard let self, self.loadedKey == key, self.currentFileId == fileId, self.lines.count == timed.count, self.lines.first?.time == nil || self.evenTimedKey == key else {
+                guard self.lines.first?.time == nil || self.evenTimedKey == key else {
                     return
                 }
                 self.evenTimedKey = nil
@@ -2436,16 +2536,13 @@ final class VGPlayerViewController: UIViewController {
     /// MARK: VGRAM — the karaoke fill follows the words as they are sung: each word of the found lyrics gets the time it is
     /// heard in the song and how long it is held, and the lyrics are kept with these times for next time.
     private func applyWordTimes(heard: [VGHeardWord], offset: Double, fileId: Int64, final: Bool = true) {
-        if final {
-            UserDefaults.standard.set(true, forKey: "vadogram.lyricsWordsTried2.\(fileId)")
-            UserDefaults.standard.set(true, forKey: "vadogram.lyricsWordsTried3.\(fileId)")
-        }
+        guard !heard.isEmpty else { return }
         let current = self.lines.filter { $0.text != "•••" }
-        // The parts heard so far time their own lines at once; the whole song is kept only when it is all heard
-        guard let timed = vgTimeWordsByEar(lines: current, heard: heard, offset: offset, minimumShare: 0.0) else {
+        guard let timed = vgTimeWordsByEar(lines: current, heard: heard, offset: offset, minimumShare: final ? 0.12 : 0.0) else {
             return
         }
         if final {
+            UserDefaults.standard.set(true, forKey: "vadogram.lyricsWordsTried3.\(fileId)")
             if VGUserLyrics.load(fileId: fileId) != nil {
                 VGUserLyrics.save(timed, fileId: fileId)
             } else {
@@ -2455,7 +2552,7 @@ final class VGPlayerViewController: UIViewController {
         let withDots = vgWithInterludeDots(timed)
         if withDots.count == self.lines.count && zip(withDots, self.lines).allSatisfy({ $0.text == $1.text }) {
             self.lines = withDots
-            self.currentIndex = -2
+            self.activeWords = []
             self.lastWordProgress = -1
         } else {
             self.showLyrics(timed, fromTiming: true)
@@ -2479,11 +2576,13 @@ final class VGPlayerViewController: UIViewController {
         // MARK: VGRAM — songs whose words were timed by ear before the second ear (the sound's own starts and drops) are
         // timed again once, since those times ran late
         let redoWords = UserDefaults.standard.bool(forKey: "vadogram.lyricsWordsTried2.\(fileId)") && !UserDefaults.standard.bool(forKey: "vadogram.lyricsWordsTried3.\(fileId)")
-        if !manual && !redoWords && UserDefaults.standard.bool(forKey: "vadogram.lyricsAligned.\(fileId)") && (!vgLyricsNeedWordTimes(self.lines) || UserDefaults.standard.bool(forKey: "vadogram.lyricsWordsTried3.\(fileId)")) {
+        if !manual && !redoWords && UserDefaults.standard.bool(forKey: "vadogram.lyricsAligned.\(fileId)") && !vgLyricsNeedWordTimes(self.lines) {
             return
         }
         self.alignCancel?()
-        let lines = self.lines
+        self.timingGeneration += 1
+        let generation = self.timingGeneration
+        let lines = self.lines.filter { $0.text != "•••" }
         let ru = self.ru
         if manual {
             self.vgToast(ru ? "Слушаю песню, чтобы подогнать текст…" : "Listening to the song to fit the lyrics…")
@@ -2493,11 +2592,11 @@ final class VGPlayerViewController: UIViewController {
             guard let self, self.loadedKey == key else {
                 return
             }
-            let needsWords = vgLyricsNeedWordTimes(lines) || redoWords
+            let needsWords = manual || vgLyricsNeedWordTimes(lines) || redoWords
             var partial: (([VGHeardWord]) -> Void)?
             if needsWords {
                 partial = { [weak self] heard in
-                    guard let self, self.loadedKey == key, self.currentFileId == fileId else {
+                    guard let self, self.timingGeneration == generation, self.loadedKey == key, self.currentFileId == fileId else {
                         return
                     }
                     // MARK: VGRAM — the lyrics' shift found so far is the one the player uses too, so the word times
@@ -2510,7 +2609,7 @@ final class VGPlayerViewController: UIViewController {
                 }
             }
             let cancel = VGSongRecognition.start(context: self.context, path: path, ru: ru, maxDuration: needsWords ? VGSongRecognition.defaultMaxDuration : 120.0, status: { _ in }, partial: partial, words: { [weak self] heard in
-                guard let self, self.loadedKey == key, self.currentFileId == fileId else {
+                guard let self, self.timingGeneration == generation, self.loadedKey == key, self.currentFileId == fileId else {
                     return
                 }
                 let offset = vgLyricsOffsetByEar(lines: lines, heard: heard).map { ($0 * 10.0).rounded() / 10.0 }
@@ -2537,11 +2636,12 @@ final class VGPlayerViewController: UIViewController {
     }
 
     private func updateLyricsMode(animated: Bool) {
-        self.lyricsButton.backgroundColor = self.lyricsMode ? UIColor(white: 1.0, alpha: 0.25) : .clear
-        self.queueButton.backgroundColor = self.queueMode ? UIColor(white: 1.0, alpha: 0.25) : .clear
-        self.queueButton.layer.cornerRadius = 18.0
-        if animated {
-            UIView.animate(withDuration: 0.35, animations: {
+        self.followLine = true
+        self.lyricsButton.backgroundColor = self.lyricsMode ? UIColor(white: 1.0, alpha: 0.22) : .clear
+        self.queueButton.backgroundColor = self.queueMode ? UIColor(white: 1.0, alpha: 0.22) : .clear
+        self.queueButton.layer.cornerRadius = 22.0
+        if animated && !UIAccessibility.isReduceMotionEnabled {
+            UIView.animate(withDuration: 0.25, delay: 0.0, options: [.beginFromCurrentState, .allowUserInteraction, .curveEaseOut], animations: {
                 self.view.setNeedsLayout()
                 self.view.layoutIfNeeded()
             })
@@ -2556,11 +2656,13 @@ final class VGPlayerViewController: UIViewController {
         if let status = self.status, case .playing = status.status {
             playing = true
         }
-        self.symbolButton(self.playButton, playing ? "pause.fill" : "play.fill", size: 44.0)
+        self.symbolButton(self.playButton, playing ? "pause.fill" : "play.fill", size: 25.0)
+        self.playButton.tintColor = UIColor(white: 0.045, alpha: 1)
+        self.playButton.accessibilityLabel = playing ? (self.ru ? "Пауза" : "Pause") : (self.ru ? "Воспроизвести" : "Play")
     }
 
     private var favoriteKey: String {
-        return self.loadedKey ?? ""
+        return self.loadedKey == nil ? "" : "\(self.songTitle)|\(self.songArtist)"
     }
 
     private func updateStar() {
@@ -2662,11 +2764,8 @@ final class VGPlayerViewController: UIViewController {
             UIPasteboard.general.string = [self.artistLabel.text ?? "", self.titleLabel.text ?? ""].filter { !$0.isEmpty }.joined(separator: " — ")
         })
         let reload = UIAction(title: self.ru ? "Найти текст заново" : "Look up the lyrics again", image: UIImage(systemName: "arrow.clockwise"), handler: { [weak self] _ in
-            guard let self, let key = self.loadedKey else {
-                return
-            }
-            let parts = key.components(separatedBy: "|")
-            self.loadLyrics(title: parts.first ?? "", artist: parts.count > 1 ? parts[1] : "", duration: self.status?.duration ?? 0.0, useSaved: false)
+            guard let self, self.loadedKey != nil else { return }
+            self.loadLyrics(title: self.songTitle, artist: self.songArtist, duration: self.status?.duration ?? 0.0, useSaved: false)
         })
         let queue = UIAction(title: self.ru ? "Очередь песен" : "Up next", image: UIImage(systemName: "list.bullet"), handler: { [weak self] _ in
             self?.queuePressed()
@@ -2675,23 +2774,23 @@ final class VGPlayerViewController: UIViewController {
             self?.editOwnLyrics()
         })
         // MARK: VGRAM — item 264: the shift of the lyrics' times for this song
-        let earlier = UIAction(title: self.ru ? "Текст раньше на 0,5 с" : "Lyrics 0.5 s earlier", image: UIImage(systemName: "backward"), handler: { [weak self] _ in
+        let earlier = UIAction(title: self.ru ? "Текст раньше на 0,1 с" : "Lyrics 0.1 s earlier", image: UIImage(systemName: "backward"), handler: { [weak self] _ in
             guard let self else {
                 return
             }
-            self.setLyricsOffset(self.lyricsOffset - 0.5, toast: true)
+            self.adjustLyricsByHand(self.lyricsOffset - 0.1)
         })
-        let later = UIAction(title: self.ru ? "Текст позже на 0,5 с" : "Lyrics 0.5 s later", image: UIImage(systemName: "forward"), handler: { [weak self] _ in
+        let later = UIAction(title: self.ru ? "Текст позже на 0,1 с" : "Lyrics 0.1 s later", image: UIImage(systemName: "forward"), handler: { [weak self] _ in
             guard let self else {
                 return
             }
-            self.setLyricsOffset(self.lyricsOffset + 0.5, toast: true)
+            self.adjustLyricsByHand(self.lyricsOffset + 0.1)
         })
         let byEar = UIAction(title: self.ru ? "Подогнать под пение" : "Fit to the singing", image: UIImage(systemName: "waveform"), handler: { [weak self] _ in
             self?.alignLyricsByEar(manual: true)
         })
         let reset = UIAction(title: self.ru ? "Без сдвига" : "No shift", image: UIImage(systemName: "arrow.uturn.backward"), handler: { [weak self] _ in
-            self?.setLyricsOffset(0.0, toast: true)
+            self?.adjustLyricsByHand(0.0)
         })
         let timing = UIMenu(title: self.ru ? "Время текста" : "Lyrics timing", image: UIImage(systemName: "clock.arrow.2.circlepath"), children: [byEar, earlier, later, reset])
         // MARK: VGRAM — item 265: the song's own name, performer and cover
@@ -2846,11 +2945,8 @@ final class VGPlayerViewController: UIViewController {
     }
 
     private func reloadCurrentLyrics() {
-        guard let key = self.loadedKey else {
-            return
-        }
-        let parts = key.components(separatedBy: "|")
-        self.loadLyrics(title: parts.first ?? "", artist: parts.count > 1 ? parts[1] : "", duration: self.status?.duration ?? 0.0)
+        guard self.loadedKey != nil else { return }
+        self.loadLyrics(title: self.songTitle, artist: self.songArtist, duration: self.status?.duration ?? 0.0)
     }
 
     @objc private func playPressed() {
@@ -2867,7 +2963,7 @@ final class VGPlayerViewController: UIViewController {
     }
 
     @objc private func lyricsPressed() {
-        self.lyricsMode = !self.lyricsMode
+        self.lyricsMode = self.view.bounds.width > self.view.bounds.height || !self.lyricsMode
         self.queueMode = false
         self.updateLyricsMode(animated: true)
         DispatchQueue.main.async {
@@ -3032,12 +3128,11 @@ final class VGPlayerViewController: UIViewController {
 
     private func updateHapticsButton() {
         let on = VadoGramSettings.musicBeatHaptics
-        let title = self.ru ? (on ? "Вибрация в такт" : "Вибрация выкл.") : (on ? "Music Haptics" : "Haptics Off")
-        self.hapticsButton.setTitle(" " + title, for: .normal)
-        self.hapticsButton.setImage(UIImage(systemName: on ? "iphone.radiowaves.left.and.right" : "iphone.slash", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11.0, weight: .semibold)), for: .normal)
-        self.hapticsButton.tintColor = UIColor(white: 1.0, alpha: on ? 0.95 : 0.55)
-        self.hapticsButton.setTitleColor(UIColor(white: 1.0, alpha: on ? 0.95 : 0.55), for: .normal)
-        self.hapticsButton.backgroundColor = UIColor(white: 1.0, alpha: on ? 0.2 : 0.08)
+        self.hapticsButton.accessibilityLabel = self.ru ? "Вибрация в такт" : "Music haptics"
+        self.hapticsButton.accessibilityValue = self.ru ? (on ? "Вкл." : "Выкл.") : (on ? "On" : "Off")
+        self.symbolButton(self.hapticsButton, on ? "iphone.radiowaves.left.and.right" : "iphone.slash", size: 18.0)
+        self.hapticsButton.tintColor = UIColor(white: 1.0, alpha: on ? 1.0 : 0.65)
+        self.hapticsButton.backgroundColor = on ? UIColor(white: 1.0, alpha: 0.18) : .clear
     }
 
     @objc private func karaokePressed() {
@@ -3101,12 +3196,24 @@ final class VGPlayerViewController: UIViewController {
 }
 
 extension VGPlayerViewController: UIScrollViewDelegate, UIGestureRecognizerDelegate {
+    private func updateLyricFade() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        self.lyricFade.frame = self.lyricsScroll.bounds
+        CATransaction.commit()
+    }
+
+    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        if scrollView === self.lyricsScroll { self.updateLyricFade() }
+    }
+
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
         self.userScrolledAt = CACurrentMediaTime()
     }
 
     func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
         self.userScrolledAt = CACurrentMediaTime()
+        self.followLine = true
     }
 
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
@@ -3244,7 +3351,7 @@ final class VGMediaSlider: UIControl {
         self.track.isUserInteractionEnabled = false
         self.track.backgroundColor = UIColor(white: 1.0, alpha: 0.25)
         self.track.clipsToBounds = true
-        self.fill.backgroundColor = UIColor(white: 1.0, alpha: 0.85)
+        self.fill.backgroundColor = UIColor(red: 0.83, green: 1, blue: 0.94, alpha: 1)
         self.track.addSubview(self.fill)
         self.addSubview(self.track)
     }
@@ -3315,19 +3422,6 @@ private func vgSoftBackdrop(_ image: UIImage) -> UIImage? {
         context.cgContext.interpolationQuality = .high
         tiny.draw(in: CGRect(x: 0.0, y: 0.0, width: 160.0, height: 160.0))
     }
-}
-
-/// A gaussian blur on a layer (Core Animation's own filter), 0 takes it off.
-private func vgSetBlur(_ layer: CALayer, radius: CGFloat) {
-    if radius <= 0.01 {
-        layer.filters = nil
-        return
-    }
-    guard let filter = CALayer.blur() else {
-        return
-    }
-    filter.setValue(radius as NSNumber, forKey: "inputRadius")
-    layer.filters = [filter]
 }
 
 func vgLyricsEnabled() -> Bool {
@@ -3431,17 +3525,6 @@ private final class VGLyricsEditorController: UIViewController {
             delete()
         })
     }
-}
-
-/// MARK: VGRAM — item 319: how bright a colour looks, to pick the neon one
-private func vgColorBrightness(_ color: UIColor) -> CGFloat {
-    var r: CGFloat = 0.0, g: CGFloat = 0.0, b: CGFloat = 0.0, a: CGFloat = 0.0
-    guard color.getRed(&r, green: &g, blue: &b, alpha: &a) else {
-        return 0.0
-    }
-    let maxValue = max(r, g, b)
-    let minValue = min(r, g, b)
-    return maxValue + (maxValue - minValue) * 0.5
 }
 
 /// MARK: VGRAM — languages for translating lyrics and voice messages (items 319, voice translation)

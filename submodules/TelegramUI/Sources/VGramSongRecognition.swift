@@ -74,7 +74,9 @@ private func vgLinesFromWords(_ words: [VGHeardWord]) -> [VGLyricsLine] {
             return
         }
         let text = current.map { $0.text }.joined(separator: " ")
-        lines.append(VGLyricsLine(time: first.start, text: text, words: current.map { VGLyricsWord(text: $0.text, time: $0.start) }))
+        lines.append(VGLyricsLine(time: first.start, text: text, words: current.map {
+            VGLyricsWord(text: $0.text, time: $0.start, end: $0.end)
+        }))
         current = []
     }
     for word in words {
@@ -275,11 +277,11 @@ func vgLyricsOffsetByEar(lines: [VGLyricsLine], heard: [VGHeardWord]) -> Double?
         }
         let second = words.count > 1 ? words[1] : nil
         for (i, key) in keys.enumerated() where key == first {
-            let delta = heard[i].start - lineTime
+            let delta = heard[i].start - (line.words.first?.time ?? lineTime)
             if abs(delta) > 30.0 {
                 continue
             }
-            if let second, i + 1 < keys.count, keys[i + 1] != second {
+            if let second, (i + 1 >= keys.count || keys[i + 1] != second) {
                 continue
             }
             deltas.append(delta)
@@ -292,7 +294,7 @@ func vgLyricsOffsetByEar(lines: [VGLyricsLine], heard: [VGHeardWord]) -> Double?
     var bestCluster: [Double] = []
     for delta in deltas {
         let cluster = deltas.filter { abs($0 - delta) <= 0.5 }
-        if cluster.count > bestCluster.count {
+        if cluster.count > bestCluster.count || (cluster.count == bestCluster.count && abs(delta) < abs(bestCluster.first ?? .infinity)) {
             bestCluster = cluster
         }
     }
@@ -301,7 +303,7 @@ func vgLyricsOffsetByEar(lines: [VGLyricsLine], heard: [VGHeardWord]) -> Double?
     }
     let sorted = bestCluster.sorted()
     let median = sorted[sorted.count / 2]
-    return abs(median) < 0.3 ? 0.0 : median
+    return abs(median) < 0.05 ? 0.0 : median
 }
 
 /// Times for lyrics that have none: each line is found among the heard words, in order; lines in between get times
@@ -564,7 +566,7 @@ func vgTimeWordsByEar(lines: [VGLyricsLine], heard: [VGHeardWord], offset: Doubl
             if e < n, let nextWord = starts[e] {
                 to = max(from, nextWord)
             } else {
-                to = min(nextStart - 0.1, from + 0.3 + Double(letters) * 0.085)
+                to = max(from, min(nextStart - 0.1, from + 0.3 + Double(letters) * 0.085))
             }
             var acc = 0
             for w in k ..< e {
@@ -589,7 +591,11 @@ func vgTimeWordsByEar(lines: [VGLyricsLine], heard: [VGHeardWord], offset: Doubl
             words.append(VGLyricsWord(text: texts[w], time: start, end: end))
             last = start
         }
-        result.append(VGLyricsLine(time: lineStart, text: line.text, words: words))
+        // A reliable first word can precede the line timestamp (e.g. a pickup).
+        let previousStart = result.last?.time ?? 0.0
+        let onset = matches[0] != nil ? (words.first?.time ?? lineStart) : lineStart
+        let adjusted = min(nextStart - 0.05, max(previousStart, onset))
+        result.append(VGLyricsLine(time: adjusted, text: line.text, words: words))
     }
     guard wordyLines > 0, timedLines > 0, Double(timedLines) >= Double(wordyLines) * minimumShare else {
         return nil

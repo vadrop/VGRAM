@@ -177,6 +177,15 @@ private let vgWhatsNewEntries: [VGWhatsNewEntry] = [
 • Deleted messages log: a Communities section
 • The gift bubbles in the profile header redraw less often: less load and heat
 """),
+    VGWhatsNewEntry(sinceBuild: 4070, ru: """
+• Новый плеер с обложкой и винилом. Текст, очередь, караоке, вывод звука и вибрация собраны на одной панели.
+• Подсветка слов учитывает время окончания вокала, паузы и скорость воспроизведения. Текст можно сдвигать с шагом 0,1 с.
+• Исправлена загрузка текстов для разных записей с одинаковым названием и исполнителем.
+""", en: """
+• New record sleeve player with lyrics, queue, karaoke, audio output and haptics in one tray.
+• Word highlights follow vocal end times, pauses and playback speed. Adjust timing in 0.1 second steps.
+• Different recordings with the same title and artist now load their own lyrics.
+"""),
     VGWhatsNewEntry(sinceBuild: 4069, ru: """
 • Скрывать просмотр обычных и закреплённых историй можно прямо на главном экране VGRAM. Ответы и реакции видны автору.
 • В начале меню теперь приватность и оформление. Темы открываются одним нажатием.
