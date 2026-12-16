@@ -137,6 +137,7 @@ public func vadoGramBackupSettingsController(context: AccountContext) -> ViewCon
                     } else {
                         vgRestoreModFeatures()
                     }
+                    vadoGramNotifySettingsChanged()
                     controller?.present(textAlertController(context: context, title: nil, text: ru ? "Готово. Часть изменений применится после перезапуска VGRAM." : "Done. Some changes apply after VGRAM restarts.", actions: [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})]), in: .window(.root))
                 })
             ]), in: .window(.root))
@@ -175,6 +176,10 @@ private func vgDisableAllModFeatures() {
         settings.ghostOnlineStatus = false
         turnedOff.append("sg.ghostOnlineStatus")
     }
+    if settings.storyStealthMode {
+        settings.storyStealthMode = false
+        turnedOff.append("sg.storyStealthMode")
+    }
     if let data = try? JSONSerialization.data(withJSONObject: turnedOff), let string = String(data: data, encoding: .utf8) {
         standard.set(string, forKey: vgDisableAllSnapshotKey)
     }
@@ -193,6 +198,8 @@ private func vgRestoreModFeatures() {
             settings.ghostTyping = true
         } else if key == "sg.ghostOnlineStatus" {
             settings.ghostOnlineStatus = true
+        } else if key == "sg.storyStealthMode" {
+            settings.storyStealthMode = true
         } else if !key.hasPrefix("sg.") {
             standard.set(true, forKey: key)
         }

@@ -163,7 +163,7 @@ func vgPresentGhostQuickSettings(presentationData: PresentationData, present: @e
                 VadoGramSettings.ghostHideListened = value
                 vgGhostChanged()
             }),
-            ActionSheetSwitchItem(title: presentationData.strings.Story_StealthMode_Title, isOn: settings.storyStealthMode, action: { value in
+            ActionSheetSwitchItem(title: lang.hasPrefix("ru") ? "Скрывать просмотр историй" : "Hide story views", isOn: settings.storyStealthMode, action: { value in
                 SGSimpleSettings.shared.storyStealthMode = value
                 vgGhostChanged()
             })

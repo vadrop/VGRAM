@@ -9,15 +9,17 @@ import TelegramPresentationData
 import PresentationDataUtils
 import ItemListUI
 import SGSimpleSettings
+import SGItemListUI
 
 public enum VadoGramListRow {
     case header(String)
     case link(id: String, title: String, label: String)
     case iconLink(id: String, icon: String, title: String, label: String)
     case toggle(id: String, title: String, value: Bool)
+    case storyPrivacy(title: String, detail: String, enabled: Bool)
     case footer(String)
     case logo // MARK: VGram — the wordmark at the top
-    case richLink(id: String, icon: String, title: String, subtitle: String) // MARK: VGram — bold title, grey line under it, plain icon
+    case richLink(id: String, icon: String, title: String, subtitle: String)
 }
 
 public struct VadoGramListSection {
@@ -41,6 +43,7 @@ private struct VadoGramListEntry: ItemListNodeEntry {
     let index: Int
     let sectionIndex: Int32
     let row: VadoGramListRow
+    let showIcons: Bool
 
     var section: ItemListSectionId {
         return self.sectionIndex
@@ -55,7 +58,7 @@ private struct VadoGramListEntry: ItemListNodeEntry {
     }
 
     static func == (lhs: VadoGramListEntry, rhs: VadoGramListEntry) -> Bool {
-        guard lhs.index == rhs.index, lhs.sectionIndex == rhs.sectionIndex else {
+        guard lhs.index == rhs.index, lhs.sectionIndex == rhs.sectionIndex, lhs.showIcons == rhs.showIcons else {
             return false
         }
         switch (lhs.row, rhs.row) {
@@ -67,6 +70,8 @@ private struct VadoGramListEntry: ItemListNodeEntry {
             return lId == rId && lIcon == rIcon && lTitle == rTitle && lLabel == rLabel
         case let (.toggle(lId, lTitle, lValue), .toggle(rId, rTitle, rValue)):
             return lId == rId && lTitle == rTitle && lValue == rValue
+        case let (.storyPrivacy(lt, ld, lv), .storyPrivacy(rt, rd, rv)):
+            return lt == rt && ld == rd && lv == rv
         case let (.footer(l), .footer(r)):
             return l == r
         case (.logo, .logo):
@@ -96,19 +101,43 @@ private struct VadoGramListEntry: ItemListNodeEntry {
             return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: title, value: value, type: .regular, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { updated in
                 args.toggle(id, updated)
             })
+        case let .storyPrivacy(title, detail, enabled):
+            let icon = self.showIcons ? vgSettingsIcon(symbol: enabled ? "eye.slash.fill" : "eye.fill", color: 0x6156CB) : nil
+            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon,
+                                      title: title, text: detail, value: enabled, type: .regular, maximumNumberOfLines: 0,
+                                      sectionId: self.section, style: .blocks, updated: { value in
+                args.toggle("storyPrivacy", value)
+            })
         case let .footer(text):
             return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
         case .logo:
-            return VadoGramLogoItem(color: presentationData.theme.list.itemPrimaryTextColor, sectionId: self.section)
+            return VadoGramLogoItem(dark: presentationData.theme.overallDarkAppearance, sectionId: self.section)
         case let .richLink(id, icon, title, subtitle):
-            let attributedTitle = NSAttributedString(string: title, font: Font.semibold(presentationData.fontSize.itemListBaseFontSize), textColor: presentationData.theme.list.itemPrimaryTextColor)
-            // MARK: VGRAM — wide buttons stay, but in one line: the name only (the user asked for no extra text here);
-            // short handles like @VGRAM_iOS still show at the right.
+            let attributedTitle = NSAttributedString(string: title, font: Font.medium(presentationData.fontSize.itemListBaseFontSize), textColor: presentationData.theme.list.itemPrimaryTextColor)
             let shortLabel = subtitle.hasPrefix("@") ? subtitle : ""
-            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: vadoGramPlainIcon(icon, color: presentationData.theme.list.itemPrimaryTextColor), title: title, attributedTitle: attributedTitle, label: shortLabel, sectionId: self.section, style: .blocks, action: {
+            let image = self.showIcons ? vgSettingsIcon(symbol: icon, color: vgHubTint(id)) : nil
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: image, title: title, attributedTitle: attributedTitle, label: shortLabel, sectionId: self.section, style: .blocks, action: {
                 args.tap(id)
             })
         }
+    }
+}
+
+// One colour family per section, independent of the current language.
+private func vgHubTint(_ id: String) -> UInt32 {
+    switch id {
+    case "ghost", "privacy", "security", "hiddenChats":
+        return 0x6156CB
+    case "themes", "appearance", "profile", "chatList", "tabBar":
+        return 0xB64379
+    case "messages", "bookmarks", "activity", "ninja":
+        return 0x2476CF
+    case "calls", "network", "ai", "spotify", "backup":
+        return 0x15867D
+    case "vipnConnect", "vipnTrial", "vipnChannel":
+        return 0x495F9C
+    default:
+        return 0x586273
     }
 }
 
@@ -135,9 +164,10 @@ public func vadoGramListController(context: AccountContext, title: @escaping (St
         let presentationData = vadoGramMonochrome(presentationData) // MARK: VadoGram — black and white
         let locale = presentationData.strings.baseLanguageCode
         var entries: [VadoGramListEntry] = []
+        let showIcons = VadoGramSettings.rowIcons
         for (sectionIndex, section) in sections(locale).enumerated() {
             for row in section.rows {
-                entries.append(VadoGramListEntry(index: entries.count, sectionIndex: Int32(sectionIndex), row: row))
+                entries.append(VadoGramListEntry(index: entries.count, sectionIndex: Int32(sectionIndex), row: row, showIcons: showIcons))
             }
         }
         // MARK: VGram — a round search button at the top right when the screen has a search

@@ -18,7 +18,7 @@ private let vgRowIconRules: [([String], String, UInt32)] = [
     (["удал", "delet", "корзин", "журнал"], "trash.fill", 0xff3b30),
     (["измен", "edit", "правк"], "pencil", 0xff9500),
     (["призрак", "ghost", "невидим"], "vg.ghost", 0x5e5ce6), // MARK: VGram — item 257: a ghost
-    (["тайный", "stealth"], "eye.trianglebadge.exclamationmark.fill", 0xaf52de),
+    (["просмотр историй", "story views", "тайный", "stealth"], "eye.slash.fill", 0x6156cb),
     (["стример", "streamer"], "dot.radiowaves.left.and.right", 0xff2d55),
     (["прочит", "read"], "checkmark.circle.fill", 0x007aff),
     (["печат", "typing", "набор"], "keyboard.fill", 0x5856d6),
@@ -152,11 +152,15 @@ public func vgRowIcon(for title: String) -> UIImage? {
         return nil
     }
     let (symbol, color) = vgRowIconStyle(for: title)
+    return vgSettingsIcon(symbol: symbol, color: color)
+}
+
+public func vgSettingsIcon(symbol: String, color: UInt32) -> UIImage? {
     let key = "\(symbol)-\(color)"
     if let cached = vgRowIconCache[key] {
         return cached
     }
-    let side: CGFloat = 29.0
+    let side: CGFloat = 30.0
     let configuration = UIImage.SymbolConfiguration(pointSize: 15.0, weight: .semibold)
     let glyph: UIImage?
     if symbol == "vg.ghost" {
@@ -165,10 +169,15 @@ public func vgRowIcon(for title: String) -> UIImage? {
         glyph = UIImage(systemName: symbol, withConfiguration: configuration) ?? UIImage(systemName: "gearshape.fill", withConfiguration: configuration)
     }
     let background = UIColor(red: CGFloat((color >> 16) & 0xff) / 255.0, green: CGFloat((color >> 8) & 0xff) / 255.0, blue: CGFloat(color & 0xff) / 255.0, alpha: 1.0)
-    let image = UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { _ in
+    let image = UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { renderer in
         let rect = CGRect(x: 0.0, y: 0.0, width: side, height: side)
+        UIBezierPath(roundedRect: rect, cornerRadius: 8.5).addClip()
         background.setFill()
-        UIBezierPath(roundedRect: rect, cornerRadius: 7.0).fill()
+        renderer.fill(rect)
+        let shades = [UIColor(white: 1.0, alpha: 0.16).cgColor, UIColor(white: 0.0, alpha: 0.14).cgColor]
+        if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: shades as CFArray, locations: nil) {
+            renderer.cgContext.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: 5.0, y: side), options: [.drawsAfterEndLocation])
+        }
         if let glyph {
             let size = glyph.size
             let scale = min(1.0, (side - 10.0) / max(size.width, size.height))

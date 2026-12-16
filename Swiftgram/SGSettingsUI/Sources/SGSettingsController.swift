@@ -562,7 +562,7 @@ private func SGControllerEntries(presentationData: PresentationData, callListSet
     entries.append(.notice(id: id.count, section: .vgGhost, text: i18n("VGram.ShowOwnLastSeen.Notice", lang)))
     let sgGhostModeAll = SGSimpleSettings.shared.ghostReadReceipts && SGSimpleSettings.shared.ghostTyping && SGSimpleSettings.shared.ghostOnlineStatus && SGSimpleSettings.shared.storyStealthMode
     entries.append(.toggle(id: id.count, section: .vgGhost, settingName: .ghostModeAll, value: sgGhostModeAll, text: i18n("Settings.Mod.Ghost.All", lang), enabled: true))
-    entries.append(.notice(id: id.count, section: .vgGhost, text: i18n("Settings.Mod.Ghost.All.Notice", lang)))
+    entries.append(.notice(id: id.count, section: .vgGhost, text: vgT("Вместе переключает отметки о прочтении, статус в сети, набор текста и скрытый просмотр историй.", "Switches read receipts, online status, typing and hidden story views together.").string(lang)))
     entries.append(.toggle(id: id.count, section: .vgGhost, settingName: .vgOfflineAfterSending, value: VadoGramSettings.offlineAfterSending, text: i18n("VGram.OfflineAfterSending", lang), enabled: true))
     entries.append(.notice(id: id.count, section: .vgGhost, text: i18n("VGram.OfflineAfterSending.Notice", lang)))
     entries.append(.toggle(id: id.count, section: .vgGhost, settingName: .vgReadOnSend, value: VadoGramSettings.readOnSend, text: i18n("VGram.ReadOnSend", lang), enabled: true))
@@ -969,13 +969,11 @@ private func SGControllerEntries(presentationData: PresentationData, callListSet
     entries.append(.toggle(id: id.count, section: .stories, settingName: .disableSwipeToRecordStory, value: SGSimpleSettings.shared.disableSwipeToRecordStory, text: i18n("Settings.Stories.DisableSwipeToRecord", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .stories, settingName: .warnOnStoriesOpen, value: SGSimpleSettings.shared.warnOnStoriesOpen, text: i18n("Settings.Stories.WarnBeforeView", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .stories, settingName: .showRepostToStory, value: SGSimpleSettings.shared.showRepostToStoryV2, text: strings.Share_RepostToStory.replacingOccurrences(of: "\n", with: " "), enabled: true))
-    if SGSimpleSettings.shared.canUseStealthMode {
-        entries.append(.toggle(id: id.count, section: .stories, settingName: .storyStealthMode, value: SGSimpleSettings.shared.storyStealthMode, text: strings.Story_StealthMode_Title, enabled: true))
-        entries.append(.notice(id: id.count, section: .stories, text: strings.Story_StealthMode_ControlText))
-    } else {
-        id.increment(2)
-    }
-
+    entries.append(.toggle(id: id.count, section: .stories, settingName: .storyStealthMode, value: SGSimpleSettings.shared.storyStealthMode, text: vgStoryViewTitle(lang), enabled: true))
+    entries.append(.notice(id: id.count, section: .stories, text: vgT(
+        "Включи до открытия истории. VGRAM скроет просмотр обычных и закреплённых историй с этого устройства. Ответы и реакции видны автору. Уже отправленные просмотры сохранятся.",
+        "Turn this on before opening a story. VGRAM hides views of regular and pinned stories on this device. The author can still see replies, reactions and previous views."
+    ).string(lang)))
     
     entries.append(.header(id: id.count, section: .translation, text: strings.Localization_TranslateMessages.uppercased(), badge: nil))
     entries.append(.oneFromManySelector(id: id.count, section: .translation, settingName: .translationBackend, text: i18n("Settings.Translation.Backend", lang), value: i18n("Settings.Translation.Backend.\(SGSimpleSettings.shared.translationBackend)", lang), enabled: true))
@@ -1205,6 +1203,7 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
             SGSimpleSettings.shared.sendLargePhotos = value
         case .storyStealthMode:
             SGSimpleSettings.shared.storyStealthMode = value
+            vadoGramNotifySettingsChanged()
             simplePromise.set(true) // MARK: Swiftgram Mod — refresh the Ghost Mode master toggle
         case .disableSwipeToRecordStory:
             SGSimpleSettings.shared.disableSwipeToRecordStory = value
@@ -1754,6 +1753,7 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
             VadoGramSettings.roundVideoHighQuality = value
         case .vgReadOnSend:
             VadoGramSettings.readOnSend = value
+            simplePromise.set(true)
         case .vgReadOnReaction:
             VadoGramSettings.readOnReaction = value
         case .vgNoCallRating:
@@ -1804,6 +1804,7 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
             SGSimpleSettings.shared.ghostOnlineStatus = value
             SGSimpleSettings.shared.storyStealthMode = value
             SGSimpleSettings.shared.synchronizeShared()
+            vadoGramNotifySettingsChanged()
             simplePromise.set(true) // Refresh the individual ghost toggles
         }
     }, updateSliderValue: { setting, value in
@@ -2312,6 +2313,8 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
                     TextAlertAction(type: .destructiveAction, title: ru ? "Выключить всё" : "Turn all off", action: {
                         // MARK: VGRAM — everything off, not only part of it (item 203)
                         VadoGramSettings.turnEverythingOff()
+                        vadoGramNotifySettingsChanged()
+                        simplePromise.set(true)
                         askForRestart?()
                     })
                 ]), nil)
@@ -2618,10 +2621,20 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
         ]
     case .ghost:
         return [
-            VGBlock(vgT("Режим призрака", "Ghost mode"), [.bool(.ghostModeAll), .bool(.ghostOnlineStatus), .bool(.ghostTyping), .bool(.vgOfflineAfterSending), .bool(.vgReadOnSend), .bool(.vgReadOnReaction), .bool(.vgGhostSendDelay), .bool(.vgGhostSilentSend), .bool(.vgGhostHideListened), .bool(.vgGhostButton), .link(.ghostExceptions)], footer: vgT("Режим призрака включает все пункты «Не…», а «Не отмечать прочитанным» включается и выключается только вместе с ним. Остальное можно изменить отдельно. В исключениях — чаты, где призрак не работает.", "Ghost mode turns on every \"Don't…\" item; Don't mark as read goes on and off only with it. The rest can be changed separately. Exceptions are chats ghost mode leaves alone.")),
-            VGBlock(vgT("Призрак по отдельности", "Ghost item by item"), [.bool(.vgGhostHideTyping), .bool(.vgGhostHideRecording), .bool(.vgGhostHideUploading)], footer: vgT("Работают, когда общий пункт выключен.", "They work when the general item is off.")),
+            VGBlock([.bool(.ghostModeAll)]),
+            VGBlock(vgT("Истории", "Stories"), [.bool(.storyStealthMode), .bool(.warnOnStoriesOpen)]),
+            VGBlock(vgT("Статус и активность", "Status and activity"), [
+                .bool(.ghostOnlineStatus), .bool(.ghostTyping), .bool(.vgGhostHideTyping),
+                .bool(.vgGhostHideRecording), .bool(.vgGhostHideUploading), .bool(.vgGhostHideListened),
+                .bool(.stealthViewOnce)
+            ]),
+            VGBlock(vgT("Отправка сообщений", "Sending messages"), [
+                .bool(.vgOfflineAfterSending), .bool(.vgReadOnSend), .bool(.vgReadOnReaction),
+                .bool(.vgGhostSendDelay), .bool(.vgGhostSilentSend)
+            ]),
             VGBlock(vgT("Онлайн", "Online"), [.bool(.vgAlwaysOnline), .bool(.vgShowOwnLastSeen)]),
-            VGBlock(vgT("Тайный просмотр историй", "Stealth story viewing"), [.bool(.warnOnStoriesOpen), .bool(.storyStealthMode), .bool(.stealthViewOnce)])
+            VGBlock([.link(.ghostExceptions)]),
+            VGBlock([.bool(.vgGhostButton)])
         ]
     case .privacy:
         return [
@@ -3299,6 +3312,13 @@ private func vgArrangeEntries(_ entries: [SGControllerEntry], page: VadoGramSett
         }
         return result
     }
+    // Keep the master switch and story preferences together in both menu layouts.
+    if page == .ghost {
+        for block in blocks {
+            emit(header: block.header, keys: block.keys, footer: block.footer)
+        }
+        return result
+    }
     let presentBlocks = blocks.enumerated().filter { item in item.element.keys.contains(where: { key in rows[key] != nil }) }
     // MARK: VGRAM — a setting that is a single switch stays right on the page (no extra screen to flip one switch);
     // only groups of several settings open on their own screen, and their row is just the group's name.
@@ -3914,7 +3934,8 @@ private func vgBuildSearchIndex(context: AccountContext, lang: String) -> [VGSea
                     continue
                 }
                 placed.insert(key)
-                result.append(VGSearchIndexItem(key: key, title: title, words: vgSearchWords(title + " " + (notes[key] ?? []).joined(separator: " "), lang: lang), groupWords: vgSearchWords(header + " " + pageTitle + " " + (vgPageSynonyms[page] ?? ""), lang: lang), page: page, blockIndex: blockIndex, blockSize: present.count, crumb: header.isEmpty ? pageTitle : pageTitle + " › " + header))
+                let aliases = key == .bool(.storyStealthMode) ? " тайный анонимно анонимный незаметно стелс скрыть просмотр сторис истории невидимка stealth anonymous stories" : ""
+                result.append(VGSearchIndexItem(key: key, title: title, words: vgSearchWords(title + " " + (notes[key] ?? []).joined(separator: " ") + aliases, lang: lang), groupWords: vgSearchWords(header + " " + pageTitle + " " + (vgPageSynonyms[page] ?? ""), lang: lang), page: page, blockIndex: blockIndex, blockSize: present.count, crumb: header.isEmpty ? pageTitle : pageTitle + " › " + header))
             }
         }
     }
@@ -3986,7 +4007,7 @@ private final class VGSettingsSearchScreen: ViewController, UITableViewDataSourc
         let theme = self.presentationData.theme
         self.displayNode.backgroundColor = theme.list.blocksBackgroundColor
         self.displayNodeDidLoad()
-        self.field.placeholder = self.presentationData.strings.Common_Search
+        self.field.placeholder = vgT("Поиск в VGRAM и Telegram", "Search VGRAM and Telegram").string(self.lang)
         self.field.textColor = theme.list.itemPrimaryTextColor
         self.field.returnKeyType = .search
         self.field.autocorrectionType = .no
@@ -4020,19 +4041,26 @@ private final class VGSettingsSearchScreen: ViewController, UITableViewDataSourc
         super.containerLayoutUpdated(layout, transition: transition)
         let top = self.navigationLayout(layout: layout).navigationFrame.maxY
         let side = 16.0 + layout.safeInsets.left
-        self.field.frame = CGRect(x: side, y: top + 8.0, width: layout.size.width - side * 2.0, height: 38.0)
-        let listTop = top + 52.0
+        let width = max(1.0, layout.size.width - side - layout.safeInsets.right - 16.0)
+        self.field.frame = CGRect(x: side, y: top + 8.0, width: width, height: 44.0)
+        let listTop = self.field.frame.maxY + 4.0
         self.tableView.frame = CGRect(x: 0.0, y: listTop, width: layout.size.width, height: max(0.0, layout.size.height - listTop))
         let bottom = max(layout.intrinsicInsets.bottom, layout.safeInsets.bottom, layout.inputHeight ?? 0.0)
         self.tableView.contentInset = UIEdgeInsets(top: 0.0, left: 0.0, bottom: bottom + 16.0, right: 0.0)
-        self.hintLabel.frame = CGRect(x: 32.0, y: listTop + 24.0, width: layout.size.width - 64.0, height: 120.0)
-        self.hintLabel.sizeToFit()
-        self.hintLabel.frame = CGRect(x: 32.0, y: listTop + 24.0, width: layout.size.width - 64.0, height: self.hintLabel.frame.height)
+        self.tableView.verticalScrollIndicatorInsets = self.tableView.contentInset
+        self.layoutSearchHint()
+    }
+
+    private func layoutSearchHint() {
+        let width = self.field.bounds.width
+        let size = self.hintLabel.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
+        self.hintLabel.frame = CGRect(x: self.field.frame.minX, y: self.tableView.frame.minY + 24.0, width: width, height: size.height)
     }
 
     @objc private func textChanged() {
         self.query = self.field.text ?? ""
         self.update()
+        self.tableView.setContentOffset(CGPoint(x: 0.0, y: -self.tableView.adjustedContentInset.top), animated: false)
     }
 
     func textFieldShouldReturn(_ textField: UITextField) -> Bool {
@@ -4045,19 +4073,29 @@ private final class VGSettingsSearchScreen: ViewController, UITableViewDataSourc
         let context = self.context
         let queryWords = vgSearchWords(self.query, lang: lang)
         var sections: [(title: String, rows: [Row])] = []
-        if !queryWords.isEmpty {
-            // Settings found by their own words first; their group or section's words only when nothing else matched
+        func settingRow(_ item: VGSearchIndexItem) -> Row {
+            return Row(title: item.title, crumb: item.crumb, open: { [weak self] in
+                let subBlock = item.page != .ghost && item.blockSize > 1 ? item.blockIndex : nil
+                self?.openScreen(sgSettingsPageController(context: context, page: item.page, subBlock: subBlock, focus: AnyHashable(item.key)))
+            })
+        }
+        if queryWords.isEmpty {
+            let shortcuts: [VGRow] = [.bool(.storyStealthMode), .link(.vgThemePicker), .many(.vgAppFont), .many(.vgBubbleRadius), .bool(.vgMusicTab)]
+            let rows = shortcuts.compactMap { key in
+                self.index.first(where: { $0.key == key }).map(settingRow)
+            }
+            if !rows.isEmpty {
+                sections.append((vgT("Быстрый доступ", "Quick access").string(lang), rows))
+            }
+        } else {
+            // Match the setting itself before expanding to section names.
             var matched = self.index.filter { vgSearchMatches($0.words, query: queryWords) || (queryWords.count > 1 && vgSearchMatches($0.words + $0.groupWords, query: queryWords)) }
             if matched.isEmpty {
                 matched = self.index.filter { vgSearchMatches($0.groupWords, query: queryWords) }
             }
             for item in matched {
                 let pageTitle = i18n(item.page.titleKey, lang)
-                let row = Row(title: item.title, crumb: item.crumb, open: { [weak self] in
-                    // A setting that shares its group with others opens on the group's screen, a lone one on its section
-                    let subBlock: Int? = item.blockSize > 1 ? item.blockIndex : nil
-                    self?.openScreen(sgSettingsPageController(context: context, page: item.page, subBlock: subBlock, focus: AnyHashable(item.key)))
-                })
+                let row = settingRow(item)
                 if let last = sections.indices.last, sections[last].title == pageTitle {
                     sections[last].rows.append(row)
                 } else {
@@ -4088,17 +4126,13 @@ private final class VGSettingsSearchScreen: ViewController, UITableViewDataSourc
             }
         }
         self.sections = sections
-        if queryWords.isEmpty {
-            self.hintLabel.text = vgT("Напиши, что ищешь: например «призрак», «удалённые», «шрифт», «подарки», «музыка» или «аккаунт».", "Type what you are looking for: for example \"ghost\", \"deleted\", \"font\", \"gifts\", \"music\" or \"account\".").string(lang)
-        } else if sections.isEmpty {
-            self.hintLabel.text = vgT("Ничего не нашлось. Попробуй другое слово или короче: «удал», «приват», «звон».", "Nothing found. Try another word, or a shorter one: \"delet\", \"privac\", \"call\".").string(lang)
-        } else {
-            self.hintLabel.text = nil
-        }
+        self.hintLabel.text = sections.isEmpty && !queryWords.isEmpty
+            ? vgT("Ничего не найдено. Попробуй сократить запрос.", "No results. Try a shorter search.").string(lang)
+            : nil
         self.hintLabel.isHidden = self.hintLabel.text == nil
         if self.isViewLoaded {
             self.tableView.reloadData()
-            self.view.setNeedsLayout()
+            self.layoutSearchHint()
         }
     }
 
@@ -4125,7 +4159,11 @@ private final class VGSettingsSearchScreen: ViewController, UITableViewDataSourc
         let row = self.sections[indexPath.section].rows[indexPath.row]
         var content = UIListContentConfiguration.subtitleCell()
         content.text = row.title
+        content.image = vgRowIcon(for: row.title)
         content.secondaryText = row.crumb
+        content.textToSecondaryTextVerticalPadding = 3.0
+        content.textProperties.numberOfLines = 0
+        content.secondaryTextProperties.numberOfLines = 0
         content.textProperties.color = theme.list.itemPrimaryTextColor
         content.secondaryTextProperties.color = theme.list.itemSecondaryTextColor
         cell.contentConfiguration = content

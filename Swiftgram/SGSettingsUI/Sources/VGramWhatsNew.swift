@@ -177,6 +177,15 @@ private let vgWhatsNewEntries: [VGWhatsNewEntry] = [
 • Deleted messages log: a Communities section
 • The gift bubbles in the profile header redraw less often: less load and heat
 """),
+    VGWhatsNewEntry(sinceBuild: 4069, ru: """
+• Скрывать просмотр обычных и закреплённых историй можно прямо на главном экране VGRAM. Ответы и реакции видны автору.
+• В начале меню теперь приватность и оформление. Темы открываются одним нажатием.
+• В поиске появились быстрые переходы к настройкам. Исправили восстановление скрытого просмотра после сброса.
+""", en: """
+• Hide views of regular and pinned stories from the VGRAM home screen. Replies and reactions are still visible to the author.
+• Privacy and appearance come first. Open themes with one tap.
+• Jump to settings from search suggestions. Fixed restoring hidden story views after a reset.
+"""),
     VGWhatsNewEntry(sinceBuild: 4068, ru: """
 • Кнопка отправки больше не перекрашивается под тему VGRAM: она синяя, как в Telegram, со стрелкой белого цвета, в светлой и тёмной теме
 • Поле ввода снова целиком как в Telegram 13.5, при любом размере текста

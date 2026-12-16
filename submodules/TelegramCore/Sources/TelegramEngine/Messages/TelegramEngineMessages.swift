@@ -2080,11 +2080,10 @@ public extension TelegramEngine {
         }
         
         public func markStoryAsSeen(peerId: EnginePeer.Id, id: Int32, asPinned: Bool) -> Signal<Never, NoError> {
-            // MARK: Swiftgram
+            // Finish without queuing a read or incrementing a pinned story's view count.
             if SGSimpleSettings.shared.isStealthModeEnabled {
-                return .never()
+                return .complete()
             }
-            //
             return _internal_markStoryAsSeen(account: self.account, peerId: peerId, id: id, asPinned: asPinned)
         }
         

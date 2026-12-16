@@ -439,8 +439,11 @@ public class SGSimpleSettings {
     @UserDefault(key: Keys.warnOnStoriesOpen.rawValue)
     public var warnOnStoriesOpen: Bool
     
-    @UserDefault(key: Keys.storyStealthMode.rawValue)
-    public var storyStealthMode: Bool
+    // Read at the point of use. Import and reset also write this key directly.
+    public var storyStealthMode: Bool {
+        get { UserDefaults.standard.bool(forKey: Keys.storyStealthMode.rawValue) }
+        set { UserDefaults.standard.set(newValue, forKey: Keys.storyStealthMode.rawValue) }
+    }
     
     @UserDefault(key: Keys.canUseStealthMode.rawValue)
     public var canUseStealthMode: Bool    
@@ -715,7 +718,8 @@ public class SGSimpleSettings {
 
 extension SGSimpleSettings {
     public var isStealthModeEnabled: Bool {
-        return storyStealthMode && canUseStealthMode
+        // This local receipt preference is independent of Telegram's timed stealth mode.
+        return storyStealthMode
     }
     
     public static func makeOutgoingLanguageTranslationKey(accountId: Int64, peerId: Int64) -> String {
