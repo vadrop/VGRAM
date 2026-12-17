@@ -7958,8 +7958,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
             let tap = UITapGestureRecognizer(target:self,action:#selector(vgCurtain))
             tap.numberOfTouchesRequired = 2
             let hold = UILongPressGestureRecognizer(target:self,action:#selector(vgLongPress(_:)))
-            hold.minimumNumberOfTouches = 2
-            hold.maximumNumberOfTouches = 2
+            hold.numberOfTouchesRequired = 2
             tap.require(toFail:hold)
             self.view.addGestureRecognizer(tap)
             self.view.addGestureRecognizer(hold)

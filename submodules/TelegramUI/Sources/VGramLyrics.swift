@@ -2853,11 +2853,7 @@ final class VGPlayerViewController: UIViewController {
                 self.updateMoreMenu()
             }
         })
-        let sleep = UIMenu(title:self.ru ? "Таймер сна" : "Sleep timer",children:[15,30,45,60,0].map { n in
-            UIAction(title:n == 0 ? (self.ru ? "Отменить" : "Cancel") : "\(n) " + (self.ru ? "мин" : "min")) { _ in
-                prefs.set(n == 0 ? 0.0 : Date().timeIntervalSince1970 + Double(n*60),forKey:"vg.sleepUntil")
-            }
-        })
+        let sleep = self.makeSleepTimerMenu()
         let stats = UIAction(title:self.ru ? "Время прослушивания" : "Listening time") { [weak self] _ in
             guard let self else { return }
             let data = prefs.dictionary(forKey:"vg.listen.\(self.accountId)") as? [String:Int] ?? [:]
@@ -2873,7 +2869,7 @@ final class VGPlayerViewController: UIViewController {
             alert.addAction(UIAlertAction(title:"OK",style:.default))
             self.present(alert,animated:true)
         }
-        let extras = [("vg.fade","Кроссфейд · 3 с","Crossfade · 3 s"),("vg.spectrum","Визуализатор","Visualizer"),("vg.island","Текст в Dynamic Island","Live lyrics")].map { key,ruTitle,enTitle in
+        let extras: [UIMenuElement] = [("vg.fade","Кроссфейд · 3 с","Crossfade · 3 s"),("vg.spectrum","Визуализатор","Visualizer"),("vg.island","Текст в Dynamic Island","Live lyrics")].map { key,ruTitle,enTitle in
             UIAction(title:self.ru ? ruTitle : enTitle,state:prefs.bool(forKey:key) ? .on : .off) { [weak self] _ in
                 prefs.set(!prefs.bool(forKey:key),forKey:key)
                 if key == "vg.spectrum" {
@@ -2884,8 +2880,31 @@ final class VGPlayerViewController: UIViewController {
                 self?.updateMoreMenu()
             }
         }
-        let sound = UIMenu(title:self.ru ? "Плеер" : "Player",children:[look,sleep,stats] + extras)
+        var controls: [UIMenuElement] = [look, sleep, stats]
+        controls.append(contentsOf: extras)
+        let sound = UIMenu(title: self.ru ? "Плеер" : "Player", children: controls)
         self.moreButton.menu = UIMenu(children: [sound,edit,copy,own,timing,reload,translate,queue,order,share])
+    }
+
+    private func makeSleepTimerMenu() -> UIMenu {
+        let title = self.ru ? "Таймер сна" : "Sleep timer"
+        let unit = self.ru ? "мин" : "min"
+        let cancelTitle = self.ru ? "Отменить" : "Cancel"
+        let presets: [Int] = [15, 30, 45, 60]
+        var items: [UIMenuElement] = []
+        for minutes in presets {
+            let label = "\(minutes) \(unit)"
+            let seconds: TimeInterval = TimeInterval(minutes * 60)
+            let action = UIAction(title: label, handler: { _ in
+                let deadline = Date().timeIntervalSince1970 + seconds
+                UserDefaults.standard.set(deadline, forKey: "vg.sleepUntil")
+            })
+            items.append(action)
+        }
+        items.append(UIAction(title: cancelTitle, handler: { _ in
+            UserDefaults.standard.removeObject(forKey: "vg.sleepUntil")
+        }))
+        return UIMenu(title: title, children: items)
     }
 
     /// Hands the song's file to the share sheet (Save to Files, AirDrop, other apps).
