@@ -1,5 +1,6 @@
 import Foundation
 import UIKit
+import AsyncDisplayKit
 
 // A material layer never participates in hit testing. One decoded mineral texture
 // is shared by all surfaces. Only the light position changes while scrolling.
@@ -140,4 +141,31 @@ public final class VGQuartzBackdrop: UIView {
     public func scroll(_ offset:CGFloat) {
         finish.move(0.5+0.5*sin(offset*0.005))
     }
+}
+
+// Keep the existing row's clipping, highlight, swipe controls and accessibility.
+// ASDisplayNode may be initialised off-main. Only its loaded layer owns the texture.
+public final class VGQuartzListSurface: ASDisplayNode {
+    private var material: VGQuartz?
+    public override init() {
+        super.init()
+    }
+    public override func didLoad() {
+        super.didLoad()
+        self.setNeedsLayout()
+    }
+    public override func layout() {
+        super.layout()
+        guard self.isNodeLoaded, self.bounds.width > 1, self.bounds.height > 1 else { return }
+        let stone = material ?? VGQuartz()
+        material = stone
+        let tint = self.backgroundColor ?? UIColor.clear
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, alpha: CGFloat = 1
+        let resolved = tint.getRed(&r, green:&g, blue:&b, alpha:&alpha)
+        let dark = resolved ? (r*0.21 + g*0.72 + b*0.07 < 0.5) : false
+        let radius = min(self.layer.cornerRadius, min(bounds.width, bounds.height)*0.5)
+        stone.attach(self.layer, size:self.bounds.size, radius:radius, dark:dark,
+                     weight: radius > 0 ? 0.66 : 0.45, visible:tint.cgColor.alpha > 0.01)
+    }
+    public func setLight(_ fraction:CGFloat) { material?.move(fraction) }
 }

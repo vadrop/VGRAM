@@ -4671,6 +4671,7 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
         // glass before is turned back into a normal one here
         let isGlassBubble = strongSelf.backgroundNode.setGlass(tint: nil, isDark: item.presentationData.theme.theme.overallDarkAppearance, style: nil)
         strongSelf.backgroundWallpaperNode.hidesContentForGlass = isGlassBubble
+        strongSelf.backgroundNode.vgSetQuartz(dark:item.presentationData.theme.theme.overallDarkAppearance)
         // MARK: VGram — bubble gradient and glow (Appearance → Bubbles), in the theme accent or a palette colour
         let vgBubbleGradient = UserDefaults.standard.bool(forKey: "vadogram.bubbleGradient")
         let vgBubbleGlow = UserDefaults.standard.bool(forKey: "vadogram.bubbleGlow")
@@ -8680,6 +8681,7 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
     private var absoluteRect: (CGRect, CGSize)?
     
     override public func updateAbsoluteRect(_ rect: CGRect, within containerSize: CGSize) {
+        self.backgroundNode.vgQuartzLight(rect.midY / max(1, containerSize.height))
         self.absoluteRect = (rect, containerSize)
         guard !self.mainContextSourceNode.isExtractedToContextPreview else {
             return

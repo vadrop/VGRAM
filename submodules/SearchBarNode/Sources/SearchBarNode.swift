@@ -1064,7 +1064,7 @@ public class SearchBarNode: ASDisplayNode, UITextFieldDelegate {
         self.separatorNode = ASDisplayNode()
         self.separatorNode.isLayerBacked = true
         
-        self.textBackgroundNode = ASDisplayNode()
+        self.textBackgroundNode = VGQuartzListSurface()
         self.textBackgroundNode.isLayerBacked = false
         self.textBackgroundNode.displaysAsynchronously = false
         self.textBackgroundNode.cornerRadius = self.fieldStyle.cornerDiameter / 2.0

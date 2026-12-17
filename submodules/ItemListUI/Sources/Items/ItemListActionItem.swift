@@ -106,7 +106,7 @@ public class ItemListActionItemNode: ListViewItemNode, ItemListItemNode {
     }
     
     public init() {
-        self.backgroundNode = ASDisplayNode()
+        self.backgroundNode = VGQuartzListSurface()
         self.backgroundNode.isLayerBacked = true
         
         self.highlightNode = ASDisplayNode()

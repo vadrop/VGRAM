@@ -109,7 +109,7 @@ public class ItemListTextWithLabelItemNode: ListViewItemNode {
     }
     
     public init() {
-        self.backgroundNode = ASDisplayNode()
+        self.backgroundNode = VGQuartzListSurface()
         self.backgroundNode.isLayerBacked = true
         
         self.maskNode = ASImageNode()

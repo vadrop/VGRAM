@@ -97,6 +97,45 @@ public class ChatMessageBackground: ASDisplayNode {
     private var vgGradientMaskView: UIImageView?
     private var vgGlowView: UIImageView?
     private weak var vgAccentShapeImage: UIImage?
+    private var quartzDark: Bool?
+    private var quartzView: UIView?
+    private var quartzFinish: VGQuartz?
+    public func vgSetQuartz(dark:Bool) {
+        self.quartzDark = dark
+        self.layoutQuartz()
+    }
+    public func vgQuartzLight(_ position:CGFloat) {
+        quartzFinish?.move(position)
+    }
+    private func layoutQuartz() {
+        guard isNodeLoaded, let dark = quartzDark, let frame = imageFrame else { return }
+        guard let type = self.type, let graphics = self.graphics,
+              let silhouette = bubbleMaskForType(type, graphics:graphics) else {
+            quartzView?.isHidden = true
+            return
+        }
+        let host: UIView
+        let material: VGQuartz
+        if let current = quartzView, let finish = quartzFinish {
+            host = current
+            material = finish
+        } else {
+            host = UIView()
+            host.isUserInteractionEnabled = false
+            host.mask = UIImageView()
+            material = VGQuartz()
+            quartzView = host
+            quartzFinish = material
+            self.view.addSubview(host)
+        }
+        host.isHidden = false
+        host.frame = frame
+        if let mask = host.mask as? UIImageView {
+            mask.image = silhouette
+            mask.frame = host.bounds
+        }
+        material.attach(host.layer,size:frame.size,radius:0,dark:dark,weight:0.40)
+    }
     
     public var customHighlightColor: UIColor? {
         didSet {
@@ -138,6 +177,7 @@ public class ChatMessageBackground: ASDisplayNode {
         if self.glassStyle != nil {
             self.updateGlass()
         }
+        self.layoutQuartz()
         if self.vgAccentColor != nil {
             self.vgUpdateAccent()
         }
@@ -146,6 +186,7 @@ public class ChatMessageBackground: ASDisplayNode {
     public func updateLayout(size: CGSize, transition: ContainedViewLayoutTransition) {
         let imageFrame = CGRect(origin: CGPoint(), size: size).insetBy(dx: -1.0, dy: -1.0)
         self.imageFrame = imageFrame
+        self.layoutQuartz()
         if let imageView = self.imageView {
             transition.updateFrame(view: imageView, frame: imageFrame)
         }
@@ -162,6 +203,7 @@ public class ChatMessageBackground: ASDisplayNode {
     public func updateLayout(size: CGSize, transition: ListViewItemUpdateAnimation) {
         let imageFrame = CGRect(origin: CGPoint(), size: size).insetBy(dx: -1.0, dy: -1.0)
         self.imageFrame = imageFrame
+        self.layoutQuartz()
         if let imageView = self.imageView {
             transition.animator.updateFrame(layer: imageView.layer, frame: imageFrame, completion: nil)
         }
@@ -680,6 +722,7 @@ public class ChatMessageBackground: ASDisplayNode {
         if self.glassStyle != nil || self.glassView != nil {
             self.updateGlass()
         }
+        self.layoutQuartz()
         if self.vgAccentColor != nil {
             self.vgUpdateAccent()
         }

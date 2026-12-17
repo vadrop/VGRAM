@@ -165,7 +165,7 @@ public final class ItemListPeerActionItemNode: ListViewItemNode, ItemListItemNod
     }
     
     public init() {
-        self.backgroundNode = ASDisplayNode()
+        self.backgroundNode = VGQuartzListSurface()
         self.backgroundNode.isLayerBacked = true
         
         self.highlightNode = ASDisplayNode()

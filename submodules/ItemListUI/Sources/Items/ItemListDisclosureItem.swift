@@ -254,7 +254,7 @@ public class ItemListDisclosureItemNode: ListViewItemNode, ItemListItemNode {
     private var absoluteLocation: (CGRect, CGSize)?
     
     public init() {
-        self.backgroundNode = ASDisplayNode()
+        self.backgroundNode = VGQuartzListSurface()
         self.backgroundNode.isLayerBacked = true
         self.backgroundNode.backgroundColor = .white
         

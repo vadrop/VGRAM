@@ -47,6 +47,7 @@ final class VGPillSwitchNode: ASDisplayNode, ItemListSwitchNodeImpl {
     var offText: String = "ВЫКЛ"
 
     private(set) var isOn: Bool = false
+    private lazy var stone = VGQuartz()
     private let pillLayer = CALayer()
     private let textLayer = CATextLayer()
 
@@ -66,6 +67,7 @@ final class VGPillSwitchNode: ASDisplayNode, ItemListSwitchNodeImpl {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         self.pillLayer.frame = self.bounds
+        self.stone.attach(self.pillLayer,size:self.bounds.size,radius:self.bounds.height/2,dark:true,weight:0.74)
         let font = UIFont.systemFont(ofSize: 14.0, weight: .semibold)
         let lineHeight = ceil(font.lineHeight)
         self.textLayer.frame = CGRect(x: 0.0, y: floor((self.bounds.height - lineHeight) / 2.0), width: self.bounds.width, height: lineHeight)
@@ -261,7 +263,7 @@ public class ItemListSwitchItemNode: ListViewItemNode, ItemListItemNode {
     }
     
     public init(type: ItemListSwitchItemNodeType) {
-        self.backgroundNode = ASDisplayNode()
+        self.backgroundNode = VGQuartzListSurface()
         self.backgroundNode.isLayerBacked = true
         self.backgroundNode.backgroundColor = .white
 

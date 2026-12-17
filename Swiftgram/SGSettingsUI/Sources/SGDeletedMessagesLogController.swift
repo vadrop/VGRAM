@@ -1,3 +1,4 @@
+import SGItemListUI
 import SGStrings
 //
 import AccountContext
@@ -39,7 +40,7 @@ private enum SGDeletedMessagesLogEntryId: Hashable {
 private enum SGDeletedMessagesLogEntry: ItemListNodeEntry {
     case info(text: String)
     case empty(text: String)
-    case message(index: Int, item: SGDeletedMessageLogItem, label: String, text: String)
+    case message(index: Int, item: SGDeletedMessageLogItem, label: String, text: String, readOnly: Bool)
     case clear(text: String)
 
     var section: ItemListSectionId {
@@ -59,7 +60,7 @@ private enum SGDeletedMessagesLogEntry: ItemListNodeEntry {
             return .info
         case .empty:
             return .empty
-        case let .message(_, item, _, _):
+        case let .message(_, item, _, _, _):
             return .message(item.entry.messageId)
         case .clear:
             return .clear
@@ -72,7 +73,7 @@ private enum SGDeletedMessagesLogEntry: ItemListNodeEntry {
             return 0
         case .empty:
             return 1
-        case let .message(index, _, _, _):
+        case let .message(index, _, _, _, _):
             return 2 + index
         case .clear:
             return Int.max
@@ -86,14 +87,24 @@ private enum SGDeletedMessagesLogEntry: ItemListNodeEntry {
     func item(presentationData: ItemListPresentationData, arguments: Any) -> ListViewItem {
         let arguments = arguments as! SGDeletedMessagesLogArguments
         switch self {
-        case let .info(text), let .empty(text):
+        case let .empty(text):
+            let ru = presentationData.strings.baseLanguageCode.hasPrefix("ru")
+            return VGControlItem(data:presentationData,sectionId:self.section,title:ru ? "Архив" : "Archive",subtitle:text,symbol:"tray",showIcon:true,journal:true)
+        case let .info(text):
             return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
-        case let .message(_, item, label, text):
-            return ItemListTextWithLabelItem(presentationData: presentationData, label: label, text: text, style: .blocks, enabledEntityTypes: [], multiline: true, sectionId: self.section, action: {
+        case let .message(_, item, label, text, readOnly):
+            let kind = item.entry.mediaKind
+            let icon: String
+            if kind.contains("story") { icon = "circle.dashed" }
+            else if kind.contains("photo") { icon = "photo" }
+            else if kind.contains("voice") || kind.contains("audio") { icon = "waveform" }
+            else if kind.contains("video") || kind.contains("round") { icon = "video" }
+            else { icon = kind.isEmpty ? "text.bubble" : "doc" }
+            return VGControlItem(data:presentationData,sectionId:self.section,title:label,subtitle:text,symbol:icon,showIcon:true,journal:true,open:readOnly ? nil : {
                 arguments.openMessage(item)
             })
         case let .clear(text):
-            return ItemListActionItem(presentationData: presentationData, title: text, kind: .destructive, alignment: .natural, sectionId: self.section, style: .blocks, action: {
+            return VGControlItem(data:presentationData,sectionId:self.section,title:text,symbol:"trash",showIcon:true,destructive:true,open:{
                 arguments.clearLog()
             })
         }
@@ -136,7 +147,7 @@ private func sgDeletedMessagesLogEntries(presentationData: PresentationData, ite
         } else if item.isKept && item.chat != nil && text.count > 500 {
             text = String(text.prefix(500)) + "…"
         }
-        entries.append(.message(index: index, item: item, label: label, text: text))
+        entries.append(.message(index: index, item: item, label: label, text: text, readOnly:snapshotsOnly))
     }
     if !snapshotsOnly { entries.append(.clear(text: i18n("DeletedLog.Clear", lang))) }
     return entries

@@ -132,7 +132,7 @@ public class ItemListMultilineInputItemNode: ListViewItemNode, ASEditableTextNod
     private var exceededLimit = false
     
     public init() {
-        self.backgroundNode = ASDisplayNode()
+        self.backgroundNode = VGQuartzListSurface()
         self.backgroundNode.isLayerBacked = true
         
         self.topStripeNode = ASDisplayNode()

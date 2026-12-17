@@ -38,7 +38,7 @@ public final class NavigationBackgroundNode: ASDisplayNode {
         self.enableSaturation = enableSaturation
         self.customBlurRadius = customBlurRadius
 
-        self.backgroundNode = ASDisplayNode()
+        self.backgroundNode = VGQuartzListSurface()
 
         super.init()
 

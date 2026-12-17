@@ -865,7 +865,7 @@ public class ItemListPeerItemNode: ItemListRevealOptionsItemNode, ItemListItemNo
     }
     
     public init() {
-        self.backgroundNode = ASDisplayNode()
+        self.backgroundNode = VGQuartzListSurface()
         self.backgroundNode.isLayerBacked = true
         
         self.topStripeNode = ASDisplayNode()
@@ -2208,6 +2208,7 @@ public class ItemListPeerItemNode: ItemListRevealOptionsItemNode, ItemListItemNo
     }
     
     override public func updateAbsoluteRect(_ rect: CGRect, within containerSize: CGSize) {
+        (self.backgroundNode as? VGQuartzListSurface)?.setLight(rect.midY / max(1, containerSize.height))
         var rect = rect
         rect.origin.y += self.insets.top
         self.absoluteLocation = (rect, containerSize)

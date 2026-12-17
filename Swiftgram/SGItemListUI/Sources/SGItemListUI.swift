@@ -358,7 +358,7 @@ public func filterSGItemListUIEntrires<Section: SGItemListSection & Hashable, Bo
 public final class VGControlItem: ListViewItem, ItemListItem {
     public let sectionId:ItemListSectionId
     public let isAlwaysPlain = true
-    public var selectable:Bool { enabled }
+    public var selectable:Bool { enabled && (open != nil || update != nil || info != nil) }
     public var tag:ItemListItemTag? { rowTag }
     public var approximateHeight:CGFloat { 48 }
     public func selected(listView:ListView) { listView.clearHighlightAnimated(true) }
@@ -377,7 +377,8 @@ public final class VGControlItem: ListViewItem, ItemListItem {
     let update:((Bool) -> Void)?
     let titleFont:UIFont
     let detailFont:UIFont
-    public init(data:ItemListPresentationData,sectionId:ItemListSectionId,title:String,subtitle:String = "",symbol:String? = nil,enabled:Bool = true,value:Bool? = nil,info:(() -> Void)? = nil,rowTag:ItemListItemTag? = nil,selectedValue:Bool = false,showIcon:Bool? = nil,destructive:Bool = false,open:(() -> Void)? = nil,update:((Bool) -> Void)? = nil) {
+    let journal:Bool
+    public init(data:ItemListPresentationData,sectionId:ItemListSectionId,title:String,subtitle:String = "",symbol:String? = nil,enabled:Bool = true,value:Bool? = nil,info:(() -> Void)? = nil,rowTag:ItemListItemTag? = nil,selectedValue:Bool = false,showIcon:Bool? = nil,destructive:Bool = false,journal:Bool = false,open:(() -> Void)? = nil,update:((Bool) -> Void)? = nil) {
         self.data = data
         self.sectionId = sectionId
         self.title = title
@@ -390,11 +391,12 @@ public final class VGControlItem: ListViewItem, ItemListItem {
         self.selectedValue = selectedValue
         self.showIcon = symbol == "magnifyingglass" || (showIcon ?? vgRowIconsEnabled())
         self.destructive = destructive
+        self.journal = journal
         self.open = open
         self.update = update
         let size = data.fontSize.itemListBaseFontSize
-        self.titleFont = .systemFont(ofSize:max(15,size-2),weight:.medium)
-        self.detailFont = .systemFont(ofSize:max(12,size-5),weight:.regular)
+        self.titleFont = journal ? .systemFont(ofSize:max(12,size-5),weight:.semibold) : .systemFont(ofSize:max(15,size-2),weight:.medium)
+        self.detailFont = .systemFont(ofSize:journal ? max(15,size-1) : max(12,size-5),weight:.regular)
     }
     public func nodeConfiguredForParams(async: @escaping (@escaping () -> Void) -> Void, params: ListViewItemLayoutParams, synchronousLoads: Bool, neighbors: ListViewItemNeighbors, completion: @escaping (ListViewItemNode, @escaping () -> (Signal<Void, NoError>?, (ListViewItemApply) -> Void)) -> Void) {
         async {
@@ -502,10 +504,11 @@ private final class VGControlSurface: UIView {
         alpha = item.enabled ? 1 : 0.5
         caption.font = item.titleFont
         caption.text = item.title
-        caption.textColor = item.destructive ? accent : palette.itemPrimaryTextColor
+        caption.textColor = item.journal ? palette.itemSecondaryTextColor : (item.destructive ? accent : palette.itemPrimaryTextColor)
+        detail.numberOfLines = item.journal ? 0 : 1
         detail.text = item.subtitle
         detail.font = item.detailFont
-        detail.textColor = item.selectedValue ? accent : palette.itemSecondaryTextColor
+        detail.textColor = item.journal ? palette.itemPrimaryTextColor : (item.selectedValue ? accent : palette.itemSecondaryTextColor)
         glyph.isHidden = !item.showIcon
         glyph.tintColor = accent
         glyph.backgroundColor = accent.withAlphaComponent(dark ? 0.13 : 0.08)
@@ -514,20 +517,20 @@ private final class VGControlSurface: UIView {
         glyph.image = symbol == "vg.ghost" ? vgGhostGlyph(side:19,color:accent,filled:true) : (UIImage(systemName:symbol,withConfiguration:config) ?? UIImage(systemName:"slider.horizontal.3",withConfiguration:config))
         arrow.image = UIImage(systemName:item.selectedValue ? "chevron.up.chevron.down" : "chevron.right",withConfiguration:UIImage.SymbolConfiguration(pointSize:11,weight:.semibold))
         arrow.tintColor = palette.itemSecondaryTextColor
-        arrow.isHidden = item.value != nil || symbol == "magnifyingglass"
+        arrow.isHidden = !item.selectable || item.value != nil || symbol == "magnifyingglass"
         infoMark.isHidden = item.info == nil
         infoMark.tintColor = palette.itemSecondaryTextColor
         track.isHidden = item.value == nil
-        accessibilityLabel = item.title
-        accessibilityHint = item.subtitle
+        accessibilityLabel = item.journal ? [item.title, item.subtitle].joined(separator:", ") : item.title
+        accessibilityHint = item.journal ? nil : item.subtitle
         accessibilityValue = nil
-        accessibilityTraits = item.enabled ? [.button] : [.button,.notEnabled]
+        accessibilityTraits = !item.enabled ? [.button,.notEnabled] : (item.selectable ? [.button] : [.staticText])
         if let value = item.value { setState(value,animated:false) }
         if let info = item.info {
             let ru = item.data.strings.baseLanguageCode.hasPrefix("ru")
             accessibilityCustomActions = [UIAccessibilityCustomAction(name:ru ? "Описание" : "Details",actionHandler:{ _ in info(); return true })]
         } else { accessibilityCustomActions = nil }
-        finish.attach(layer,size:bounds.size,radius:15,dark:dark)
+        finish.attach(layer,size:bounds.size,radius:15,dark:dark,weight:item.journal ? 0.58 : 1)
         if item.value != nil { switchFinish.attach(track.layer,size:CGSize(width:45,height:26),radius:13,dark:dark,weight:1.35) }
         setNeedsLayout()
     }
@@ -553,15 +556,16 @@ private final class VGControlSurface: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         let y = bounds.midY
-        glyph.frame = CGRect(x:9,y:y-15,width:30,height:30)
+        let journal = model?.journal == true
+        glyph.frame = CGRect(x:9,y:journal ? 11 : y-15,width:30,height:30)
         track.frame = CGRect(x:bounds.width-56,y:y-13,width:45,height:26)
         arrow.frame = CGRect(x:bounds.width-27,y:y-12,width:20,height:24)
         let left:CGFloat = glyph.isHidden ? 13 : 49
         let right:CGFloat = track.isHidden ? 32 : 65
         infoMark.frame = CGRect(x:bounds.width-right-44,y:y-22,width:44,height:44)
         let w = max(1,bounds.width-left-right-(infoMark.isHidden ? 0 : 44))
-        caption.frame = CGRect(x:left,y:floor(y-(th+dh+(dh>0 ? 1 : 0))/2),width:w,height:th)
-        detail.frame = CGRect(x:left,y:caption.frame.maxY+1,width:w,height:dh)
+        caption.frame = CGRect(x:left,y:journal ? 11 : floor(y-(th+dh+(dh>0 ? 1 : 0))/2),width:w,height:th)
+        detail.frame = CGRect(x:left,y:caption.frame.maxY+(journal ? 5 : 1),width:w,height:dh)
     }
 }
 
@@ -587,8 +591,11 @@ private final class VGControlItemNode: ListViewItemNode, ItemListItemNode {
             let textWidth = max(1,width-inset-right-(item.info == nil ? 0 : 44))
             let box = CGSize(width:textWidth,height:4096)
             let th = ceil((item.title as NSString).boundingRect(with:box,options:[.usesLineFragmentOrigin,.usesFontLeading],attributes:[.font:item.titleFont],context:nil).height)+1
-            let dh:CGFloat = item.subtitle.isEmpty || (item.info != nil && !item.selectedValue) ? 0 : ceil(item.detailFont.lineHeight)+1
-            let height:CGFloat = max(44,th+dh+(dh>0 ? 12 : 14))
+            var dh:CGFloat = item.subtitle.isEmpty || (item.info != nil && !item.selectedValue) ? 0 : ceil(item.detailFont.lineHeight)+1
+            if item.journal && !item.subtitle.isEmpty {
+                dh = ceil((item.subtitle as NSString).boundingRect(with:CGSize(width:textWidth,height:100000),options:[.usesLineFragmentOrigin,.usesFontLeading],attributes:[.font:item.detailFont],context:nil).height)+2
+            }
+            let height:CGFloat = item.journal ? max(54,th+dh+27) : max(44,th+dh+(dh>0 ? 12 : 14))
             let layout = ListViewItemNodeLayout(contentSize:CGSize(width:params.width,height:height+4),insets:.zero)
             return (layout,{
                 guard let self else { return }
