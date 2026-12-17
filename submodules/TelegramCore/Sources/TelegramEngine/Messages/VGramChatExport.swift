@@ -4,7 +4,7 @@ import SwiftSignalKit
 
 // MARK: VGRAM — chat export. Nothing here is sent anywhere: the text and files are handed to the app, which shows
 // the share sheet.
-// - vgExportChatText: every message kept on this phone (up to 50 000), oldest first, with the date, the author, the
+// - vgExportChatText: every message kept on this phone, oldest first, with the date, the author, the
 //   text and what media it had. Kept deleted messages are marked; with onlyDeleted the file holds only them.
 // - vgExportMessagesText: the same for the messages picked in the chat (item 268).
 // - vgLoadFullHistory: asks Telegram for the whole history of the chat, 100 messages at a time, so an export holds
@@ -90,24 +90,26 @@ private func vgReadableText(messages: [Message], title: String, accountPeerId: P
 /// item 284: the period the export covers, as Unix times (from, to), both included; nil is the whole chat.
 public typealias VGExportPeriod = (from: Int32, to: Int32)
 
-private func vgChatMessages(transaction: Transaction, peerId: PeerId, period: VGExportPeriod? = nil) -> [Message] {
-    var messages: [Message] = []
-    transaction.scanTopMessages(peerId: peerId, namespace: Namespaces.Message.Cloud, limit: 50000, { message in
-        messages.append(message)
-        return true
-    })
-    if peerId.namespace == Namespaces.Peer.SecretChat {
-        transaction.scanTopMessages(peerId: peerId, namespace: Namespaces.Message.Local, limit: 50000, { message in
-            messages.append(message)
+private func vgEachChatMessage(transaction: Transaction, peerId: PeerId, period: VGExportPeriod?, visit: (Message) -> Void) {
+    let namespaces = peerId.namespace == Namespaces.Peer.SecretChat
+        ? [Namespaces.Message.Cloud, Namespaces.Message.Local] : [Namespaces.Message.Cloud]
+    for namespace in namespaces {
+        transaction.withAllMessages(peerId: peerId, namespace: namespace) { message in
+            if let period, message.timestamp < period.from || message.timestamp > period.to { return true }
+            visit(message)
             return true
-        })
+        }
     }
-    if let period {
-        messages = messages.filter { $0.timestamp >= period.from && $0.timestamp <= period.to }
-    }
-    messages.sort(by: { $0.index < $1.index })
-    return messages
 }
+
+private func vgChatMessages(transaction: Transaction, peerId: PeerId, period: VGExportPeriod?, limit: Int? = nil) -> [Message] {
+    var indexes: [MessageIndex] = []
+    vgEachChatMessage(transaction: transaction, peerId: peerId, period: period) { indexes.append($0.index) }
+    indexes.sort()
+    return indexes.suffix(limit ?? indexes.count).compactMap { transaction.getMessage($0.id) }
+}
+
+public enum VGHistoryLoadError: Error { case interrupted }
 
 public extension TelegramEngine.Messages {
     func vgExportChatText(peerId: EnginePeer.Id, onlyDeleted: Bool, ru: Bool, period: VGExportPeriod? = nil) -> Signal<String, NoError> {
@@ -123,8 +125,8 @@ public extension TelegramEngine.Messages {
     /// At most the newest `limit`.
     func vgChatMessagesForPictures(peerId: EnginePeer.Id, period: VGExportPeriod?, limit: Int) -> Signal<[EngineMessage], NoError> {
         return self.account.postbox.transaction { transaction -> [EngineMessage] in
-            let messages = vgChatMessages(transaction: transaction, peerId: peerId, period: period)
-            return messages.suffix(limit).map { EngineMessage($0) }
+            let messages = vgChatMessages(transaction: transaction, peerId: peerId, period: period, limit: limit)
+            return messages.map { EngineMessage($0) }
         }
     }
 
@@ -138,49 +140,69 @@ public extension TelegramEngine.Messages {
         }
     }
 
-    /// Loads the whole history of the chat from Telegram, newest to oldest, 100 messages a request, and stores it on
-    /// this phone like scrolling up would. Emits how many messages came so far; completes at the start of the chat, on
-    /// an error (what came stays), or after 50 000 messages. A secret chat has no history on the server.
-    func vgLoadFullHistory(peerId: EnginePeer.Id, stopBefore: Int32? = nil) -> Signal<Int, NoError> {
-        if peerId.namespace == Namespaces.Peer.SecretChat {
-            return .complete()
-        }
+    /// A page is committed before advancing. A failed request never means end of history.
+    func vgLoadFullHistory(peerId: EnginePeer.Id, stopBefore: Int32? = nil, waiting: @escaping (Int) -> Void = { _ in }) -> Signal<Int, VGHistoryLoadError> {
         let account = self.account
-        func step(upper: Int32, loaded: Int, rounds: Int) -> Signal<Int, NoError> {
-            if upper <= 1 || loaded >= 50000 || rounds >= 600 {
-                return .complete()
-            }
-            let direction: MessageHistoryViewRelativeHoleDirection = .range(start: MessageId(peerId: peerId, namespace: Namespaces.Message.Cloud, id: upper), end: MessageId(peerId: peerId, namespace: Namespaces.Message.Cloud, id: 1))
-            return fetchMessageHistoryHole(accountPeerId: account.peerId, source: .network(account.network), postbox: account.postbox, peerInput: .direct(peerId: peerId, threadId: nil), namespace: Namespaces.Message.Cloud, direction: direction, space: .everywhere, count: 100)
-            |> take(1)
-            |> mapToSignal { result -> Signal<Int, NoError> in
-                guard let result else {
-                    return .complete()
+        return Signal { subscriber in
+            let current = MetaDisposable()
+            let cancelled = Atomic<Bool>(value: false)
+            let queue = Queue.mainQueue()
+            func step(_ upper: Int32, _ loaded: Int, _ attempt: Int) {
+                guard !cancelled.with({ $0 }) else { return }
+                if upper < 1 || peerId.namespace == Namespaces.Peer.SecretChat {
+                    subscriber.putCompletion()
+                    return
                 }
-                let ids = result.ids.filter { $0.peerId == peerId && $0.namespace == Namespaces.Message.Cloud && $0.id < upper }
-                guard let lowest = ids.map({ $0.id }).min() else {
-                    return .complete()
-                }
-                let total = loaded + ids.count
-                // item 284: with a period, loading stops once the history is older than the period's start
-                guard let stopBefore else {
-                    return .single(total)
-                    |> then(step(upper: lowest, loaded: total, rounds: rounds + 1))
-                }
-                return account.postbox.transaction { transaction -> Bool in
-                    let oldest = transaction.getMessage(MessageId(peerId: peerId, namespace: Namespaces.Message.Cloud, id: lowest))?.timestamp
-                    return oldest.map { $0 < stopBefore } ?? false
-                }
-                |> mapToSignal { reachedStart -> Signal<Int, NoError> in
-                    if reachedStart {
-                        return .single(total)
+                let direction: MessageHistoryViewRelativeHoleDirection = .range(start: MessageId(peerId: peerId, namespace: Namespaces.Message.Cloud, id: upper), end: MessageId(peerId: peerId, namespace: Namespaces.Message.Cloud, id: 1))
+                let page: Signal<(Int32,Int)?,NoError> = fetchMessageHistoryHole(accountPeerId: account.peerId, source: .network(account.network), postbox: account.postbox, peerInput: .direct(peerId: peerId, threadId: nil), namespace: Namespaces.Message.Cloud, direction: direction, space: .everywhere, count: 100)
+                |> take(1)
+                |> timeout(120.0, queue: queue, alternate: .single(nil))
+                |> mapToSignal { result -> Signal<(Int32, Int)?, NoError> in
+                    guard let result else { return .single(nil) }
+                    let ids = Set(result.ids.filter { $0.peerId == peerId && $0.namespace == Namespaces.Message.Cloud && $0.id > 0 && $0.id <= upper })
+                    guard let lowest = ids.min(by: { $0.id < $1.id }) else {
+                        return result.ids.isEmpty && !result.removedIndices.isEmpty ? .single((0, 0)) : .single(nil)
                     }
-                    return .single(total)
-                    |> then(step(upper: lowest, loaded: total, rounds: rounds + 1))
+                    let next = lowest.id - 1
+                    guard let stopBefore else { return .single((next, ids.count)) }
+                    return account.postbox.transaction { transaction -> (Int32, Int)? in
+                        let reached = transaction.getMessage(lowest).map { $0.timestamp < stopBefore } ?? false
+                        return (reached ? 0 : next, ids.count)
+                    }
                 }
+                |> deliverOnMainQueue
+                var received = false
+                queue.after(12) {
+                    if !received && !cancelled.with({ $0 }) { waiting(loaded) }
+                }
+                func retry() {
+                    if attempt >= 5 {
+                        subscriber.putError(.interrupted)
+                    } else {
+                        waiting(loaded)
+                        queue.after(Double(2 << attempt)) { step(upper, loaded, attempt + 1) }
+                    }
+                }
+                current.set(page.startStrict(next: { value in
+                    received = true
+                    guard let (next, count) = value else { retry(); return }
+                    let total = loaded + count
+                    subscriber.putNext(total)
+                    if next == 0 {
+                        subscriber.putCompletion()
+                    } else {
+                        queue.after(1.05) { step(next, total, 0) }
+                    }
+                }, completed: {
+                    if !received { retry() }
+                }))
+            }
+            queue.async { step(Int32.max, 0, 0) }
+            return ActionDisposable {
+                _ = cancelled.swap(true)
+                current.dispose()
             }
         }
-        return step(upper: Int32.max, loaded: 0, rounds: 0)
     }
 
     /// What goes into the archive of a whole chat (item 268).
@@ -188,64 +210,69 @@ public extension TelegramEngine.Messages {
         let accountPeerId = self.account.peerId
         let mediaBox = self.account.postbox.mediaBox
         return self.account.postbox.transaction { transaction -> VGChatArchiveContent in
-            let messages = vgChatMessages(transaction: transaction, peerId: peerId, period: period)
             let title = transaction.getPeer(peerId)?.debugDisplayTitle ?? ""
             let ownName = transaction.getPeer(accountPeerId)?.debugDisplayTitle ?? (ru ? "Я" : "Me")
-
             let fileDate = DateFormatter()
-            fileDate.locale = Locale(identifier: "en_US_POSIX")
+            fileDate.locale = Locale(identifier:"en_US_POSIX")
             fileDate.dateFormat = "yyyy-MM-dd-HH-mm-ss"
-
-            // Photos that are on this phone already (at most 1500), named the way the importable layout names them
-            var photos: [(String, String)] = []
-            var photoNames: [MessageId: String] = [:]
-            for message in messages {
-                if photos.count >= 1500 {
-                    break
-                }
-                guard let image = message.media.first(where: { $0 is TelegramMediaImage }) as? TelegramMediaImage, let representation = largestImageRepresentation(image.representations), let path = mediaBox.completedResourcePath(representation.resource) else {
-                    continue
-                }
-                let name = String(format: "%08ld-PHOTO-", Int(message.id.id)) + fileDate.string(from: Date(timeIntervalSince1970: Double(message.timestamp))) + ".jpg"
-                photos.append((name, path))
-                photoNames[message.id] = name
-            }
-
-            let (readable, count) = vgReadableText(messages: messages, title: title, accountPeerId: accountPeerId, onlyDeleted: false, ru: ru, photoName: { photoNames[$0.id] })
-
-            // The WhatsApp (iPhone) layout: "[dd.MM.yyyy, HH:mm:ss] Name: text", a photo as "<attached: name>"
             let lineDate = DateFormatter()
-            lineDate.locale = Locale(identifier: "en_US_POSIX")
+            lineDate.locale = Locale(identifier:"en_US_POSIX")
             lineDate.dateFormat = "dd.MM.yyyy, HH:mm:ss"
-            var lines: [String] = []
-            for message in messages {
-                if message.media.contains(where: { $0 is TelegramMediaAction }) {
-                    continue
-                }
-                let author: String
-                if message.author?.id == accountPeerId {
-                    author = ownName
-                } else {
-                    author = message.author?.debugDisplayTitle ?? title
-                }
-                let prefix = "[" + lineDate.string(from: Date(timeIntervalSince1970: Double(message.timestamp))) + "] " + author + ": "
-                if let name = photoNames[message.id] {
-                    lines.append(prefix + "\u{200E}<attached: " + name + ">")
-                    if !message.text.isEmpty {
-                        lines.append(prefix + message.text)
+            let displayDate = DateFormatter()
+            displayDate.locale = Locale(identifier: ru ? "ru_RU" : "en_US")
+            displayDate.dateFormat = "dd.MM.yyyy HH:mm"
+
+            // Retain only the two rendered lines, never the entire peer/media
+            // graph of tens of thousands of messages. Order by the full index.
+            var rows: [(index:MessageIndex, readable:String, imported:String?)] = []
+            var photos: [(String,String)] = []
+            vgEachChatMessage(transaction:transaction, peerId:peerId, period:period) { message in
+                autoreleasepool {
+                    let date = Date(timeIntervalSince1970:Double(message.timestamp))
+                    let own = message.author?.id == accountPeerId
+                    let sender = message.author?.debugDisplayTitle ?? title
+                    let author = own ? (ru ? "Я" : "Me") : sender
+                    let removed = message.attributes.contains { $0 is SGDeletedMessageAttribute }
+                    let mark = removed ? (ru ? " (удалено)" : " (deleted)") : ""
+                    var parts = vgMediaLabel(message, ru:ru)
+                    var attachment: String?
+                    if photos.count < 1500,
+                       let image = message.media.first(where: { $0 is TelegramMediaImage }) as? TelegramMediaImage,
+                       let representation = largestImageRepresentation(image.representations),
+                       let path = mediaBox.completedResourcePath(representation.resource) {
+                        let name = String(format:"%08ld-PHOTO-",Int(message.id.id)) + fileDate.string(from:date) + ".jpg"
+                        photos.append((name,path))
+                        attachment = name
+                        if let i = parts.firstIndex(of:ru ? "[фото]" : "[photo]") {
+                            parts[i] = (ru ? "[фото " : "[photo ") + name + "]"
+                        }
                     }
-                    continue
+                    if !message.text.isEmpty { parts.append(message.text) }
+                    let service = message.media.contains { $0 is TelegramMediaAction }
+                    if parts.isEmpty {
+                        parts.append(service ? (ru ? "[служебное сообщение]" : "[service message]") : (ru ? "[вложение]" : "[attachment]"))
+                    }
+                    let body = parts.joined(separator:" ")
+                    let readable = "[" + displayDate.string(from:date) + "] " + author + mark + ": " + body
+                    let prefix = "[" + lineDate.string(from:date) + "] " + (own ? ownName : sender) + ": "
+                    var imported: String?
+                    if !service {
+                        if let attachment {
+                            imported = prefix + "\u{200E}<attached: " + attachment + ">" + (message.text.isEmpty ? "" : "\n" + prefix + message.text)
+                        } else {
+                            imported = prefix + body
+                        }
+                    }
+                    rows.append((message.index, readable, imported))
                 }
-                var parts = vgMediaLabel(message, ru: ru)
-                if !message.text.isEmpty {
-                    parts.append(message.text)
-                }
-                if parts.isEmpty {
-                    continue
-                }
-                lines.append(prefix + parts.joined(separator: " "))
             }
-            return VGChatArchiveContent(readable: readable, importable: lines.joined(separator: "\n"), photos: photos, count: count)
+            rows.sort { $0.index < $1.index }
+            var readable = (ru ? "Чат: " : "Chat: ") + title + "\n"
+            readable += (ru ? "Выгружено из VGRAM: " : "Exported from VGRAM: ") + displayDate.string(from:Date()) + "\n"
+            readable += (ru ? "Сообщений: " : "Messages: ") + String(rows.count) + "\n\n"
+            readable += rows.lazy.map { $0.readable }.joined(separator:"\n")
+            let importable = rows.lazy.compactMap { $0.imported }.joined(separator:"\n")
+            return VGChatArchiveContent(readable:readable, importable:importable, photos:photos, count:rows.count)
         }
     }
 }

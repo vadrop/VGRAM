@@ -6,23 +6,34 @@ import AsyncDisplayKit
 // Rasterise once per cap size and tint, never per scroll position or animation frame.
 public final class VGQuartz: NSObject {
     public enum Surface: Int {
-        case control, avatar, incoming, outgoing, media, badge, row
+        case control, avatar, incoming, outgoing, media, badge, row, selection
     }
 
     public static let changed = Notification.Name("VGRAM.quartz.changed")
     public static var enabled: Bool { (UserDefaults.standard.object(forKey: "vg.quartz") as? Bool) ?? true }
     public static var strength: CGFloat {
-        let raw = (UserDefaults.standard.object(forKey: "vg.quartz.power") as? NSNumber)?.doubleValue ?? 0.82
+        let raw = (UserDefaults.standard.object(forKey: "vg.quartz.power") as? NSNumber)?.doubleValue ?? 0.96
         return CGFloat(min(1, max(0, raw)))
     }
     public static var color: UInt32 {
-        guard UserDefaults.standard.bool(forKey: "vg.quartz.custom"),
-              let stored = UserDefaults.standard.string(forKey: "vadogram.gradientTheme"),
+        guard let stored = UserDefaults.standard.string(forKey: "vadogram.gradientTheme"),
               let value = UInt32(stored, radix: 16) else { return 0xff808080 }
-        return value
+        return value | 0xff000000
+    }
+
+    // Tint the bevel and scattered light from exactly the same hue. Keep
+    // silver neutral and give very pale/dark custom colours enough contrast.
+    public static func tint(_ color: UInt32, dark: Bool) -> UIColor {
+        if color == 0xff808080 { return UIColor(white: dark ? 0.94 : 0.38, alpha: 1) }
+        let source = UIColor(red: CGFloat((color >> 16) & 255) / 255, green: CGFloat((color >> 8) & 255) / 255, blue: CGFloat(color & 255) / 255, alpha: 1)
+        var hue: CGFloat = 0, sat: CGFloat = 0, value: CGFloat = 0, alpha: CGFloat = 0
+        source.getHue(&hue, saturation: &sat, brightness: &value, alpha: &alpha)
+        let brightness = dark ? max(0.77, value) : min(0.83, max(0.44, value))
+        return UIColor(hue: hue, saturation: min(1, sat * (dark ? 1.12 : 1.30)), brightness: brightness, alpha: 1)
     }
     public static func refresh() {
         NotificationCenter.default.post(name: changed, object: nil)
+        NotificationCenter.default.post(name: vgIslandLabelChangedNotification, object: nil)
         NotificationCenter.default.post(name: Notification.Name("vadogram.avatarGlowChanged"), object: nil)
     }
 
@@ -33,6 +44,7 @@ public final class VGQuartz: NSObject {
         return result
     }()
     public let layer = CALayer()
+    private let tips = CAShapeLayer()
     private var dark = false
     private var wallpaper = false
     private var weight: CGFloat = 1
@@ -50,7 +62,8 @@ public final class VGQuartz: NSObject {
     public override init() {
         super.init()
         layer.contentsGravity = .resize
-        layer.masksToBounds = true
+        layer.masksToBounds = false
+        layer.shadowOffset = .zero
         for name in [VGQuartz.changed, UIAccessibility.reduceMotionStatusDidChangeNotification, UIAccessibility.reduceTransparencyStatusDidChangeNotification] {
             NotificationCenter.default.addObserver(self, selector: #selector(updateStyle), name: name, object: nil)
         }
@@ -112,7 +125,49 @@ public final class VGQuartz: NSObject {
         let x = size.width > tile.width ? cap / tile.width : 0
         let y = size.height > tile.height ? cap / tile.height : 0
         layer.contentsCenter = CGRect(x: x, y: y, width: 1 - x * 2, height: 1 - y * 2)
-        let contrast: CGFloat = UIAccessibility.isReduceTransparencyEnabled ? 0.44 : 1
+        // Explicit stroked path keeps the glow off the centre of a photo, avoids
+        // alpha sampling on scroll and is independent of the nine-slice texture.
+        let reduced = UIAccessibility.isReduceTransparencyEnabled
+        let quiet = surface == .row
+        let mono = color == 0xff808080
+        if !quiet && !reduced && layer.mask == nil {
+            // Two opposed facets cross the silhouette. Keep the area between
+            // neighbouring messages clear, even at the smallest line height.
+            let bubble = surface == .incoming || surface == .outgoing
+            let reach: CGFloat = bubble ? 1.65 : min(2.4, compact * 0.07)
+            let width: CGFloat = min(r * 0.51, 7.0)
+            let facets = UIBezierPath()
+            for flip in [false, true] {
+                func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+                    let px = r + x
+                    return flip ? CGPoint(x: size.width - px, y: size.height - y) : CGPoint(x: px, y: y)
+                }
+                facets.move(to: point(-width, width * 0.37))
+                facets.addLine(to: point(-width * 0.13, -reach))
+                facets.addLine(to: point(width * 1.45, 0.8))
+                facets.addLine(to: point(width * 0.3, 2.5))
+                facets.close()
+                facets.move(to: point(-width * 0.13, -reach))
+                facets.addLine(to: point(width * 0.3, 2.5))
+            }
+            if tips.superlayer == nil { layer.addSublayer(tips) }
+            tips.frame = layer.bounds
+            tips.path = facets.cgPath
+            tips.fillColor = VGQuartz.tint(color, dark: dark).withAlphaComponent(0.68).cgColor
+            tips.strokeColor = UIColor.white.withAlphaComponent(0.91).cgColor
+            tips.lineWidth = 0.52
+            tips.lineJoin = .bevel
+            let path = UIBezierPath(roundedRect: layer.bounds.insetBy(dx: 0.9, dy: 0.9), cornerRadius: max(0, r - 0.9)).cgPath
+            layer.shadowPath = path.copy(strokingWithWidth: min(3.0, compact * 0.085), lineCap: .round, lineJoin: .round, miterLimit: 2)
+            layer.shadowColor = VGQuartz.tint(color, dark: dark).cgColor
+            layer.shadowOpacity = mono ? (dark ? 0.55 : 0.72) : 0.94
+            layer.shadowRadius = min(compact * 0.16, mono ? 4.2 : 6.0)
+        } else {
+            tips.removeFromSuperlayer()
+            layer.shadowOpacity = 0
+            layer.shadowPath = nil
+        }
+        let contrast: CGFloat = reduced ? 0.86 : 1
         opacity = Float(min(1, VGQuartz.strength * weight * contrast))
         layer.opacity = reduceMotion ? opacity : opacity * Float(0.93 + 0.07 * sin(phase * .pi))
     }
@@ -128,124 +183,158 @@ public final class VGQuartz: NSObject {
         CATransaction.commit()
     }
 
-    private static func cut(size: CGSize, radius: CGFloat, surface: Surface, dark: Bool, color: UInt32) -> UIImage {
+    static func cut(size: CGSize, radius: CGFloat, surface: Surface, dark: Bool, color: UInt32) -> UIImage {
+        let w = size.width, h = size.height
+        let short = min(w, h)
+        let round = abs(w - h) <= 1 && radius > short * 0.44
+        let photo = surface == .avatar || surface == .media
+        let quiet = surface == .row
+        let selection = surface == .selection
+        let mono = color == 0xff808080
+        let depth = min(radius * 0.64, min(short * (quiet ? 0.053 : 0.132), quiet ? 1.65 : (round ? 5.4 : 5.9)))
+        let metal = VGQuartz.tint(color, dark: dark)
+        func tone(_ value: CGFloat, _ amount: CGFloat) -> UIColor {
+            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+            metal.getRed(&r, green: &g, blue: &b, alpha: &a)
+            let t: CGFloat = mono ? amount * 0.08 : amount
+            return UIColor(red: value + (r - value) * t, green: value + (g - value) * t, blue: value + (b - value) * t, alpha: 1)
+        }
+        let ink = tone(0.055, 0.16)
+        let silver = tone(0.86, 0.29)
+        let frost = tone(1, 0.10)
         let format = UIGraphicsImageRendererFormat()
         format.preferredRange = .standard
-        let w = size.width, h = size.height
-        let isRound = abs(w - h) <= 1 && radius >= min(w, h) * 0.45
-        let subtle = surface == .incoming || surface == .row
-        let clearCenter = surface == .avatar || surface == .media
-        let mono = color == 0xff808080
-        let red = CGFloat((color >> 16) & 255) / 255
-        let green = CGFloat((color >> 8) & 255) / 255
-        let blue = CGFloat(color & 255) / 255
-        let accent = mono ? UIColor.white : UIColor(red: red, green: green, blue: blue, alpha: 1)
-        let ice = UIColor(red: 0.66 + red * 0.34, green: 0.66 + green * 0.34, blue: 0.66 + blue * 0.34, alpha: 1)
-        let depth = min(min(w, h) * 0.12, min(radius * 0.52, isRound ? 5.2 : 4.4))
-        let edge: CGFloat = subtle ? 0.95 : depth
-        let center = CGPoint(x: w * 0.5, y: h * 0.5)
-        // Offset adjacent cuts so that the bevel breaks up into triangular planes.
-        func ring(_ inset: CGFloat, _ twist: CGFloat) -> [CGPoint] {
-            var points: [CGPoint] = []
-            let steps = isRound ? 3 : 4
-            for corner in 0 ..< 4 {
-                let cx = corner == 0 || corner == 3 ? w - radius : radius
-                let cy = corner < 2 ? h - radius : radius
-                for j in 0 ... steps {
-                    if isRound && j == steps { continue }
-                    let delta = isRound || (j > 0 && j < steps) ? twist : 0
-                    let angle = (CGFloat(corner) + (CGFloat(j) + delta) / CGFloat(steps)) * CGFloat.pi * 0.5
-                    let distance = max(0, radius - inset)
-                    points.append(CGPoint(x: cx + distance * cos(angle), y: cy + distance * sin(angle)))
-                }
-                // Split long, straight bands into alternating, offset prism cuts.
-                let horizontal = corner % 2 == 0
-                let span = (horizontal ? w : h) - 2 * radius
-                if !isRound && span > 14, let p = points.last {
-                    let count = min(6, Int(ceil(span / 22)))
-                    let direction: CGFloat = corner < 2 ? -1 : 1
-                    for part in 1 ..< max(1, count) {
-                        let skew: CGFloat = part % 2 == 0 ? -0.65 : 1
-                        let offset = direction * span * (CGFloat(part) + skew * twist) / CGFloat(count)
-                        points.append(CGPoint(x: p.x + (horizontal ? offset : 0), y: p.y + (horizontal ? 0 : offset)))
-                    }
-                }
-            }
-            return points
-        }
-        let outer = ring(0.38, 0)
-        let ridge = ring(edge * 0.56, 0.43)
-        let inner = ring(edge, -0.15)
         return UIGraphicsImageRenderer(size: size, format: format).image { renderer in
             let c = renderer.cgContext
-            func path(_ points: [CGPoint]) {
-                c.beginPath()
-                c.addLines(between: points)
-                c.closePath()
+            func polygon(_ points: [CGPoint]) -> CGPath {
+                let path = CGMutablePath()
+                path.addLines(between: points)
+                path.closeSubpath()
+                return path
             }
-            func face(_ a: CGPoint, _ b: CGPoint, _ d: CGPoint, _ tint: UIColor, _ strength: CGFloat) {
-                path([a,b,d])
-                c.setFillColor(tint.withAlphaComponent(strength).cgColor)
+            func fill(_ points: [CGPoint], _ color: UIColor, _ alpha: CGFloat) {
+                c.addPath(polygon(points))
+                c.setFillColor(color.withAlphaComponent(alpha).cgColor)
                 c.fillPath()
             }
-            path(outer)
-            c.clip()
-            if !clearCenter {
-                let shade = dark ? UIColor.white : UIColor.black
-                let amount: CGFloat = subtle ? 0.045 : 0.105
-                let colors = [shade.withAlphaComponent(amount * 1.55).cgColor, shade.withAlphaComponent(amount * 0.28).cgColor, accent.withAlphaComponent(amount).cgColor]
-                if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors as CFArray, locations: [0,0.56,1]) {
-                    c.drawLinearGradient(gradient, start: CGPoint(x: w * 0.32, y: 0), end: CGPoint(x: w * 0.47, y: h), options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
-                }
-                if !subtle && surface == .control {
-                    face(CGPoint(x: 0, y: h * 0.48), CGPoint(x: w * 0.68, y: 0), CGPoint(x: w * 0.31, y: 0), .white, 0.095)
-                    face(CGPoint(x: w, y: h * 0.42), CGPoint(x: w * 0.21, y: h), CGPoint(x: w * 0.78, y: h), accent, 0.085)
-                }
+            func line(_ points: [CGPoint], _ color: UIColor, _ alpha: CGFloat, _ width: CGFloat) {
+                c.beginPath()
+                c.addLines(between: points)
+                c.setLineWidth(width)
+                c.setStrokeColor(color.withAlphaComponent(alpha).cgColor)
+                c.strokePath()
             }
-            let lights: [CGFloat] = [0.13,0.74,0.35,0.97,0.26,0.57,0.18,0.38,0.92,0.54,0.16,0.81,0.32,0.66,0.19,0.45,0.95,0.24,0.41,0.22]
-            for i in outer.indices {
-                let j = (i + 1) % outer.count
-                let light = lights[i % lights.count]
-                let reflected = lights[(i + 7) % lights.count]
-                let hue = (i % 3 == 0 || i % 5 == 1) ? accent : ice
-                let k: CGFloat = subtle ? 0.49 : 1
-                face(outer[i], outer[j], ridge[i], .white, k * light)
-                face(ridge[i], outer[j], ridge[j], hue, k * reflected * 0.84)
-                face(ridge[i], ridge[j], inner[j], .black, k * light * 0.59)
-                face(inner[i], ridge[i], inner[j], hue, k * reflected * 0.69)
+            let space = CGColorSpaceCreateDeviceRGB()
+            func sheen(_ points: [CGPoint], _ a: UIColor, _ b: UIColor, _ start: CGPoint, _ end: CGPoint) {
+                guard let gradient = CGGradient(colorsSpace: space, colors: [a.cgColor, b.cgColor] as CFArray, locations: [0, 1]) else { return }
+                c.saveGState()
+                c.addPath(polygon(points))
+                c.clip()
+                c.drawLinearGradient(gradient, start: start, end: end, options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+                c.restoreGState()
             }
-            path(outer)
-            c.setLineWidth(0.98)
-            c.setStrokeColor(ice.withAlphaComponent(subtle ? 0.35 : 0.76).cgColor)
-            c.strokePath()
-            path(inner)
-            c.setLineWidth(0.42)
-            c.setStrokeColor(ice.withAlphaComponent(subtle ? 0.12 : 0.52).cgColor)
-            c.strokePath()
-            if !subtle {
-                // Opposing highlights stay on the bevel, even on extra wide capsules.
-                for side in [false, true] {
-                    let target = side ? CGPoint(x: w, y: h) : CGPoint.zero
-                    func distance(_ p: CGPoint) -> CGFloat { return hypot(p.x - target.x, p.y - target.y) }
-                    guard let index = ridge.indices.min(by: { distance(ridge[$0]) < distance(ridge[$1]) }) else { continue }
-                    let p = ridge[index]
-                    let j = (index + 1) % ridge.count
-                    let k = (index + ridge.count - 1) % ridge.count
-                    face(ridge[k], outer[index], inner[j], ice, 0.34)
-                    face(outer[k], ridge[index], ridge[j], .white, 0.55)
-                    if !clearCenter {
-                        let tip = CGPoint(x: p.x + (center.x - p.x) * 0.42, y: p.y + (center.y - p.y) * 0.42)
-                        face(ridge[k], ridge[index], tip, .white, 0.16)
-                        face(ridge[index], inner[j], tip, accent, 0.09)
+            // Distributed reflections. Long straight edges have irregularly spaced
+            // junctions, while the crown of a round button has twelve flat cuts.
+            func contour(_ fraction: CGFloat, _ twist: CGFloat) -> [CGPoint] {
+                let steps = round ? 3 : (surface == .media || (surface == .badge && !round) ? 2 : 4)
+                let inset = 0.32 + (depth - 0.32) * fraction
+                let rad = max(0.1, radius - inset)
+                var result: [CGPoint] = []
+                for side in 0 ..< 4 {
+                    let cx = side == 0 || side == 3 ? w - radius : radius
+                    let cy = side < 2 ? h - radius : radius
+                    let horizontal = side % 2 == 0
+                    let length = (horizontal ? w : h) - 2 * radius
+                    let count = round || length < 0.5 ? steps : steps + 1
+                    for i in 0 ..< count {
+                        let delta = round || (i != 0 && i != steps) ? twist : 0
+                        let angle = (CGFloat(side) + (CGFloat(i) + delta) / CGFloat(steps)) * CGFloat.pi / 2
+                        result.append(CGPoint(x: cx + rad * cos(angle), y: cy + rad * sin(angle)))
                     }
-                    let glint = [UIColor.white.withAlphaComponent(0.91).cgColor, accent.withAlphaComponent(mono ? 0.22 : 0.53).cgColor, accent.withAlphaComponent(0).cgColor]
-                    if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: glint as CFArray, locations: [0,0.26,1]) {
-                        c.drawRadialGradient(gradient, startCenter: p, startRadius: 0, endCenter: p, endRadius: min(11, center.y * 0.56), options: [])
+                    if !round && length >= 18, let p = result.last {
+                        let stops: [CGFloat] = length > 48 ? [0.13, 0.39, 0.63, 0.90] : [0.35, 0.78]
+                        for (index, t) in stops.enumerated() {
+                            let skew: CGFloat = index % 2 == 0 ? 0.22 : -0.16
+                            let run = length * (t + twist * skew) * (side < 2 ? -1 : 1)
+                            result.append(CGPoint(x: p.x + (horizontal ? run : 0), y: p.y + (horizontal ? 0 : run)))
+                        }
+                    }
+                }
+                return result
+            }
+            let outside = contour(0, 0)
+            let crown = contour(0.41, 0.38)
+            let inside = contour(1, -0.14)
+            let outline = polygon(outside)
+            c.addPath(outline)
+            c.clip()
+            // Under the rim, dark silver separates white reflections from light
+            // glass. The open centre of a photo is never covered by a wash.
+            if !photo {
+                let a = dark ? silver : ink
+                let strength: CGFloat = quiet ? 0.065 : (selection ? 0.24 : 0.135)
+                sheen(outside, a.withAlphaComponent(strength), a.withAlphaComponent(0.012), CGPoint(x: w * 0.3, y: 0), CGPoint(x: w * 0.42, y: h * 0.78))
+                if !quiet && !selection && surface != .outgoing && surface != .incoming {
+                    let left = CGPoint(x: 0, y: h * 0.61)
+                    let right = CGPoint(x: w, y: h * 0.28)
+                    let upper = CGPoint(x: w * 0.21, y: 0)
+                    let lower = CGPoint(x: w * 0.77, y: h)
+                    sheen([left, upper, CGPoint(x: w * 0.80, y: 0)], frost.withAlphaComponent(dark ? 0.23 : 0.68), silver.withAlphaComponent(0), upper, CGPoint(x: w * 0.43, y: h * 0.33))
+                    sheen([right, lower, CGPoint(x: w * 0.17, y: h)], metal.withAlphaComponent(mono ? 0.15 : 0.3), ink.withAlphaComponent(0), lower, CGPoint(x: w * 0.56, y: h * 0.63))
+                }
+            }
+            c.addPath(outline)
+            c.addPath(polygon(inside))
+            c.setFillColor(ink.withAlphaComponent(quiet ? 0.44 : (dark ? 0.72 : 0.84)).cgColor)
+            c.drawPath(using: .eoFill)
+            let light: [CGFloat] = [0.12,0.47,0.92,0.41,0.18,0.36,0.58,0.98,0.51,0.16,0.27,0.69,0.22,0.48,0.19,0.84,0.62,0.28,0.14,0.44,0.78,0.34,0.12]
+            c.setLineJoin(.round)
+            let gain: CGFloat = quiet ? 0.55 : 1.0
+            for i in outside.indices {
+                let j = (i + 1) % outside.count
+                let l = light[i % light.count]
+                let k = light[(i + 5) % light.count]
+                let a = outside[i], b = outside[j], m = crown[i], n = crown[j], u = inside[i], v = inside[j]
+                fill([a,b,m], frost, gain * l * 0.86)
+                fill([b,n,m], i % 3 == 0 ? metal : silver, gain * k * 0.85)
+                fill([m,n,v], ink, 0.72 * l)
+                fill([u,m,v], i % 3 == 1 ? metal : silver, gain * (0.12 + 0.66 * k))
+                if !quiet && (l > 0.53 || k > 0.71) {
+                    sheen([a,m,v], frost.withAlphaComponent(0.92), metal.withAlphaComponent(0.05), a, v)
+                    line([a,m,v], frost, 0.60 * k, 0.34)
+                }
+                line([a,b], dark ? silver : ink, 0.43 + 0.54 * l, 1.02)
+                line([u,v], dark ? frost : ink, gain * (0.27 + 0.50 * k), 0.49)
+                if !quiet { line([m,n], frost, 0.18 + 0.66 * l, 0.41) }
+            }
+            // Two concentrated caustics and weaker opposite tints, anchored to
+            // actual vertices. Leave the picture and label aperture transparent.
+            if !quiet {
+                c.addPath(outline)
+                c.addPath(polygon(inside))
+                c.clip(using: .evenOdd)
+                for corner in 0 ..< 4 {
+                    let bright = corner == 0 || corner == 2
+                    let anchor = CGPoint(x: corner == 0 || corner == 3 ? w : 0, y: corner < 2 ? h : 0)
+                    func distance(_ p: CGPoint) -> CGFloat { return hypot(p.x - anchor.x, p.y - anchor.y) }
+                    guard let i = crown.indices.min(by: { distance(crown[$0]) < distance(crown[$1]) }) else { continue }
+                    let p = crown[i]
+                    let j = (i + 1) % crown.count
+                    let k = (i + crown.count - 1) % crown.count
+                    let hot = bright ? UIColor.white : metal
+                    let colors = [hot.withAlphaComponent(bright ? 1 : 0.65).cgColor, metal.withAlphaComponent(mono ? 0.34 : 0.76).cgColor, metal.withAlphaComponent(0).cgColor]
+                    if let gradient = CGGradient(colorsSpace: space, colors: colors as CFArray, locations: [0, 0.29, 1]) {
+                        c.drawRadialGradient(gradient, startCenter: p, startRadius: 0, endCenter: p, endRadius: min(short * 0.48, 17), options: [])
+                    }
+                    if bright {
+                        fill([outside[k], p, inside[j]], frost, 0.54)
+                        line([crown[k], p, outside[j]], .white, 0.94, 0.75)
                     }
                 }
             }
         }
     }
+
 }
 
 // Used by conventional UIKit lists outside the node-based settings screens.

@@ -34,11 +34,11 @@ private var vadoGramIconCache: [String: UIImage] = [:]
 
 /// A 30 pt settings icon: an SF Symbol on a rounded square, black and white (inverted on dark themes).
 public func vadoGramIcon(_ symbol: String, dark: Bool) -> UIImage? {
-    let key = symbol + (dark ? "|d" : "|l")
+    let key = symbol + (dark ? "|d" : "|l") + String(VGQuartz.color) + String(VGQuartz.enabled)
     if let image = vadoGramIconCache[key] {
         return image
     }
-    let background: UIColor = dark ? .white : .black
+    let background: UIColor = VGQuartz.enabled ? VGQuartz.tint(VGQuartz.color, dark:dark) : (dark ? .white : .black)
     let foreground: UIColor = dark ? .black : .white
     let configuration = UIImage.SymbolConfiguration(pointSize: 15.0, weight: .semibold)
     let glyph = symbol == "vg.ghost" ? vgGhostGlyph(side: 22.0, color: foreground, filled: true) : UIImage(systemName: symbol, withConfiguration: configuration)?.withTintColor(foreground, renderingMode: .alwaysOriginal) // MARK: VGram — item 257

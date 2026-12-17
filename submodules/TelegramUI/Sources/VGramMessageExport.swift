@@ -576,9 +576,13 @@ extension ChatControllerImpl {
                 }
             }))
         }
-        disposable.set((context.engine.messages.vgLoadFullHistory(peerId: peerId, stopBefore: period?.from)
+        disposable.set((context.engine.messages.vgLoadFullHistory(peerId: peerId, stopBefore: period?.from, waiting: { [weak alert] count in
+            alert?.message = (ru ? "Жду ответ Telegram. Загружено: " : "Waiting for Telegram. Loaded: ") + String(count)
+        })
         |> deliverOnMainQueue).startStrict(next: { [weak alert] count in
             alert?.message = (ru ? "Загружено сообщений: " : "Messages loaded: ") + "\(count)"
+        }, error: { [weak alert] _ in
+            alert?.message = ru ? "Не удалось загрузить всю историю. Проверь соединение и повтори экспорт." : "Incomplete history. Check your connection and retry."
         }, completed: {
             makeArchive()
         }))
@@ -647,10 +651,15 @@ extension ChatControllerImpl {
             }))
             (vgTopViewController() ?? self).present(alert, animated: true)
             disposable.set((context.engine.messages.vgLoadFullHistory(peerId: peerId, stopBefore: period.from)
-            |> mapToSignal { _ -> Signal<[EngineMessage], NoError> in
+            |> mapToSignal { _ -> Signal<[EngineMessage], VGHistoryLoadError> in
                 return .complete()
             }
-            |> then(context.engine.messages.vgChatMessagesForPictures(peerId: peerId, period: period, limit: 50000))
+            |> then(context.engine.messages.vgChatMessagesForPictures(peerId: peerId, period: period, limit: 50000) |> castError(VGHistoryLoadError.self))
+            |> deliverOnMainQueue
+            |> `catch` { [weak alert] _ -> Signal<[EngineMessage], NoError> in
+                alert?.message = ru ? "Не удалось загрузить историю. Повтори позже." : "Could not load history. Try again later."
+                return .complete()
+            }
             |> deliverOnMainQueue).startStrict(next: { [weak alert] messages in
                 guard let alert else {
                     return
@@ -894,9 +903,13 @@ extension ChatControllerImpl {
                 })
             }))
         }
-        disposable.set((context.engine.messages.vgLoadFullHistory(peerId: peerId, stopBefore: period?.from)
+        disposable.set((context.engine.messages.vgLoadFullHistory(peerId: peerId, stopBefore: period?.from, waiting: { [weak alert] count in
+            alert?.message = (ru ? "Жду ответ Telegram. Загружено: " : "Waiting for Telegram. Loaded: ") + String(count)
+        })
         |> deliverOnMainQueue).startStrict(next: { [weak alert] count in
             alert?.message = (ru ? "Загружено сообщений: " : "Messages loaded: ") + "\(count)"
+        }, error: { [weak alert] _ in
+            alert?.message = ru ? "Не удалось загрузить всю историю. Проверь соединение и повтори экспорт." : "Incomplete history. Check your connection and retry."
         }, completed: {
             start()
         }))

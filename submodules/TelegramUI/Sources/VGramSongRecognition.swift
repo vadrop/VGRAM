@@ -302,75 +302,83 @@ func vgLyricsOffsetByEar(lines: [VGLyricsLine], heard: [VGHeardWord]) -> Double?
     return abs(median) < 0.05 ? 0.0 : median
 }
 
-/// Times for lyrics that have none: each line is found among the heard words, in order; lines in between get times
-/// spread between their heard neighbours. Nil when too few lines were heard.
+/// Global, monotone word alignment. A missed verse must not leave the
+/// cursor stuck before the next chorus. Two score rows and byte backpointers
+/// bound memory, including for pasted transcripts that are not song lyrics.
 func vgTimeLinesByEar(lines: [VGLyricsLine], heard: [VGHeardWord]) -> [VGLyricsLine]? {
+    let rows = lines.map(vgLineKeys)
+    let source = rows.flatMap { $0 }
     let keys = heard.map { vgEarKey($0.text) }
-    var times: [Double?] = Array(repeating: nil, count: lines.count)
-    var cursor = 0
-    var matched = 0
-    for (index, line) in lines.enumerated() {
-        let words = Array(vgLineKeys(line).prefix(4))
-        guard !words.isEmpty, cursor < keys.count else {
-            continue
-        }
-        let windowEnd = min(keys.count, cursor + 60)
-        var best: (position: Int, score: Int)?
-        var position = cursor
-        while position < windowEnd {
-            if keys[position] == words[0] || (words.count > 1 && position + 1 < keys.count && keys[position + 1] == words[1] && keys[position].count >= 2 && words[0].hasPrefix(String(keys[position].prefix(2)))) {
-                var score = 0
-                var j = position
-                for word in words {
-                    if j < keys.count && keys[j] == word {
-                        score += 1
-                        j += 1
-                    } else if j + 1 < keys.count && keys[j + 1] == word {
-                        score += 1
-                        j += 2
-                    }
-                }
-                let needed = words.count >= 3 ? 2 : (words[0].count >= 4 ? 1 : words.count)
-                if score >= needed && (best == nil || score > best!.score) {
-                    best = (position, score)
-                    if score == words.count {
-                        break
-                    }
+    let n = source.count, m = keys.count
+    guard n > 0, m > 0, n <= 6000, m <= 6000, n * m <= 4000000 else { return nil }
+    var direction = [UInt8](repeating: 0, count: n * m)
+    var prev = [Int](repeating: 0, count: m + 1)
+    var curr = prev
+    var weights: [String:Int] = [:]
+    for word in source { weights[word] = min(7, word.count) }
+    for i in 0..<n {
+        let word = source[i]
+        let weight = weights[word] ?? 1
+        for j in 0..<m {
+            let k = i * m + j
+            let skip = max(prev[j+1], curr[j])
+            if word == keys[j] {
+                let contiguous = i > 0 && j > 0 && direction[k-m-1] == 2
+                let score = prev[j] + weight + (contiguous ? 3 : 0)
+                if score > skip {
+                    curr[j+1] = score
+                    direction[k] = 2
+                    continue
                 }
             }
-            position += 1
+            curr[j+1] = skip
+            direction[k] = prev[j+1] >= curr[j] ? 1 : 0
         }
-        if let best {
-            times[index] = heard[best.position].start
-            cursor = best.position + 1
-            matched += 1
+        swap(&prev, &curr)
+    }
+    var hits = [Int](repeating: -1, count:n)
+    var x = n, y = m
+    while x > 0 && y > 0 {
+        switch direction[(x-1)*m+y-1] {
+        case 2: hits[x-1] = y-1; x -= 1; y -= 1
+        case 1: x -= 1
+        default: y -= 1
         }
     }
-    let wordy = lines.filter { !vgLineKeys($0).isEmpty }.count
-    guard matched >= 2, Double(matched) >= Double(wordy) * 0.25 else {
-        return nil
-    }
-    // Lines not heard: spread between the heard ones around them
     var known: [(Int, Double)] = []
-    for (index, time) in times.enumerated() {
-        if let time {
-            known.append((index, time))
-        }
+    var mass: [Double] = [0]
+    var cursor = 0
+    for (index, row) in rows.enumerated() {
+        mass.append(mass[index] + Double(max(2, row.count)))
+        defer { cursor += row.count }
+        let indices = row.indices.filter { hits[cursor+$0] >= 0 }
+        guard let first = indices.first, let last = indices.last,
+              indices.count >= 2 || (row.count <= 3 && row[first].count >= 4) else { continue }
+        let begin = heard[hits[cursor+first]].start
+        let span = heard[hits[cursor+last]].start - begin
+        guard span >= 0, span <= max(4, Double(last - first) * 1.8) else { continue }
+        let pace = last > first ? min(0.72, max(0.13, span / Double(last - first))) : 0.34
+        let estimate = max(0, begin - min(1.8, pace * Double(first)))
+        if let prior = known.last, estimate <= prior.1 { continue }
+        known.append((index, estimate))
     }
-    let spacing = known.count >= 2 ? max(1.5, (known.last!.1 - known.first!.1) / Double(max(1, known.last!.0 - known.first!.0))) : 3.0
+    let wordy = rows.filter { !$0.isEmpty }.count
+    guard known.count >= min(2,wordy), Double(known.count) >= Double(wordy) * 0.22,
+          let first = known.first, let lastAnchor = known.last else { return nil }
+    let rate = min(0.80, max(0.16, (lastAnchor.1 - first.1) / max(1, mass[lastAnchor.0] - mass[first.0])))
     var result: [VGLyricsLine] = []
+    var right = 0
     for (index, line) in lines.enumerated() {
-        var time = times[index]
-        if time == nil {
-            let before = known.last(where: { $0.0 < index })
-            let after = known.first(where: { $0.0 > index })
-            if let before, let after {
-                time = before.1 + (after.1 - before.1) * Double(index - before.0) / Double(after.0 - before.0)
-            } else if let before {
-                time = before.1 + spacing * Double(index - before.0)
-            } else if let after {
-                time = max(0.0, after.1 - spacing * Double(after.0 - index))
-            }
+        while right < known.count && known[right].0 < index { right += 1 }
+        let time: Double
+        if right == 0 {
+            time = max(0, first.1 - rate * (mass[first.0] - mass[index]))
+        } else if right == known.count {
+            time = lastAnchor.1 + rate * (mass[index] - mass[lastAnchor.0])
+        } else {
+            let a = known[right-1], b = known[right]
+            let fraction = (mass[index] - mass[a.0]) / (mass[b.0] - mass[a.0])
+            time = a.1 + fraction * (b.1 - a.1)
         }
         result.append(VGLyricsLine(time: time, text: line.text, words: line.words))
     }

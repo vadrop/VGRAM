@@ -4,6 +4,7 @@ import Display
 import SwiftSignalKit
 import AccountContext
 import TelegramCore
+import SGSimpleSettings
 import TelegramPresentationData
 import TelegramUIPreferences
 
@@ -15,7 +16,7 @@ private func vgColor(_ value: UInt32) -> UIColor {
 
 private let vgPalette: [(String, UInt32)] = [("Mono",0xff808080),("Amethyst",0xffad70f5),("Rose",0xfff579a5),("AMOLED",0xffbabaff),("Graphite",0xff939eae),("Frost",0xff59b7ff),("Aurora",0xff48d4af)]
 private let vgPrefs = UserDefaults.standard
-private let vgStyleKeys = ["vg.quartz","vg.quartz.power","vg.quartz.custom","vadogram.gradientTheme","vg.glass","vg.blur","vg.tabs","vg.ring","vg.swipe","vg.appear","vadogram.sendAnimation","vg.indicator","vg.schedule","vg.start","vg.end","vg.player","vg.spectrum","vg.fade","vadogram.quickPins"]
+private let vgStyleKeys = ["vg.quartz","vg.quartz.power","vg.quartz.custom","vadogram.gradientTheme","vg.glass","vg.blur","vg.tabs","vg.ring","vg.swipe","vg.appear","vadogram.sendAnimation","vg.appearance","vg.schedule","vg.start","vg.end","vg.player","vg.spectrum","vg.fade","vadogram.quickPins"]
 private func vgSnapshot() -> [String:Any] {
     return vgPrefs.dictionaryRepresentation().filter { vgStyleKeys.contains($0.key) }
 }
@@ -28,6 +29,8 @@ func vgCheckpoint() {
 }
 private func vgRestore(_ snapshot: [String:Any], context: AccountContext) {
     for key in vgStyleKeys { vgPrefs.set(snapshot[key], forKey:key) }
+    vgPrefs.removeObject(forKey:"vg.pauseUntil")
+    SGSimpleSettings.shared.synchronizeShared()
     let value = vgPrefs.string(forKey:vgThemeKey).flatMap { UInt32($0, radix:16) }
     let _ = updatePresentationThemeSettingsInteractively(accountManager: context.sharedContext.accountManager, { $0.withVGramGradientTheme(color:value) }).start()
     VGQuartz.refresh()
@@ -58,7 +61,7 @@ private final class VGPaletteGrid: UIControl {
         super.init(frame:.zero)
         heightAnchor.constraint(equalToConstant:343).isActive = true
         for (i,pair) in vgPalette.enumerated() {
-            let dark = night || pair.1 == 0xffbabaff
+            let dark = night
             let p = PresentationThemeSettings.vgSurfaceColors(pair.1,dark:dark)
             let card = VGStoneButton(frame:.zero)
             card.stone.previewColor = pair.1
@@ -189,7 +192,8 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
     private let glassTitle = UILabel()
     private let alphaSlider = UISlider()
     private let blurSlider = UISlider()
-    private var color:UInt32 = VGQuartz.enabled && !vgPrefs.bool(forKey:"vg.quartz.custom") ? 0xff808080 : vgPrefs.string(forKey:vgThemeKey).flatMap { UInt32($0,radix:16) } ?? 0xff808080
+    private var color: UInt32 = VGQuartz.color
+    private var appearance = vgPrefs.integer(forKey:"vg.appearance")
     private var profileKey: String { "vg.saved.\(self.context.account.peerId.toInt64())" }
     private func t(_ a: String, _ b: String) -> String { self.ru ? a : b }
     init(context: AccountContext, mode: Int = 0) {
@@ -343,6 +347,10 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
             guard let i = control?.selectedSegmentIndex, values.indices.contains(i) else { return }
             vgCheckpoint()
             vgPrefs.set(values[i],forKey:key)
+            if key == "vg.schedule" {
+                vgPrefs.removeObject(forKey:"vg.pauseUntil")
+                SGSimpleSettings.shared.synchronizeShared()
+            }
             if key == "vg.tabs" || key == "vg.ring" { VGQuartz.refresh() }
         },for:.valueChanged)
         stack.addArrangedSubview(control)
@@ -351,8 +359,7 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
         choose(t("Свайп по сообщению","Message swipe"),"vg.swipe",ru ? ["Ответ","Копия","Шаблоны"] : ["Reply","Copy","Replies"],["reply","copy","templates"])
         choose(t("Отправка","Send"),"vadogram.sendAnimation",ru ? ["Обычная","Полёт","Дымка","Сдвиг"] : ["Default","Fly","Fade","Lift"],["off","fly","dissolve","lift"])
         choose(t("Появление сообщений","New messages"),"vg.appear",ru ? ["Обычное","Плавное"] : ["Default","Smooth"],["off","on"])
-        choose(t("Индикатор и инструменты в чате","Chat indicator & tools"),"vg.indicator",ru ? ["Вкл","Выкл"] : ["On","Off"],["on","off"])
-        caption(t("Два пальца по чату скрывают экран. Удерживай двумя пальцами для инструментов и поиска.","Tap with two fingers to hide the chat. Hold with two fingers for tools and search."))
+        caption(t("Коснись чата двумя пальцами, чтобы скрыть экран.","Tap the chat with two fingers to hide it."))
         choose(t("Невидимка каждый день · местное время","Daily ghost mode · local time"),"vg.schedule",ru ? ["Выкл","Вкл"] : ["Off","On"],["off","on"])
         for (key,name,base) in [("vg.start",t("Начало","Start"),1320),("vg.end",t("Конец","End"),480)] {
             let picker = UIDatePicker()
@@ -364,6 +371,8 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
                 guard let d = picker?.date else { return }
                 vgCheckpoint()
                 vgPrefs.set(Calendar.current.component(.hour,from:d)*60 + Calendar.current.component(.minute,from:d),forKey:key)
+                vgPrefs.removeObject(forKey:"vg.pauseUntil")
+                SGSimpleSettings.shared.synchronizeShared()
             },for:.valueChanged)
             let l = UILabel()
             l.text = name
@@ -389,7 +398,7 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
             var newer = vgSnapshot()
             for (i,entry) in history.reversed().enumerated() {
                 let keys = vgStyleKeys.filter { String(describing:entry[$0]) != String(describing:newer[$0]) }
-                let titles = c.ru ? ["Грани","Интенсивность","Цвет граней","Тема","Стекло","Размытие","Вкладки","Обводка","Свайпы","Сообщения","Отправка","Индикатор","Расписание","Начало","Конец","Плеер","Спектр","Переход","Избранное"] : vgStyleKeys
+                let titles = c.ru ? ["Грани","Интенсивность","Цвет граней","Тема","Стекло","Размытие","Вкладки","Обводка","Свайпы","Сообщения","Отправка","Режим темы","Расписание","Начало","Конец","Плеер","Спектр","Переход","Избранное"] : vgStyleKeys
                 let label = keys.compactMap { vgStyleKeys.firstIndex(of:$0) }.map { titles[$0] }.joined(separator:", ")
                 newer = entry
                 if label.isEmpty { continue }
@@ -425,7 +434,7 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
         for l in [incoming,outgoing] {
             l.font = .systemFont(ofSize:15,weight:.medium)
             l.layer.cornerRadius = 17
-            l.clipsToBounds = true
+            l.clipsToBounds = false
             l.textAlignment = .center
             preview.addSubview(l)
         }
@@ -433,7 +442,14 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
         outgoing.text = t("Да, после семи","Yes, after seven")
         stack.addArrangedSubview(preview)
         materialControls()
-        let control = VGPaletteGrid(night:VGQuartz.enabled || self.overrideUserInterfaceStyle == .dark)
+        let modePicker = UISegmentedControl(items:ru ? ["Система","Светлая","Тёмная"] : ["System","Light","Dark"])
+        modePicker.selectedSegmentIndex = appearance
+        modePicker.addAction(UIAction { [weak self, weak modePicker] _ in
+            self?.appearance = modePicker?.selectedSegmentIndex ?? 0
+            self?.refresh()
+        }, for:.valueChanged)
+        stack.addArrangedSubview(modePicker)
+        let control = VGPaletteGrid(night:self.overrideUserInterfaceStyle == .dark)
         self.paletteGrid = control
         control.selectedSegmentIndex = vgPalette.firstIndex { $0.1 == self.color } ?? UISegmentedControl.noSegment
         control.addAction(UIAction { [weak self,weak control] _ in
@@ -494,6 +510,7 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
     }
     private func apply(_ value:UInt32?) {
         self.stack.isUserInteractionEnabled = false
+        vgPrefs.set(value == nil ? 0 : appearance, forKey:"vg.appearance")
         vgPrefs.set(value != nil && value != 0xff808080,forKey:"vg.quartz.custom")
         vgPrefs.set(value.map { String(format:"%08x",$0) } ?? "",forKey:vgThemeKey)
         VGQuartz.refresh()
@@ -505,7 +522,7 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
         })
     }
     private func refresh() {
-        let dark = VGQuartz.enabled || color == 0xffbabaff || self.traitCollection.userInterfaceStyle == .dark
+        let dark = appearance == 2 || (appearance == 0 && (view.window?.windowScene?.traitCollection.userInterfaceStyle ?? self.traitCollection.userInterfaceStyle) == .dark)
         self.overrideUserInterfaceStyle = dark ? .dark : .light
         mesh.colors = PresentationThemeSettings.vgThemePreviewColors(color,dark:dark).map { vgColor($0).cgColor }
         glass.effect = UIBlurEffect(style:blurSlider.value > 0.66 ? .systemThickMaterial : (blurSlider.value > 0.33 ? .systemMaterial : .systemUltraThinMaterial))

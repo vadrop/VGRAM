@@ -125,7 +125,8 @@ func updateChatPresentationInterfaceStateImpl(
         } else {
             temporaryChatPresentationInterfaceState = temporaryChatPresentationInterfaceState.updatedInputMode({ mode in
                 if case .inputButtons = mode {
-                    return .text
+                    // Removing bot markup must not summon the iOS keyboard.
+                    return .none
                 } else {
                     return mode
                 }
@@ -147,6 +148,9 @@ func updateChatPresentationInterfaceStateImpl(
         }
     }
     
+    if selfController.vgLeavingChat {
+        temporaryChatPresentationInterfaceState = temporaryChatPresentationInterfaceState.updatedInputMode { _ in .none }
+    }
     let inputTextPanelState = inputTextPanelStateForChatPresentationInterfaceState(temporaryChatPresentationInterfaceState, context: selfController.context, controller: selfController)
     var updatedChatPresentationInterfaceState = temporaryChatPresentationInterfaceState.updatedInputTextPanelState({ _ in return inputTextPanelState })
     

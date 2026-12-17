@@ -29,6 +29,7 @@ public struct VadoGramListSection {
 }
 
 private final class VadoGramListArguments {
+    var fold: (String) -> Void = { _ in }
     let tap: (String) -> Void
     let toggle: (String, Bool) -> Void
 
@@ -43,6 +44,7 @@ private struct VadoGramListEntry: ItemListNodeEntry {
     let sectionIndex: Int32
     let row: VadoGramListRow
     let showIcons: Bool
+    let expanded: Bool?
 
     var section: ItemListSectionId {
         return self.sectionIndex
@@ -57,7 +59,7 @@ private struct VadoGramListEntry: ItemListNodeEntry {
     }
 
     static func == (lhs: VadoGramListEntry, rhs: VadoGramListEntry) -> Bool {
-        guard lhs.index == rhs.index, lhs.sectionIndex == rhs.sectionIndex, lhs.showIcons == rhs.showIcons else {
+        guard lhs.expanded == rhs.expanded, lhs.index == rhs.index, lhs.sectionIndex == rhs.sectionIndex, lhs.showIcons == rhs.showIcons else {
             return false
         }
         switch (lhs.row, rhs.row) {
@@ -84,6 +86,9 @@ private struct VadoGramListEntry: ItemListNodeEntry {
         let args = arguments as! VadoGramListArguments
         switch self.row {
         case let .header(text):
+            if let expanded = self.expanded {
+                return VGControlItem(data:presentationData, sectionId:self.section, title:text, symbol:"square.stack.3d.up", showIcon:true, open:{ args.fold(text) }, foldExpanded:expanded)
+            }
             return ItemListSectionHeaderItem(presentationData: presentationData, text: text, sectionId: self.section)
         case let .link(id, title, label):
             return VGControlItem(data:presentationData,sectionId:self.section,title:title,subtitle:label,showIcon:self.showIcons,open:{ args.tap(id) })
@@ -119,15 +124,39 @@ public func vadoGramListController(context: AccountContext, title: @escaping (St
             NotificationCenter.default.removeObserver(observer)
         }
     }
-    let signal = combineLatest(context.sharedContext.presentationData, changes)
-    |> map { presentationData, _ -> (ItemListControllerState, (ItemListNodeState, Any)) in
+    let folds = ValuePromise<Set<String>>([], ignoreRepeated:true)
+    var hidden = Set<String>()
+    arguments.fold = { title in
+        hidden.formSymmetricDifference([title])
+        folds.set(hidden)
+    }
+    let signal = combineLatest(context.sharedContext.presentationData, changes, folds.get())
+    |> map { presentationData, _, folded -> (ItemListControllerState, (ItemListNodeState, Any)) in
         let presentationData = vadoGramMonochrome(presentationData) // MARK: VadoGram — black and white
         let locale = presentationData.strings.baseLanguageCode
         var entries: [VadoGramListEntry] = []
         let showIcons = VadoGramSettings.rowIcons
-        for (sectionIndex, section) in sections(locale).enumerated() {
-            for row in section.rows {
-                entries.append(VadoGramListEntry(index: entries.count, sectionIndex: Int32(sectionIndex), row: row, showIcons: showIcons))
+        let groups = sections(locale)
+        var counts: [String:Int] = [:]
+        for group in groups {
+            for case let .header(text) in group.rows { counts[text, default:0] += 1 }
+        }
+        var index = 0
+        for (sectionIndex, section) in groups.enumerated() {
+            var visible = true
+            for (position,row) in section.rows.enumerated() {
+                defer { index += 1 }
+                var expanded: Bool?
+                if case let .header(text) = row {
+                    visible = true
+                    if counts[text] == 1 && !text.isEmpty && position + 1 < section.rows.count {
+                        expanded = !folded.contains(text)
+                    }
+                }
+                if visible {
+                    entries.append(VadoGramListEntry(index:index, sectionIndex:Int32(sectionIndex), row:row, showIcons:showIcons, expanded:expanded))
+                }
+                if expanded == false { visible = false }
             }
         }
         // MARK: VGram — a round search button at the top right when the screen has a search

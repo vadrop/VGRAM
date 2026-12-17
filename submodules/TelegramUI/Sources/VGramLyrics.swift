@@ -1008,6 +1008,14 @@ func vgCoverPalette(_ image: UIImage) -> [UIColor] {
     return rects.compactMap { vgAverageColor(image, rect: $0) }.map { vgVivid($0) }
 }
 
+private final class VGPlayerButton: UIButton {
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        let dx = max(0, (44 - bounds.width) / 2)
+        let dy = max(0, (44 - bounds.height) / 2)
+        return bounds.insetBy(dx:-dx, dy:-dy).contains(point)
+    }
+}
+
 final class VGPlayerViewController: UIViewController {
     private let context: AccountContext
     var closeAll: (() -> Void)?
@@ -1032,15 +1040,37 @@ final class VGPlayerViewController: UIViewController {
     private var islandLine = ""
 
 
+    private var cuts: [ObjectIdentifier: VGQuartz] = [:]
+    private var coverImage: UIImage?
+    private func decoratePlayer() {
+        let buttons: [UIView] = [starButton, downloadButton, moreButton, previousButton, playButton, nextButton, lyricsButton, routeButton, queueButton, karaokeButton, hapticsButton]
+        for control in buttons + [smallCover, bigCover] {
+            let key = ObjectIdentifier(control)
+            let cut = cuts[key] ?? VGQuartz()
+            cuts[key] = cut
+            let cover = control is UIImageView
+            let radius = cover ? control.layer.cornerRadius : min(control.bounds.width, control.bounds.height) / 2
+            cut.attach(control.layer, size:control.bounds.size, radius:radius, dark:true, weight:control === playButton ? 1.16 : 1, surface:cover ? .media : .control)
+            cut.layer.zPosition = cover ? 1 : 0
+        }
+        let ink = VGQuartz.enabled ? VGQuartz.tint(VGQuartz.color, dark:true) : UIColor.white
+        self.volumeView.tintColor = ink
+        self.routeButton.tintColor = ink
+        self.grabber.backgroundColor = ink.withAlphaComponent(0.66)
+    }
+    @objc private func playerThemeChanged() {
+        self.applyArt(self.coverImage, seed:self.loadedKey ?? "")
+        self.view.setNeedsLayout()
+    }
     private let smallCover = UIImageView()
     private let bigCover = UIImageView()
     private let titleLabel = UILabel()
     private let artistLabel = UILabel()
-    private let starButton = UIButton(type: .system)
-    private let downloadButton = UIButton(type: .system) // MARK: VGRAM — item 255
+    private let starButton = VGPlayerButton(type: .system)
+    private let downloadButton = VGPlayerButton(type: .system) // MARK: VGRAM — item 255
     private var currentMessage: EngineRawMessage?
     private var vgDownloadsObserver: NSObjectProtocol?
-    private let moreButton = UIButton(type: .system)
+    private let moreButton = VGPlayerButton(type: .system)
 
     private let lyricsScroll = UIScrollView()
     private let statusLabel = UILabel()
@@ -1082,17 +1112,17 @@ final class VGPlayerViewController: UIViewController {
     private var playOrder: MusicPlaybackSettingsOrder = .regular
     private var playLooping: MusicPlaybackSettingsLooping = .none
     private var skimTimer: Foundation.Timer?
-    private let previousButton = UIButton(type: .system)
-    private let playButton = UIButton(type: .system)
-    private let nextButton = UIButton(type: .system)
+    private let previousButton = VGPlayerButton(type: .system)
+    private let playButton = VGPlayerButton(type: .system)
+    private let nextButton = VGPlayerButton(type: .system)
     private let volumeView = MPVolumeView()
     private let volumeLow = UIImageView()
     private let volumeHigh = UIImageView()
-    private let lyricsButton = UIButton(type: .system)
+    private let lyricsButton = VGPlayerButton(type: .system)
     private let routeButton = AVRoutePickerView()
-    private let queueButton = UIButton(type: .system)
-    private let karaokeButton = UIButton(type: .system)
-    private let hapticsButton = UIButton(type: .system)
+    private let queueButton = VGPlayerButton(type: .system)
+    private let karaokeButton = VGPlayerButton(type: .system)
+    private let hapticsButton = VGPlayerButton(type: .system)
 
     private var stateDisposable: Disposable?
     private var artDisposable: Disposable?
@@ -1152,6 +1182,7 @@ final class VGPlayerViewController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        NotificationCenter.default.addObserver(self, selector:#selector(playerThemeChanged), name:VGQuartz.changed, object:nil)
         self.view.backgroundColor = UIColor(white: 0.08, alpha: 1.0)
         self.view.clipsToBounds = true
 
@@ -1245,9 +1276,9 @@ final class VGPlayerViewController: UIViewController {
         }
         self.remainingLabel.textAlignment = .right
 
-        self.symbolButton(self.previousButton, "backward.fill", size: 30.0)
-        self.symbolButton(self.playButton, "pause.fill", size: 44.0)
-        self.symbolButton(self.nextButton, "forward.fill", size: 30.0)
+        self.symbolButton(self.previousButton, "backward.fill", size: 25.0)
+        self.symbolButton(self.playButton, "pause.fill", size: 36.0)
+        self.symbolButton(self.nextButton, "forward.fill", size: 25.0)
         self.previousButton.addTarget(self, action: #selector(self.previousPressed), for: .touchUpInside)
         let previousHold = UILongPressGestureRecognizer(target: self, action: #selector(self.skimHeld(_:)))
         previousHold.minimumPressDuration = 0.4
@@ -1580,7 +1611,7 @@ final class VGPlayerViewController: UIViewController {
         self.remainingLabel.frame = CGRect(x: contentLeft + contentWidth - 80.0, y: progressY + 24.0, width: 80.0, height: 16.0)
         self.losslessLabel.frame = CGRect(x: contentLeft + (contentWidth - 66.0) / 2.0, y: progressY + 25.0, width: 66.0, height: 16.0)
         let hapticsSize = self.hapticsButton.sizeThatFits(CGSize(width: contentWidth - 170.0, height: 26.0))
-        let hapticsWidth = min(contentWidth - 170.0, hapticsSize.width + 18.0)
+        let hapticsWidth = max(44, min(contentWidth - 170.0, hapticsSize.width + 20.0))
         self.hapticsButton.frame = CGRect(x: contentLeft + (contentWidth - hapticsWidth) / 2.0, y: progressY + 20.0, width: hapticsWidth, height: 24.0)
 
         // Header with the small cover
@@ -1595,9 +1626,9 @@ final class VGPlayerViewController: UIViewController {
             let titleY = self.bigCover.frame.maxY + 10.0
             self.titleLabel.frame = CGRect(x: contentLeft, y: titleY, width: contentWidth - 172.0, height: 22.0)
             self.artistLabel.frame = CGRect(x: contentLeft, y: titleY + 22.0, width: contentWidth - 172.0, height: 20.0)
-            self.starButton.frame = CGRect(x: contentLeft + contentWidth - 76.0, y: titleY + 2.0, width: 36.0, height: 36.0)
+            self.starButton.frame = CGRect(x: contentLeft + contentWidth - 80.0, y: titleY + 2.0, width: 36.0, height: 36.0)
             self.moreButton.frame = CGRect(x: contentLeft + contentWidth - 36.0, y: titleY + 2.0, width: 36.0, height: 36.0)
-            self.downloadButton.frame = self.starButton.frame.offsetBy(dx: -40.0, dy: 0.0)
+            self.downloadButton.frame = self.starButton.frame.offsetBy(dx: -44.0, dy: 0.0)
             let lyricsX = leftX + leftWidth + 8.0
             self.lyricsScroll.frame = CGRect(x: lyricsX, y: safe.top + 8.0, width: bounds.width - lyricsX - max(safe.right, 16.0), height: bounds.height - safe.top - 8.0)
         } else if showSmall {
@@ -1607,7 +1638,7 @@ final class VGPlayerViewController: UIViewController {
             self.artistLabel.frame = CGRect(x: textX, y: coverTop + 32.0, width: contentWidth - 72.0 - 124.0, height: 20.0)
             self.starButton.frame = CGRect(x: contentLeft + contentWidth - 80.0, y: coverTop + 12.0, width: 36.0, height: 36.0)
             self.moreButton.frame = CGRect(x: contentLeft + contentWidth - 36.0, y: coverTop + 12.0, width: 36.0, height: 36.0)
-            self.downloadButton.frame = self.starButton.frame.offsetBy(dx: -40.0, dy: 0.0)
+            self.downloadButton.frame = self.starButton.frame.offsetBy(dx: -44.0, dy: 0.0)
             let lyricsTop = coverTop + 76.0
             self.lyricsScroll.frame = CGRect(x: 0.0, y: lyricsTop, width: bounds.width, height: progressY - lyricsTop - 12.0)
         } else {
@@ -1619,7 +1650,7 @@ final class VGPlayerViewController: UIViewController {
             self.artistLabel.frame = CGRect(x: contentLeft, y: titleY + 24.0, width: contentWidth - 124.0, height: 20.0)
             self.starButton.frame = CGRect(x: contentLeft + contentWidth - 80.0, y: titleY + 4.0, width: 36.0, height: 36.0)
             self.moreButton.frame = CGRect(x: contentLeft + contentWidth - 36.0, y: titleY + 4.0, width: 36.0, height: 36.0)
-            self.downloadButton.frame = self.starButton.frame.offsetBy(dx: -40.0, dy: 0.0)
+            self.downloadButton.frame = self.starButton.frame.offsetBy(dx: -44.0, dy: 0.0)
             self.lyricsScroll.frame = CGRect(x: 0.0, y: headerY, width: bounds.width, height: 0.0)
         }
         self.smallCover.isHidden = !showSmall
@@ -1640,6 +1671,7 @@ final class VGPlayerViewController: UIViewController {
         self.statusLabel.isHidden = self.lyricsScroll.isHidden || self.statusLabel.text == nil
         self.updateLyricFade()
         self.spectrum.frame = CGRect(x:self.progressSlider.frame.midX-44,y:self.progressSlider.frame.maxY-2,width:88,height:14)
+        self.decoratePlayer()
         self.layoutLines()
     }
 
@@ -1685,31 +1717,40 @@ final class VGPlayerViewController: UIViewController {
     }
 
     private func applyArt(_ image: UIImage?, seed: String) {
+        self.coverImage = image
         self.smallCover.image = image
         self.bigCover.image = image
         // MARK: VGRAM — the cover behind is blurred once here, as a tiny picture stretched soft (item 218), instead
         // of a live blur that worked every frame
-        self.backgroundImageView.image = image.flatMap(vgSoftBackdrop)
-        // Without a cover: a gradient of two colours picked from the song's name
-        var hash: UInt32 = 5381
-        for scalar in seed.unicodeScalars {
-            hash = (hash &* 33) &+ scalar.value
+        if VGQuartz.enabled {
+            self.backgroundImageView.image = nil
+            self.view.backgroundColor = UIColor(white: 0.045, alpha: 1)
+            let tint = VGQuartz.tint(VGQuartz.color, dark:true)
+            var h: CGFloat = 0, sat: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+            tint.getHue(&h, saturation:&sat, brightness:&b, alpha:&a)
+            let shades: [CGFloat] = [0.67, 0.24, 0.47, 0.84]
+            self.applyPalette(shades.map { UIColor(hue:h, saturation:sat, brightness:$0, alpha:1) })
+        } else {
+            self.backgroundImageView.image = image.flatMap(vgSoftBackdrop)
+            // Without a cover: a gradient of two colours picked from the song's name
+            var hash: UInt32 = 5381
+            for scalar in seed.unicodeScalars {
+                hash = (hash &* 33) &+ scalar.value
+            }
+            let hue = CGFloat(hash % 360) / 360.0
+            let first = image.flatMap { vgAverageColor($0, rect: CGRect(x: 0.0, y: 0.0, width: 0.5, height: 0.5)) } ?? UIColor(hue: hue, saturation: 0.55, brightness: 0.55, alpha: 1.0)
+            let second = image.flatMap { vgAverageColor($0, rect: CGRect(x: 0.5, y: 0.5, width: 0.5, height: 0.5)) } ?? UIColor(hue: (hue + 0.18).truncatingRemainder(dividingBy: 1.0), saturation: 0.6, brightness: 0.35, alpha: 1.0)
+            self.view.backgroundColor = vgVivid(second, brightness: 0.2).withAlphaComponent(1.0)
+            var palette = image.flatMap { vgCoverPalette($0) } ?? []
+            if palette.count < 4 {
+                palette = [vgVivid(first), vgVivid(second), UIColor(hue: (hue + 0.5).truncatingRemainder(dividingBy: 1.0), saturation: 0.5, brightness: 0.5, alpha: 1.0), vgVivid(first, brightness: 0.3)]
+            }
+            self.applyPalette(palette)
         }
-        let hue = CGFloat(hash % 360) / 360.0
-        let first = image.flatMap { vgAverageColor($0, rect: CGRect(x: 0.0, y: 0.0, width: 0.5, height: 0.5)) } ?? UIColor(hue: hue, saturation: 0.55, brightness: 0.55, alpha: 1.0)
-        let second = image.flatMap { vgAverageColor($0, rect: CGRect(x: 0.5, y: 0.5, width: 0.5, height: 0.5)) } ?? UIColor(hue: (hue + 0.18).truncatingRemainder(dividingBy: 1.0), saturation: 0.6, brightness: 0.35, alpha: 1.0)
-        self.view.backgroundColor = vgVivid(second, brightness: 0.2).withAlphaComponent(1.0)
-        var palette = image.flatMap { vgCoverPalette($0) } ?? []
-        if palette.count < 4 {
-            palette = [vgVivid(first), vgVivid(second), UIColor(hue: (hue + 0.5).truncatingRemainder(dividingBy: 1.0), saturation: 0.5, brightness: 0.5, alpha: 1.0), vgVivid(first, brightness: 0.3)]
-        }
-        self.applyPalette(palette)
         if image == nil {
-            self.bigCover.image = UIImage(systemName: "music.note", withConfiguration: UIImage.SymbolConfiguration(pointSize: 60.0, weight: .regular))
-            self.bigCover.tintColor = UIColor(white: 1.0, alpha: 0.6)
+            self.bigCover.image = vgCrystalNote(138)
             self.bigCover.contentMode = .center
-            self.smallCover.image = UIImage(systemName: "music.note")
-            self.smallCover.tintColor = UIColor(white: 1.0, alpha: 0.6)
+            self.smallCover.image = vgCrystalNote(42)
             self.smallCover.contentMode = .center
         } else {
             self.bigCover.contentMode = .scaleAspectFill
@@ -1728,6 +1769,10 @@ final class VGPlayerViewController: UIViewController {
     /// like Apple Music's
     @objc private func motionPreferenceChanged() {
         self.blobsView.layer.removeAnimation(forKey: "pulse")
+        self.tintLayer.removeAnimation(forKey:"vgPulse")
+        if !UIAccessibility.isReduceMotionEnabled, self.beats.isEmpty, let key = self.loadedKey {
+            self.loadBeats(fileReference:self.currentFileReference, key:key)
+        }
         self.layoutBlobs()
         self.startPaletteCycle()
         self.applyPaletteColors(self.currentPalette, duration: 0.4)
@@ -1755,7 +1800,7 @@ final class VGPlayerViewController: UIViewController {
         }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        let style = UserDefaults.standard.string(forKey: "vg.player")
+        let style = VGQuartz.enabled ? nil : UserDefaults.standard.string(forKey: "vg.player")
         let motion = !UIAccessibility.isReduceMotionEnabled
         for (i, blob) in self.blobLayers.enumerated() {
             let color: UIColor
@@ -1824,27 +1869,41 @@ final class VGPlayerViewController: UIViewController {
 
     private func pulseBackground(strength: Double) {
         guard !UIAccessibility.isReduceMotionEnabled else { return }
-        let scale = 1.0 + 0.016 * CGFloat(strength)
+        let scale = 1.0 + 0.058 * CGFloat(strength)
         self.blobsView.layer.removeAnimation(forKey: "pulse")
         let pulse = CAKeyframeAnimation(keyPath: "transform.scale")
         pulse.values = [1.0, scale, 1.0]
         pulse.keyTimes = [0.0, 0.18, 1.0]
         pulse.duration = 0.35
         self.blobsView.layer.add(pulse, forKey: "pulse")
+        let glimmer = CABasicAnimation(keyPath:"opacity")
+        glimmer.fromValue = 1 - strength * 0.22
+        glimmer.toValue = 1
+        glimmer.duration = 0.33
+        self.tintLayer.add(glimmer, forKey:"vgPulse")
+        if !lyricsScroll.isHidden, lineLabels.indices.contains(currentIndex) {
+            let light = CABasicAnimation(keyPath:"shadowOpacity")
+            light.fromValue = 0.50 + strength * 0.4
+            light.toValue = 0.32
+            light.duration = 0.31
+            light.timingFunction = CAMediaTimingFunction(name:.easeOut)
+            lineLabels[currentIndex].layer.add(light, forKey:"vgBeat")
+        }
     }
 
     // MARK: Beat
     private func loadBeats(fileReference: FileMediaReference?, key: String) {
         self.beatDisposable?.dispose()
+        self.lastHapticTime = -1
         self.beatDisposable = nil
         self.beats = []
         self.beatsKey = key
-        guard let fileReference, VadoGramSettings.musicBeatHaptics else {
+        guard let fileReference, VadoGramSettings.musicBeatHaptics || !UIAccessibility.isReduceMotionEnabled else {
             return
         }
         if let saved = VGDownloads.beats(fileId: fileReference.media.fileId.id, self.accountId), !saved.isEmpty {
             self.beats = saved
-            if self.haptic == nil {
+            if VadoGramSettings.musicBeatHaptics && self.haptic == nil {
                 self.haptic = UIImpactFeedbackGenerator(style: .medium)
             }
             self.haptic?.prepare()
@@ -1858,7 +1917,7 @@ final class VGPlayerViewController: UIViewController {
                         return
                     }
                     self.beats = beats
-                    if self.haptic == nil {
+                    if VadoGramSettings.musicBeatHaptics && self.haptic == nil {
                         self.haptic = UIImpactFeedbackGenerator(style: .medium)
                     }
                     self.haptic?.prepare()
@@ -1868,7 +1927,7 @@ final class VGPlayerViewController: UIViewController {
     }
 
     private func checkBeat(time: Double) {
-        guard !self.beats.isEmpty, VadoGramSettings.musicBeatHaptics, let status = self.status, case .playing = status.status else {
+        guard !self.beats.isEmpty, !self.isScrubbing, let status = self.status, case .playing = status.status else {
             self.lastHapticTime = time
             return
         }
@@ -1890,8 +1949,10 @@ final class VGPlayerViewController: UIViewController {
         }
         if low < self.beats.count, self.beats[low].time <= time {
             let beat = self.beats[low]
-            self.haptic?.impactOccurred(intensity: CGFloat(0.45 + 0.55 * beat.strength))
-            self.haptic?.prepare()
+            if VadoGramSettings.musicBeatHaptics {
+                self.haptic?.impactOccurred(intensity: CGFloat(0.45 + 0.55 * beat.strength))
+                self.haptic?.prepare()
+            }
             self.pulseBackground(strength: beat.strength)
         }
     }
@@ -2088,7 +2149,7 @@ final class VGPlayerViewController: UIViewController {
                 guard let self, self.timingGeneration == generation else { return }
                 if lines.first?.time != nil {
                     self.alignLyricsByEar(manual: false)
-                } else if lines.count > 2 {
+                } else if !lines.isEmpty {
                     self.timeLyricsByEar(lines)
                 }
             })
@@ -2253,6 +2314,23 @@ final class VGPlayerViewController: UIViewController {
             // One timestamp owns the entire label, including every wrapped row.
             for (i, label) in self.lineLabels.enumerated() {
                 let active = i == index
+                if active {
+                    label.layer.shadowColor = VGQuartz.tint(VGQuartz.color, dark:true).cgColor
+                    label.layer.shadowOffset = .zero
+                    label.layer.shadowRadius = 6
+                    label.layer.shadowOpacity = 0.32
+                    if motion {
+                        let lift = CAKeyframeAnimation(keyPath:"transform.scale")
+                        lift.values = [0.966, 1.009, 1.0]
+                        lift.keyTimes = [0, 0.64, 1]
+                        lift.duration = 0.32
+                        label.layer.add(lift, forKey:"vgLine")
+                    }
+                } else if label.layer.shadowOpacity != 0 {
+                    label.layer.shadowOpacity = 0
+                    label.layer.removeAnimation(forKey:"vgBeat")
+                    label.layer.removeAnimation(forKey:"vgLine")
+                }
                 label.textColor = .white
                 let opacity: CGFloat = index < 0 ? 0.52 : (active ? 1 : (abs(i - index) == 1 ? 0.57 : 0.37))
                 let update: () -> Void = {
@@ -2336,7 +2414,7 @@ final class VGPlayerViewController: UIViewController {
                 }
             }
         }
-        vgPresentSongEditor(from: self, fileId: fileId, accountId: self.accountId, title: fileTitle, artist: fileArtist, shownTitle: self.titleLabel.text ?? fileTitle, shownArtist: self.artistLabel.text ?? fileArtist, cover: self.bigCover.image, ru: self.ru, saved: { [weak self] in
+        vgPresentSongEditor(from: self, fileId: fileId, accountId: self.accountId, title: fileTitle, artist: fileArtist, shownTitle: self.titleLabel.text ?? fileTitle, shownArtist: self.artistLabel.text ?? fileArtist, cover: self.coverImage, ru: self.ru, saved: { [weak self] in
             guard let self, self.currentFileId == fileId else {
                 return
             }
@@ -2392,7 +2470,7 @@ final class VGPlayerViewController: UIViewController {
             applyEvenSoon()
             return
         }
-        if UserDefaults.standard.bool(forKey: "vadogram.lyricsTimedFailed.\(fileId)") {
+        if VGUserLyrics.load(fileId:fileId) == nil && UserDefaults.standard.bool(forKey: "vadogram.lyricsTimedFailed.\(fileId)") {
             applyEvenSoon()
             return
         }
@@ -2406,27 +2484,39 @@ final class VGPlayerViewController: UIViewController {
             }
             let cancel = VGSongRecognition.start(context: self.context, path: path, ru: ru, maxDuration: VGSongRecognition.defaultMaxDuration, status: { _ in }, words: { [weak self] heard in
                 guard let self, self.timingGeneration == generation, self.loadedKey == key, self.currentFileId == fileId else { return }
-                guard let lineTimed = vgTimeLinesByEar(lines: plain, heard: heard) else {
-                    if !heard.isEmpty {
-                        UserDefaults.standard.set(true, forKey: "vadogram.lyricsTimedFailed.\(fileId)")
+                DispatchQueue.global(qos:.userInitiated).async { [weak self] in
+                    let timed = vgTimeLinesByEar(lines:plain, heard:heard).map { aligned in
+                        let detailed = vgTimeWordsByEar(lines:aligned, heard:heard, offset:0) ?? aligned
+                        // A loose match at a line boundary must not break binary search.
+                        for i in detailed.indices where i > 0 {
+                            if (detailed[i].time ?? 0) <= (detailed[i-1].time ?? 0) { return aligned }
+                        }
+                        return detailed
                     }
-                    applyEven(heard)
-                    return
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self, self.timingGeneration == generation, self.loadedKey == key, self.currentFileId == fileId else { return }
+                        guard let timed else {
+                            if !heard.isEmpty {
+                                UserDefaults.standard.set(true, forKey: "vadogram.lyricsTimedFailed.\(fileId)")
+                            }
+                            applyEven(heard)
+                            return
+                        }
+                        UserDefaults.standard.set(true, forKey: "vadogram.lyricsAligned.\(fileId)")
+                        UserDefaults.standard.set(true, forKey: "vadogram.lyricsWordsTried2.\(fileId)")
+                        UserDefaults.standard.set(true, forKey: "vadogram.lyricsWordsTried3.\(fileId)")
+                        if VGUserLyrics.load(fileId: fileId) != nil {
+                            VGUserLyrics.save(timed, fileId: fileId)
+                        } else {
+                            VGDownloads.saveLyrics(timed, fileId: fileId, accountId)
+                        }
+                        guard self.lines.first?.time == nil || self.evenTimedKey == key else {
+                            return
+                        }
+                        self.evenTimedKey = nil
+                        self.showLyrics(timed, fromTiming: true)
+                    }
                 }
-                UserDefaults.standard.set(true, forKey: "vadogram.lyricsAligned.\(fileId)")
-                UserDefaults.standard.set(true, forKey: "vadogram.lyricsWordsTried2.\(fileId)")
-                UserDefaults.standard.set(true, forKey: "vadogram.lyricsWordsTried3.\(fileId)")
-                let timed = vgTimeWordsByEar(lines: lineTimed, heard: heard, offset: 0.0) ?? lineTimed
-                if VGUserLyrics.load(fileId: fileId) != nil {
-                    VGUserLyrics.save(timed, fileId: fileId)
-                } else {
-                    VGDownloads.saveLyrics(timed, fileId: fileId, accountId)
-                }
-                guard self.lines.first?.time == nil || self.evenTimedKey == key else {
-                    return
-                }
-                self.evenTimedKey = nil
-                self.showLyrics(timed, fromTiming: true)
             })
             holder.set(ActionDisposable {
                 Queue.mainQueue().async {
@@ -2552,7 +2642,7 @@ final class VGPlayerViewController: UIViewController {
         if let status = self.status, case .playing = status.status {
             playing = true
         }
-        self.symbolButton(self.playButton, playing ? "pause.fill" : "play.fill", size: 44.0)
+        self.symbolButton(self.playButton, playing ? "pause.fill" : "play.fill", size: 36.0)
     }
 
     private var favoriteKey: String {
@@ -2789,7 +2879,8 @@ final class VGPlayerViewController: UIViewController {
                 self?.updateMoreMenu()
             }
         }
-        var controls: [UIMenuElement] = [look, sleep, stats]
+        var controls: [UIMenuElement] = [sleep, stats]
+        if !VGQuartz.enabled { controls.insert(look, at:0) }
         controls.append(contentsOf: extras)
         let sound = UIMenu(title: self.ru ? "Плеер" : "Player", children: controls)
         self.moreButton.menu = UIMenu(children: [sound,edit,copy,own,timing,reload,translate,queue,order,share])
@@ -2874,14 +2965,28 @@ final class VGPlayerViewController: UIViewController {
         guard let fileId = self.currentFileId else {
             return
         }
-        let current = VGUserLyrics.load(fileId: fileId).map { $0.map { $0.text }.joined(separator: "\n") } ?? self.lines.map { $0.text }.joined(separator: "\n")
+        let current = (VGUserLyrics.load(fileId:fileId) ?? self.lines).filter { $0.text != "•••" }.map { $0.text }.joined(separator: "\n")
         let hasOwn = VGUserLyrics.load(fileId: fileId) != nil
         let editor = VGLyricsEditorController(text: current, ru: self.ru, canDelete: hasOwn, save: { [weak self] text in
             guard let self else {
                 return
             }
             let rows = text.replacingOccurrences(of: "\r", with: "").components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
-            let lines = rows.filter { !$0.isEmpty }.map { row in
+            let cleaned = rows.filter { !$0.isEmpty }
+            let stamped = vgParseLyrics(synced: cleaned.joined(separator: "\n"), plain:nil)
+            // Mixed plain and stamped lines must not silently discard any verses.
+            let allStamped = !stamped.isEmpty && cleaned.allSatisfy { row in
+                guard row.hasPrefix("["), let end = row.firstIndex(of:"]") else { return false }
+                let tag = row[row.index(after: row.startIndex)..<end]
+                return vgParseTimestamp(tag) != nil || ["ar:", "al:", "ti:", "by:", "offset:", "length:"].contains(where: { tag.lowercased().hasPrefix($0) })
+            }
+            if text == current && hasOwn && UserDefaults.standard.bool(forKey:"vadogram.manualTiming." + String(fileId)) { return }
+            self.timingGeneration += 1
+            for key in ["lyricsTimedFailed","vocal4","lyricsAligned","lyricsWordsTried2","lyricsWordsTried3","manualTiming"] {
+                UserDefaults.standard.removeObject(forKey: "vadogram." + key + "." + String(fileId))
+            }
+            if allStamped { UserDefaults.standard.set(true, forKey: "vadogram.manualTiming." + String(fileId)) }
+            let lines = allStamped ? stamped : cleaned.map { row in
                 return VGLyricsLine(time: nil, text: row, words: row.split(separator: " ").map { VGLyricsWord(text: String($0), time: nil) })
             }
             if lines.isEmpty {
@@ -2892,6 +2997,7 @@ final class VGPlayerViewController: UIViewController {
             self.reloadCurrentLyrics()
         }, delete: { [weak self] in
             VGUserLyrics.remove(fileId: fileId)
+            UserDefaults.standard.removeObject(forKey: "vadogram.manualTiming." + String(fileId))
             self?.reloadCurrentLyrics()
         })
         let navigation = UINavigationController(rootViewController: editor)
@@ -3306,7 +3412,7 @@ final class VGMediaSlider: UIControl {
         self.track.isUserInteractionEnabled = false
         self.track.backgroundColor = UIColor(white: 1.0, alpha: 0.25)
         self.track.clipsToBounds = true
-        self.fill.backgroundColor = UIColor(red: 0.83, green: 1, blue: 0.94, alpha: 1)
+        self.fill.backgroundColor = VGQuartz.tint(VGQuartz.color, dark:true)
         self.track.addSubview(self.fill)
         self.addSubview(self.track)
     }
@@ -3332,7 +3438,7 @@ final class VGMediaSlider: UIControl {
         self.expanded = expanded
         UIView.animate(withDuration: 0.25, delay: 0.0, usingSpringWithDamping: 0.8, initialSpringVelocity: 0.0, options: [.allowUserInteraction, .beginFromCurrentState], animations: {
             self.layoutIfNeeded()
-            self.fill.backgroundColor = UIColor(white: 1.0, alpha: expanded ? 1.0 : 0.85)
+            self.fill.backgroundColor = VGQuartz.tint(VGQuartz.color, dark:true).withAlphaComponent(expanded ? 1 : 0.85)
         })
     }
 

@@ -215,7 +215,7 @@ func vgBotMusicSearch(context: AccountContext, present: @escaping (ViewControlle
 // right under the field as you type, and a song that isn't found is searched again by just changing the words
 
 /// The bot everyone starts with; it can be changed or switched off in the search settings.
-let vgDefaultMusicSearchBot = "Buddy_musicbot"
+let vgDefaultMusicSearchBot = "fmusbot"
 
 func vgMusicSearchBot() -> String? {
     // Never chosen: the default bot. An empty value means the user switched the bot off.

@@ -25,6 +25,7 @@ private final class VGActivityLogArguments {
     var openAccount: (Int) -> Void = { _ in }
     var removeChat: (EnginePeer) -> Void = { _ in }
     var chatMenu: (EnginePeer, [EngineMessage.Id]) -> Void = { _, _ in }
+    var toggleFold: (Int) -> Void = { _ in }
     var toggleCleared: () -> Void = {}
     var openSnapshots: () -> Void = {}
     var inspect: ((VGActivityLogEntryId, EngineMessage.Id?) -> Void)?
@@ -77,7 +78,7 @@ private enum VGActivityLogEntry: ItemListNodeEntry {
     case row(index: Int, id: VGActivityLogEntryId, chat: EnginePeer?, messageId: EngineMessage.Id?, label: String, text: String)
     case chat(index: Int, peer: EnginePeer, messageIds: [EngineMessage.Id], text: String, label: String, selecting: Bool, selected: Bool)
     // MARK: VGRAM — item 310: the chats in sections — personal, groups, channels, secret chats
-    case kindHeader(index: Int, kind: Int, text: String)
+    case kindHeader(index: Int, kind: Int, text: String, folded: Bool)
     // MARK: VGRAM — save the whole journal as a text file (share sheet)
     case export(String)
     case clear(String)
@@ -120,7 +121,7 @@ private enum VGActivityLogEntry: ItemListNodeEntry {
             return id
         case let .chat(_, peer, _, _, _, _, _):
             return .chat(peer.id)
-        case let .kindHeader(_, kind, _):
+        case let .kindHeader(_, kind, _, _):
             return .kindHeader(kind)
         case .export:
             return .export
@@ -151,7 +152,7 @@ private enum VGActivityLogEntry: ItemListNodeEntry {
             return Int.max / 2 + 2 + index
         case let .chat(index, _, _, _, _, _, _):
             return Int.max / 2 + 2 + index
-        case let .kindHeader(index, _, _):
+        case let .kindHeader(index, _, _, _):
             return Int.max / 2 + 2 + index
         case .export:
             return Int.max - 1
@@ -181,8 +182,8 @@ private enum VGActivityLogEntry: ItemListNodeEntry {
                 return false
             }
             return li == ri && lp == rp && lm == rm && lt == rt && ll == rl
-        case let (.kindHeader(li, lk, lt), .kindHeader(ri, rk, rt)):
-            return li == ri && lk == rk && lt == rt
+        case let (.kindHeader(li, lk, lt, lf), .kindHeader(ri, rk, rt, rf)):
+            return lf == rf && li == ri && lk == rk && lt == rt
         case let (.snapshots(lt, lc), .snapshots(rt, rc)):
             return lt == rt && lc == rc
         case let (.clearedToggle(lt, lc, le), .clearedToggle(rt, rc, re)):
@@ -204,8 +205,12 @@ private enum VGActivityLogEntry: ItemListNodeEntry {
             return VGControlItem(data:presentationData,sectionId:self.section,title:ru ? "Архив" : "Archive",subtitle:text,symbol:"tray",showIcon:true,journal:true)
         case let .info(text):
             return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
-        case let .kindHeader(_, _, text):
-            return VGControlItem(data:presentationData,sectionId:self.section,title:text,symbol:"calendar",showIcon:false,journal:true)
+        case let .kindHeader(_, key, text, folded):
+            let icons = ["person", "person.2", "megaphone", "lock", "person.3", "archivebox"]
+            let glyph = icons.indices.contains(key) ? icons[key] : "calendar"
+            return VGControlItem(data:presentationData, sectionId:self.section, title:text, symbol:glyph, selectedValue:!folded, showIcon:true, open:{
+                arguments.toggleFold(key)
+            }, foldExpanded: !folded)
         case let .clearedHeader(text), let .listHeader(text), let .accountsHeader(text):
             return ItemListSectionHeaderItem(presentationData: presentationData, text: text, sectionId: self.section)
         case let .account(index, peer, count):
@@ -309,7 +314,7 @@ private func vgJournalSeenSignal(accountPeerId: Int64) -> Signal<[String: Int32]
     }
 }
 
-private func vgActivityLogEntries(presentationData: PresentationData, deleted: [SGDeletedMessageLogItem], edited: [VGEditLogItem], clearedExpanded: Bool, seen: [String: Int32] = [:], selecting: Bool = false, selected: Set<EnginePeer.Id> = Set()) -> [VGActivityLogEntry] {
+private func vgActivityLogEntries(presentationData: PresentationData, deleted: [SGDeletedMessageLogItem], edited: [VGEditLogItem], clearedExpanded: Bool, seen: [String: Int32] = [:], selecting: Bool = false, selected: Set<EnginePeer.Id> = Set(), folded: Set<Int> = []) -> [VGActivityLogEntry] {
     let strings = presentationData.strings
     let lang = strings.baseLanguageCode
     let ru = lang.hasPrefix("ru")
@@ -481,9 +486,10 @@ private func vgActivityLogEntries(presentationData: PresentationData, deleted: [
             let peerKind = kind(group.peer)
             if peerKind != lastKind {
                 lastKind = peerKind
-                entries.append(.kindHeader(index: running, kind: peerKind, text: kindTitles[peerKind]))
+                entries.append(.kindHeader(index: running, kind: peerKind, text: kindTitles[peerKind] + "   ·   " + String(sortedGroups.filter { kind($0.peer) == peerKind }.count), folded: folded.contains(peerKind)))
                 running += 1
             }
+            if folded.contains(peerKind) { continue }
             let index = running
             running += 1
             var counts: [String] = []
@@ -522,11 +528,13 @@ private func vgActivityLogEntries(presentationData: PresentationData, deleted: [
 public func vgActivityLogController(context: AccountContext) -> ViewController {
     var presentControllerImpl: ((ViewController) -> Void)?
     // MARK: VGRAM — choosing several chats to delete or save (item 222)
-    let selectionPromise = Promise<(Bool, Set<EnginePeer.Id>)>((false, Set()))
+    let foldKey = "vg.archive.folds." + String(context.account.peerId.toInt64())
+    var folded = Set(UserDefaults.standard.array(forKey: foldKey) as? [Int] ?? [])
+    let selectionPromise = Promise<(Bool, Set<EnginePeer.Id>, Set<Int>)>((false, Set(), folded))
     var selecting = false
     var selected = Set<EnginePeer.Id>()
     let updateSelection: () -> Void = {
-        selectionPromise.set(.single((selecting, selected)))
+        selectionPromise.set(.single((selecting, selected, folded)))
     }
     var navigationControllerImpl: (() -> NavigationController?)?
 
@@ -634,6 +642,11 @@ public func vgActivityLogController(context: AccountContext) -> ViewController {
     // MARK: VGRAM — the wiped chats start folded
     let clearedExpandedPromise = ValuePromise<Bool>(false, ignoreRepeated: true)
     var clearedExpandedValue = false
+    arguments.toggleFold = { key in
+        folded.formSymmetricDifference([key])
+        UserDefaults.standard.set(Array(folded), forKey: foldKey)
+        updateSelection()
+    }
     arguments.toggleCleared = {
         clearedExpandedValue = !clearedExpandedValue
         clearedExpandedPromise.set(clearedExpandedValue)
@@ -692,7 +705,7 @@ public func vgActivityLogController(context: AccountContext) -> ViewController {
         otherContexts = []
         latestDeleted = deleted
         latestEdited = edited
-        let entries = vgActivityLogEntries(presentationData: presentationData, deleted: deleted, edited: edited, clearedExpanded: clearedExpanded, seen: seen, selecting: selection.0, selected: selection.1)
+        let entries = vgActivityLogEntries(presentationData: presentationData, deleted: deleted, edited: edited, clearedExpanded: clearedExpanded, seen: seen, selecting: selection.0, selected: selection.1, folded: selection.2)
         // MARK: VGRAM — search the journal by text
         let searchButton = ItemListNavigationButton(content: .icon(.search), style: .regular, enabled: true, action: {
             presentControllerImpl?(promptController(context: context, text: ru ? "Что искать в удалённых и изменённых" : "Search deleted and edited", value: nil, characterLimit: 100, apply: { value in
@@ -755,6 +768,12 @@ func vgArchiveController(context: AccountContext, peerId: EnginePeer.Id?, title:
     let filter = ValuePromise<Int>(0, ignoreRepeated: true)
     var content: [VGActivityLogEntryId: String] = [:]
     let arguments = VGActivityLogArguments(context: context, open: { _, _ in }, openTrashChat: { _, _, _ in }, clear: {})
+    var days = Set<Int>()
+    let dayFolds = ValuePromise<Set<Int>>([], ignoreRepeated: true)
+    arguments.toggleFold = { key in
+        days.formSymmetricDifference([key])
+        dayFolds.set(days)
+    }
     arguments.inspect = { key, id in
         guard let id, let text = content[key] else { return }
         let ru = context.sharedContext.currentPresentationData.with { $0.strings.baseLanguageCode.hasPrefix("ru") }
@@ -792,8 +811,8 @@ func vgArchiveController(context: AccountContext, peerId: EnginePeer.Id?, title:
     }
 
     let needle = query.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
-    let signal = combineLatest(queue: Queue.mainQueue(), context.sharedContext.presentationData, sgDeletedMessagesLog(account: context.account), vgEditLog(account: context.account), filter.get())
-    |> map { data, deleted, edited, mode -> (ItemListControllerState, (ItemListNodeState, Any)) in
+    let signal = combineLatest(queue: Queue.mainQueue(), context.sharedContext.presentationData, sgDeletedMessagesLog(account: context.account), vgEditLog(account: context.account), filter.get(), dayFolds.get())
+    |> map { data, deleted, edited, mode, hiddenDays -> (ItemListControllerState, (ItemListNodeState, Any)) in
         let data = vadoGramMonochrome(data)
         let lang = data.strings.baseLanguageCode
         let ru = lang.hasPrefix("ru")
@@ -859,14 +878,20 @@ func vgArchiveController(context: AccountContext, peerId: EnginePeer.Id?, title:
         var index = 0
         var values: [VGActivityLogEntryId: String] = [:]
         let calendar = Calendar.current
+        var totals: [Int:Int] = [:]
+        for event in events {
+            let when = Date(timeIntervalSince1970: Double(event.date))
+            totals[Int(calendar.startOfDay(for: when).timeIntervalSince1970), default: 0] += 1
+        }
         for event in events {
             let when = Date(timeIntervalSince1970: Double(event.date))
             let start = Int(calendar.startOfDay(for: when).timeIntervalSince1970)
             if dayKey != start {
                 dayKey = start
-                entries.append(.kindHeader(index: index, kind: start, text: day.string(from: when)))
+                entries.append(.kindHeader(index: index, kind: start, text: day.string(from: when) + "   ·   " + String(totals[start] ?? 0), folded: hiddenDays.contains(start)))
                 index += 1
             }
+            if hiddenDays.contains(start) { continue }
             values[event.key] = event.body
             entries.append(.row(index: index, id: event.key, chat: nil, messageId: event.id, label: event.label, text: event.body))
             index += 1

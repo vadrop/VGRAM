@@ -4567,7 +4567,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                 }
             }
             
-            if updatedInputFocus {
+            if updatedInputFocus && self.textInputPanelNode?.vgInputSuspended != true {
                 if !self.ignoreUpdateHeight && !waitForKeyboardLayout {
                     self.scheduleLayoutTransitionRequest(layoutTransition)
                 }
@@ -4646,7 +4646,18 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
         }
     }
     
+    func vgEndChatEditing() {
+        let panel = self.textInputPanelNode
+        panel?.ensureUnfocused()
+        if let active = self.inputPanelNode as? ChatTextInputPanelNode, active !== panel {
+            active.ensureUnfocused()
+        }
+        if let panel, panel.isNodeLoaded { panel.view.endEditing(true) }
+        if self.isNodeLoaded { self.view.endEditing(true) }
+    }
+
     @discardableResult func ensureInputViewFocused() -> Bool {
+        guard self.textInputPanelNode?.vgInputSuspended != true else { return false }
         if let inputPanelNode = self.inputPanelNode as? ChatTextInputPanelNode {
             inputPanelNode.ensureFocused()
             return true
@@ -5278,10 +5289,6 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                 if doesViewTreeDisableInteractiveTransitionGestureRecognizer(view) {
                     enableGesture = false
                 }
-            }
-            
-            if let peer = self.chatPresentationInterfaceState.renderedPeer?.peer as? TelegramUser, peer.botInfo != nil, case .inputButtons = self.chatPresentationInterfaceState.inputMode, self.chatPresentationInterfaceState.keyboardButtonsMessage?.visibleButtonKeyboardMarkup?.flags.contains(.persistent) == true {
-                enableGesture = false
             }
             
             if enableGesture {

@@ -1022,7 +1022,7 @@ private func vgAppPalette(_ original: PresentationTheme, _ selected: Presentatio
     let panel = UIColor(rgb:palette.panel)
     let ink = UIColor(rgb:palette.ink)
     let muted = UIColor(rgb:palette.muted)
-    let separator = ink.withAlphaComponent(0.085)
+    let separator = ink.withAlphaComponent(dark ? 0.17 : 0.14)
     let highlight = UIColor(rgb:PresentationThemeSettings.vgMix(palette.panel,palette.accent,0.16))
     let pinned = UIColor(rgb:PresentationThemeSettings.vgMix(palette.panel,palette.accent,0.078))
     let badgeInk: UIColor = dark ? .black : .white

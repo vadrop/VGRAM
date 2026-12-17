@@ -110,7 +110,7 @@ public class ChatMessageBackground: ASDisplayNode {
     private func layoutQuartz() {
         guard isNodeLoaded, let dark = quartzDark, let frame = imageFrame else { return }
         guard let type = self.type, let graphics = self.graphics,
-              let silhouette = bubbleMaskForType(type, graphics:graphics) else {
+              bubbleMaskForType(type, graphics:graphics) != nil else {
             quartzView?.isHidden = true
             return
         }
@@ -122,19 +122,15 @@ public class ChatMessageBackground: ASDisplayNode {
         } else {
             host = UIView()
             host.isUserInteractionEnabled = false
-            host.mask = UIImageView()
+            host.layer.zPosition = 0.8
             material = VGQuartz()
             quartzView = host
             quartzFinish = material
             self.view.addSubview(host)
         }
         host.isHidden = false
-        // The stretchable mask includes the bubble tail. Keep the bevel on the body.
+        // Keep the original tail below the bevel. Masking this overlay also clips the light.
         host.frame = frame
-        if let mask = host.mask as? UIImageView {
-            mask.image = silhouette
-            mask.frame = host.bounds
-        }
         let outgoing: Bool
         let tail: Bool
         switch type {
@@ -151,7 +147,7 @@ public class ChatMessageBackground: ASDisplayNode {
         let inset: CGFloat = tail ? 6 : 0
         let body = CGSize(width: max(0, frame.width - inset - 2), height: max(0, frame.height - 2))
         material.attach(host.layer, size: body, radius: min(17, body.height * 0.5), dark: dark,
-                        weight: outgoing ? 1.04 : 0.80, surface: outgoing ? .outgoing : .incoming)
+                        weight: 1.09, surface: outgoing ? .outgoing : .incoming)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         material.layer.frame.origin = CGPoint(x: outgoing ? 1 : 1 + inset, y: 1)

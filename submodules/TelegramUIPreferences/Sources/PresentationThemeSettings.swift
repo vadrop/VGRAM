@@ -755,7 +755,7 @@ public struct PresentationThemeSettings: Codable {
         if color == 0xff808080 { return dark ? [0xff050505,0xff181818,0xff060606,0xff101010] : [0xffeeeeee,0xffcccccc,0xfffafafa,0xffe1e1e1] }
         switch color {
         case 0xffad70f5: return dark ? [0xff100e16,0xff261f33,0xff0c0b10,0xff21162e] : [0xfff9f3ff,0xffe1cbfe,0xfffaf7ff,0xffefdffc]
-        case 0xffbabaff: return [0xff000000,0xff000000,0xff000000,0xff000000]
+        case 0xffbabaff: return dark ? [0xff000000,0xff000000,0xff000000,0xff000000] : [0xfff6f5ff,0xffe2e1ff,0xffffffff,0xffdedaff]
         case 0xff939eae: return dark ? [0xff141619,0xff292e36,0xff17191e,0xff353d46] : [0xffd5d9df,0xfff2f3f7,0xffaeb7c2,0xffe4e6eb]
         case 0xff59b7ff: return dark ? [0xff0c1b2a,0xff19495f,0xff253459,0xff0e1921] : [0xffcbecff,0xfff5faff,0xffc9d6fa,0xffabdfef]
         case 0xff48d4af: return dark ? [0xff061921,0xff155c56,0xff42316c,0xff0f263b] : [0xffa6efe0,0xffe4d9ff,0xff83dace,0xffcedfff]
@@ -773,7 +773,7 @@ public struct PresentationThemeSettings: Codable {
         let muted: UInt32 = dark ? 0xffafb3c4 : 0xff575f74
         switch color {
         case 0xffad70f5: return dark ? (0xff100e16,0xff15131c,0xffd6aaff,0xfffaf8ff,0xffbcb7c6) : (0xfff3edfc,0xfffefaff,0xff7341a7,ink,muted)
-        case 0xffbabaff: return (0xff000000, 0xff111115, 0xffb8adff, 0xfff9f9ff, 0xffacabb5)
+        case 0xffbabaff: return dark ? (0xff000000, 0xff111115, 0xffb8adff, 0xfff9f9ff, 0xffacabb5) : (0xffeeeeff,0xfffefeff,0xff5445a6,ink,muted)
         case 0xff939eae:
             return dark ? (0xff11151a,0xff1e242c,0xffb7cde8,ink,muted) : (0xffe8edf3,0xfffafbfe,0xff354e72,ink,muted)
         case 0xff59b7ff:
@@ -789,7 +789,7 @@ public struct PresentationThemeSettings: Codable {
         if color == 0xff808080 { return dark ? [0xff464646,0xff303030] : [0xffe4e4e4,0xffd1d1d1] }
         switch color {
         case 0xffad70f5: return dark ? [0xff453454,0xff33273f] : [0xffecdcff,0xffe1d1fc]
-        case 0xffbabaff: return [0xff483786,0xff30235f]
+        case 0xffbabaff: return dark ? [0xff483786,0xff30235f] : [0xffe6e0ff,0xffd2ccff]
         case 0xff939eae: return dark ? [0xff405670,0xff324256] : [0xffd4dfed,0xffc5d1e2]
         case 0xff59b7ff: return dark ? [0xff05689c,0xff184477] : [0xffb4e6ff,0xffc1d7ff]
         case 0xff48d4af: return dark ? [0xff12605e,0xff43397c] : [0xffa7e9d9,0xffccc6ff]
@@ -832,8 +832,9 @@ public struct PresentationThemeSettings: Codable {
             wallpapers[reference.index] = selected?.wallpaper
             wallpapers[coloredThemeIndex(reference:reference, accentColor:selected)] = selected?.wallpaper
         }
-        let crystal = (UserDefaults.standard.object(forKey: "vg.quartz") as? Bool) ?? true
-        return PresentationThemeSettings(theme: .builtin(crystal || color == 0xffbabaff ? .night : .day), themePreferredBaseTheme: self.themePreferredBaseTheme, themeSpecificAccentColors: accents, themeSpecificChatWallpapers: wallpapers, useSystemFont: self.useSystemFont, fontSize: self.fontSize, listsFontSize: self.listsFontSize, chatBubbleSettings: self.chatBubbleSettings, automaticThemeSwitchSetting: AutomaticThemeSwitchSetting(force: false, trigger: .system, theme: .builtin(.night)), largeEmoji: self.largeEmoji, reduceMotion: self.reduceMotion)
+        let mode = UserDefaults.standard.integer(forKey: "vg.appearance")
+        let auto = AutomaticThemeSwitchSetting(force: false, trigger: mode == 0 ? .system : .explicitNone, theme: .builtin(.night))
+        return PresentationThemeSettings(theme: .builtin(mode == 2 ? .night : .day), themePreferredBaseTheme: self.themePreferredBaseTheme, themeSpecificAccentColors: accents, themeSpecificChatWallpapers: wallpapers, useSystemFont: self.useSystemFont, fontSize: self.fontSize, listsFontSize: self.listsFontSize, chatBubbleSettings: self.chatBubbleSettings, automaticThemeSwitchSetting: auto, largeEmoji: self.largeEmoji, reduceMotion: self.reduceMotion)
     }
 
     public func withVGramDefaultThemes() -> PresentationThemeSettings {
@@ -859,7 +860,7 @@ public struct PresentationThemeSettings: Codable {
 
     public static var defaultSettings: PresentationThemeSettings {
         let base = PresentationThemeSettings(theme: .builtin(.day), themePreferredBaseTheme: [:], themeSpecificAccentColors: [:], themeSpecificChatWallpapers: [:], useSystemFont: true, fontSize: .regular, listsFontSize: .regular, chatBubbleSettings: .default, automaticThemeSwitchSetting: AutomaticThemeSwitchSetting(force: false, trigger: .system, theme: .builtin(.night)), largeEmoji: true, reduceMotion: false)
-        // Only the initial settings use the dark monochrome preset. Decoded settings stay intact.
+        // Initial settings use monochrome with system appearance. Decoded settings stay intact.
         return base.withVGramGradientTheme(color: 0xff808080)
     }
     

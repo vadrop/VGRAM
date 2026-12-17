@@ -116,6 +116,11 @@ public class SGSimpleSettings {
     
     public func synchronizeShared() {
         if let groupUserDefaults = vgSettingsSuite {
+            if !Bundle.main.bundlePath.hasSuffix(".appex"), groupUserDefaults !== UserDefaults.standard {
+                for key in ["vg.schedule", "vg.start", "vg.end", "vg.pauseUntil", Keys.storyStealthMode.rawValue] {
+                    groupUserDefaults.set(UserDefaults.standard.object(forKey: key), forKey: key)
+                }
+            }
             groupUserDefaults.synchronize()
         }
     }
@@ -465,7 +470,7 @@ public class SGSimpleSettings {
     
     // Read at the point of use. Import and reset also write this key directly.
     public var storyStealthMode: Bool {
-        get { UserDefaults.standard.bool(forKey: Keys.storyStealthMode.rawValue) }
+        get { self.ghostPreferences.bool(forKey: Keys.storyStealthMode.rawValue) }
         set { UserDefaults.standard.set(newValue, forKey: Keys.storyStealthMode.rawValue) }
     }
     
@@ -753,8 +758,31 @@ public class SGSimpleSettings {
 }
 
 extension SGSimpleSettings {
+    private var ghostPreferences: UserDefaults {
+        return Bundle.main.bundlePath.hasSuffix(".appex") ? (vgSettingsSuite ?? .standard) : .standard
+    }
+
+    public func setGhostMode(_ enabled: Bool) {
+        let prefs = self.ghostPreferences
+        if enabled {
+            prefs.removeObject(forKey: "vg.pauseUntil")
+        } else if self.vgScheduledGhost {
+            // A manual override only lasts until this scheduled window ends.
+            let end = prefs.object(forKey: "vg.end") as? Int ?? 480
+            if let date = Calendar.current.nextDate(after: Date(), matching: DateComponents(hour: end / 60, minute: end % 60, second: 0), matchingPolicy: .nextTime) {
+                prefs.set(date.timeIntervalSince1970, forKey: "vg.pauseUntil")
+            }
+        }
+        self.ghostReadReceipts = enabled
+        self.ghostTyping = enabled
+        self.ghostOnlineStatus = enabled
+        self.storyStealthMode = enabled
+        self.synchronizeShared()
+    }
+
     public var vgScheduledGhost: Bool {
-        let prefs = UserDefaults.standard
+        let prefs = self.ghostPreferences
+        if prefs.double(forKey: "vg.pauseUntil") > Date().timeIntervalSince1970 { return false }
         guard prefs.string(forKey:"vg.schedule") == "on" else { return false }
         let start = prefs.object(forKey:"vg.start") as? Int ?? 1320
         let end = prefs.object(forKey:"vg.end") as? Int ?? 480

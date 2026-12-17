@@ -752,6 +752,7 @@ public final class AvatarNode: ASDisplayNode {
                 self.vgGlowContentUpdated?()
             }
         }
+        fileprivate var vgDark: Bool { self.theme?.overallDarkAppearance ?? true }
         private var theme: PresentationTheme?
         private var overrideImage: AvatarNodeImageOverride?
         public let imageNode: ImageNode
@@ -1397,7 +1398,7 @@ public final class AvatarNode: ASDisplayNode {
             let crystal = self.vgCrystal ?? VGQuartz()
             self.vgCrystal = crystal
             let radius = self.bounds.width * (vgSquareAvatars ? 0.25 : 0.5)
-            crystal.attach(self.layer, size: self.bounds.size, radius: radius, dark: true, weight: 1.18, visible: ringStyle != "off", surface: .avatar)
+            crystal.attach(self.layer, size: self.bounds.size, radius: radius, dark: self.contentNode.vgDark, weight: 1.18, visible: ringStyle != "off", surface: .avatar)
             crystal.layer.zPosition = 0.5
         } else {
             self.vgCrystal?.layer.removeFromSuperlayer()

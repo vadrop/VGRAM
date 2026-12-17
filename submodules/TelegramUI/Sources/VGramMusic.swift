@@ -830,14 +830,52 @@ private func vgSongCoverUncached(context: AccountContext, message: EngineRawMess
     }
 }
 
+private let vgNotes = NSCache<NSString, UIImage>()
+func vgCrystalNote(_ side: CGFloat) -> UIImage? {
+    let key = "\(VGQuartz.color):\(side)" as NSString
+    if let cached = vgNotes.object(forKey: key) { return cached }
+    guard let note = UIImage(systemName: "music.note", withConfiguration: UIImage.SymbolConfiguration(pointSize: side * 0.78, weight: .black)) else { return nil }
+    let size = CGSize(width: side, height: side)
+    let image = UIGraphicsImageRenderer(size: size).image { renderer in
+        let c = renderer.cgContext
+        let accent = VGQuartz.tint(VGQuartz.color, dark: true)
+        let shade = VGQuartz.tint(VGQuartz.color, dark: false)
+        let scale = 0.87 * side / max(note.size.width, note.size.height)
+        let frame = CGRect(x:(side - note.size.width * scale)/2, y:(side - note.size.height * scale)/2, width:note.size.width * scale, height:note.size.height * scale)
+        c.setShadow(offset:.zero, blur:side * 0.06, color:shade.cgColor)
+        note.withTintColor(.white, renderingMode:.alwaysOriginal).draw(in:frame)
+        c.setShadow(offset:.zero, blur:0, color:nil)
+        c.setBlendMode(.sourceAtop)
+        let stops = [UIColor.white.cgColor, shade.cgColor, accent.cgColor, UIColor.white.cgColor, shade.cgColor, accent.cgColor] as CFArray
+        if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors:stops, locations:nil) {
+            c.drawLinearGradient(gradient, start:.zero, end:CGPoint(x:side * 0.58, y:side), options:.drawsAfterEndLocation)
+        }
+        c.scaleBy(x:side, y:side)
+        for i in 0..<7 {
+            let y = CGFloat(i) / 7
+            c.move(to:CGPoint(x:0.04,y:y))
+            c.addLine(to:CGPoint(x:0.9,y:y - 0.19))
+            c.addLine(to:CGPoint(x:0.56,y:y + 0.16))
+            c.closePath()
+            c.setFillColor((i % 2 == 0 ? UIColor.white : shade).withAlphaComponent(0.47).cgColor)
+            c.setStrokeColor(UIColor.white.withAlphaComponent(0.75).cgColor)
+            c.setLineWidth(0.008)
+            c.drawPath(using:.fillStroke)
+        }
+    }.withRenderingMode(.alwaysOriginal)
+    vgNotes.countLimit = 24
+    vgNotes.setObject(image, forKey: key)
+    return image
+}
+
 private func vgGradientImage(seed: String, size: CGSize) -> UIImage {
     var hash: UInt32 = 5381
     for scalar in seed.unicodeScalars {
         hash = (hash &* 33) &+ scalar.value
     }
     let hue = CGFloat(hash % 360) / 360.0
-    let first = UIColor(hue: hue, saturation: 0.65, brightness: 0.85, alpha: 1.0)
-    let second = UIColor(hue: (hue + 0.12).truncatingRemainder(dividingBy: 1.0), saturation: 0.75, brightness: 0.45, alpha: 1.0)
+    let first = VGQuartz.enabled ? VGQuartz.tint(VGQuartz.color, dark:true) : UIColor(hue: hue, saturation: 0.65, brightness: 0.85, alpha: 1.0)
+    let second = VGQuartz.enabled ? VGQuartz.tint(VGQuartz.color, dark:false) : UIColor(hue: (hue + 0.12).truncatingRemainder(dividingBy: 1.0), saturation: 0.75, brightness: 0.45, alpha: 1.0)
     return UIGraphicsImageRenderer(size: size).image { context in
         let colors = [first.cgColor, second.cgColor] as CFArray
         if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0.0, 1.0]) {
@@ -917,6 +955,7 @@ private final class VGLibraryRowCell: UICollectionViewCell {
 }
 
 private final class VGLibraryCoverCell: UICollectionViewCell {
+    private let coverStone = VGQuartz()
     let cover = UIImageView()
     let title = UILabel()
     let subtitle = UILabel()
@@ -962,6 +1001,8 @@ private final class VGLibraryCoverCell: UICollectionViewCell {
         let width = self.contentView.bounds.width
         self.cover.frame = CGRect(x: 0.0, y: 0.0, width: width, height: width)
         self.layer.shadowPath = UIBezierPath(roundedRect:self.cover.frame,cornerRadius:19).cgPath
+        self.coverStone.attach(self.cover.layer, size:self.cover.bounds.size, radius:self.cover.layer.cornerRadius, dark:self.traitCollection.userInterfaceStyle == .dark, surface:.media)
+        self.coverStone.layer.zPosition = 1
         self.glyph.frame = self.cover.frame
         self.title.frame = CGRect(x: 0.0, y: width + 6.0, width: width, height: 19.0)
         self.subtitle.frame = CGRect(x: 0.0, y: width + 25.0, width: width, height: 19.0)
@@ -1000,6 +1041,7 @@ private final class VGLibraryHeaderView: UICollectionReusableView {
     let title = UILabel()
     let searchButton = UIButton(type: .system)
     let addButton = UIButton(type: .system)
+    private let pillStone = VGQuartz()
     let pill = UIView()
 
     override init(frame: CGRect) {
@@ -1025,6 +1067,7 @@ private final class VGLibraryHeaderView: UICollectionReusableView {
         let bounds = self.bounds
         self.title.frame = CGRect(x: 0.0, y: bounds.height - 48.0, width: bounds.width - 120.0, height: 42.0)
         self.pill.frame = CGRect(x: bounds.width - 104.0, y: bounds.height - 48.0, width: 104.0, height: 44.0)
+        self.pillStone.attach(self.pill.layer, size:self.pill.bounds.size, radius:22, dark:self.traitCollection.userInterfaceStyle == .dark)
         self.searchButton.frame = CGRect(x: bounds.width - 104.0, y: bounds.height - 48.0, width: 52.0, height: 44.0)
         self.addButton.frame = CGRect(x: bounds.width - 52.0, y: bounds.height - 48.0, width: 52.0, height: 44.0)
     }
@@ -1032,6 +1075,7 @@ private final class VGLibraryHeaderView: UICollectionReusableView {
 
 private final class VGMiniPlayerView: UIView {
     let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemChromeMaterial))
+    private let coverStone = VGQuartz()
     let cover = UIImageView()
     let title = UILabel()
     let artist = UILabel()
@@ -1070,6 +1114,8 @@ private final class VGMiniPlayerView: UIView {
         super.layoutSubviews()
         let bounds = self.bounds
         self.blur.frame = bounds
+        self.coverStone.attach(self.layer, size:bounds.size, radius:28, dark:self.traitCollection.userInterfaceStyle == .dark)
+        self.coverStone.layer.zPosition = 1
         self.layer.shadowPath = UIBezierPath(roundedRect: bounds, cornerRadius: 28.0).cgPath
         self.cover.frame = CGRect(x: 10.0, y: (bounds.height - 40.0) / 2.0, width: 40.0, height: 40.0)
         let textWidth = bounds.width - 60.0 - 104.0
@@ -1153,7 +1199,7 @@ private final class VGMiniPlayerBinding: NSObject {
         let key = "\(title)|\(artist)"
         if key != self.key {
             self.key = key
-            self.view.cover.image = nil
+            self.view.cover.image = vgCrystalNote(40)
             var fileReference: FileMediaReference?
             if case let .telegramFile(reference, _, _) = value.item.playbackData?.source {
                 fileReference = reference
@@ -1169,7 +1215,7 @@ private final class VGMiniPlayerBinding: NSObject {
                     return generator(TransformImageArguments(corners: ImageCorners(), imageSize: size, boundingSize: size, intrinsicInsets: .zero))?.generateImage()
                 }
                 |> deliverOnMainQueue).start(next: { [weak self] image in
-                    self?.view.cover.image = image
+                    self?.view.cover.image = image ?? vgCrystalNote(40)
                 })
             }
         }
@@ -1462,8 +1508,8 @@ final class VGMusicLibraryController: ViewController, UICollectionViewDataSource
             view.title.text = self.ru ? "Медиатека" : "Library"
             view.title.textColor = theme.list.itemPrimaryTextColor
             view.pill.backgroundColor = theme.list.itemPrimaryTextColor.withAlphaComponent(0.08)
-            view.searchButton.tintColor = theme.list.itemPrimaryTextColor
-            view.addButton.tintColor = theme.list.itemPrimaryTextColor
+            view.searchButton.tintColor = theme.list.itemAccentColor
+            view.addButton.tintColor = theme.list.itemAccentColor
             view.searchButton.removeTarget(nil, action: nil, for: .allEvents)
             view.addButton.removeTarget(nil, action: nil, for: .allEvents)
             view.searchButton.addTarget(self, action: #selector(self.searchPressed), for: .touchUpInside)
@@ -1493,7 +1539,7 @@ final class VGMusicLibraryController: ViewController, UICollectionViewDataSource
             cell.icon.tintColor = theme.list.itemAccentColor
             cell.icon.backgroundColor = theme.list.itemAccentColor.withAlphaComponent(0.12)
             cell.contentView.backgroundColor = theme.list.itemBlocksBackgroundColor.withAlphaComponent(0.84)
-            cell.contentView.layer.borderColor = theme.list.itemPrimaryTextColor.withAlphaComponent(0.07).cgColor
+            cell.contentView.layer.borderColor = theme.list.itemAccentColor.withAlphaComponent(0.12).cgColor
             cell.label.text = row.title
             cell.label.textColor = theme.list.itemPrimaryTextColor
             cell.chevron.tintColor = theme.list.disclosureArrowColor
@@ -1512,7 +1558,7 @@ final class VGMusicLibraryController: ViewController, UICollectionViewDataSource
                 if playlist.isFavorites {
                     // Like Apple Music's «Favourite Songs»: a red star on a light card
                     cell.cover.image = nil
-                    cell.cover.backgroundColor = UIColor(white: 0.94, alpha: 1.0)
+                    cell.cover.backgroundColor = theme.list.itemAccentColor.withAlphaComponent(0.16)
                     cell.glyph.image = UIImage(systemName: "star.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 64.0, weight: .bold))
                     cell.glyph.tintColor = theme.list.itemAccentColor
                 } else {
@@ -1525,7 +1571,7 @@ final class VGMusicLibraryController: ViewController, UICollectionViewDataSource
                 cell.title.text = self.ru ? "Новый плейлист" : "New Playlist"
                 cell.subtitle.text = ""
                 cell.cover.image = nil
-                cell.cover.backgroundColor = theme.list.itemPrimaryTextColor.withAlphaComponent(0.07)
+                cell.cover.backgroundColor = theme.list.itemAccentColor.withAlphaComponent(0.12)
                 cell.glyph.image = UIImage(systemName: "plus", withConfiguration: UIImage.SymbolConfiguration(pointSize: 44.0, weight: .semibold))
                 cell.glyph.tintColor = theme.list.itemAccentColor
             }
@@ -1538,8 +1584,8 @@ final class VGMusicLibraryController: ViewController, UICollectionViewDataSource
             cell.subtitle.text = song?.artist ?? vgMessageTitleArtist(message).1
             cell.title.textColor = theme.list.itemPrimaryTextColor
             cell.subtitle.textColor = theme.list.itemSecondaryTextColor
-            cell.cover.backgroundColor = theme.list.itemPrimaryTextColor.withAlphaComponent(0.07)
-            cell.glyph.image = UIImage(systemName: "music.note", withConfiguration: UIImage.SymbolConfiguration(pointSize: 40.0, weight: .regular))
+            cell.cover.backgroundColor = theme.list.itemAccentColor.withAlphaComponent(0.12)
+            cell.glyph.image = vgCrystalNote(72)
             cell.glyph.tintColor = theme.list.itemSecondaryTextColor
             let token = "\(message.id)"
             cell.token = token
@@ -1694,7 +1740,7 @@ final class VGMusicLibraryController: ViewController, UICollectionViewDataSource
         let key = "\(title)|\(artist)"
         if key != self.miniKey {
             self.miniKey = key
-            self.miniPlayer.cover.image = nil
+            self.miniPlayer.cover.image = vgCrystalNote(40)
             var fileReference: FileMediaReference?
             if case let .telegramFile(reference, _, _) = value.item.playbackData?.source {
                 fileReference = reference
@@ -1709,7 +1755,7 @@ final class VGMusicLibraryController: ViewController, UICollectionViewDataSource
                     return generator(TransformImageArguments(corners: ImageCorners(), imageSize: size, boundingSize: size, intrinsicInsets: .zero))?.generateImage()
                 }
                 |> deliverOnMainQueue).start(next: { [weak self] image in
-                    self?.miniPlayer.cover.image = image
+                    self?.miniPlayer.cover.image = image ?? vgCrystalNote(40)
                 })
             }
         }
@@ -1989,6 +2035,7 @@ private func vgPresentSongActions(context: AccountContext, message: EngineRawMes
 
 // MARK: Cells
 private final class VGSongCell: UITableViewCell {
+    private let coverStone = VGQuartz()
     let cover = UIImageView()
     let glyph = UIImageView()
     let titleLabel = UILabel()
@@ -2042,12 +2089,14 @@ private final class VGSongCell: UITableViewCell {
         let size = self.coverSize
         self.cover.frame = CGRect(x: side, y: (bounds.height - size) / 2.0, width: size, height: size)
         self.cover.layer.cornerRadius = self.round ? size / 2.0 : (size > 50.0 ? 15.0 : 12.0)
+        self.coverStone.attach(self.cover.layer, size:self.cover.bounds.size, radius:self.cover.layer.cornerRadius, dark:self.traitCollection.userInterfaceStyle == .dark, surface:.media)
+        self.coverStone.layer.zPosition = 1
         self.glyph.frame = self.cover.frame
         let textX = side + size + 14.0
         let trailing: CGFloat = self.showsMore ? 44.0 : 20.0
         let markWidth: CGFloat = self.mark.image == nil ? 0.0 : 22.0
         self.moreButton.isHidden = !self.showsMore
-        self.moreButton.frame = CGRect(x: bounds.width - 46.0, y: 0.0, width: 40.0, height: bounds.height)
+        self.moreButton.frame = CGRect(x: bounds.width - 48.0, y: 0.0, width: 44.0, height: bounds.height)
         self.mark.frame = CGRect(x: bounds.width - trailing - markWidth, y: 0.0, width: markWidth, height: bounds.height)
         let textWidth = max(10.0, bounds.width - textX - trailing - markWidth - 6.0)
         if (self.artistLabel.text ?? "").isEmpty {
@@ -2305,7 +2354,7 @@ private class VGLibraryListScreen: ViewController, UITableViewDataSource, UITabl
         cell.separator.backgroundColor = theme.list.itemPlainSeparatorColor
         cell.moreButton.tintColor = theme.list.itemAccentColor
         cell.mark.tintColor = theme.list.itemSecondaryTextColor
-        cell.cover.backgroundColor = theme.list.itemPrimaryTextColor.withAlphaComponent(0.07)
+        cell.cover.backgroundColor = theme.list.itemAccentColor.withAlphaComponent(0.12)
         cell.glyph.tintColor = theme.list.itemSecondaryTextColor
         let selected = UIView()
         selected.backgroundColor = theme.list.itemHighlightedBackgroundColor
@@ -2316,7 +2365,7 @@ private class VGLibraryListScreen: ViewController, UITableViewDataSource, UITabl
         let token = "\(message.id)"
         cell.token = token
         cell.disposable?.dispose()
-        cell.glyph.image = UIImage(systemName: "music.note", withConfiguration: UIImage.SymbolConfiguration(pointSize: cell.coverSize * 0.4, weight: .regular))
+        cell.glyph.image = vgCrystalNote(cell.coverSize * 0.74)
         cell.disposable = (vgSongCover(context: self.context, message: message, size: 160.0)
         |> deliverOnMainQueue).start(next: { [weak cell] image in
             guard let cell, cell.token == token, let image else {
@@ -3057,7 +3106,7 @@ private final class VGSongsScreen: VGLibraryListScreen, UITextFieldDelegate {
             cell.token = ""
             cell.cover.image = nil
             cell.mark.image = nil
-            cell.glyph.image = UIImage(systemName: "music.note", withConfiguration: UIImage.SymbolConfiguration(pointSize: 19.0, weight: .regular))
+            cell.glyph.image = vgCrystalNote(26)
             let (title, artist) = vgBotResultTitle(self.botResults[indexPath.row], ru: self.ru)
             cell.titleLabel.text = title
             cell.artistLabel.text = artist
@@ -3313,7 +3362,7 @@ private final class VGPlaylistsScreen: VGLibraryListScreen {
             cell.mark.image = UIImage(systemName: "chevron.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13.0, weight: .semibold))
             cell.mark.tintColor = self.presentationData.theme.list.disclosureArrowColor
             if playlist.isFavorites {
-                cell.cover.backgroundColor = UIColor(white: 0.94, alpha: 1.0)
+                cell.cover.backgroundColor = theme.list.itemAccentColor.withAlphaComponent(0.16)
                 cell.glyph.image = UIImage(systemName: "star.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 26.0, weight: .bold))
                 cell.glyph.tintColor = self.presentationData.theme.list.itemAccentColor
             } else if let cover = self.covers[index] {
@@ -3449,7 +3498,7 @@ private final class VGLibraryMist: UIView {
     func configure(theme:PresentationTheme) {
         let dark = theme.overallDarkAppearance
         backgroundColor = theme.list.blocksBackgroundColor
-        let accent = theme.list.itemAccentColor
+        let accent = VGQuartz.enabled ? VGQuartz.tint(VGQuartz.color, dark:dark) : theme.list.itemAccentColor
         night = dark
         let palette:[UIColor] = [accent,theme.list.itemBlocksBackgroundColor,accent]
         for color in palette {
@@ -3457,7 +3506,7 @@ private final class VGLibraryMist: UIView {
             glow.type = .radial
             glow.startPoint = CGPoint(x:0.5,y:0.5)
             glow.endPoint = CGPoint(x:1,y:1)
-            glow.colors = [color.withAlphaComponent(dark ? 0.21 : 0.14).cgColor,color.withAlphaComponent(0).cgColor]
+            glow.colors = [color.withAlphaComponent(dark ? 0.29 : 0.18).cgColor,color.withAlphaComponent(0).cgColor]
             self.layer.addSublayer(glow)
             pools.append(glow)
         }

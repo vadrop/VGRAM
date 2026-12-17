@@ -1975,7 +1975,8 @@ public final class ChatMessageInteractiveMediaNode: ASDisplayNode, GalleryItemTr
                                 strongSelf.mediaCrystal = rim
                                 let top = max(arguments.corners.topLeft.radius, arguments.corners.topRight.radius)
                                 let bottom = max(arguments.corners.bottomLeft.radius, arguments.corners.bottomRight.radius)
-                                rim.attach(strongSelf.imageNode.layer, size: imageFrame.size, radius: max(10, max(top, bottom)), dark: true, weight: 0.93, surface: .media)
+                                rim.attach(strongSelf.imageNode.layer, size: imageFrame.size, radius: max(10, max(top, bottom)), dark: presentationData.theme.theme.overallDarkAppearance, weight: 1.08, surface: .media)
+                                rim.layer.zPosition = 1
                             } else {
                                 strongSelf.mediaCrystal?.layer.removeFromSuperlayer()
                                 strongSelf.mediaCrystal = nil

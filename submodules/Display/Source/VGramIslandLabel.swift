@@ -28,6 +28,12 @@ func vgIslandLabelImage(darkText: Bool = false) -> UIImage? {
         let luminance = 0.299 * red + 0.587 * green + 0.114 * blue
         plate = luminance > 0.5 ? .black : .white
     }
+    let crystal = VGQuartz.enabled && VGQuartz.strength > 0
+    if crystal && UserDefaults.standard.string(forKey: "vadogram.islandLabelColor")?.count != 6 {
+        plate = UIColor(white: darkText ? 0.91 : 0.105, alpha: 0.94)
+        color = VGQuartz.tint(VGQuartz.color, dark: !darkText)
+        if VGQuartz.color == 0xff808080 { color = darkText ? .black : .white }
+    }
     let font = UIFont.systemFont(ofSize: 11.0, weight: .bold)
     let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color, .kern: 0.6]
     let string = NSAttributedString(string: text, attributes: attributes)
@@ -37,7 +43,20 @@ func vgIslandLabelImage(darkText: Bool = false) -> UIImage? {
     let textSize = CGSize(width: ceil(bounds.width), height: ceil(bounds.height))
     let size = CGSize(width: textSize.width + horizontalPadding * 2.0, height: textSize.height + verticalPadding * 2.0)
     let renderer = UIGraphicsImageRenderer(size: size)
-    return renderer.image { _ in
+    return renderer.image { canvas in
+        if crystal {
+            let rim = VGQuartz.cut(size: size, radius: 5, surface: .badge, dark: !darkText, color: VGQuartz.color)
+            let rect = CGRect(origin: .zero, size: size)
+            let c = canvas.cgContext
+            c.saveGState()
+            c.setShadow(offset: .zero, blur: 3, color: VGQuartz.tint(VGQuartz.color, dark: !darkText).cgColor)
+            plate.setFill()
+            UIBezierPath(roundedRect: rect.insetBy(dx: 1.2, dy: 1.2), cornerRadius: 4).fill()
+            c.restoreGState()
+            rim.draw(in: rect, blendMode: .normal, alpha: VGQuartz.strength)
+            string.draw(at: CGPoint(x: horizontalPadding, y: verticalPadding))
+            return
+        }
         plate.setFill()
         UIBezierPath(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: size.height / 2.0).fill()
         string.draw(at: CGPoint(x: horizontalPadding, y: verticalPadding))

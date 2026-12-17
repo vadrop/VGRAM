@@ -44,12 +44,12 @@ public enum VadoGramSettings {
         set { set("vadogram.confirmGifs", newValue) }
     }
     public static var readOnSend: Bool {
-        get { return bool("vadogram.readOnSend", true) }
+        get { return bool("vadogram.readOnSend", false) }
         set { set("vadogram.readOnSend", newValue) }
     }
     /// MARK: VGRAM — part of «Читать чат при ответе»: a reaction you put also marks the chat read
     public static var readOnReaction: Bool {
-        get { return bool("vadogram.readOnReaction", true) }
+        get { return bool("vadogram.readOnReaction", false) }
         set { set("vadogram.readOnReaction", newValue) }
     }
     public static var offlineAfterSending: Bool {

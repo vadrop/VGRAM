@@ -530,6 +530,17 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
     // (`AppDelegate.chatsOnScreen`, `NotificationOpenChatReadHold`). On screen: from viewDidAppear until viewWillDisappear
     // has stopped the history's reads, except while such a hold finds it covered (`historyReadsSuspendedWhileCovered`).
     private var isAppeared = false
+    private(set) var vgLeavingChat = false
+    private var vgRestoreFocusOnCancel = false
+    private var vgInputGeneration = 0
+
+    private func vgResumeChatInput() {
+        guard self.vgLeavingChat else { return }
+        self.vgInputGeneration &+= 1
+        self.vgLeavingChat = false
+        self.chatDisplayNode.textInputPanelNode?.vgInputSuspended = false
+    }
+
     private var notificationOpenHoldCount = 0
     private var historyReadsSuspendedWhileCovered = false
     private(set) var isOnScreen = false
@@ -4864,7 +4875,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                 return
             }
             strongSelf.updateChatPresentationInterfaceState(animated: true, interactive: true, {
-                return $0.updatedInputMode({ _ in .text }).updatedInterfaceState({
+                return $0.updatedInputMode({ _ in .none }).updatedInterfaceState({
                     $0.withUpdatedMessageActionsState({ value in
                         var value = value
                         value.closedButtonKeyboardMessageId = message.id
@@ -7770,6 +7781,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
     
     override public func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        self.vgResumeChatInput()
         self.forwardSideListAppearance(.willAppear, animated: animated)
         self.vadoGramCheckChatLock() // MARK: VadoGram — chat lock (covers the chat before it shows)
 
@@ -7946,101 +7958,11 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         }
     }
 
-    private var vgActions: UIButton?
-    private var vgIndicatorClock: Foundation.Timer?
     private var vgTemplatesKey: String { "vg.templates.\(self.context.account.peerId.toInt64())" }
-    private var vgStoryKey: String? {
-        guard let id = self.chatLocation.peerId else { return nil }
-        return "vg.hideStory.\(self.context.account.peerId.toInt64()).\(id.toInt64())"
-    }
-    private func vgSetupGestures() {
-        if self.vgActions == nil {
-            let tap = UITapGestureRecognizer(target:self,action:#selector(vgCurtain))
-            tap.numberOfTouchesRequired = 2
-            let hold = UILongPressGestureRecognizer(target:self,action:#selector(vgLongPress(_:)))
-            hold.numberOfTouchesRequired = 2
-            tap.require(toFail:hold)
-            self.view.addGestureRecognizer(tap)
-            self.view.addGestureRecognizer(hold)
-            let button = UIButton(type:.system)
-            button.translatesAutoresizingMaskIntoConstraints = false
-            button.addTarget(self,action:#selector(vgChatActions),for:.touchUpInside)
-            button.backgroundColor = UIColor.black.withAlphaComponent(0.68)
-            button.tintColor = UIColor(white:1,alpha:0.95)
-            button.layer.cornerRadius = 17
-            self.view.addSubview(button)
-            NSLayoutConstraint.activate([
-                button.topAnchor.constraint(equalTo:self.view.safeAreaLayoutGuide.topAnchor,constant:52),
-                button.trailingAnchor.constraint(equalTo:self.view.trailingAnchor,constant:-12),
-                button.heightAnchor.constraint(equalToConstant:34),
-                button.widthAnchor.constraint(equalToConstant:44)
-            ])
-            self.vgActions = button
-        }
-        self.vgRefreshIndicator()
-        self.vgIndicatorClock?.invalidate()
-        self.vgIndicatorClock = Foundation.Timer.scheduledTimer(withTimeInterval:30,repeats:true) { [weak self] _ in self?.vgRefreshIndicator() }
-    }
-    private func vgPrivacyState() -> [String] {
-        let excepted = self.chatLocation.peerId.map { VGGhostExceptions.contains($0.toInt64()) } ?? false
-        let settings = SGSimpleSettings.shared
-        var labels: [String] = []
-        if !excepted {
-            if settings.ghostReadReceipts { labels.append("Прочтение") }
-            if settings.ghostTyping { labels.append("Набор текста") }
-            if settings.ghostOnlineStatus { labels.append("Онлайн") }
-        }
-        if settings.isStealthModeEnabled || self.vgStoryKey.map({ UserDefaults.standard.bool(forKey:$0) }) == true { labels.append("Истории") }
-        return labels
-    }
-    private func vgRefreshIndicator() {
-        let state = self.vgPrivacyState()
-        self.vgActions?.isHidden = state.isEmpty || UserDefaults.standard.string(forKey:"vg.indicator") == "off"
-        self.vgActions?.accessibilityLabel = state.joined(separator:", ")
-        self.vgActions?.setImage(UIImage(systemName:"eye.slash.fill"),for:.normal)
-    }
-    @objc private func vgLongPress(_ gesture:UILongPressGestureRecognizer) {
-        if gesture.state == .began { self.vgChatActions() }
-    }
-    @objc private func vgCurtain() {
-        guard let window = self.view.window else { return }
-        self.view.endEditing(true)
-        let cover = UIButton(type:.custom)
-        cover.backgroundColor = .black
-        cover.frame = window.bounds
-        cover.autoresizingMask = [.flexibleWidth,.flexibleHeight]
-        cover.setImage(UIImage(systemName:"eye.slash.fill"),for:.normal)
-        cover.tintColor = .darkGray
-        cover.accessibilityLabel = "Показать чат"
-        cover.addAction(UIAction { [weak cover] _ in cover?.removeFromSuperview() },for:.touchUpInside)
-        window.addSubview(cover)
-    }
     private func vgShowAlert(_ alert:UIAlertController) {
         guard var host = self.view.window?.rootViewController else { return }
         while let next = host.presentedViewController { host = next }
         host.present(alert,animated:true)
-    }
-    @objc private func vgChatActions() {
-        let flags = self.vgPrivacyState()
-        let a = UIAlertController(title:"VGRAM",message:flags.isEmpty ? "Невидимка выключена" : "Скрыто · " + flags.joined(separator:" · "),preferredStyle:.alert)
-        a.addAction(UIAlertAction(title:"Найти по смыслу",style:.default) { [weak self] _ in self?.vgEnterText(search:true) })
-        a.addAction(UIAlertAction(title:"Быстрые ответы",style:.default) { [weak self] _ in self?.vgReplies() })
-        if let id = self.chatLocation.peerId {
-            let excepted = VGGhostExceptions.contains(id.toInt64())
-            a.addAction(UIAlertAction(title:excepted ? "Убрать исключение" : "Исключить чат из невидимки",style:.default) { [weak self] _ in
-                VGGhostExceptions.set(id.toInt64(),excepted:!excepted)
-                self?.vgRefreshIndicator()
-            })
-        }
-        if let key = self.vgStoryKey {
-            let local = UserDefaults.standard.bool(forKey:key)
-            a.addAction(UIAlertAction(title:local ? "Истории · по общим настройкам" : "Всегда скрывать просмотр историй",style:.default) { [weak self] _ in
-                UserDefaults.standard.set(!local,forKey:key)
-                self?.vgRefreshIndicator()
-            })
-        }
-        a.addAction(UIAlertAction(title:"Готово",style:.cancel))
-        self.vgShowAlert(a)
     }
     private func vgReplies() {
         let a = UIAlertController(title:"Быстрые ответы",message:"Текст добавится в черновик",preferredStyle:.alert)
@@ -8053,7 +7975,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                 self.updateTextInputState(ChatTextInputState(inputText:draft))
             })
         }
-        a.addAction(UIAlertAction(title:"Новый шаблон",style:.default) { [weak self] _ in self?.vgEnterText(search:false) })
+        a.addAction(UIAlertAction(title:"Новый шаблон",style:.default) { [weak self] _ in self?.vgAddTemplate() })
         if !items.isEmpty {
             a.addAction(UIAlertAction(title:"Удалить шаблон",style:.destructive) { [weak self] _ in
                 guard let self else { return }
@@ -8071,63 +7993,53 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         a.addAction(UIAlertAction(title:"Отмена",style:.cancel))
         self.vgShowAlert(a)
     }
-    private func vgEnterText(search:Bool) {
-        let a = UIAlertController(title:search ? "Поиск по смыслу" : "Новый шаблон",message:search ? "Среди загруженных сообщений этого чата" : nil,preferredStyle:.alert)
+    private func vgAddTemplate() {
+        let a = UIAlertController(title:"Новый шаблон", message:nil, preferredStyle:.alert)
         a.addTextField()
-        a.addAction(UIAlertAction(title:"Отмена",style:.cancel))
-        a.addAction(UIAlertAction(title:search ? "Найти" : "Добавить",style:.default) { [weak self,weak a] _ in
+        a.addAction(UIAlertAction(title:"Отмена", style:.cancel))
+        a.addAction(UIAlertAction(title:"Добавить", style:.default) { [weak self, weak a] _ in
             guard let self, let q = a?.textFields?.first?.text?.trimmingCharacters(in:.whitespacesAndNewlines), !q.isEmpty else { return }
-            if !search {
-                var items = UserDefaults.standard.stringArray(forKey:self.vgTemplatesKey) ?? []
-                if !items.contains(q) { items.append(q) }
-                UserDefaults.standard.set(items,forKey:self.vgTemplatesKey)
-                return
-            }
-            var lines: [(MessageId,String)] = []
-            self.chatDisplayNode.historyNode.forEachMessageInCurrentHistoryView { message in
-                if !message.text.isEmpty { lines.append((message.id,String(message.text.prefix(600)))) }
-                return true
-            }
-            let candidates = lines
-            DispatchQueue.global(qos:.userInitiated).async { [weak self] in
-                let lang = NLLanguageRecognizer.dominantLanguage(for:q) ?? .russian
-                let embedding = NLEmbedding.sentenceEmbedding(for:lang)
-                let query = q.lowercased()
-                let words = query.split(separator:" ").map { String($0) }
-                var hits: [(MessageId,String,Double)] = []
-                for (id,body) in candidates {
-                    let lower = body.lowercased()
-                    let exact = lower.contains(query)
-                    let count = words.filter { lower.contains($0) }.count
-                    var rank = exact ? 2.0 : Double(count)/Double(max(1,words.count))
-                    if !exact, let embedding {
-                        let relevance = 1.0 - embedding.distance(between:query,and:lower)
-                        if relevance > 0.35 { rank = max(rank,relevance) }
-                    }
-                    if rank > 0 { hits.append((id,body,rank)) }
-                }
-                let best = Array(hits.sorted { $0.2 > $1.2 }.prefix(6))
-                DispatchQueue.main.async { [weak self] in
-                    guard let self, self.view.window != nil else { return }
-                    let list = UIAlertController(title:best.isEmpty ? "Ничего не найдено" : "Результаты",message:embedding == nil ? "На устройстве доступен только поиск по словам" : nil,preferredStyle:.alert)
-                    for (id,body,_) in best {
-                        list.addAction(UIAlertAction(title:String(body.prefix(80)),style:.default) { [weak self] _ in
-                            self?.navigateToMessage(from:nil,to:.id(id,NavigateToMessageParams(timestamp:nil,quote:nil)),forceInCurrentChat:false)
-                        })
-                    }
-                    list.addAction(UIAlertAction(title:"Закрыть",style:.cancel))
-                    self.vgShowAlert(list)
-                }
-            }
+            var items = UserDefaults.standard.stringArray(forKey:self.vgTemplatesKey) ?? []
+            if !items.contains(q) { items.append(q) }
+            UserDefaults.standard.set(items,forKey:self.vgTemplatesKey)
         })
         self.vgShowAlert(a)
     }
 
+    private var vgInstalledCurtain = false
+    private func vgSetupGestures() {
+        guard !self.vgInstalledCurtain else { return }
+        self.vgInstalledCurtain = true
+        let tap = UITapGestureRecognizer(target: self, action: #selector(vgCurtain))
+        tap.numberOfTouchesRequired = 2
+        self.view.addGestureRecognizer(tap)
+    }
+    @objc private func vgCurtain() {
+        guard let window = self.view.window else { return }
+        self.view.endEditing(true)
+        let cover = UIButton(type:.custom)
+        cover.backgroundColor = .black
+        cover.frame = window.bounds
+        cover.autoresizingMask = [.flexibleWidth,.flexibleHeight]
+        cover.setImage(UIImage(systemName:"eye.slash.fill"),for:.normal)
+        cover.tintColor = .darkGray
+        cover.accessibilityLabel = "Показать чат"
+        cover.addAction(UIAction { [weak cover] _ in cover?.removeFromSuperview() },for:.touchUpInside)
+        window.addSubview(cover)
+    }
     private var vgGhostOpenPeerId: Int64?
     let vgBeatBubbles = VGBeatBubbles() // MARK: VGRAM — bubbles dancing to the music
 
     override public func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        self.vgResumeChatInput()
+        if self.vgRestoreFocusOnCancel {
+            self.vgRestoreFocusOnCancel = false
+            self.updateChatPresentationInterfaceState(animated: false, interactive: true, { state in
+                return state.updatedInputMode { _ in .text }
+            })
+            self.chatDisplayNode.ensureInputViewFocused()
+        }
         self.forwardSideListAppearance(.didAppear, animated: animated)
         self.vgSetupGestures()
         self.vgBeatBubbles.start(context: self.context, historyNode: self.chatDisplayNode.historyNode)
@@ -8605,25 +8517,22 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
     
     override public func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
-        self.vgIndicatorClock?.invalidate()
-        self.vgIndicatorClock = nil
         self.forwardSideListAppearance(.didDisappear, animated: animated)
         if let peerId = self.vgGhostOpenPeerId {
             self.vgGhostOpenPeerId = nil
             VGGhostExceptions.setChatOpen(peerId, open: false)
         }
         self.chatDisplayNode.companionIsVisible = false
-        // MARK: VGRAM — 313 again: after a send and a swipe back the keyboard stayed over the chat list. Whoever holds it
-        // lets it go once the chat is gone, and again a moment later (the field took it back during the swipe).
-        if self.navigationController == nil {
-            vgForceHideKeyboard()
-            for delay in [0.15, 0.4] {
-                Queue.mainQueue().after(delay, { [weak self] in
-                    if self == nil || self?.navigationController == nil {
-                        vgForceHideKeyboard()
-                    }
-                })
-            }
+        // The navigation controller can remain attached after a pop. Restrict
+        // cleanup to the old chat, never the field of a newly opened screen.
+        self.vgRestoreFocusOnCancel = false
+        self.chatDisplayNode.vgEndChatEditing()
+        let generation = self.vgInputGeneration
+        for delay in [0.0, 0.30] {
+            Queue.mainQueue().after(delay, { [weak self] in
+                guard let self, self.vgLeavingChat, self.vgInputGeneration == generation else { return }
+                self.chatDisplayNode.vgEndChatEditing()
+            })
         }
         // Covered by another screen or popped: its unread counters are not on screen.
         self.context.account.viewTracker.updateMessageCounterContextShown(context: self.messageCounterContext, isShown: false)
@@ -8633,11 +8542,15 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         super.viewWillDisappear(animated)
         self.forwardSideListAppearance(.willDisappear, animated: animated)
         self.vgBeatBubbles.stop()
-        // MARK: VGRAM — 313: keyboard must not stay after leaving the chat
-        self.view.window?.endEditing(true)
-        self.chatDisplayNode.dismissInput()
-        vgForceHideKeyboard()
-
+        if !self.vgLeavingChat {
+            self.vgRestoreFocusOnCancel = self.chatDisplayNode.isInputViewFocused && {
+                if case .text = self.presentationInterfaceState.inputMode { return true }
+                return false
+            }()
+        }
+        self.vgLeavingChat = true
+        self.vgInputGeneration &+= 1
+        self.chatDisplayNode.textInputPanelNode?.vgInputSuspended = true
         // MARK: VadoGram — JS plugins: onChatClose
         if let peerId = self.chatLocation.peerId {
             NotificationCenter.default.post(name: Notification.Name("AyuGramChatClosed"), object: nil, userInfo: ["peerId": peerId])
@@ -8651,9 +8564,10 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         }
         // Before endEditing, which can relayout the history with the keyboard's inset gone.
         self.chatDisplayNode.historyNode.readVisibleMessagesBeforeLeaving()
-        UIView.performWithoutAnimation {
-            self.view.endEditing(true)
-        }
+        self.chatDisplayNode.vgEndChatEditing()
+        self.updateChatPresentationInterfaceState(animated: false, interactive: true, { state in
+            return state.updatedInputMode { _ in .none }
+        })
         
         self.chatDisplayNode.historyNode.canReadHistory.set(.single(false))
         self.isAppeared = false
@@ -11179,6 +11093,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
     }
     
     public func activateInput(type: ChatControllerActivateInput) {
+        guard !self.vgLeavingChat else { return }
         if self.didAppear {
             switch type {
             case .text:

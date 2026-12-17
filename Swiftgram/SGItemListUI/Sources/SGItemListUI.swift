@@ -67,6 +67,7 @@ public final class SGItemListArguments<BoolSetting: Hashable, SliderSetting: Has
     let setOneFromManyValue: (OneFromManySetting) -> Void
     let openDisclosureLink: (DisclosureLink) -> Void
     let action: (ActionType) -> Void
+    public var toggleSection: ((ItemListSectionId) -> Void)?
     let searchInput: (String) -> Void
 
     
@@ -203,6 +204,11 @@ public enum SGItemListUIEntry<Section: SGItemListSection, BoolSetting: Hashable,
         }
         switch self {
         case let .header(_, _, string, badge):
+            if let toggle = arguments.toggleSection, let badge, badge == "vg.open" || badge == "vg.closed" {
+                let expanded = badge == "vg.open"
+                let section = self.section
+                return VGControlItem(data:presentationData, sectionId:section, title:string, symbol:"square.stack.3d.up", showIcon:true, open:{ toggle(section) }, foldExpanded:expanded)
+            }
             return ItemListSectionHeaderItem(presentationData: presentationData, text: string, badge: badge, sectionId: self.section)
             
         case let .toggle(_, _, setting, value, text, enabled):
@@ -378,8 +384,10 @@ public final class VGControlItem: ListViewItem, ItemListItem {
     let titleFont:UIFont
     let detailFont:UIFont
     let journal:Bool
+    let foldExpanded:Bool?
     var journalHeader:Bool { journal && symbol == "calendar" && !showIcon && !selectable }
-    public init(data:ItemListPresentationData,sectionId:ItemListSectionId,title:String,subtitle:String = "",symbol:String? = nil,enabled:Bool = true,value:Bool? = nil,info:(() -> Void)? = nil,rowTag:ItemListItemTag? = nil,selectedValue:Bool = false,showIcon:Bool? = nil,destructive:Bool = false,journal:Bool = false,open:(() -> Void)? = nil,update:((Bool) -> Void)? = nil) {
+    public init(data:ItemListPresentationData,sectionId:ItemListSectionId,title:String,subtitle:String = "",symbol:String? = nil,enabled:Bool = true,value:Bool? = nil,info:(() -> Void)? = nil,rowTag:ItemListItemTag? = nil,selectedValue:Bool = false,showIcon:Bool? = nil,destructive:Bool = false,journal:Bool = false,open:(() -> Void)? = nil,update:((Bool) -> Void)? = nil,foldExpanded:Bool? = nil) {
+        self.foldExpanded = foldExpanded
         self.data = data
         self.sectionId = sectionId
         self.title = title
@@ -530,8 +538,9 @@ private final class VGControlSurface: UIView {
         let symbol = item.symbol ?? vgRowIconStyle(for:item.title).symbol
         let config = UIImage.SymbolConfiguration(pointSize:15,weight:.medium)
         glyph.image = symbol == "vg.ghost" ? vgGhostGlyph(side:19,color:accent,filled:true) : (UIImage(systemName:symbol,withConfiguration:config) ?? UIImage(systemName:"slider.horizontal.3",withConfiguration:config))
-        arrow.image = UIImage(systemName:item.selectedValue ? "chevron.up.chevron.down" : "chevron.right",withConfiguration:UIImage.SymbolConfiguration(pointSize:11,weight:.semibold))
-        arrow.tintColor = palette.itemSecondaryTextColor
+        let disclosure = item.foldExpanded.map { $0 ? "chevron.down" : "chevron.right" }
+        arrow.image = UIImage(systemName:disclosure ?? (item.selectedValue ? "chevron.up.chevron.down" : "chevron.right"),withConfiguration:UIImage.SymbolConfiguration(pointSize:11,weight:.semibold))
+        arrow.tintColor = item.foldExpanded == nil ? palette.itemSecondaryTextColor : accent
         arrow.isHidden = !item.selectable || item.value != nil || symbol == "magnifyingglass"
         infoMark.isHidden = item.info == nil
         infoMark.tintColor = palette.itemSecondaryTextColor
@@ -539,13 +548,20 @@ private final class VGControlSurface: UIView {
         accessibilityLabel = item.journal ? [item.title, item.subtitle].joined(separator:", ") : item.title
         accessibilityHint = item.journal ? nil : item.subtitle
         accessibilityValue = nil
+        if let expanded = item.foldExpanded {
+            let ru = item.data.strings.baseLanguageCode.hasPrefix("ru")
+            accessibilityValue = expanded ? (ru ? "Развёрнуто" : "Expanded") : (ru ? "Свёрнуто" : "Collapsed")
+            caption.font = .systemFont(ofSize:16,weight:.semibold)
+            layer.cornerRadius = 19
+            backgroundColor = accent.withAlphaComponent(dark ? 0.12 : 0.08)
+        }
         accessibilityTraits = !item.enabled ? [.button,.notEnabled] : (item.selectable ? [.button] : [.staticText])
         if let value = item.value { setState(value,animated:false) }
         if let info = item.info {
             let ru = item.data.strings.baseLanguageCode.hasPrefix("ru")
             accessibilityCustomActions = [UIAccessibilityCustomAction(name:ru ? "Описание" : "Details",actionHandler:{ _ in info(); return true })]
         } else { accessibilityCustomActions = nil }
-        let material: VGQuartz.Surface = item.journalHeader ? .badge : (item.journal && item.symbol == "pencil" ? .outgoing : .incoming)
+        let material: VGQuartz.Surface = item.foldExpanded != nil ? .control : (item.journalHeader ? .badge : (item.journal ? (item.symbol == "pencil" ? .outgoing : .incoming) : .row))
         finish.attach(layer,size:bounds.size,radius:layer.cornerRadius,dark:dark,weight:item.journalHeader ? 1.2 : 1,surface:material)
         if item.showIcon {
             iconCrystal.attach(glyph.layer,size:CGSize(width:30,height:30),radius:15,dark:dark,weight:1.2)

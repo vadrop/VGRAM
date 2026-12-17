@@ -680,7 +680,6 @@ public class GlassBackgroundView: UIView {
         previous.removeFromSuperview()
         self.nativeView = nativeView
         self.nativeViewClippingContext = clippingContext
-        if quartz.layer.superlayer != nil { nativeView.contentView.layer.insertSublayer(quartz.layer,at:0) }
     }
     
     public private(set) var params: Params?
@@ -1067,7 +1066,8 @@ public class GlassBackgroundView: UIView {
             clipping = GlassBackgroundView.generateRoundedRectPath(size:size,cornerRadii:shape.cornerRadii(for:size))
         }
         let isButton = max(size.width, size.height) <= 72
-        quartz.attach(self.contentView.layer, size: size, radius: radius, dark: isDark,
+        quartz.layer.zPosition = 1
+        quartz.attach(self.layer, size: size, radius: radius, dark: isDark,
                       weight: isButton ? 1.17 : 1.04, visible: isVisible && size.height > 1, shape: clipping)
     }
     

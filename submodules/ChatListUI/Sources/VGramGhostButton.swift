@@ -72,15 +72,12 @@ func ayuGramGhostButtonIcon(enabled: Bool) -> UIImage {
 /// Ghost mode is on when every part of it is on (read receipts, typing, online, stories).
 func vgGhostModeEnabled() -> Bool {
     let settings = SGSimpleSettings.shared
-    return settings.ghostReadReceipts && settings.ghostTyping && settings.ghostOnlineStatus && settings.storyStealthMode
+    return settings.ghostReadReceipts && settings.ghostTyping && settings.ghostOnlineStatus && settings.isStealthModeEnabled
 }
 
 func vgSetGhostMode(_ enabled: Bool) {
     let settings = SGSimpleSettings.shared
-    settings.ghostReadReceipts = enabled
-    settings.ghostTyping = enabled
-    settings.ghostOnlineStatus = enabled
-    settings.storyStealthMode = enabled
+    settings.setGhostMode(enabled)
     NotificationCenter.default.post(name: AyuGramSettings.didChange, object: nil)
 }
 
@@ -92,11 +89,21 @@ func vgSettingsChangedSignal() -> Signal<Int, NoError> {
             subscriber.putNext(0)
         })
         // MARK: VGram — redraw the deleted-and-edited dot when something new is logged or the list is opened
+        var previous = vgGhostModeEnabled()
+        let tick = SwiftSignalKit.Timer(timeout: 10, repeat: true, completion: {
+            let value = vgGhostModeEnabled()
+            if previous != value {
+                previous = value
+                subscriber.putNext(0)
+            }
+        }, queue: .mainQueue())
+        tick.start()
         let activityObserver = NotificationCenter.default.addObserver(forName: vgActivityLogChangedNotification, object: nil, queue: .main, using: { _ in
             subscriber.putNext(0)
         })
         return ActionDisposable {
             NotificationCenter.default.removeObserver(observer)
+            tick.invalidate()
             NotificationCenter.default.removeObserver(activityObserver)
         }
     }

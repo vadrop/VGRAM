@@ -176,6 +176,11 @@ public final class LiquidLensView: UIView {
     private let backgroundContainer: GlassBackgroundContainerView?
     private let genericBackgroundContainer: UIView?
     private let backgroundView: GlassBackgroundView?
+    private lazy var vgSelection = VGQuartz()
+    private func vgSelect(_ view: UIView, size: CGSize) {
+        vgSelection.attach(view.layer, size: size, radius: size.height * 0.5, dark: params?.isDark ?? true, visible: params?.isCollapsed == false, surface: .selection)
+        vgSelection.layer.zPosition = 2
+    }
     private var lensView: UIView?
     private let liftedContainerView: UIView
     public let contentView: UIView
@@ -442,6 +447,7 @@ public final class LiquidLensView: UIView {
             return
         }
         lensView.bounds = bounds
+        self.vgSelect(lensView, size: bounds.size)
         self.punchoutView.bounds = bounds
         self.punchoutView.layer.cornerRadius = min(bounds.width, bounds.height) * 0.5
     }
@@ -773,6 +779,7 @@ public final class LiquidLensView: UIView {
 
         
         let baseLensFrame = CGRect(origin: params.selectionOrigin, size: params.selectionSize)
+        if let lensView = self.lensView { self.vgSelect(lensView, size: lensView.bounds.size) }
         self.updateLens(params: LensParams(baseFrame: baseLensFrame, inset: params.inset, liftedInset: params.liftedInset, isLifted: params.isLifted), transition: transition)
         
         if let legacyContentMaskView = self.legacyContentMaskView {
@@ -792,6 +799,7 @@ public final class LiquidLensView: UIView {
             
             legacySelectionView.tintColor = UIColor(white: params.isDark ? 1.0 : 0.0, alpha: params.isDark ? 0.1 : 0.075)
             transition.setFrame(view: legacySelectionView, frame: effectiveLensFrame)
+            self.vgSelect(legacySelectionView, size: effectiveLensFrame.size)
             transition.setAlpha(view: legacySelectionView, alpha: params.isCollapsed ? 0.0 : 1.0)
         }
 

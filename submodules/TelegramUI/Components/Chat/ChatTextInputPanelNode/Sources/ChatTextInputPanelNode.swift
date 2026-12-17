@@ -1375,7 +1375,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         // chat's input mode to `.none` under a focused field (and, with the old field still focused, dismiss the
         // keyboard). The native node reports its own begin.
         old.inputDelegate = nil
-        if wasFirstResponder {
+        if wasFirstResponder && !self.vgInputSuspended {
             new.makeInputFirstResponder()
         }
         old.resignInputFirstResponder()
@@ -5744,6 +5744,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
     }
     
     public func chatInputTextNodeDidBeginEditing() {
+        guard !self.vgInputSuspended else { self.ensureUnfocused(); return }
         guard let interfaceInteraction = self.interfaceInteraction, let presentationInterfaceState = self.presentationInterfaceState else {
             return
         }
@@ -5772,6 +5773,9 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         self.chatInputTextNodeDidBeginEditing()
     }
     
+    // Exit is stronger than a persistent bot keyboard, including during a
+    // legacy/native editor handoff and a delayed menu dismissal callback.
+    public var vgInputSuspended = false
     public var skipPresentationInterfaceStateUpdate = false
     public func chatInputTextNodeDidFinishEditing() {
         guard let richTextInputNode = self.richTextInputNode else {
@@ -5782,9 +5786,16 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         self.inputMenu.deactivate()
         self.dismissedEmojiSuggestionPosition = nil
         
-        if let presentationInterfaceState = self.presentationInterfaceState, !self.skipPresentationInterfaceStateUpdate {
+        if let presentationInterfaceState = self.presentationInterfaceState, !self.skipPresentationInterfaceStateUpdate, !self.vgInputSuspended {
             if let peer = presentationInterfaceState.renderedPeer?.peer as? TelegramUser, peer.botInfo != nil, let keyboardButtonsMessage = presentationInterfaceState.keyboardButtonsMessage, let keyboardMarkup = keyboardButtonsMessage.visibleButtonKeyboardMarkup, keyboardMarkup.flags.contains(.persistent) {
-                self.interfaceInteraction?.updateInputModeAndDismissedButtonKeyboardMessageId { _ in
+                self.interfaceInteraction?.updateInputModeAndDismissedButtonKeyboardMessageId { current in
+                    let actions = current.interfaceState.messageActionsState
+                    guard current.keyboardButtonsMessage?.id == keyboardButtonsMessage.id,
+                          current.keyboardButtonsMessage?.visibleButtonKeyboardMarkup != nil,
+                          actions.closedButtonKeyboardMessageId != keyboardButtonsMessage.id,
+                          actions.dismissedButtonKeyboardMessageId != keyboardButtonsMessage.id else {
+                        return (.none, actions.closedButtonKeyboardMessageId)
+                    }
                     return (.inputButtons(persistent: true), nil)
                 }
             } else {
@@ -7228,6 +7239,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
     }
     
     public func ensureFocused() {
+        guard !self.vgInputSuspended else { self.ensureUnfocused(); return }
         if self.sendingTextDisabled {
             return
         }
@@ -7243,6 +7255,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
     
     private var switching = false
     public func ensureFocusedOnTap() {
+        guard !self.vgInputSuspended else { self.ensureUnfocused(); return }
         if self.richTextInputNode == nil {
             self.loadTextInputNode(useNative: self.alwaysUseNativeInput)
         }

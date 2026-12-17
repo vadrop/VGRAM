@@ -20,6 +20,7 @@ private final class AccountPresenceManagerImpl {
     private var wasOnline: Bool = false
     private var vgExceptionObserver: NSObjectProtocol?
     private var vgSettingsObserver: NSObjectProtocol?
+    private var scheduleTimer: SignalKitTimer?
     private var vgLastGhostOnline: Bool = SGSimpleSettings.shared.ghostOnlineStatus
     
     init(queue: Queue, shouldKeepOnlinePresence: Signal<Bool, NoError>, network: Network) {
@@ -49,6 +50,15 @@ private final class AccountPresenceManagerImpl {
                 }
             }
         })
+        // Time crossing a schedule boundary does not post a defaults change.
+        self.scheduleTimer = SignalKitTimer(timeout: 5, repeat: true, completion: { [weak self] in
+            guard let self, self.wasOnline else { return }
+            let hidden = SGSimpleSettings.shared.ghostOnlineStatus
+            if hidden != self.vgLastGhostOnline {
+                self.updatePresence(true)
+            }
+        }, queue: queue)
+        self.scheduleTimer?.start()
         self.shouldKeepOnlinePresenceDisposable = (shouldKeepOnlinePresence
         |> distinctUntilChanged
         |> deliverOn(self.queue)).start(next: { [weak self] value in
@@ -63,6 +73,7 @@ private final class AccountPresenceManagerImpl {
     }
     
     deinit {
+        self.scheduleTimer?.invalidate()
         assert(self.queue.isCurrent())
         if let vgExceptionObserver = self.vgExceptionObserver {
             NotificationCenter.default.removeObserver(vgExceptionObserver)
@@ -81,7 +92,9 @@ private final class AccountPresenceManagerImpl {
         // an explicit offline ping so any previous online state is cleared, and the online
         // refresh timer is not started.
         // MARK: VGRAM — while a chat ghost mode leaves alone is open, online shows as usual
-        let isOnline = isOnline && (!SGSimpleSettings.shared.ghostOnlineStatus || VGGhostExceptions.isExceptedChatOpen)
+        self.vgLastGhostOnline = SGSimpleSettings.shared.ghostOnlineStatus
+        let isOnline = isOnline && (!self.vgLastGhostOnline || VGGhostExceptions.isExceptedChatOpen)
+        self.onlineTimer?.invalidate()
         // MARK: VGram — remember when Telegram last saw you online, for your own "last seen" (only you see it)
         if isOnline || self.onlineTimer != nil {
             UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "vadogram.lastOnlineAt")
@@ -91,7 +104,7 @@ private final class AccountPresenceManagerImpl {
                 guard let strongSelf = self else {
                     return
                 }
-                strongSelf.updatePresence(true)
+                strongSelf.updatePresence(strongSelf.wasOnline)
             }, queue: self.queue)
             self.onlineTimer = timer
             timer.start()

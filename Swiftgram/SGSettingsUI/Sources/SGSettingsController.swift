@@ -560,7 +560,7 @@ private func SGControllerEntries(presentationData: PresentationData, callListSet
     entries.append(.header(id: id.count, section: .vgGhost, text: i18n("VadoGram.Group.Ghost", lang), badge: nil))
     entries.append(.toggle(id: id.count, section: .vgGhost, settingName: .vgShowOwnLastSeen, value: VadoGramSettings.showOwnLastSeen, text: i18n("VGram.ShowOwnLastSeen", lang), enabled: true))
     entries.append(.notice(id: id.count, section: .vgGhost, text: i18n("VGram.ShowOwnLastSeen.Notice", lang)))
-    let sgGhostModeAll = SGSimpleSettings.shared.ghostReadReceipts && SGSimpleSettings.shared.ghostTyping && SGSimpleSettings.shared.ghostOnlineStatus && SGSimpleSettings.shared.storyStealthMode
+    let sgGhostModeAll = SGSimpleSettings.shared.ghostReadReceipts && SGSimpleSettings.shared.ghostTyping && SGSimpleSettings.shared.ghostOnlineStatus && SGSimpleSettings.shared.isStealthModeEnabled
     entries.append(.toggle(id: id.count, section: .vgGhost, settingName: .ghostModeAll, value: sgGhostModeAll, text: i18n("Settings.Mod.Ghost.All", lang), enabled: true))
     entries.append(.notice(id: id.count, section: .vgGhost, text: vgT("Вместе переключает отметки о прочтении, статус в сети, набор текста и скрытый просмотр историй.", "Switches read receipts, online status, typing and hidden story views together.").string(lang)))
     entries.append(.toggle(id: id.count, section: .vgGhost, settingName: .vgOfflineAfterSending, value: VadoGramSettings.offlineAfterSending, text: i18n("VGram.OfflineAfterSending", lang), enabled: true))
@@ -969,7 +969,7 @@ private func SGControllerEntries(presentationData: PresentationData, callListSet
     entries.append(.toggle(id: id.count, section: .stories, settingName: .disableSwipeToRecordStory, value: SGSimpleSettings.shared.disableSwipeToRecordStory, text: i18n("Settings.Stories.DisableSwipeToRecord", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .stories, settingName: .warnOnStoriesOpen, value: SGSimpleSettings.shared.warnOnStoriesOpen, text: i18n("Settings.Stories.WarnBeforeView", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .stories, settingName: .showRepostToStory, value: SGSimpleSettings.shared.showRepostToStoryV2, text: strings.Share_RepostToStory.replacingOccurrences(of: "\n", with: " "), enabled: true))
-    entries.append(.toggle(id: id.count, section: .stories, settingName: .storyStealthMode, value: SGSimpleSettings.shared.storyStealthMode, text: vgStoryViewTitle(lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .stories, settingName: .storyStealthMode, value: SGSimpleSettings.shared.isStealthModeEnabled, text: vgStoryViewTitle(lang), enabled: true))
     entries.append(.notice(id: id.count, section: .stories, text: vgT(
         "Включи до открытия истории. VGRAM скроет просмотр обычных и закреплённых историй с этого устройства. Ответы и реакции видны автору. Уже отправленные просмотры сохранятся.",
         "Turn this on before opening a story. VGRAM hides views of regular and pinned stories on this device. The author can still see replies, reactions and previous views."
@@ -1799,11 +1799,7 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
             VadoGramSettings.alwaysOnline = value
             askForRestart?() // MARK: VGRAM — applies after a restart (item 199)
         case .ghostModeAll:
-            SGSimpleSettings.shared.ghostReadReceipts = value
-            SGSimpleSettings.shared.ghostTyping = value
-            SGSimpleSettings.shared.ghostOnlineStatus = value
-            SGSimpleSettings.shared.storyStealthMode = value
-            SGSimpleSettings.shared.synchronizeShared()
+            SGSimpleSettings.shared.setGhostMode(value)
             vadoGramNotifySettingsChanged()
             simplePromise.set(true) // Refresh the individual ghost toggles
         }
@@ -2014,6 +2010,7 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
                 for value in [""] + PresentationThemeSettings.vgGradientColors.map({ String(format: "%08x", $0) }) {
                     options.append(SGOneFromManyOption(title: vgGradientThemeTitle(value, presentationData.strings.baseLanguageCode), isSelected: current == value, action: {
                         UserDefaults.standard.set(value, forKey: "vadogram.gradientTheme")
+                        VGQuartz.refresh()
                         let color = UInt32(value, radix: 16)
                         let _ = updatePresentationThemeSettingsInteractively(accountManager: context.sharedContext.accountManager, { settings in
                             return settings.withVGramGradientTheme(color: color)
@@ -2440,6 +2437,11 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
     contentSettingsConfiguration.set(.single(nil)
     |> then(updatedContentSettingsConfiguration))
     
+    let folds = Atomic<Set<ItemListSectionId>>(value: [])
+    arguments.toggleSection = { section in
+        _ = folds.modify { current in current.symmetricDifference([section]) }
+        simplePromise.set(true)
+    }
     let signal = combineLatest(simplePromise.get(), /*sliderPromise.get(),*/ statePromise.get(), context.sharedContext.presentationData, sharedData, preferences, contentSettingsConfiguration.get(),
         context.engine.accountData.observeAvailableColorOptions(scope: .replies),
         context.engine.accountData.observeAvailableColorOptions(scope: .profile)
@@ -2450,8 +2452,24 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
         let experimentalUISettings: ExperimentalUISettings = sharedData.entries[ApplicationSpecificSharedDataKeys.experimentalUISettings]?.get(ExperimentalUISettings.self) ?? ExperimentalUISettings.defaultSettings
         
         let presentationData = vadoGramMonochrome(presentationData) // MARK: VadoGram — black and white
-        let entries = SGControllerEntries(presentationData: presentationData, callListSettings: callListSettings, experimentalUISettings: experimentalUISettings, appConfiguration: appConfiguration, nameColors: PeerNameColors.with(availableReplyColors: availableReplyColors, availableProfileColors: availableProfileColors), state: state, page: page, subBlock: subBlock)
+        var entries = SGControllerEntries(presentationData: presentationData, callListSettings: callListSettings, experimentalUISettings: experimentalUISettings, appConfiguration: appConfiguration, nameColors: PeerNameColors.with(availableReplyColors: availableReplyColors, availableProfileColors: availableProfileColors), state: state, page: page, subBlock: subBlock)
         
+        if page != .search && focus == nil && (state.searchQuery ?? "").isEmpty {
+            let hidden = folds.with { $0 }
+            var folded = false
+            var previous: ItemListSectionId?
+            entries = entries.compactMap { entry -> SGControllerEntry? in
+                if previous != entry.section {
+                    folded = false
+                    previous = entry.section
+                }
+                if case let .header(id, section, title, nil) = entry, !title.isEmpty {
+                    folded = hidden.contains(entry.section)
+                    return .header(id:id, section:section, text:title, badge:folded ? "vg.closed" : "vg.open")
+                }
+                return folded ? nil : entry
+            }
+        }
         let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(subBlock.flatMap { vgSubpageTitle(page: page, index: $0, lang: presentationData.strings.baseLanguageCode) } ?? i18n(page.titleKey, presentationData.strings.baseLanguageCode)), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
         
         // TODO(swiftgram): focusOnItemTag support
