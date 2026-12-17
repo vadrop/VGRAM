@@ -63,23 +63,6 @@ func vgSplitBackingVocals(_ text: String) -> (main: String, backing: String?) {
     return (cleanMain, backing.joined(separator: " · "))
 }
 
-/// The line's words without the bracketed backing vocals.
-private func vgMainWords(_ words: [VGLyricsWord]) -> [VGLyricsWord] {
-    var result: [VGLyricsWord] = []
-    var depth = 0
-    for word in words {
-        let opens = word.text.filter { $0 == "(" }.count
-        let closes = word.text.filter { $0 == ")" }.count
-        let wasInside = depth > 0
-        depth = max(0, depth + opens - closes)
-        if wasInside || opens > 0 {
-            continue
-        }
-        result.append(word)
-    }
-    return result
-}
-
 struct VGLyricsLine: Codable {
     let time: Double?
     let text: String
@@ -1025,44 +1008,6 @@ func vgCoverPalette(_ image: UIImage) -> [UIColor] {
     return rects.compactMap { vgAverageColor(image, rect: $0) }.map { vgVivid($0) }
 }
 
-// Keep trustworthy word anchors. Distribute only the missing stamps in each gap.
-private func vgPlaybackWords(_ words: [VGLyricsWord], start: Double, end: Double, interlude: Bool) -> [VGLyricsWord] {
-    guard !words.isEmpty else { return [] }
-    let weights = words.map { Double(max(1, $0.text.count)) }
-    let gap = max(0.05, end - start)
-    let vocalSpan = 0.55 + weights.reduce(0.0, +) * 0.12
-    let estimatedEnd = start + (interlude ? gap : min(gap * 0.95, vocalSpan * 1.5))
-    var result: [VGLyricsWord] = []
-    var first = 0
-    var cursor = start
-    while first < words.count {
-        var next = first + 1
-        while next < words.count && words[next].time == nil {
-            next += 1
-        }
-        let anchor = max(cursor, words[first].time ?? cursor)
-        let boundary = next < words.count ? (words[next].time ?? end) : end
-        let limit = max(anchor, boundary)
-        let target = next < words.count ? limit : min(limit, max(anchor + 0.4, estimatedEnd))
-        let total = weights[first ..< next].reduce(0.0, +)
-        var accumulated = 0.0
-        for i in first ..< next {
-            let from = anchor + (target - anchor) * accumulated / total
-            accumulated += weights[i]
-            let to = anchor + (target - anchor) * accumulated / total
-            let naturalEnd = interlude ? to : min(to, from + 2.5)
-            var stop = naturalEnd
-            if let sungEnd = words[i].end, sungEnd > from {
-                stop = min(sungEnd, i + 1 == next ? limit : to)
-            }
-            result.append(VGLyricsWord(text: words[i].text, time: from, end: stop))
-        }
-        cursor = limit
-        first = next
-    }
-    return result
-}
-
 final class VGPlayerViewController: UIViewController {
     private let context: AccountContext
     var closeAll: (() -> Void)?
@@ -1071,7 +1016,7 @@ final class VGPlayerViewController: UIViewController {
     // MARK: VGRAM — no live blur over the moving colour spots (item 218): the spots are soft gradients already, and a
     // full-screen blur over moving layers was redrawn every frame and heated the phone; a dark veil keeps the text readable
     private let backgroundBlur = UIView()
-    private let tintLayer = CAGradientLayer()
+    private let tintLayer = CALayer()
     // The living background like Apple Music: big soft colour spots from the cover drift slowly and pulse to the beat
     private let blobsView = UIView()
     private var blobLayers: [CAGradientLayer] = []
@@ -1082,7 +1027,6 @@ final class VGPlayerViewController: UIViewController {
     private var haptic: UIImpactFeedbackGenerator?
     private let grabber = UIView()
     private let lyricFade = CAGradientLayer()
-    private let vocal = VGVocalSweep()
     private let spectrum = VGFrequencyStrip()
     private let spectralSubscription = MetaDisposable()
     private var islandLine = ""
@@ -1114,8 +1058,6 @@ final class VGPlayerViewController: UIViewController {
     private var paletteShift = 0
     private var lines: [VGLyricsLine] = []
     private var currentIndex: Int = -2
-    private var lastWordProgress: Int = -1
-    private var activeWords: [VGLyricsWord] = []
     private var followLine = true
     private var timingGeneration = 0
     private var songTitle = ""
@@ -1228,9 +1170,8 @@ final class VGPlayerViewController: UIViewController {
             self.blobsView.layer.addSublayer(blob)
             self.blobLayers.append(blob)
         }
-        self.tintLayer.colors = [UIColor(white: 0.0, alpha: 0.1).cgColor, UIColor(white: 0.0, alpha: 0.45).cgColor]
-        self.tintLayer.startPoint = CGPoint(x: 0.0, y: 0.0)
-        self.tintLayer.endPoint = CGPoint(x: 1.0, y: 1.0)
+        // Keep contrast constant across the text. Only the soft lights behind it move.
+        self.tintLayer.backgroundColor = UIColor(white: 0.0, alpha: 0.39).cgColor
         self.view.layer.addSublayer(self.tintLayer)
 
         self.grabber.backgroundColor = UIColor(white: 1.0, alpha: 0.4)
@@ -1481,6 +1422,7 @@ final class VGPlayerViewController: UIViewController {
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         self.startPaletteCycle()
+        NotificationCenter.default.addObserver(self, selector: #selector(self.motionPreferenceChanged), name: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil)
         if self.displayLink == nil {
             let link = CADisplayLink(target: VGPlayerLinkTarget(self), selector: #selector(VGPlayerLinkTarget.step))
             link.preferredFramesPerSecond = 30
@@ -1495,6 +1437,7 @@ final class VGPlayerViewController: UIViewController {
         self.displayLink = nil
         self.paletteTimer?.invalidate()
         self.paletteTimer = nil
+        NotificationCenter.default.removeObserver(self, name: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil)
     }
 
     // MARK: VGRAM — item 319: the small line under a lyrics line: backing vocals, then the translation
@@ -1783,6 +1726,13 @@ final class VGPlayerViewController: UIViewController {
 
     /// MARK: VGRAM — item 319: the cover's colours slowly move from one spot to another, so the background shimmers
     /// like Apple Music's
+    @objc private func motionPreferenceChanged() {
+        self.blobsView.layer.removeAnimation(forKey: "pulse")
+        self.layoutBlobs()
+        self.startPaletteCycle()
+        self.applyPaletteColors(self.currentPalette, duration: 0.4)
+    }
+
     private func startPaletteCycle() {
         self.paletteTimer?.invalidate()
         guard !UIAccessibility.isReduceMotionEnabled else { return }
@@ -1804,19 +1754,39 @@ final class VGPlayerViewController: UIViewController {
             return
         }
         CATransaction.begin()
-        CATransaction.setAnimationDuration(duration)
+        CATransaction.setDisableActions(true)
+        let style = UserDefaults.standard.string(forKey: "vg.player")
+        let motion = !UIAccessibility.isReduceMotionEnabled
         for (i, blob) in self.blobLayers.enumerated() {
-            let style = UserDefaults.standard.string(forKey:"vg.player")
             let color: UIColor
-            if style == "ink" { color = UIColor(white:0.15,alpha:1) }
-            else if style == "violet" { color = i % 2 == 0 ? .systemIndigo : .systemTeal }
-            else { color = palette[i % palette.count] }
+            let slot = (i + self.paletteShift) % 4
+            if style == "ink" {
+                color = UIColor(white: [CGFloat(0.13), 0.36, 0.19, 0.29][slot], alpha: 1)
+            } else if style == "violet" {
+                let hues: [CGFloat] = [0.74, 0.55, 0.68, 0.80]
+                color = UIColor(hue: hues[slot], saturation: 0.69, brightness: 0.78, alpha: 1)
+            } else {
+                // Even monochrome artwork should have distinct pools of light.
+                let source = palette[i % palette.count]
+                var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+                if source.getHue(&h, saturation: &s, brightness: &b, alpha: &a) {
+                    let levels: [CGFloat] = [0.60, 1.04, 0.76, 0.95]
+                    color = UIColor(hue: h, saturation: s, brightness: min(0.82, b * levels[slot]), alpha: 1)
+                } else {
+                    color = source
+                }
+            }
             let colors = [color.withAlphaComponent(0.95).cgColor, color.withAlphaComponent(0.55).cgColor, color.withAlphaComponent(0.0).cgColor]
-            let fade = CABasicAnimation(keyPath: "colors")
-            fade.fromValue = blob.presentation()?.colors ?? blob.colors
-            fade.toValue = colors
-            fade.duration = duration
-            blob.add(fade, forKey: "colors")
+            if motion, let previous = blob.presentation()?.colors ?? blob.colors {
+                let fade = CABasicAnimation(keyPath: "colors")
+                fade.fromValue = previous
+                fade.toValue = colors
+                fade.duration = duration
+                fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                blob.add(fade, forKey: "colors")
+            } else {
+                blob.removeAnimation(forKey: "colors")
+            }
             blob.colors = colors
             blob.locations = [0.0, 0.45, 1.0]
         }
@@ -1828,7 +1798,7 @@ final class VGPlayerViewController: UIViewController {
         guard bounds.width > 0.0 else {
             return
         }
-        let side = max(bounds.width, bounds.height) * 1.05
+        let side = max(bounds.width, bounds.height) * 0.92
         let anchors: [CGPoint] = [CGPoint(x: 0.15, y: 0.15), CGPoint(x: 0.9, y: 0.25), CGPoint(x: 0.2, y: 0.8), CGPoint(x: 0.85, y: 0.9), CGPoint(x: 0.5, y: 0.5)]
         for (i, blob) in self.blobLayers.enumerated() {
             let anchor = anchors[i % anchors.count]
@@ -1837,7 +1807,7 @@ final class VGPlayerViewController: UIViewController {
             blob.removeAnimation(forKey: "drift")
             guard !UIAccessibility.isReduceMotionEnabled else { continue }
             let drift = CAKeyframeAnimation(keyPath: "position")
-            let radius = side * 0.22
+            let radius = side * 0.14
             var points: [NSValue] = []
             for step in 0 ... 4 {
                 let angle = Double(step) / 4.0 * Double.pi * 2.0 + Double(i) * 1.3
@@ -1854,7 +1824,7 @@ final class VGPlayerViewController: UIViewController {
 
     private func pulseBackground(strength: Double) {
         guard !UIAccessibility.isReduceMotionEnabled else { return }
-        let scale = 1.0 + 0.05 * CGFloat(strength)
+        let scale = 1.0 + 0.016 * CGFloat(strength)
         self.blobsView.layer.removeAnimation(forKey: "pulse")
         let pulse = CAKeyframeAnimation(keyPath: "transform.scale")
         pulse.values = [1.0, scale, 1.0]
@@ -2098,7 +2068,6 @@ final class VGPlayerViewController: UIViewController {
             // The labels stay; only the times change
             self.lines = aligned
             self.currentIndex = -2
-            self.lastWordProgress = -1
         } else {
             self.showLyrics(aligned)
         }
@@ -2144,7 +2113,6 @@ final class VGPlayerViewController: UIViewController {
     }
 
     private func rebuildLines() {
-        self.vocal.removeFromSuperview()
         for label in self.lineLabels {
             label.removeFromSuperview()
         }
@@ -2158,7 +2126,6 @@ final class VGPlayerViewController: UIViewController {
         self.translatedTexts = [:]
         self.translationDisposable?.dispose()
         self.currentIndex = -2
-        self.lastWordProgress = -1
         let font = self.lineFont(landscape: self.view.bounds.width > self.view.bounds.height)
         for (index, line) in self.lines.enumerated() {
             let label = UILabel()
@@ -2206,7 +2173,6 @@ final class VGPlayerViewController: UIViewController {
                     label.font = font
                     label.attributedText = nil
                     label.text = self.mainTexts[index] ?? self.lines[index].text
-                    self.lastWordProgress = -1
                 }
             }
             let size = label.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
@@ -2280,39 +2246,26 @@ final class VGPlayerViewController: UIViewController {
             vgShowLyricsActivity(title:self.songTitle,line:self.islandLine)
         }
         guard !self.lyricsScroll.isHidden else { return }
-        if index != self.currentIndex || self.activeWords.isEmpty && index >= 0 {
-            self.vocal.removeFromSuperview()
-            let previous = self.currentIndex
+        if index != self.currentIndex {
             self.currentIndex = index
-            self.lastWordProgress = -1
             self.followLine = true
-            self.activeWords = []
-            if index >= 0, let start = self.lines[index].time {
-                let line = self.lines[index]
-                let nextTime = index + 1 < self.lines.count ? self.lines[index + 1].time : nil
-                let end = nextTime ?? (duration > start ? duration - self.lyricsOffset : start + 5.0)
-                var words = self.backingTexts[index] == nil ? line.words : vgMainWords(line.words)
-                if words.isEmpty {
-                    words = [VGLyricsWord(text: self.mainTexts[index] ?? line.text, time: start)]
-                }
-                self.activeWords = vgPlaybackWords(words, start: start, end: end, interlude: line.text == "•••")
-            }
-            if previous >= 0, previous < self.lineLabels.count {
-                self.lineLabels[previous].attributedText = nil
-                self.lineLabels[previous].text = self.mainTexts[previous] ?? self.lines[previous].text
-                self.lineLabels[previous].layer.shadowOpacity = 0.0
-                self.lineLabels[previous].textColor = UIColor(white:1,alpha:0.60)
-            }
             let motion = !self.isScrubbing && !UIAccessibility.isReduceMotionEnabled
-            UIView.animate(withDuration: motion ? 0.12 : 0.0, delay: 0.0, options: [.beginFromCurrentState, .curveEaseOut, .allowUserInteraction], animations: {
-                for (i, label) in self.lineLabels.enumerated() {
-                    let distance = abs(i - index)
-                    label.alpha = (index < 0 || i == index) ? 1.0 : (distance == 1 ? 0.74 : 0.50)
-                    label.textColor = UIColor(white: 1.0, alpha: i == index ? 1.0 : 0.78)
-                    label.transform = .identity
-                    self.subLabels[i]?.alpha = (index < 0 || i == index) ? 1.0 : 0.6
+            // One timestamp owns the entire label, including every wrapped row.
+            for (i, label) in self.lineLabels.enumerated() {
+                let active = i == index
+                label.textColor = .white
+                let opacity: CGFloat = index < 0 ? 0.52 : (active ? 1 : (abs(i - index) == 1 ? 0.57 : 0.37))
+                let update: () -> Void = {
+                    label.alpha = opacity
+                    self.subLabels[i]?.alpha = active || index < 0 ? 1 : 0.6
                 }
-            })
+                if active || !motion {
+                    label.layer.removeAnimation(forKey: "opacity")
+                    UIView.performWithoutAnimation(update)
+                } else if label.alpha != opacity {
+                    UIView.animate(withDuration: 0.18, delay: 0, options: [.beginFromCurrentState, .curveEaseOut, .allowUserInteraction], animations: update)
+                }
+            }
         }
         if self.followLine, !self.lyricsScroll.isTracking, !self.lyricsScroll.isDecelerating,
            CACurrentMediaTime() - self.userScrolledAt > 3.0 {
@@ -2321,27 +2274,6 @@ final class VGPlayerViewController: UIViewController {
             let last = max(0.0, self.lyricsScroll.contentSize.height - self.lyricsScroll.bounds.height)
             let animate = !self.isScrubbing && !UIAccessibility.isReduceMotionEnabled
             self.lyricsScroll.setContentOffset(CGPoint(x: 0.0, y: min(last, max(0.0, top))), animated: animate)
-        }
-        guard index >= 0, !self.activeWords.isEmpty else { return }
-        let label = self.lineLabels[index]
-        let words = self.activeWords
-        let active = words.lastIndex { ($0.time ?? .infinity) <= lyricsTime } ?? -1
-        let fraction: CGFloat
-        if active >= 0, let start = words[active].time, let end = words[active].end {
-            fraction = CGFloat(min(1.0,max(0.0,(lyricsTime-start)/max(0.01,end-start))))
-        } else { fraction = 0 }
-        let progressKey = (active + 1) * 1024 + Int(fraction*1000)
-        if self.vocal.superview !== label || self.vocal.bounds.size != label.bounds.size || self.lastWordProgress < 0 {
-            self.vocal.removeFromSuperview()
-            self.vocal.frame = label.bounds
-            self.vocal.setup(label:label,words:words)
-            label.addSubview(self.vocal)
-            label.textColor = UIColor(white:1,alpha:0.37)
-            self.lastWordProgress = -1
-        }
-        if self.lastWordProgress != progressKey {
-            self.lastWordProgress = progressKey
-            self.vocal.seek(active,fraction)
         }
     }
 
@@ -2378,9 +2310,8 @@ final class VGPlayerViewController: UIViewController {
         let rounded = (value * 1000.0).rounded() / 1000.0
         UserDefaults.standard.set(rounded, forKey: "vadogram.lyricsOffset.\(fileId)")
         UserDefaults.standard.set(true, forKey: "vadogram.lyricsAligned.\(fileId)")
-        self.activeWords = []
+        self.currentIndex = -2
         self.followLine = true
-        self.lastWordProgress = -1
         if toast {
             let text = rounded == 0.0 ? (self.ru ? "Текст без сдвига" : "No shift") : String(format: self.ru ? "Текст сдвинут на %@%.1f с" : "Lyrics shifted by %@%.1f s", rounded > 0.0 ? "+" : "−", abs(rounded))
             self.vgToast(text)
@@ -2529,8 +2460,7 @@ final class VGPlayerViewController: UIViewController {
         let withDots = vgWithInterludeDots(timed)
         if withDots.count == self.lines.count && zip(withDots, self.lines).allSatisfy({ $0.text == $1.text }) {
             self.lines = withDots
-            self.activeWords = []
-            self.lastWordProgress = -1
+            self.currentIndex = -2
         } else {
             self.showLyrics(timed, fromTiming: true)
         }
@@ -3560,80 +3490,6 @@ let vgLyricsTranslateLanguages: [(code: String, ru: String, en: String)] = [
     ("ar", "Арабский", "Arabic"), ("zh", "Китайский", "Chinese"), ("ja", "Японский", "Japanese"), ("ko", "Корейский", "Korean")
 ]
 
-private final class VGVocalSweep: UIView {
-    private var glyphs: [[CGRect]] = []
-    private var fronts: [CAGradientLayer] = []
-    private var rows: [CGRect] = []
-    func setup(label: UILabel, words: [VGLyricsWord]) {
-        isUserInteractionEnabled = false
-        let mask = UILabel(frame:bounds)
-        mask.numberOfLines = 0
-        mask.font = label.font
-        mask.text = label.text
-        mask.textColor = .white
-        self.mask = mask
-        fronts.forEach { $0.removeFromSuperlayer() }
-        fronts.removeAll()
-        rows.removeAll()
-        glyphs.removeAll()
-        let string = (label.text ?? "") as NSString
-        let storage = NSTextStorage(string:string as String, attributes:[.font:label.font as Any])
-        let layout = NSLayoutManager()
-        let container = NSTextContainer(size:CGSize(width:bounds.width,height:10000))
-        container.lineFragmentPadding = 0
-        layout.addTextContainer(container)
-        storage.addLayoutManager(layout)
-        layout.ensureLayout(for:container)
-        let dy = (bounds.height - layout.usedRect(for:container).height) / 2
-        layout.enumerateLineFragments(forGlyphRange:NSRange(location:0,length:layout.numberOfGlyphs)) { [weak self] rect,_,_,_,_ in
-            guard let self else { return }
-            let row = CGRect(x:0,y:rect.minY+dy,width:self.bounds.width,height:rect.height)
-            let layer = CAGradientLayer()
-            layer.frame = row
-            layer.startPoint = CGPoint(x:0,y:0.5)
-            layer.endPoint = CGPoint(x:1,y:0.5)
-            layer.colors = [UIColor.white.cgColor, UIColor(red:0.76,green:0.93,blue:1,alpha:1).cgColor, UIColor(red:0.84,green:0.69,blue:1,alpha:1).cgColor, UIColor.white.cgColor, UIColor.clear.cgColor]
-            self.rows.append(row)
-            self.fronts.append(layer)
-            self.layer.addSublayer(layer)
-        }
-        var cursor = 0
-        for word in words {
-            let token = word.text.trimmingCharacters(in:.whitespacesAndNewlines)
-            let r = string.range(of:token,options:[.caseInsensitive,.diacriticInsensitive],range:NSRange(location:cursor,length:string.length-cursor))
-            guard r.location != NSNotFound, r.length > 0 else { glyphs.append([]); continue }
-            cursor = NSMaxRange(r)
-            let range = layout.glyphRange(forCharacterRange:r,actualCharacterRange:nil)
-            var rects:[CGRect] = []
-            layout.enumerateEnclosingRects(forGlyphRange:range,withinSelectedGlyphRange:NSRange(location:NSNotFound,length:0),in:container) { rect,_ in rects.append(rect.offsetBy(dx:0,dy:dy)) }
-            glyphs.append(rects)
-        }
-    }
-    func seek(_ index:Int,_ fraction:CGFloat) {
-        guard glyphs.indices.contains(index), let match = glyphs[...index].lastIndex(where:{ !$0.isEmpty }) else {
-            fronts.forEach { $0.isHidden = true }
-            return
-        }
-        let pieces = glyphs[match]
-        var distance = pieces.reduce(CGFloat.zero) { $0 + $1.width } * (match == index ? fraction : 1)
-        var box = pieces[0]
-        for rect in pieces {
-            box = rect
-            if distance <= rect.width { break }
-            distance -= rect.width
-        }
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        for (i,row) in rows.enumerated() {
-            let f = fronts[i]
-            f.isHidden = row.minY > box.midY
-            let x = row.maxY < box.midY ? row.width + 100 : box.minX + distance
-            let width = max(1,row.width)
-            f.locations = [CGFloat(-92),-56,-22,-4,14].map { NSNumber(value:Double(min(1,max(0,(x+$0)/width)))) }
-        }
-        CATransaction.commit()
-    }
-}
 private final class VGFrequencyStrip: UIView {
     var values: [CGFloat] = []
     func push(bass:Float,level:Float,flux:Float) {

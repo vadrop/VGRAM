@@ -1122,11 +1122,8 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                 return []
             }
         }, getAlternateIconName: {
-            if #available(iOS 10.3, *) {
-                return application.alternateIconName
-            } else {
-                return nil
-            }
+            let current = application.alternateIconName
+            return current == "VGQuartz" ? nil : current
         }, requestSetAlternateIconName: { name, completion in
             Queue.mainQueue().async {
                 let ru = Locale.preferredLanguages.first?.hasPrefix("ru") == true
@@ -1139,23 +1136,33 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                     alert.addAction(UIAlertAction(title: "OK", style: .default))
                     top?.present(alert, animated: true)
                 }
-                guard name != application.alternateIconName else { completion(true); return }
+                let requested: String? = name == "SGDefault" ? nil : name
+                guard requested != application.alternateIconName else { completion(true); return }
                 guard application.applicationState == .active else { completion(false); return }
-                let unavailable = ru ? "В этой установке iOS не разрешает менять иконку. При переподписи IPA сохрани исходные иконки и раздел CFBundleIcons." : "iOS disabled alternate icons for this installation. Preserve the original icons and CFBundleIcons when re-signing the IPA."
+                let unavailable = ru ? "iOS не разрешила смену иконки. При переподписи сохрани иконки приложения и CFBundleIcons." : "iOS could not switch icons. Keep the app icons and CFBundleIcons when re-signing."
                 guard application.supportsAlternateIcons else { fail(unavailable); return }
-                if let name {
-                    let icons = Bundle.main.object(forInfoDictionaryKey: "CFBundleIcons") as? [String:Any]
-                    let variants = icons?["CFBundleAlternateIcons"] as? [String:Any]
-                    guard variants?[name] != nil else { fail(unavailable); return }
-                }
-                application.setAlternateIconName(name) { error in
-                    Queue.mainQueue().async {
-                        if let error {
-                            let ns = error as NSError
-                            fail(unavailable + "\n\n\(ns.domain) · \(ns.code)")
-                        } else { completion(true) }
+                let key = UIDevice.current.userInterfaceIdiom == .pad ? "CFBundleIcons~ipad" : "CFBundleIcons"
+                let family = (Bundle.main.object(forInfoDictionaryKey: key) ?? Bundle.main.object(forInfoDictionaryKey: "CFBundleIcons")) as? [String: Any]
+                let variants = family?["CFBundleAlternateIcons"] as? [String: Any]
+                if let requested, variants?[requested] == nil { fail(unavailable); return }
+                func applyIcon(_ target: String?, allowFallback: Bool) {
+                    application.setAlternateIconName(target) { error in
+                        Queue.mainQueue().async {
+                            if error == nil && application.alternateIconName == target {
+                                completion(true)
+                            } else if allowFallback, variants?["VGQuartz"] != nil, application.applicationState == .active {
+                                // The exact primary artwork is also bundled as a named alternative.
+                                applyIcon("VGQuartz", allowFallback: false)
+                            } else if let error {
+                                let ns = error as NSError
+                                fail(unavailable + "\n\n\(ns.domain) · \(ns.code)")
+                            } else {
+                                fail(ru ? "iOS не подтвердила смену иконки. Попробуй ещё раз." : "iOS did not confirm the icon change. Please retry.")
+                            }
+                        }
                     }
                 }
+                applyIcon(requested, allowFallback: requested == nil && application.alternateIconName != "VGQuartz")
             }
         }, forceOrientation: { orientation in
             let value = orientation.rawValue

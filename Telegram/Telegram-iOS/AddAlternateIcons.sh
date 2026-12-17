@@ -15,7 +15,7 @@ info = app / "Info.plist"
 raw = info.read_bytes()
 manifest = plistlib.loads(raw)
 runfiles = Path(os.environ.get("RUNFILES_DIR",sys.argv[2]))
-names = ["VGShade%d" % n for n in (1,2,3,4,5,6,7)]
+names = ["VGQuartz"] + ["VGShade%d" % n for n in (1,2,3,4,5,6,7)]
 for name in names:
     for scale in (2,3):
         file = "%s@%dx.png" % (name,scale)
@@ -34,6 +34,11 @@ for key in ("CFBundleIcons","CFBundleIcons~ipad"):
     family = manifest.setdefault(key,{})
     if "CFBundlePrimaryIcon" not in family and "CFBundlePrimaryIcon" in manifest["CFBundleIcons"]:
         family["CFBundlePrimaryIcon"] = manifest["CFBundleIcons"]["CFBundlePrimaryIcon"]
+    primary = family.setdefault("CFBundlePrimaryIcon", {})
+    # Keep the Icon Composer name and matching files supplied by actool.
+    # A loose PNG fallback is required when a re-signer strips the catalog name.
+    if not primary.get("CFBundleIconFiles"):
+        primary["CFBundleIconFiles"] = ["VGQuartz"]
     icons = family.setdefault("CFBundleAlternateIcons",{})
     for name in names:
         icons[name] = {"CFBundleIconFiles":[name],"UIPrerenderedIcon":True}
@@ -43,7 +48,8 @@ temp.write_bytes(new)
 temp.replace(info)
 check = plistlib.loads(info.read_bytes())
 for key in ("CFBundleIcons","CFBundleIcons~ipad"):
+    assert check[key]["CFBundlePrimaryIcon"]["CFBundleIconFiles"]
     for name in names:
         assert check[key]["CFBundleAlternateIcons"][name]["CFBundleIconFiles"] == [name]
-print("VGRAM: seven alternate icon declarations verified for phone and tablet")
+print("VGRAM: primary fallback and seven alternate icon declarations verified for phone and tablet")
 PY

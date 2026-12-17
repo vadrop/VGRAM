@@ -328,6 +328,7 @@ private func tabBarUnselectedItemColor(theme: PresentationTheme) -> UIColor {
 /// An item's badge as iOS 27's `_UIBarBadgeView` draws it: a 12pt medium white label in a system red capsule that
 /// reaches 2pt above and below it and 4pt to its sides, at least as wide as it is tall.
 private final class TabBarBadgeView: UIView {
+    private let crystal = VGQuartz()
     private let label: UILabel
 
     override init(frame: CGRect) {
@@ -358,6 +359,11 @@ private final class TabBarBadgeView: UIView {
         let size = CGSize(width: max(labelHeight + 2.0 * 2.0, labelWidth + 4.0 * 2.0), height: labelHeight + 2.0 * 2.0)
         self.label.frame = CGRect(origin: CGPoint(x: floorToScreenPixels((size.width - labelWidth) * 0.5), y: 2.0), size: CGSize(width: labelWidth, height: labelHeight))
         self.layer.cornerRadius = size.height * 0.5
+        self.label.textColor = VGQuartz.enabled ? .black : .white
+        if VGQuartz.enabled {
+            self.backgroundColor = VGQuartz.color == 0xff808080 ? .white : UIColor(rgb: VGQuartz.color).mixedWith(.white, alpha: 0.40)
+        }
+        self.crystal.attach(self.layer, size: size, radius: size.height * 0.5, dark: isDark, surface: .badge)
         return size
     }
 }

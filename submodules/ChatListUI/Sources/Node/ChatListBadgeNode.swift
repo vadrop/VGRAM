@@ -36,6 +36,7 @@ private func measureString(_ string: String) -> String {
 final class ChatListBadgeNode: ASDisplayNode {
     private let containerNode: ASDisplayNode
     let backgroundNode: ASImageNode
+    private lazy var crystal = VGQuartz()
     let textNode: TextNode
     private let measureTextNode: TextNode
     
@@ -208,6 +209,7 @@ final class ChatListBadgeNode: ASDisplayNode {
                     }
                     strongSelf.backgroundNode.position = backgroundFrame.center
                     strongSelf.backgroundNode.bounds = CGRect(origin: CGPoint(), size: backgroundFrame.size)
+                    strongSelf.crystal.attach(strongSelf.backgroundNode.layer, size: backgroundFrame.size, radius: backgroundFrame.height * 0.5, dark: true, surface: .badge)
                     
                     if animated && badgeWidth != previousBadgeWidth {
                         let previousBackgroundFrame = CGRect(x: 0.0, y: 0.0, width: previousBadgeWidth, height: backgroundFrame.height)

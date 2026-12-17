@@ -1075,6 +1075,7 @@ genrule(
 sh_binary(
     name = "AddAlternateIcons",
     data = [
+        "Telegram-iOS/VGQuartz@2x.png", "Telegram-iOS/VGQuartz@3x.png",
         "Telegram-iOS/VGShade4@2x.png", "Telegram-iOS/VGShade4@3x.png",
         ":VGShade1", ":VGShade2", ":VGShade3", ":VGShade5", ":VGShade6", ":VGShade7",
     ],

@@ -1202,6 +1202,7 @@ private final class ItemComponent: Component {
         var titleContent: ComponentView<Empty>?
         var customContent: ComponentView<Empty>?
         var badge: ComponentView<Empty>?
+        private lazy var badgeCrystal = VGQuartz()
         var deleteIcon: (button: HighlightTrackingButton, icon: UIImageView)?
         
         var tapRecognizer: UITapGestureRecognizer?
@@ -1416,8 +1417,8 @@ private final class ItemComponent: Component {
                     component: AnyComponent(TextBadgeComponent(
                         text: badgeData.title,
                         font: Font.medium(12.0),
-                        background: badgeData.isAccent ? component.theme.list.itemCheckColors.fillColor : component.theme.chatList.unreadBadgeInactiveBackgroundColor,
-                        foreground: component.theme.list.itemCheckColors.foregroundColor,
+                        background: VGQuartz.enabled ? component.theme.chatList.unreadBadgeActiveBackgroundColor : (badgeData.isAccent ? component.theme.list.itemCheckColors.fillColor : component.theme.chatList.unreadBadgeInactiveBackgroundColor),
+                        foreground: VGQuartz.enabled ? component.theme.chatList.unreadBadgeActiveTextColor : component.theme.list.itemCheckColors.foregroundColor,
                         insets: UIEdgeInsets(top: 1.0, left: 5.0, bottom: 2.0, right: 5.0)
                     )),
                     environment: {},
@@ -1432,6 +1433,8 @@ private final class ItemComponent: Component {
                         transition.animateScale(view: badgeView, from: 0.001, to: 1.0)
                     }
                     badgeTransition.setFrame(view: badgeView, frame: badgeFrame)
+                    self.badgeCrystal.attach(badgeView.layer, size: badgeSize, radius: badgeSize.height * 0.5, dark: component.theme.overallDarkAppearance, surface: .badge)
+                    self.badgeCrystal.layer.zPosition = 1
                 }
                 size.width += badgeSize.width - 2.0
             } else if let badge = self.badge {

@@ -766,8 +766,7 @@ public func chatServiceBackgroundColor(wallpaper: TelegramWallpaper, mediaBox: M
 public func updatedPresentationData(accountManager: AccountManager<TelegramAccountManagerTypes>, applicationInForeground: Signal<Bool, NoError>, systemUserInterfaceStyle: Signal<WindowUserInterfaceStyle, NoError>) -> Signal<PresentationData, NoError> {
     let material = Signal<Int,NoError> { subscriber in
         let publish = {
-            let custom = UserDefaults.standard.bool(forKey:"vg.quartz.custom")
-            subscriber.putNext(VGQuartz.enabled ? (custom ? 2 : 1) : 0)
+            subscriber.putNext(VGQuartz.enabled ? Int(VGQuartz.color) : 0)
         }
         let observer = NotificationCenter.default.addObserver(forName:VGQuartz.changed,object:nil,queue:.main) { _ in publish() }
         publish()
@@ -1007,8 +1006,8 @@ public func themeDisplayName(strings: PresentationStrings, reference: Presentati
 // previous theme or per-chat wallpaper when the app is upgraded.
 private func vgAppPalette(_ original: PresentationTheme, _ selected: PresentationThemeAccentColor?) -> PresentationTheme {
     let color:UInt32
-    if VGQuartz.enabled && !UserDefaults.standard.bool(forKey:"vg.quartz.custom") {
-        color = 0xff808080
+    if VGQuartz.enabled {
+        color = VGQuartz.color
     } else {
         guard let selected else { return original }
         let index = UInt32(bitPattern:selected.index)
@@ -1067,7 +1066,7 @@ private func vgAppPalette(_ original: PresentationTheme, _ selected: Presentatio
         unreadBadgeInactiveBackgroundColor: old.unreadBadgeInactiveBackgroundColor,
         unreadBadgeInactiveTextColor: old.unreadBadgeInactiveTextColor,
         reactionBadgeActiveBackgroundColor: accent,
-        pinnedBadgeColor: old.pinnedBadgeColor,
+        pinnedBadgeColor: VGQuartz.enabled ? accent : old.pinnedBadgeColor,
         pinnedSearchBarColor: pinned,
         regularSearchBarColor: pinned,
         sectionHeaderFillColor: surface,

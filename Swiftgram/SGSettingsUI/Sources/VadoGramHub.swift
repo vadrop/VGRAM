@@ -63,7 +63,7 @@ private func vadoGramHubListController(context: AccountContext) -> ViewControlle
         ])]
         result.append(VadoGramListSection([
             .richLink(id:"ghost",icon:"vg.ghost",title:i18n("VGram.P.Ghost",locale),subtitle:ru ? "Просмотры историй и отметки прочтения" : "Story views and read receipts"),
-            .richLink(id:"themes",icon:"swatchpalette",title:ru ? "Кварц и темы" : "Quartz & themes",subtitle:"Quartz · AMOLED · Frost · Aurora"),
+            .richLink(id:"themes",icon:"swatchpalette",title:ru ? "Темы и стекло" : "Themes & glass",subtitle:ru ? "Чёрно-белая · Аметист · Свой цвет" : "Mono · Amethyst · Custom color"),
             .richLink(id:"icons",icon:"app.dashed",title:ru ? "Иконка приложения" : "App icon",subtitle:ru ? "Кварцевый самолётик и 7 призраков" : "Quartz plane and 7 ghosts")
         ]))
         let pinned = vgPinnedRows(context: context, lang: locale)

@@ -530,7 +530,7 @@ private final class VGControlSurface: UIView {
             let ru = item.data.strings.baseLanguageCode.hasPrefix("ru")
             accessibilityCustomActions = [UIAccessibilityCustomAction(name:ru ? "Описание" : "Details",actionHandler:{ _ in info(); return true })]
         } else { accessibilityCustomActions = nil }
-        finish.attach(layer,size:bounds.size,radius:15,dark:dark,weight:item.journal ? 0.58 : 1)
+        finish.attach(layer,size:bounds.size,radius:15,dark:dark,weight:item.journal ? 0.58 : 1,surface:.row)
         if item.value != nil { switchFinish.attach(track.layer,size:CGSize(width:45,height:26),radius:13,dark:dark,weight:1.35) }
         setNeedsLayout()
     }

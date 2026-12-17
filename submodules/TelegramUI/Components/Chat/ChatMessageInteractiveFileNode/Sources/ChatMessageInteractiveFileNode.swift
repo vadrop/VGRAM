@@ -230,6 +230,7 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
     private var presentationData: ChatPresentationData?
     private var file: TelegramMediaFile?
     private var progressFrame: CGRect?
+    private lazy var voiceCrystal = VGQuartz()
     // Bubble mode off: an incoming file's control is a glass circle (an image of it) tinted with the control's colour,
     // under its glyph.
     private var statusGlassView: StaticGlassBackgroundView?
@@ -2027,6 +2028,13 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
             }
         }
         
+        if let statusNode = self.statusNode, isVoice || file.isMusic {
+            self.voiceCrystal.attach(statusNode.layer, size: progressFrame.size, radius: progressFrame.height * 0.5, dark: presentationData.theme.theme.overallDarkAppearance, weight: 1.14, surface: .avatar)
+            self.voiceCrystal.layer.zPosition = 1
+        } else {
+            self.voiceCrystal.layer.removeFromSuperlayer()
+        }
+
         if let statusGlassTint, let statusNode = self.statusNode {
             let glassView: StaticGlassBackgroundView
             if let current = self.statusGlassView {

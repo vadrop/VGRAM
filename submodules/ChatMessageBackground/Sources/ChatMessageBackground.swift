@@ -129,12 +129,33 @@ public class ChatMessageBackground: ASDisplayNode {
             self.view.addSubview(host)
         }
         host.isHidden = false
+        // The stretchable mask includes the bubble tail. Keep the bevel on the body.
         host.frame = frame
         if let mask = host.mask as? UIImageView {
             mask.image = silhouette
             mask.frame = host.bounds
         }
-        material.attach(host.layer,size:frame.size,radius:0,dark:dark,weight:0.40)
+        let outgoing: Bool
+        let tail: Bool
+        switch type {
+        case let .incoming(merge), let .outgoing(merge):
+            if case .outgoing = type { outgoing = true } else { outgoing = false }
+            switch merge {
+            case .None, .Top: tail = true
+            default: tail = false
+            }
+        case .none:
+            host.isHidden = true
+            return
+        }
+        let inset: CGFloat = tail ? 6 : 0
+        let body = CGSize(width: max(0, frame.width - inset - 2), height: max(0, frame.height - 2))
+        material.attach(host.layer, size: body, radius: min(17, body.height * 0.5), dark: dark,
+                        weight: outgoing ? 1.04 : 0.80, surface: outgoing ? .outgoing : .incoming)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        material.layer.frame.origin = CGPoint(x: outgoing ? 1 : 1 + inset, y: 1)
+        CATransaction.commit()
     }
     
     public var customHighlightColor: UIColor? {

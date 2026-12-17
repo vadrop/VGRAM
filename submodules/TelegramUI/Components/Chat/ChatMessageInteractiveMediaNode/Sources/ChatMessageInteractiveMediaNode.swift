@@ -436,6 +436,7 @@ private func selectStoryMedia(item: Stories.Item, preferredHighQuality: Bool) ->
 public final class ChatMessageInteractiveMediaNode: ASDisplayNode, GalleryItemTransitionNode {
     private let pinchContainerNode: PinchSourceContainerNode
     private let imageNode: TransformImageNode
+    private var mediaCrystal: VGQuartz?
     private var currentImageArguments: TransformImageArguments?
     /// Over a forwarded story's media area while the story is being fetched (the area already has its final size).
     private var storySkeletonNode: ShimmerEffectNode?
@@ -1968,6 +1969,17 @@ public final class ChatMessageInteractiveMediaNode: ASDisplayNode, GalleryItemTr
                             }
                             strongSelf.currentImageArguments = arguments
                             imageApply(transition)
+
+                            if media is TelegramMediaImage, min(imageFrame.width, imageFrame.height) >= 90 {
+                                let rim = strongSelf.mediaCrystal ?? VGQuartz()
+                                strongSelf.mediaCrystal = rim
+                                let top = max(arguments.corners.topLeft.radius, arguments.corners.topRight.radius)
+                                let bottom = max(arguments.corners.bottomLeft.radius, arguments.corners.bottomRight.radius)
+                                rim.attach(strongSelf.imageNode.layer, size: imageFrame.size, radius: max(10, max(top, bottom)), dark: true, weight: 0.93, surface: .media)
+                            } else {
+                                strongSelf.mediaCrystal?.layer.removeFromSuperlayer()
+                                strongSelf.mediaCrystal = nil
+                            }
                             
                             var storyIsLoading = false
                             if let story = media as? TelegramMediaStory, message.associatedStories[story.storyId] == nil {

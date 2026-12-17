@@ -2,124 +2,224 @@ import Foundation
 import UIKit
 import AsyncDisplayKit
 
-// A material layer never participates in hit testing. One decoded mineral texture
-// is shared by all surfaces. Only the light position changes while scrolling.
+// Shared cut-glass artwork. A clear aperture keeps photos and labels intact.
+// Rasterise once per cap size and tint, never per scroll position or animation frame.
 public final class VGQuartz: NSObject {
-    public static let changed = Notification.Name("VGRAM.quartz.changed")
-    public static var enabled: Bool { (UserDefaults.standard.object(forKey:"vg.quartz") as? Bool) ?? true }
-    public static var strength: CGFloat {
-        let raw = (UserDefaults.standard.object(forKey:"vg.quartz.power") as? NSNumber)?.doubleValue ?? 0.68
-        return CGFloat(min(1,max(0,raw)))
+    public enum Surface: Int {
+        case control, avatar, incoming, outgoing, media, badge, row
     }
-    public static func refresh() { NotificationCenter.default.post(name:changed,object:nil) }
-    private static let stone = UIImage(named:"VGQuartzStone.jpg",in:Bundle.main,compatibleWith:nil)?.cgImage
+
+    public static let changed = Notification.Name("VGRAM.quartz.changed")
+    public static var enabled: Bool { (UserDefaults.standard.object(forKey: "vg.quartz") as? Bool) ?? true }
+    public static var strength: CGFloat {
+        let raw = (UserDefaults.standard.object(forKey: "vg.quartz.power") as? NSNumber)?.doubleValue ?? 0.82
+        return CGFloat(min(1, max(0, raw)))
+    }
+    public static var color: UInt32 {
+        guard UserDefaults.standard.bool(forKey: "vg.quartz.custom"),
+              let stored = UserDefaults.standard.string(forKey: "vadogram.gradientTheme"),
+              let value = UInt32(stored, radix: 16) else { return 0xff808080 }
+        return value
+    }
+    public static func refresh() {
+        NotificationCenter.default.post(name: changed, object: nil)
+        NotificationCenter.default.post(name: Notification.Name("vadogram.avatarGlowChanged"), object: nil)
+    }
+
+    private static let cache: NSCache<NSString, UIImage> = {
+        let result = NSCache<NSString, UIImage>()
+        result.totalCostLimit = 10 * 1024 * 1024
+        result.countLimit = 100
+        return result
+    }()
     public let layer = CALayer()
-    private let mineral = CALayer()
-    private let softLight = CAGradientLayer()
-    private let rim = CAGradientLayer()
-    private let outline = CAShapeLayer()
     private var dark = false
     private var wallpaper = false
-    private var weight:CGFloat = 1
-    private var phase:CGFloat = 0.45
-    private var lastSize:CGSize = .zero
-    private var lastRadius:CGFloat = -1
-    private var reduceMotion = false
-    private var maskPath:CGPath?
+    private var weight: CGFloat = 1
+    private var size: CGSize = .zero
+    private var radius: CGFloat = -1
+    private var surface: Surface = .control
     private var active = true
+    private var phase: CGFloat = 0.5
+    private var opacity: Float = 1
+    private var reduceMotion = false
+    public var previewColor: UInt32? {
+        didSet { if oldValue != previewColor { updateStyle() } }
+    }
+
     public override init() {
         super.init()
+        layer.contentsGravity = .resize
         layer.masksToBounds = true
-        layer.cornerCurve = .continuous
-        mineral.contents = VGQuartz.stone
-        mineral.contentsGravity = .resizeAspectFill
-        layer.addSublayer(mineral)
-        softLight.startPoint = CGPoint(x:0,y:0.23)
-        softLight.endPoint = CGPoint(x:1,y:0.77)
-        softLight.locations = [0,0.30,0.49,0.52,0.76,1]
-        layer.addSublayer(softLight)
-        rim.startPoint = CGPoint(x:0,y:0)
-        rim.endPoint = CGPoint(x:1,y:0.65)
-        rim.colors = [UIColor.white.cgColor,UIColor(white:0.55,alpha:0.23).cgColor,UIColor(white:0.2,alpha:0.36).cgColor,UIColor.white.cgColor]
-        outline.lineWidth = 0.8
-        outline.strokeColor = UIColor.white.cgColor
-        outline.fillColor = nil
-        rim.mask = outline
-        layer.addSublayer(rim)
-        NotificationCenter.default.addObserver(self,selector:#selector(updateStyle),name:VGQuartz.changed,object:nil)
-        NotificationCenter.default.addObserver(self,selector:#selector(updateStyle),name:UIAccessibility.reduceMotionStatusDidChangeNotification,object:nil)
-        NotificationCenter.default.addObserver(self,selector:#selector(updateStyle),name:UIAccessibility.reduceTransparencyStatusDidChangeNotification,object:nil)
-        updateStyle()
+        for name in [VGQuartz.changed, UIAccessibility.reduceMotionStatusDidChangeNotification, UIAccessibility.reduceTransparencyStatusDidChangeNotification] {
+            NotificationCenter.default.addObserver(self, selector: #selector(updateStyle), name: name, object: nil)
+        }
     }
     deinit { NotificationCenter.default.removeObserver(self) }
 
-    @objc private func updateStyle() {
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        reduceMotion = UIAccessibility.isReduceMotionEnabled
-        let p = VGQuartz.strength
-        layer.isHidden = !VGQuartz.enabled || !active
-        let contrast:CGFloat = UIAccessibility.isReduceTransparencyEnabled ? 0.32 : 1
-        let level = weight * contrast * (0.28 + 0.72*p)
-        let base:CGFloat = wallpaper ? (dark ? 0.61 : 0.27) : (dark ? 0.29 : 0.16)
-        mineral.opacity = Float(base*level)
-        rim.opacity = wallpaper ? 0 : Float((dark ? 0.58 : 0.76)*level)
-        softLight.opacity = Float(level*(wallpaper ? 0.36 : 1))
-        let light = UIColor(white:1,alpha:dark ? 0.16 : 0.50)
-        softLight.colors = [UIColor.clear.cgColor,UIColor(white:1,alpha:0.025).cgColor,light.cgColor,UIColor(white:1,alpha:0.055).cgColor,UIColor(white:0,alpha:dark ? 0.08 : 0.045).cgColor,UIColor.clear.cgColor]
-        positionLight()
-        CATransaction.commit()
-    }
-
-    public func attach(_ host:CALayer, size:CGSize, radius:CGFloat, dark:Bool, wallpaper:Bool = false, weight:CGFloat = 1, visible:Bool = true, shape:CGPath? = nil) {
+    public func attach(_ host: CALayer, size: CGSize, radius: CGFloat, dark: Bool, wallpaper: Bool = false, weight: CGFloat = 1, visible: Bool = true, shape: CGPath? = nil, surface: Surface = .control) {
         let fresh = layer.superlayer !== host
-        let resized = lastSize != size || lastRadius != radius
-        let changed = self.dark != dark || self.weight != weight || self.wallpaper != wallpaper || active != visible
-        if !fresh && !resized && !changed && shape == nil && maskPath == nil { return }
+        if !fresh && self.size == size && self.radius == radius && self.dark == dark && self.weight == weight && self.wallpaper == wallpaper && self.active == visible && self.surface == surface && shape == nil && layer.mask == nil { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         if fresh {
             layer.removeFromSuperlayer()
-            host.insertSublayer(layer,at:0)
+            host.insertSublayer(layer, at: 0)
         }
+        self.size = size
+        self.radius = radius
         self.dark = dark
         self.weight = weight
         self.wallpaper = wallpaper
         self.active = visible
-        lastRadius = radius
-        lastSize = size
-        maskPath = shape
-        let rect = CGRect(origin:.zero,size:size)
-        layer.frame = rect
-        layer.cornerRadius = radius
+        self.surface = surface
+        layer.frame = CGRect(origin: .zero, size: size)
         if let shape {
-            let clipping = (layer.mask as? CAShapeLayer) ?? CAShapeLayer()
-            clipping.frame = rect
-            clipping.path = shape
-            layer.mask = clipping
-        } else { layer.mask = nil }
-        mineral.frame = rect
-        rim.frame = rect
-        outline.frame = rect
-        outline.path = shape ?? UIBezierPath(roundedRect:rect.insetBy(dx:0.4,dy:0.4),cornerRadius:max(0,radius-0.4)).cgPath
-        softLight.bounds = CGRect(x:0,y:0,width:size.width*1.62,height:size.height)
+            let clip = (layer.mask as? CAShapeLayer) ?? CAShapeLayer()
+            clip.frame = layer.bounds
+            clip.path = shape
+            layer.mask = clip
+        } else {
+            layer.mask = nil
+        }
         updateStyle()
         CATransaction.commit()
     }
 
-    private func positionLight() {
-        let t:CGFloat = reduceMotion ? 0.42 : phase
-        softLight.position = CGPoint(x:lastSize.width*(0.03+0.94*t),y:lastSize.height*0.5)
+    @objc private func updateStyle() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        reduceMotion = UIAccessibility.isReduceMotionEnabled
+        // Leave wallpapers, flat table rows and full-width navigation backdrops alone.
+        layer.isHidden = !VGQuartz.enabled || !active || wallpaper || size.width < 9 || size.height < 9 || (radius <= 0 && layer.mask == nil)
+        guard !layer.isHidden else { layer.contents = nil; return }
+        let compact = min(size.width, size.height)
+        let r = min(48, min(compact * 0.5, radius > 0 ? radius : 16))
+        let cap = ceil(r) + 2
+        let tile = CGSize(width: min(ceil(size.width), cap * 2 + 88), height: min(ceil(size.height), cap * 2 + 54))
+        let color = previewColor ?? VGQuartz.color
+        let key = "\(tile.width)/\(tile.height)/\(r)/\(surface.rawValue)/\(dark)/\(color)" as NSString
+        let image: UIImage
+        if let cached = VGQuartz.cache.object(forKey: key) {
+            image = cached
+        } else {
+            image = VGQuartz.cut(size: tile, radius: r, surface: surface, dark: dark, color: color)
+            VGQuartz.cache.setObject(image, forKey: key, cost: Int(tile.width * tile.height * image.scale * image.scale * 4))
+        }
+        layer.contents = image.cgImage
+        layer.contentsScale = image.scale
+        let x = size.width > tile.width ? cap / tile.width : 0
+        let y = size.height > tile.height ? cap / tile.height : 0
+        layer.contentsCenter = CGRect(x: x, y: y, width: 1 - x * 2, height: 1 - y * 2)
+        let contrast: CGFloat = UIAccessibility.isReduceTransparencyEnabled ? 0.44 : 1
+        opacity = Float(min(1, VGQuartz.strength * weight * contrast))
+        layer.opacity = reduceMotion ? opacity : opacity * Float(0.93 + 0.07 * sin(phase * .pi))
     }
-    public func move(_ value:CGFloat) {
+
+    public func move(_ value: CGFloat) {
         guard !layer.isHidden, !reduceMotion else { return }
-        let next = max(0,min(value,1))
-        if abs(next-phase) < 0.001 { return }
+        let next = max(0, min(value, 1))
+        guard abs(next - phase) > 0.025 else { return }
         phase = next
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        positionLight()
+        layer.opacity = opacity * Float(0.93 + 0.07 * sin(next * .pi))
         CATransaction.commit()
+    }
+
+    private static func cut(size: CGSize, radius: CGFloat, surface: Surface, dark: Bool, color: UInt32) -> UIImage {
+        let format = UIGraphicsImageRendererFormat()
+        format.preferredRange = .standard
+        let w = size.width, h = size.height
+        let isRound = abs(w - h) <= 1 && radius >= min(w, h) * 0.45
+        let subtle = surface == .incoming || surface == .row
+        let clearCenter = surface == .avatar || surface == .media
+        let mono = color == 0xff808080
+        let red = CGFloat((color >> 16) & 255) / 255
+        let green = CGFloat((color >> 8) & 255) / 255
+        let blue = CGFloat(color & 255) / 255
+        let accent = mono ? UIColor.white : UIColor(red: red, green: green, blue: blue, alpha: 1)
+        let ice = UIColor(red: 0.66 + red * 0.34, green: 0.66 + green * 0.34, blue: 0.66 + blue * 0.34, alpha: 1)
+        let depth = min(min(w, h) * 0.12, min(radius * 0.52, isRound ? 5.2 : 4.4))
+        let edge: CGFloat = subtle ? 0.95 : depth
+        let center = CGPoint(x: w * 0.5, y: h * 0.5)
+        // Offset adjacent cuts so that the bevel breaks up into triangular planes.
+        func ring(_ inset: CGFloat, _ twist: CGFloat) -> [CGPoint] {
+            var points: [CGPoint] = []
+            let steps = isRound ? 3 : 4
+            for corner in 0 ..< 4 {
+                let cx = corner == 0 || corner == 3 ? w - radius : radius
+                let cy = corner < 2 ? h - radius : radius
+                for j in 0 ... steps {
+                    if isRound && j == steps { continue }
+                    let delta = isRound || (j > 0 && j < steps) ? twist : 0
+                    let angle = (CGFloat(corner) + (CGFloat(j) + delta) / CGFloat(steps)) * CGFloat.pi * 0.5
+                    let distance = max(0, radius - inset)
+                    points.append(CGPoint(x: cx + distance * cos(angle), y: cy + distance * sin(angle)))
+                }
+            }
+            return points
+        }
+        let outer = ring(0.38, 0)
+        let ridge = ring(edge * 0.56, 0.43)
+        let inner = ring(edge, -0.15)
+        return UIGraphicsImageRenderer(size: size, format: format).image { renderer in
+            let c = renderer.cgContext
+            func path(_ points: [CGPoint]) {
+                c.beginPath()
+                c.addLines(between: points)
+                c.closePath()
+            }
+            func face(_ a: CGPoint, _ b: CGPoint, _ d: CGPoint, _ tint: UIColor, _ strength: CGFloat) {
+                path([a,b,d])
+                c.setFillColor(tint.withAlphaComponent(strength).cgColor)
+                c.fillPath()
+            }
+            path(outer)
+            c.clip()
+            if !clearCenter {
+                let shade = dark ? UIColor.white : UIColor.black
+                let amount: CGFloat = subtle ? 0.045 : 0.105
+                let colors = [shade.withAlphaComponent(amount * 1.55).cgColor, shade.withAlphaComponent(amount * 0.28).cgColor, accent.withAlphaComponent(amount).cgColor]
+                if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors as CFArray, locations: [0,0.56,1]) {
+                    c.drawLinearGradient(gradient, start: CGPoint(x: w * 0.32, y: 0), end: CGPoint(x: w * 0.47, y: h), options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+                }
+                if !subtle && surface == .control {
+                    face(CGPoint(x: 0, y: h * 0.48), CGPoint(x: w * 0.68, y: 0), CGPoint(x: w * 0.31, y: 0), .white, 0.095)
+                    face(CGPoint(x: w, y: h * 0.42), CGPoint(x: w * 0.21, y: h), CGPoint(x: w * 0.78, y: h), accent, 0.085)
+                }
+            }
+            let lights: [CGFloat] = [0.13,0.74,0.35,0.97,0.26,0.57,0.18,0.38,0.92,0.54,0.16,0.81,0.32,0.66,0.19,0.45,0.95,0.24,0.41,0.22]
+            for i in outer.indices {
+                let j = (i + 1) % outer.count
+                let light = lights[i]
+                let reflected = lights[(i + 7) % lights.count]
+                let hue = (i % 3 == 0 || i % 5 == 1) ? accent : ice
+                let k: CGFloat = subtle ? 0.49 : 1
+                face(outer[i], outer[j], ridge[i], .white, k * light)
+                face(ridge[i], outer[j], ridge[j], hue, k * reflected * 0.84)
+                face(ridge[i], ridge[j], inner[j], .black, k * light * 0.59)
+                face(inner[i], ridge[i], inner[j], hue, k * reflected * 0.69)
+            }
+            path(outer)
+            c.setLineWidth(0.98)
+            c.setStrokeColor(ice.withAlphaComponent(subtle ? 0.35 : 0.76).cgColor)
+            c.strokePath()
+            path(inner)
+            c.setLineWidth(0.42)
+            c.setStrokeColor(ice.withAlphaComponent(subtle ? 0.12 : 0.52).cgColor)
+            c.strokePath()
+            if !subtle {
+                for index in [outer.count * 5 / 8, outer.count / 8] {
+                    let p = ridge[index]
+                    let glint = [UIColor.white.withAlphaComponent(0.91).cgColor, accent.withAlphaComponent(mono ? 0.22 : 0.53).cgColor, accent.withAlphaComponent(0).cgColor]
+                    if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: glint as CFArray, locations: [0,0.26,1]) {
+                        c.drawRadialGradient(gradient, startCenter: p, startRadius: 0, endCenter: p, endRadius: min(11, center.y * 0.56), options: [])
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -165,7 +265,7 @@ public final class VGQuartzListSurface: ASDisplayNode {
         let dark = resolved ? (r*0.21 + g*0.72 + b*0.07 < 0.5) : false
         let radius = min(self.layer.cornerRadius, min(bounds.width, bounds.height)*0.5)
         stone.attach(self.layer, size:self.bounds.size, radius:radius, dark:dark,
-                     weight: radius > 0 ? 0.66 : 0.45, visible:tint.cgColor.alpha > 0.01)
+                     weight: radius > 0 ? 0.66 : 0.45, visible:tint.cgColor.alpha > 0.01, surface:.row)
     }
     public func setLight(_ fraction:CGFloat) { material?.move(fraction) }
 }

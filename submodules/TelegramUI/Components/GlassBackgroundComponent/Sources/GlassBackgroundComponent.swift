@@ -1066,7 +1066,9 @@ public class GlassBackgroundView: UIView {
             radius = 0
             clipping = GlassBackgroundView.generateRoundedRectPath(size:size,cornerRadii:shape.cornerRadii(for:size))
         }
-        quartz.attach(self.contentView.layer,size:size,radius:radius,dark:isDark,weight:0.86,visible:isVisible && size.height > 1,shape:clipping)
+        let isButton = max(size.width, size.height) <= 72
+        quartz.attach(self.contentView.layer, size: size, radius: radius, dark: isDark,
+                      weight: isButton ? 1.17 : 1.04, visible: isVisible && size.height > 1, shape: clipping)
     }
     
     override public func willMove(toWindow newWindow: UIWindow?) {

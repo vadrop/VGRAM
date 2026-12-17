@@ -1358,6 +1358,7 @@ public final class AvatarNode: ASDisplayNode {
     private var vgGlowObserver: NSObjectProtocol?
     private var vgGlowLayer: CAShapeLayer?
     private var vgHalo: CAShapeLayer?
+    private var vgCrystal: VGQuartz?
     private var vgGlowMask: CAGradientLayer?
     private var vgRoundGlowLayer: CAGradientLayer?
     /// MARK: VGRAM — item 280: with rounded-square avatars the halo is a rounded square too
@@ -1391,17 +1392,29 @@ public final class AvatarNode: ASDisplayNode {
         guard self.isNodeLoaded else {
             return
         }
-        if UserDefaults.standard.string(forKey:"vg.ring") == "on", self.bounds.width >= 36, self.bounds.height == self.bounds.width {
+        let ringStyle = UserDefaults.standard.string(forKey: "vg.ring")
+        if self.bounds.width >= 24, self.bounds.width <= 108, abs(self.bounds.height - self.bounds.width) < 1 {
+            let crystal = self.vgCrystal ?? VGQuartz()
+            self.vgCrystal = crystal
+            let radius = self.bounds.width * (vgSquareAvatars ? 0.25 : 0.5)
+            crystal.attach(self.layer, size: self.bounds.size, radius: radius, dark: true, weight: 1.18, visible: ringStyle != "off", surface: .avatar)
+            crystal.layer.zPosition = 0.5
+        } else {
+            self.vgCrystal?.layer.removeFromSuperlayer()
+            self.vgCrystal = nil
+        }
+        if ringStyle == "on", self.bounds.width >= 36, self.bounds.height == self.bounds.width {
             let ring = self.vgHalo ?? CAShapeLayer()
             if self.vgHalo == nil {
                 self.vgHalo = ring
                 ring.fillColor = nil
-                ring.strokeColor = UIColor(red:0.71,green:0.63,blue:1,alpha:0.92).cgColor
                 ring.lineCap = .round
                 ring.lineWidth = 1.6
                 ring.zPosition = 1
                 self.layer.addSublayer(ring)
             }
+            let rgb = VGQuartz.color
+            ring.strokeColor = (rgb == 0xff808080 ? UIColor.white : UIColor(rgb: rgb)).withAlphaComponent(0.8).cgColor
             ring.frame = self.bounds
             ring.path = UIBezierPath(ovalIn:self.bounds.insetBy(dx:1.5,dy:1.5)).cgPath
             if UIAccessibility.isReduceMotionEnabled {

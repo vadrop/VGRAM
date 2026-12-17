@@ -76,6 +76,7 @@ private final class ItemNode: ASDisplayNode {
     private let shortTitleNode: ImmediateTextNodeWithEntities
     private let shortTitleActiveNode: ImmediateTextNodeWithEntities
     private let badgeContainerNode: ASDisplayNode
+    private lazy var badgeCrystal = VGQuartz()
     private let badgeTextNode: ImmediateTextNode
     private let badgeBackgroundActiveNode: ASImageNode
     private let badgeBackgroundInactiveNode: ASImageNode
@@ -367,6 +368,8 @@ private final class ItemNode: ASDisplayNode {
         self.badgeContainerNode.frame = badgeBackgroundFrame
         self.badgeBackgroundActiveNode.frame = CGRect(origin: CGPoint(), size: badgeBackgroundFrame.size)
         self.badgeBackgroundInactiveNode.frame = CGRect(origin: CGPoint(), size: badgeBackgroundFrame.size)
+        self.badgeCrystal.attach(self.badgeContainerNode.layer, size: badgeBackgroundFrame.size, radius: 9, dark: self.theme?.overallDarkAppearance ?? true, surface: .badge)
+        self.badgeCrystal.layer.zPosition = 0.5
         self.badgeTextNode.frame = CGRect(origin: CGPoint(x: floorToScreenPixels((badgeBackgroundFrame.width - badgeSize.width) / 2.0), y: floor((badgeBackgroundFrame.height - badgeSize.height) / 2.0)), size: badgeSize)
         
         let width: CGFloat
@@ -499,6 +502,7 @@ public final class ChatListFilterTabContainerNode: ASDisplayNode {
     private let backgroundView: GlassBackgroundView
     private let scrollNode: ASScrollNode
     private let selectedBackgroundNode: ASImageNode
+    private lazy var selectedCrystal = VGQuartz()
     private var itemNodes: [ChatListFilterTabEntryId: ItemNode] = [:]
     
     public var tabSelected: ((ChatListFilterTabEntryId, Bool) -> Void)?
@@ -976,6 +980,7 @@ public final class ChatListFilterTabContainerNode: ASDisplayNode {
             let wasAdded = self.selectedBackgroundNode.isHidden
             self.selectedBackgroundNode.isHidden = false
             let selectedBackgroundFrame = CGRect(origin: CGPoint(x: selectedFrame.minX - 10.0, y: selectedFrame.minY - floor((36.0 - selectedFrame.height) * 0.5)), size: CGSize(width: selectedFrame.width + 10.0 * 2.0, height: 36.0))
+            self.selectedCrystal.attach(self.selectedBackgroundNode.layer, size: selectedBackgroundFrame.size, radius: selectedBackgroundFrame.height * 0.5, dark: presentationData.theme.overallDarkAppearance, weight: 1.2)
             if wasAdded {
                 self.selectedBackgroundNode.frame = selectedBackgroundFrame
             } else {

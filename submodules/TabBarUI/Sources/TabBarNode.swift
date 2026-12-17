@@ -667,7 +667,7 @@ class TabBarNode: ASDisplayNode, ASGestureRecognizerDelegate {
         self.validLayout = (size, leftInset, rightInset, additionalSideInsets, bottomInset)
 
         let prefs = UserDefaults.standard
-        let style = prefs.string(forKey:"vg.tabs") ?? "default"
+        let style = prefs.string(forKey:"vg.tabs") ?? (VGQuartz.enabled ? "float" : "default")
         let inset: CGFloat = style == "float" ? 12 : (style == "mini" ? 22 : 0)
         let h = inset > 0 ? min(size.height, max(48, size.height - bottomInset + 6)) : size.height
         let bar = CGRect(x:inset,y:0,width:max(0,size.width - inset * 2),height:h)
