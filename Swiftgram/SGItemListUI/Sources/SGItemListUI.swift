@@ -358,6 +358,10 @@ public func filterSGItemListUIEntrires<Section: SGItemListSection & Hashable, Bo
 public final class VGControlItem: ListViewItem, ItemListItem {
     public let sectionId:ItemListSectionId
     public let isAlwaysPlain = true
+    public var selectable:Bool { enabled }
+    public var tag:ItemListItemTag? { rowTag }
+    public var approximateHeight:CGFloat { 48 }
+    public func selected(listView:ListView) { listView.clearHighlightAnimated(true) }
     let data:ItemListPresentationData
     let title:String
     let subtitle:String
@@ -389,8 +393,8 @@ public final class VGControlItem: ListViewItem, ItemListItem {
         self.open = open
         self.update = update
         let size = data.fontSize.itemListBaseFontSize
-        self.titleFont = .systemFont(ofSize:max(15,size-1),weight:.semibold)
-        self.detailFont = .systemFont(ofSize:max(13,size-4),weight:.regular)
+        self.titleFont = .systemFont(ofSize:max(15,size-2),weight:.medium)
+        self.detailFont = .systemFont(ofSize:max(12,size-5),weight:.regular)
     }
     public func nodeConfiguredForParams(async: @escaping (@escaping () -> Void) -> Void, params: ListViewItemLayoutParams, synchronousLoads: Bool, neighbors: ListViewItemNeighbors, completion: @escaping (ListViewItemNode, @escaping () -> (Signal<Void, NoError>?, (ListViewItemApply) -> Void)) -> Void) {
         async {
@@ -424,171 +428,178 @@ public final class VGControlItem: ListViewItem, ItemListItem {
     }
 }
 
-private final class VGControlSurface: UIControl {
+private final class VGControlSurface: UIView {
     private let caption = UILabel()
     private let detail = UILabel()
     private let glyph = UIImageView()
     private let arrow = UIImageView()
-    private let toggle = UISwitch()
-    private let info = UIButton(type:.system)
-    private let glow = CAGradientLayer()
-    private var tapAction: (() -> Void)?
-    private var showInfo: (() -> Void)?
-    private var change: ((Bool) -> Void)?
-    private var isSearch = false
-    private var titleHeight: CGFloat = 0
-    private var subtitleHeight: CGFloat = 0
+    private let infoMark = UIImageView()
+    private let track = UIView()
+    private let thumb = UIImageView()
+    private let finish = VGQuartz()
+    private let switchFinish = VGQuartz()
+    private var model:VGControlItem?
+    private var th:CGFloat = 0
+    private var dh:CGFloat = 0
+    private var showDetails = false
+    private var state = false
 
     override init(frame:CGRect) {
         super.init(frame:frame)
+        // ListViewScroller won't begin a pan over a tracking UIControl.
+        // ListView owns both touch cancellation and selection for this entire row.
+        isUserInteractionEnabled = false
         layer.cornerCurve = .continuous
-        layer.borderWidth = 0.6
+        layer.cornerRadius = 15
         clipsToBounds = true
-        glow.startPoint = CGPoint(x:0,y:0)
-        glow.endPoint = CGPoint(x:1,y:1)
-        layer.addSublayer(glow)
-        let children:[UIView] = [caption,detail,glyph,arrow,toggle,info]
-        children.forEach { addSubview($0) }
+        for part in [caption,detail,glyph,arrow,infoMark,track] as [UIView] { addSubview(part) }
+        track.addSubview(thumb)
+        track.layer.cornerRadius = 13
+        track.clipsToBounds = true
+        thumb.contentMode = .center
+        thumb.clipsToBounds = true
+        thumb.layer.cornerRadius = 11
         glyph.contentMode = .center
         glyph.clipsToBounds = true
-        glyph.layer.cornerRadius = 13
         glyph.layer.cornerCurve = .continuous
-        caption.numberOfLines = 0
-        detail.numberOfLines = 2
+        glyph.layer.cornerRadius = 10
         arrow.contentMode = .center
-        info.setImage(UIImage(systemName:"info.circle"),for:.normal)
-        info.addTarget(self,action:#selector(explain),for:.touchUpInside)
-        toggle.addTarget(self,action:#selector(flipped),for:.valueChanged)
-        addTarget(self,action:#selector(openRow),for:.touchUpInside)
+        infoMark.contentMode = .center
+        caption.numberOfLines = 0
+        detail.numberOfLines = 1
+        infoMark.image = UIImage(systemName:"info.circle",withConfiguration:UIImage.SymbolConfiguration(pointSize:16,weight:.medium))
+        isAccessibilityElement = true
     }
     required init?(coder:NSCoder) { fatalError() }
-    @objc private func explain() { showInfo?() }
-    @objc private func flipped() { change?(toggle.isOn) }
-    @objc private func openRow() {
-        if !toggle.isHidden {
-            toggle.setOn(!toggle.isOn,animated:!UIAccessibility.isReduceMotionEnabled)
-            flipped()
-        } else { tapAction?() }
+
+    private func setState(_ on:Bool,animated:Bool) {
+        guard let item = model else { return }
+        state = on
+        let palette = item.data.theme.list
+        let dark = item.data.theme.overallDarkAppearance
+        let accent = palette.itemAccentColor
+        let ru = item.data.strings.baseLanguageCode.hasPrefix("ru")
+        accessibilityValue = on ? (ru ? "Вкл." : "On") : (ru ? "Выкл." : "Off")
+        thumb.image = UIImage(systemName:on ? "checkmark" : "minus",withConfiguration:UIImage.SymbolConfiguration(pointSize:11,weight:.bold))
+        thumb.tintColor = on ? accent : palette.itemSecondaryTextColor
+        let changes = {
+            self.thumb.frame = CGRect(x:on ? 21 : 2,y:2,width:22,height:22)
+            self.thumb.backgroundColor = on && dark ? UIColor(white:0.09,alpha:1) : palette.itemBlocksBackgroundColor
+            self.track.backgroundColor = on ? accent : palette.itemSecondaryTextColor.withAlphaComponent(0.34)
+        }
+        if animated && !UIAccessibility.isReduceMotionEnabled {
+            UIView.animate(withDuration:0.16,delay:0,options:[.beginFromCurrentState,.allowUserInteraction,.curveEaseOut],animations:changes)
+        } else { changes() }
     }
-    override func accessibilityActivate() -> Bool {
-        guard isEnabled else { return false }
-        openRow()
-        return true
-    }
-    override var isHighlighted:Bool {
-        didSet { glow.opacity = isHighlighted ? 1 : 0.22 }
-    }
-    func bind(_ item:VGControlItem, titleHeight:CGFloat, subtitleHeight:CGFloat) {
-        self.titleHeight = titleHeight
-        self.subtitleHeight = subtitleHeight
-        let theme = item.data.theme
-        let palette = theme.list
+    func bind(_ item:VGControlItem,titleHeight:CGFloat,subtitleHeight:CGFloat) {
+        self.model = item
+        self.th = titleHeight
+        self.dh = subtitleHeight
+        let palette = item.data.theme.list
+        let dark = item.data.theme.overallDarkAppearance
         let accent = item.destructive ? palette.itemDestructiveColor : palette.itemAccentColor
-        let ink = palette.itemPrimaryTextColor
-        isSearch = item.symbol == "magnifyingglass"
-        layer.cornerRadius = isSearch ? 24 : 19
-        layer.borderColor = ink.withAlphaComponent(theme.overallDarkAppearance ? 0.10 : 0.055).cgColor
-        backgroundColor = palette.itemBlocksBackgroundColor
-        glow.colors = [accent.withAlphaComponent(isSearch ? 0.32 : 0.17).cgColor,accent.withAlphaComponent(0).cgColor]
-        glow.opacity = 0.22
-        alpha = item.enabled ? 1 : 0.50
-        isEnabled = item.enabled
-        caption.text = item.title
-        caption.textColor = isSearch ? palette.itemSecondaryTextColor : (item.destructive ? accent : ink)
+        backgroundColor = palette.itemBlocksBackgroundColor.withAlphaComponent(0.94)
+        alpha = item.enabled ? 1 : 0.5
         caption.font = item.titleFont
+        caption.text = item.title
+        caption.textColor = item.destructive ? accent : palette.itemPrimaryTextColor
         detail.text = item.subtitle
         detail.font = item.detailFont
         detail.textColor = item.selectedValue ? accent : palette.itemSecondaryTextColor
-        let symbol = item.symbol ?? vgRowIconStyle(for:item.title).symbol
-        let config = UIImage.SymbolConfiguration(pointSize:17,weight:.medium)
         glyph.isHidden = !item.showIcon
-        glyph.backgroundColor = isSearch ? .clear : accent.withAlphaComponent(theme.overallDarkAppearance ? 0.15 : 0.095)
         glyph.tintColor = accent
-        if symbol == "vg.ghost" {
-            glyph.image = vgGhostGlyph(side:23,color:accent,filled:true)
-        } else {
-            glyph.image = UIImage(systemName:symbol,withConfiguration:config) ?? UIImage(systemName:"slider.horizontal.3",withConfiguration:config)
-        }
-        arrow.image = UIImage(systemName:item.selectedValue ? "chevron.up.chevron.down" : "chevron.right",withConfiguration:UIImage.SymbolConfiguration(pointSize:12,weight:.semibold))
-        arrow.tintColor = palette.itemSecondaryTextColor.withAlphaComponent(0.6)
-        arrow.isHidden = item.value != nil || isSearch
-        toggle.onTintColor = accent
-        toggle.isHidden = item.value == nil
-        toggle.isEnabled = item.enabled
-        toggle.setOn(item.value ?? false,animated:false)
-        toggle.accessibilityLabel = item.title
-        toggle.accessibilityHint = item.subtitle
-        info.isHidden = item.info == nil
-        info.isEnabled = item.enabled
-        info.tintColor = palette.itemSecondaryTextColor
-        info.accessibilityLabel = item.data.strings.baseLanguageCode.hasPrefix("ru") ? "Описание" : "Details"
-        tapAction = item.open
-        showInfo = item.info
-        change = item.update
-        caption.isAccessibilityElement = false
-        detail.isAccessibilityElement = false
-        isAccessibilityElement = item.value == nil && item.info == nil
-        if item.value == nil && item.info != nil {
-            caption.isAccessibilityElement = true
-            caption.accessibilityTraits = .button
-            caption.isUserInteractionEnabled = false
-            caption.accessibilityCustomActions = [UIAccessibilityCustomAction(name:item.title,actionHandler:{ [weak self] _ in
-                self?.accessibilityActivate() ?? false
-            })]
-        }
-        accessibilityLabel = [item.title,item.subtitle].filter { !$0.isEmpty }.joined(separator:", ")
-        accessibilityTraits = .button
+        glyph.backgroundColor = accent.withAlphaComponent(dark ? 0.13 : 0.08)
+        let symbol = item.symbol ?? vgRowIconStyle(for:item.title).symbol
+        let config = UIImage.SymbolConfiguration(pointSize:15,weight:.medium)
+        glyph.image = symbol == "vg.ghost" ? vgGhostGlyph(side:19,color:accent,filled:true) : (UIImage(systemName:symbol,withConfiguration:config) ?? UIImage(systemName:"slider.horizontal.3",withConfiguration:config))
+        arrow.image = UIImage(systemName:item.selectedValue ? "chevron.up.chevron.down" : "chevron.right",withConfiguration:UIImage.SymbolConfiguration(pointSize:11,weight:.semibold))
+        arrow.tintColor = palette.itemSecondaryTextColor
+        arrow.isHidden = item.value != nil || symbol == "magnifyingglass"
+        infoMark.isHidden = item.info == nil
+        infoMark.tintColor = palette.itemSecondaryTextColor
+        track.isHidden = item.value == nil
+        accessibilityLabel = item.title
+        accessibilityHint = item.subtitle
+        accessibilityValue = nil
+        accessibilityTraits = item.enabled ? [.button] : [.button,.notEnabled]
+        if let value = item.value { setState(value,animated:false) }
+        if let info = item.info {
+            let ru = item.data.strings.baseLanguageCode.hasPrefix("ru")
+            accessibilityCustomActions = [UIAccessibilityCustomAction(name:ru ? "Описание" : "Details",actionHandler:{ _ in info(); return true })]
+        } else { accessibilityCustomActions = nil }
+        finish.attach(layer,size:bounds.size,radius:15,dark:dark)
+        if item.value != nil { switchFinish.attach(track.layer,size:CGSize(width:45,height:26),radius:13,dark:dark,weight:1.35) }
         setNeedsLayout()
     }
+    func highlight(_ active:Bool,point:CGPoint) {
+        if active { showDetails = !infoMark.isHidden && infoMark.frame.contains(point) }
+        alpha = (model?.enabled == true ? 1 : 0.5) * (active ? 0.68 : 1)
+    }
+    func activate(details:Bool = true) {
+        guard let model, model.enabled else { return }
+        if details && showDetails { model.info?(); return }
+        if model.value != nil {
+            setState(!state,animated:true)
+            UISelectionFeedbackGenerator().selectionChanged()
+            model.update?(state)
+        } else { model.open?() }
+    }
+    override func accessibilityActivate() -> Bool {
+        guard model?.enabled == true else { return false }
+        activate(details:false)
+        return true
+    }
+    func light(_ fraction:CGFloat) { finish.move(fraction) }
     override func layoutSubviews() {
         super.layoutSubviews()
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        glow.frame = bounds
-        CATransaction.commit()
         let y = bounds.midY
-        glyph.frame = CGRect(x:isSearch ? 6 : 12,y:y-19,width:38,height:38)
-        let left:CGFloat = glyph.isHidden ? 16 : (isSearch ? 45 : 62)
-        toggle.sizeToFit()
-        toggle.center = CGPoint(x:bounds.width-14-toggle.bounds.width/2,y:y)
-        arrow.frame = CGRect(x:bounds.width-35,y:y-16,width:25,height:32)
-        let right:CGFloat = toggle.isHidden ? (isSearch ? 14 : 40) : 76
-        info.frame = CGRect(x:bounds.width-right-42,y:y-22,width:44,height:44)
-        let textWidth = max(1,bounds.width-left-right-(info.isHidden ? 0 : 42))
-        let gap:CGFloat = subtitleHeight > 0 ? 3 : 0
-        caption.frame = CGRect(x:left,y:floor(y-(titleHeight+subtitleHeight+gap)/2),width:textWidth,height:titleHeight)
-        detail.frame = CGRect(x:left,y:caption.frame.maxY+gap,width:textWidth,height:subtitleHeight)
+        glyph.frame = CGRect(x:9,y:y-15,width:30,height:30)
+        track.frame = CGRect(x:bounds.width-56,y:y-13,width:45,height:26)
+        arrow.frame = CGRect(x:bounds.width-27,y:y-12,width:20,height:24)
+        let left:CGFloat = glyph.isHidden ? 13 : 49
+        let right:CGFloat = track.isHidden ? 32 : 65
+        infoMark.frame = CGRect(x:bounds.width-right-44,y:y-22,width:44,height:44)
+        let w = max(1,bounds.width-left-right-(infoMark.isHidden ? 0 : 44))
+        caption.frame = CGRect(x:left,y:floor(y-(th+dh+(dh>0 ? 1 : 0))/2),width:w,height:th)
+        detail.frame = CGRect(x:left,y:caption.frame.maxY+1,width:w,height:dh)
     }
 }
 
 private final class VGControlItemNode: ListViewItemNode, ItemListItemNode {
-    private var surface: VGControlSurface?
-    private var itemTag: ItemListItemTag?
-    var tag: ItemListItemTag? { itemTag }
+    private var surface:VGControlSurface?
+    private var itemTag:ItemListItemTag?
+    var tag:ItemListItemTag? { itemTag }
     init() { super.init(layerBacked:false) }
+    override func selected() { surface?.activate() }
+    override func setHighlighted(_ highlighted:Bool, at point:CGPoint, animated:Bool) {
+        guard let surface else { return }
+        surface.highlight(highlighted,point:CGPoint(x:point.x-surface.frame.minX,y:point.y-surface.frame.minY))
+    }
+    override func updateAbsoluteRect(_ rect:CGRect, within containerSize:CGSize) {
+        surface?.light(rect.midY/max(1,containerSize.height))
+    }
     func asyncLayout() -> (VGControlItem,ListViewItemLayoutParams) -> (ListViewItemNodeLayout,()->Void) {
         return { [weak self] item,params in
-            let left = max(15,params.leftInset)
-            let width = max(1,params.width-left-max(15,params.rightInset))
-            let search = item.symbol == "magnifyingglass"
-            let inset:CGFloat = item.showIcon ? (search ? 45 : 62) : 16
-            let right:CGFloat = item.value == nil ? (search ? 14 : 40) : 76
-            let textWidth = max(1,width-inset-right-(item.info == nil ? 0 : 42))
+            let left = max(12,params.leftInset)
+            let width = max(1,params.width-left-max(12,params.rightInset))
+            let inset:CGFloat = item.showIcon ? 49 : 13
+            let right:CGFloat = item.value == nil ? 32 : 65
+            let textWidth = max(1,width-inset-right-(item.info == nil ? 0 : 44))
             let box = CGSize(width:textWidth,height:4096)
             let th = ceil((item.title as NSString).boundingRect(with:box,options:[.usesLineFragmentOrigin,.usesFontLeading],attributes:[.font:item.titleFont],context:nil).height)+1
-            let dh:CGFloat = item.subtitle.isEmpty ? 0 : ceil(min(item.detailFont.lineHeight*2,(item.subtitle as NSString).boundingRect(with:box,options:[.usesLineFragmentOrigin,.usesFontLeading],attributes:[.font:item.detailFont],context:nil).height))+1
-            let height:CGFloat = max(search ? 49 : 62,th+dh+(dh>0 ? 26 : 22))
-            let layout = ListViewItemNodeLayout(contentSize:CGSize(width:params.width,height:height+8),insets:.zero)
+            let dh:CGFloat = item.subtitle.isEmpty || (item.info != nil && !item.selectedValue) ? 0 : ceil(item.detailFont.lineHeight)+1
+            let height:CGFloat = max(44,th+dh+(dh>0 ? 12 : 14))
+            let layout = ListViewItemNodeLayout(contentSize:CGSize(width:params.width,height:height+4),insets:.zero)
             return (layout,{
                 guard let self else { return }
-                let control = self.surface ?? VGControlSurface(frame:.zero)
+                let surface = self.surface ?? VGControlSurface(frame:.zero)
                 if self.surface == nil {
-                    self.surface = control
-                    self.view.addSubview(control)
+                    self.surface = surface
+                    self.view.addSubview(surface)
                 }
                 self.itemTag = item.rowTag
-                control.frame = CGRect(x:left,y:4,width:width,height:height)
-                control.bind(item,titleHeight:th,subtitleHeight:dh)
+                surface.frame = CGRect(x:left,y:2,width:width,height:height)
+                surface.bind(item,titleHeight:th,subtitleHeight:dh)
             })
         }
     }

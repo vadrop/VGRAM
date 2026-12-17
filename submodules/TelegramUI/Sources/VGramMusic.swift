@@ -847,6 +847,8 @@ private func vgGradientImage(seed: String, size: CGSize) -> UIImage {
 }
 
 private final class VGLibraryRowCell: UICollectionViewCell {
+    let stone = VGQuartz()
+    var night = true
     let highlight = UIView()
     let icon = UIImageView()
     let label = UILabel()
@@ -886,6 +888,7 @@ private final class VGLibraryRowCell: UICollectionViewCell {
     override func layoutSubviews() {
         super.layoutSubviews()
         let bounds = self.contentView.bounds
+        stone.attach(contentView.layer,size:bounds.size,radius:22,dark:night,weight:1.2)
         self.icon.frame = CGRect(x:13,y:11,width:36,height:36)
         self.label.frame = CGRect(x:14,y:bounds.height-36,width:max(1,bounds.width-24),height:25)
         self.chevron.frame = CGRect(x:bounds.width-35,y:15,width:24,height:24)
@@ -1207,6 +1210,15 @@ final class VGMusicLibraryController: ViewController, UICollectionViewDataSource
     private let miniPlayer = VGMiniPlayerView()
     private var recent: [EngineRawMessage] = []
     private var playlists: [VGPlaylist] = []
+    private weak var quartzMist:VGLibraryMist?
+    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        quartzMist?.stone.move(0.5+0.5*sin(scrollView.contentOffset.y*0.005))
+        if let grid = scrollView as? UICollectionView {
+            for case let cell as VGLibraryRowCell in grid.visibleCells {
+                cell.stone.move((cell.center.y-grid.contentOffset.y)/max(1,grid.bounds.height))
+            }
+        }
+    }
     private var rows: [Row] = []
     private var recentDisposable: Disposable?
     private var playerDisposable: Disposable?
@@ -1258,6 +1270,7 @@ final class VGMusicLibraryController: ViewController, UICollectionViewDataSource
         self.displayNode.backgroundColor = theme.list.plainBackgroundColor
         self.displayNodeDidLoad()
         let mist = VGLibraryMist(frame:self.displayNode.view.bounds)
+        self.quartzMist = mist
         mist.autoresizingMask = [.flexibleWidth,.flexibleHeight]
         mist.isUserInteractionEnabled = false
         mist.configure(theme:theme)
@@ -1474,6 +1487,8 @@ final class VGMusicLibraryController: ViewController, UICollectionViewDataSource
             let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "row", for: indexPath) as! VGLibraryRowCell
             let row = self.rows[indexPath.item]
             cell.icon.image = UIImage(systemName: row.icon, withConfiguration: UIImage.SymbolConfiguration(pointSize: 22.0, weight: .regular))
+            cell.night = theme.overallDarkAppearance
+            cell.setNeedsLayout()
             cell.accessibilityLabel = row.title
             cell.icon.tintColor = theme.list.itemAccentColor
             cell.icon.backgroundColor = theme.list.itemAccentColor.withAlphaComponent(0.12)
@@ -2052,6 +2067,9 @@ private final class VGSongCell: UITableViewCell {
 }
 
 private final class VGLibraryButtonsView: UIView {
+    private let playStone = VGQuartz()
+    private let shuffleStone = VGQuartz()
+    private var stoneNight = true
     let playButton = UIButton(type: .system)
     let shuffleButton = UIButton(type: .system)
 
@@ -2073,6 +2091,7 @@ private final class VGLibraryButtonsView: UIView {
     }
 
     func setup(ru: Bool, theme: PresentationTheme) {
+        stoneNight = theme.overallDarkAppearance
         self.playButton.setTitle(ru ? " Воспроизвести" : " Play", for: .normal)
         self.shuffleButton.setTitle(ru ? " Перемешать" : " Shuffle", for: .normal)
         for button in [self.playButton, self.shuffleButton] {
@@ -2090,6 +2109,8 @@ private final class VGLibraryButtonsView: UIView {
         let width = max(0.0, (self.bounds.width - 40.0 - 14.0) / 2.0)
         self.playButton.frame = CGRect(x: 20.0, y: 0.0, width: width, height: 48.0)
         self.shuffleButton.frame = CGRect(x: 20.0 + width + 14.0, y: 0.0, width: width, height: 48.0)
+        playStone.attach(playButton.layer,size:playButton.bounds.size,radius:24,dark:!stoneNight)
+        shuffleStone.attach(shuffleButton.layer,size:shuffleButton.bounds.size,radius:24,dark:stoneNight)
     }
 }
 
@@ -2133,6 +2154,7 @@ private final class VGHeaderLayoutView: UIView {
 
 // MARK: Base screen
 private class VGLibraryListScreen: ViewController, UITableViewDataSource, UITableViewDelegate {
+    private weak var quartzMist:VGLibraryMist?
     let context: AccountContext
     var presentationData: PresentationData
     let ru: Bool
@@ -2181,6 +2203,7 @@ private class VGLibraryListScreen: ViewController, UITableViewDataSource, UITabl
         self.displayNode.backgroundColor = theme.list.plainBackgroundColor
         self.displayNodeDidLoad()
         let mist = VGLibraryMist(frame:self.displayNode.view.bounds)
+        self.quartzMist = mist
         mist.autoresizingMask = [.flexibleWidth,.flexibleHeight]
         mist.isUserInteractionEnabled = false
         mist.configure(theme:theme)
@@ -2243,6 +2266,7 @@ private class VGLibraryListScreen: ViewController, UITableViewDataSource, UITabl
 
     // The title moves into the bar once the large one is scrolled away
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        quartzMist?.stone.move(0.5+0.5*sin(scrollView.contentOffset.y*0.005))
         let showTitle = scrollView.contentOffset.y > 44.0
         let title = showTitle ? self.largeTitle : ""
         if self.title != title {
@@ -3419,11 +3443,14 @@ func vgHandlePlaylistLink(context: AccountContext, url: String, present: @escapi
 }
 
 private final class VGLibraryMist: UIView {
+    let stone = VGQuartz()
+    private var night = true
     private var pools: [CAGradientLayer] = []
     func configure(theme:PresentationTheme) {
         let dark = theme.overallDarkAppearance
         backgroundColor = theme.list.blocksBackgroundColor
         let accent = theme.list.itemAccentColor
+        night = dark
         let palette:[UIColor] = [accent,theme.list.itemBlocksBackgroundColor,accent]
         for color in palette {
             let glow = CAGradientLayer()
@@ -3438,6 +3465,7 @@ private final class VGLibraryMist: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         let w = bounds.width, h = bounds.height
+        stone.attach(layer,size:bounds.size,radius:0,dark:night,wallpaper:true,weight:1.12)
         let points = [CGPoint(x:0.14*w,y:0.12*h),CGPoint(x:w,y:0.38*h),CGPoint(x:w*0.2,y:h)]
         CATransaction.begin()
         CATransaction.setDisableActions(true)

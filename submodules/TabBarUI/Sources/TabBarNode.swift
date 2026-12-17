@@ -353,6 +353,7 @@ class TabBarNode: ASDisplayNode, ASGestureRecognizerDelegate {
     
     private var badgeImage: UIImage
 
+    private lazy var quartz = VGQuartz()
     private var vgMaterial: UIVisualEffectView?
     let backgroundNode: NavigationBackgroundNode
     private var tabBarNodeContainers: [TabBarNodeContainer] = []
@@ -386,6 +387,7 @@ class TabBarNode: ASDisplayNode, ASGestureRecognizerDelegate {
     override func didLoad() {
         super.didLoad()
         
+        NotificationCenter.default.addObserver(self,selector:#selector(refreshQuartz),name:VGQuartz.changed,object:nil)
         let recognizer = TapLongTapOrDoubleTapGestureRecognizer(target: self, action: #selector(self.tapLongTapOrDoubleTapGesture(_:)))
         recognizer.delegate = self.wrappedGestureRecognizerDelegate
         recognizer.tapActionAtPoint = { _ in
@@ -415,6 +417,9 @@ class TabBarNode: ASDisplayNode, ASGestureRecognizerDelegate {
         }
     }
     
+    @objc private func refreshQuartz() {
+        if let v = self.validLayout { self.updateLayout(size:v.0,leftInset:v.1,rightInset:v.2,additionalSideInsets:v.3,bottomInset:v.4,transition:.immediate) }
+    }
     func updateTheme(_ theme: PresentationTheme) {
         if self.theme !== theme {
             self.theme = theme
@@ -668,7 +673,7 @@ class TabBarNode: ASDisplayNode, ASGestureRecognizerDelegate {
         let bar = CGRect(x:inset,y:0,width:max(0,size.width - inset * 2),height:h)
         transition.updateFrame(node:self.backgroundNode,frame:bar)
         self.backgroundNode.update(size:bar.size,transition:transition)
-        let styled = style != "default" || prefs.object(forKey:"vg.glass") != nil
+        let styled = VGQuartz.enabled || style != "default" || prefs.object(forKey:"vg.glass") != nil
         self.backgroundNode.alpha = styled ? 0 : 1
         if styled {
             let material = self.vgMaterial ?? UIVisualEffectView()
@@ -684,6 +689,7 @@ class TabBarNode: ASDisplayNode, ASGestureRecognizerDelegate {
             material.contentView.backgroundColor = UIColor.systemBackground.withAlphaComponent((1 - transparency) * (style == "glass" ? 0.25 : 0.8))
             material.clipsToBounds = true
             material.layer.cornerRadius = inset > 0 ? h / 2 : 0
+            quartz.attach(material.contentView.layer,size:bar.size,radius:material.layer.cornerRadius,dark:self.theme.overallDarkAppearance)
             material.layer.borderWidth = inset > 0 ? 0.5 : 0
             material.layer.borderColor = UIColor.white.withAlphaComponent(0.24).cgColor
         } else {

@@ -752,6 +752,7 @@ public struct PresentationThemeSettings: Codable {
 
     /// The four colours of a VGRAM theme's wallpaper, light or dark (also drawn on the theme cards).
     public static func vgThemePreviewColors(_ color: UInt32, dark: Bool) -> [UInt32] {
+        if color == 0xff808080 { return dark ? [0xff101010,0xff343434,0xff111111,0xff434343] : [0xffeeeeee,0xffcccccc,0xfffafafa,0xffe1e1e1] }
         switch color {
         case 0xffbabaff: return [0xff000000,0xff000000,0xff000000,0xff000000]
         case 0xff939eae: return dark ? [0xff141619,0xff292e36,0xff17191e,0xff353d46] : [0xffd5d9df,0xfff2f3f7,0xffaeb7c2,0xffe4e6eb]
@@ -766,6 +767,7 @@ public struct PresentationThemeSettings: Codable {
     }
 
     public static func vgSurfaceColors(_ color: UInt32, dark: Bool) -> (canvas: UInt32, panel: UInt32, accent: UInt32, ink: UInt32, muted: UInt32) {
+        if color == 0xff808080 { return dark ? (0xff090909,0xff171717,0xfff3f3f3,0xfff9f9f9,0xffbbbbbb) : (0xffefefef,0xfffdfdfd,0xff222222,0xff111111,0xff505050) }
         let ink: UInt32 = dark ? 0xfff7f7fd : 0xff12141e
         let muted: UInt32 = dark ? 0xffafb3c4 : 0xff575f74
         switch color {
@@ -782,6 +784,7 @@ public struct PresentationThemeSettings: Codable {
     }
 
     public static func vgMessageColors(_ color: UInt32, dark: Bool) -> [UInt32] {
+        if color == 0xff808080 { return dark ? [0xff464646,0xff303030] : [0xffe4e4e4,0xffd1d1d1] }
         switch color {
         case 0xffbabaff: return [0xff483786,0xff30235f]
         case 0xff939eae: return dark ? [0xff405670,0xff324256] : [0xffd4dfed,0xffc5d1e2]

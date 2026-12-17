@@ -601,6 +601,7 @@ public class GlassBackgroundView: UIView {
     private let legacyHighlightClippingContext: ClippingShapeContext?
     private var glassHighlightRecognizer: GlassHighlightGestureRecognizer?
     
+    private lazy var quartz = VGQuartz()
     private var nativeView: UIVisualEffectView?
     private var nativeViewClippingContext: ClippingShapeContext?
     private let nativeParamsView: EffectSettingsContainerView?
@@ -679,6 +680,7 @@ public class GlassBackgroundView: UIView {
         previous.removeFromSuperview()
         self.nativeView = nativeView
         self.nativeViewClippingContext = clippingContext
+        if quartz.layer.superlayer != nil { nativeView.contentView.layer.insertSublayer(quartz.layer,at:0) }
     }
     
     public private(set) var params: Params?
@@ -1054,6 +1056,17 @@ public class GlassBackgroundView: UIView {
             transition.setFrame(view: shadowView, frame: CGRect(origin: CGPoint(), size: size).insetBy(dx: -shadowInset, dy: -shadowInset))
         }
         transition.setFrame(view: self.contentContainer, frame: CGRect(origin: CGPoint(), size: size))
+        let radius:CGFloat
+        let clipping:CGPath?
+        switch shape {
+        case let .roundedRect(r):
+            radius = min(r,min(size.width,size.height)*0.5)
+            clipping = nil
+        case .customRoundedRect:
+            radius = 0
+            clipping = GlassBackgroundView.generateRoundedRectPath(size:size,cornerRadii:shape.cornerRadii(for:size))
+        }
+        quartz.attach(self.contentView.layer,size:size,radius:radius,dark:isDark,weight:0.86,visible:isVisible && size.height > 1,shape:clipping)
     }
     
     override public func willMove(toWindow newWindow: UIWindow?) {

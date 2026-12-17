@@ -45,7 +45,12 @@ public func vgResolvedAppGroupIdentifier(baseAppBundleId: String) -> String {
         return cached
     }
     var result = expected
-    if FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: expected) == nil {
+    // Retain a previously used, still entitled group across profile renewals.
+    let previous = UserDefaults.standard.string(forKey:"vg.accountStore.v1")
+    if let previous, previous.hasPrefix("group."), vgProvisionedAppGroups().contains(previous),
+       FileManager.default.containerURL(forSecurityApplicationGroupIdentifier:previous) != nil {
+        result = previous
+    } else if FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: expected) == nil {
         for group in vgProvisionedAppGroups() where FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) != nil {
             result = group
             break

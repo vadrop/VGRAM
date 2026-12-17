@@ -288,6 +288,16 @@ open class ItemListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
     
     private var theme: PresentationTheme?
     private var listStyle: ItemListStyle?
+    private lazy var quartzBackground = VGQuartz()
+    private func updateQuartz() {
+        guard case .blocks? = self.listStyle, let theme = self.theme else {
+            quartzBackground.layer.removeFromSuperlayer()
+            return
+        }
+        self.listNode.backgroundColor = .clear
+        self.listNode.isOpaque = false
+        quartzBackground.attach(self.listNodeContainer.layer,size:self.listNodeContainer.bounds.size,radius:0,dark:theme.overallDarkAppearance,wallpaper:true,weight:0.78)
+    }
     
     private var appliedFocusItemTag: ItemListItemTag?
     private var appliedEnsureVisibleItemTag: ItemListItemTag?
@@ -390,6 +400,9 @@ open class ItemListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
             var inVoiceOver = false
             if let validLayout = self?.validLayout {
                 inVoiceOver = validLayout.0.inVoiceOver
+            }
+            if case let .known(y) = offset {
+                strongSelf.quartzBackground.move(0.5+0.5*sin(y*0.005))
             }
             strongSelf.contentOffsetChanged?(offset, inVoiceOver)
             
@@ -1010,6 +1023,7 @@ open class ItemListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
         }
         
         self.listNodeContainer.frame = CGRect(x: 0.0, y: 0.0, width: layout.size.width, height: layout.size.height)
+        self.updateQuartz()
         self.listNode.bounds = CGRect(x: 0.0, y: 0.0, width: layout.size.width, height: layout.size.height)
         self.listNode.position = CGPoint(x: layout.size.width / 2.0, y: layout.size.height / 2.0)
         
@@ -1114,6 +1128,7 @@ open class ItemListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
                 }
             }
             
+            self.updateQuartz()
             var options = ListViewDeleteAndInsertOptions()
             if transition.firstTime {
                 options.insert(.Synchronous)

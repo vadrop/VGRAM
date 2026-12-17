@@ -4,32 +4,56 @@ import SGLogging
 
 let APP_GROUP_IDENTIFIER = sgAppGroupIdentifier()
 
+// A suite may be constructible but not writable after sideloading.
+private let vgSettingsSuite:UserDefaults? = {
+    guard FileManager.default.containerURL(forSecurityApplicationGroupIdentifier:APP_GROUP_IDENTIFIER) != nil else { return .standard }
+    return UserDefaults(suiteName:APP_GROUP_IDENTIFIER) ?? .standard
+}()
+
 public class SGSimpleSettings {
     
     public static let shared = SGSimpleSettings()
     
     private init() {
+        bridgeGroupPreferences()
         setDefaultValues()
         migrate()
         preCacheValues()
     }
     
+    // Only explicit mod preferences are migrated. Never copy sessions or
+    // database/keychain contents, or overwrite newer values in the destination.
+    private func bridgeGroupPreferences() {
+        guard !Bundle.main.bundlePath.hasSuffix(".appex"), let appId = Bundle.main.bundleIdentifier, let suite = vgSettingsSuite else { return }
+        let prefs = UserDefaults.standard
+        let destination = suite === prefs ? appId : APP_GROUP_IDENTIFIER
+        let key = "vg.preferenceDomain.v1"
+        let old = prefs.string(forKey:key) ?? APP_GROUP_IDENTIFIER
+        guard old != destination else { prefs.set(destination,forKey:key); return }
+        let current = suite.persistentDomain(forName:destination) ?? [:]
+        let source = prefs.persistentDomain(forName:old) ?? [:]
+        for name in SGSimpleSettings.groupDefaultValues.keys where current[name] == nil {
+            if let value = source[name] { suite.set(value,forKey:name) }
+        }
+        prefs.set(destination,forKey:key)
+    }
+
     private func setDefaultValues() {
         UserDefaults.standard.register(defaults: SGSimpleSettings.defaultValues)
         // Just in case group defaults will be nil
         UserDefaults.standard.register(defaults: SGSimpleSettings.groupDefaultValues)
-        if let groupUserDefaults = UserDefaults(suiteName: APP_GROUP_IDENTIFIER) {
+        if let groupUserDefaults = vgSettingsSuite {
             groupUserDefaults.register(defaults: SGSimpleSettings.groupDefaultValues)
         }
     }
     
     private func migrate() {
-        if !Bundle.main.bundlePath.hasSuffix(".appex"), let defaults = UserDefaults(suiteName: APP_GROUP_IDENTIFIER) {
+        if !Bundle.main.bundlePath.hasSuffix(".appex"), let defaults = vgSettingsSuite {
             defaults.set(self.sendLargePhotos, forKey: Keys.sendLargePhotos.rawValue)
             defaults.set(self.outgoingPhotoQuality, forKey: Keys.outgoingPhotoQuality.rawValue)
         }
         let showRepostToStoryMigrationKey = "migrated_\(Keys.showRepostToStory.rawValue)"
-        if let groupUserDefaults = UserDefaults(suiteName: APP_GROUP_IDENTIFIER) {
+        if let groupUserDefaults = vgSettingsSuite {
             if !groupUserDefaults.bool(forKey: showRepostToStoryMigrationKey) {
                 self.showRepostToStoryV2 = self.showRepostToStory
                 groupUserDefaults.set(true, forKey: showRepostToStoryMigrationKey)
@@ -91,7 +115,7 @@ public class SGSimpleSettings {
     }
     
     public func synchronizeShared() {
-        if let groupUserDefaults = UserDefaults(suiteName: APP_GROUP_IDENTIFIER) {
+        if let groupUserDefaults = vgSettingsSuite {
             groupUserDefaults.synchronize()
         }
     }
@@ -417,17 +441,17 @@ public class SGSimpleSettings {
     
     @UserDefault(key: Keys.sendLargePhotos.rawValue)
     public var sendLargePhotos: Bool {
-        didSet { UserDefaults(suiteName: APP_GROUP_IDENTIFIER)?.set(self.sendLargePhotos, forKey: Keys.sendLargePhotos.rawValue) }
+        didSet { vgSettingsSuite?.set(self.sendLargePhotos, forKey: Keys.sendLargePhotos.rawValue) }
     }
     
     @UserDefault(key: Keys.outgoingPhotoQuality.rawValue)
     public var outgoingPhotoQuality: Int32 {
-        didSet { UserDefaults(suiteName: APP_GROUP_IDENTIFIER)?.set(self.outgoingPhotoQuality, forKey: Keys.outgoingPhotoQuality.rawValue) }
+        didSet { vgSettingsSuite?.set(self.outgoingPhotoQuality, forKey: Keys.outgoingPhotoQuality.rawValue) }
     }
 
     // Read fresh values across processes; extension-local defaults do not contain the app's preferences.
     public var sharePhotoSettings: (sendLargePhotos: Bool, quality: Double) {
-        let defaults = UserDefaults(suiteName: APP_GROUP_IDENTIFIER)
+        let defaults = vgSettingsSuite
         let large = defaults?.object(forKey: Keys.sendLargePhotos.rawValue) as? Bool ?? false
         let quality = defaults?.object(forKey: Keys.outgoingPhotoQuality.rawValue) as? NSNumber
         return (large, Double(min(100, max(0, quality?.intValue ?? 70))) / 100.0)
@@ -463,7 +487,7 @@ public class SGSimpleSettings {
     @UserDefault(key: Keys.showRepostToStory.rawValue)
     public var showRepostToStory: Bool
 
-    @UserDefault(key: Keys.showRepostToStoryV2.rawValue, userDefaults: UserDefaults(suiteName: APP_GROUP_IDENTIFIER) ?? .standard)
+    @UserDefault(key: Keys.showRepostToStoryV2.rawValue, userDefaults: vgSettingsSuite ?? .standard)
     public var showRepostToStoryV2: Bool
 
     @UserDefault(key: Keys.contextShowRestrict.rawValue)
@@ -596,64 +620,64 @@ public class SGSimpleSettings {
     @UserDefault(key: Keys.videoPIPSwipeDirection.rawValue)
     public var videoPIPSwipeDirection: String
 
-    @UserDefault(key: Keys.legacyNotificationsFix.rawValue, userDefaults: UserDefaults(suiteName: APP_GROUP_IDENTIFIER) ?? .standard)
+    @UserDefault(key: Keys.legacyNotificationsFix.rawValue, userDefaults: vgSettingsSuite ?? .standard)
     public var legacyNotificationsFix: Bool
     
-    @UserDefault(key: Keys.status.rawValue, userDefaults: UserDefaults(suiteName: APP_GROUP_IDENTIFIER) ?? .standard)
+    @UserDefault(key: Keys.status.rawValue, userDefaults: vgSettingsSuite ?? .standard)
     public var status: Int64
 
     public var ephemeralStatus: Int64 = 2 // MARK: Swiftgram Mod — Pro unlocked
 
     // MARK: Swiftgram Mod
-    @UserDefault(key: Keys.keepDeletedMessages.rawValue, userDefaults: UserDefaults(suiteName: APP_GROUP_IDENTIFIER) ?? .standard)
+    @UserDefault(key: Keys.keepDeletedMessages.rawValue, userDefaults: vgSettingsSuite ?? .standard)
     public var keepDeletedMessages: Bool
 
-    @UserDefault(key: Keys.ignoreProtectedContent.rawValue, userDefaults: UserDefaults(suiteName: APP_GROUP_IDENTIFIER) ?? .standard)
+    @UserDefault(key: Keys.ignoreProtectedContent.rawValue, userDefaults: vgSettingsSuite ?? .standard)
     public var ignoreProtectedContent: Bool
 
-    @UserDefault(key: Keys.ghostReadReceipts.rawValue, userDefaults: UserDefaults(suiteName: APP_GROUP_IDENTIFIER) ?? .standard)
+    @UserDefault(key: Keys.ghostReadReceipts.rawValue, userDefaults: vgSettingsSuite ?? .standard)
     private var vgStoredghostReadReceipts: Bool
     public var ghostReadReceipts: Bool {
         get { self.vgStoredghostReadReceipts || self.vgScheduledGhost }
         set { self.vgStoredghostReadReceipts = newValue }
     }
 
-    @UserDefault(key: Keys.ghostTyping.rawValue, userDefaults: UserDefaults(suiteName: APP_GROUP_IDENTIFIER) ?? .standard)
+    @UserDefault(key: Keys.ghostTyping.rawValue, userDefaults: vgSettingsSuite ?? .standard)
     private var vgStoredghostTyping: Bool
     public var ghostTyping: Bool {
         get { self.vgStoredghostTyping || self.vgScheduledGhost }
         set { self.vgStoredghostTyping = newValue }
     }
 
-    @UserDefault(key: Keys.ghostOnlineStatus.rawValue, userDefaults: UserDefaults(suiteName: APP_GROUP_IDENTIFIER) ?? .standard)
+    @UserDefault(key: Keys.ghostOnlineStatus.rawValue, userDefaults: vgSettingsSuite ?? .standard)
     private var vgStoredghostOnlineStatus: Bool
     public var ghostOnlineStatus: Bool {
         get { self.vgStoredghostOnlineStatus || self.vgScheduledGhost }
         set { self.vgStoredghostOnlineStatus = newValue }
     }
 
-    @UserDefault(key: Keys.stealthViewOnce.rawValue, userDefaults: UserDefaults(suiteName: APP_GROUP_IDENTIFIER) ?? .standard)
+    @UserDefault(key: Keys.stealthViewOnce.rawValue, userDefaults: vgSettingsSuite ?? .standard)
     public var stealthViewOnce: Bool
 
-    @UserDefault(key: Keys.showDeletedBadge.rawValue, userDefaults: UserDefaults(suiteName: APP_GROUP_IDENTIFIER) ?? .standard)
+    @UserDefault(key: Keys.showDeletedBadge.rawValue, userDefaults: vgSettingsSuite ?? .standard)
     public var showDeletedBadge: Bool
 
-    @UserDefault(key: Keys.deletedBadgeText.rawValue, userDefaults: UserDefaults(suiteName: APP_GROUP_IDENTIFIER) ?? .standard)
+    @UserDefault(key: Keys.deletedBadgeText.rawValue, userDefaults: vgSettingsSuite ?? .standard)
     public var deletedBadgeText: String
 
-    @UserDefault(key: Keys.deletedBadgeColor.rawValue, userDefaults: UserDefaults(suiteName: APP_GROUP_IDENTIFIER) ?? .standard)
+    @UserDefault(key: Keys.deletedBadgeColor.rawValue, userDefaults: vgSettingsSuite ?? .standard)
     public var deletedBadgeColor: String
 
-    @UserDefault(key: Keys.saveEditHistory.rawValue, userDefaults: UserDefaults(suiteName: APP_GROUP_IDENTIFIER) ?? .standard)
+    @UserDefault(key: Keys.saveEditHistory.rawValue, userDefaults: vgSettingsSuite ?? .standard)
     public var saveEditHistory: Bool
 
-    @UserDefault(key: Keys.bypassIOSRestrictions.rawValue, userDefaults: UserDefaults(suiteName: APP_GROUP_IDENTIFIER) ?? .standard)
+    @UserDefault(key: Keys.bypassIOSRestrictions.rawValue, userDefaults: vgSettingsSuite ?? .standard)
     public var bypassIOSRestrictions: Bool
 
-    @UserDefault(key: Keys.hideSponsoredMessages.rawValue, userDefaults: UserDefaults(suiteName: APP_GROUP_IDENTIFIER) ?? .standard)
+    @UserDefault(key: Keys.hideSponsoredMessages.rawValue, userDefaults: vgSettingsSuite ?? .standard)
     public var hideSponsoredMessages: Bool
 
-    @UserDefault(key: Keys.hideBlockedUsers.rawValue, userDefaults: UserDefaults(suiteName: APP_GROUP_IDENTIFIER) ?? .standard)
+    @UserDefault(key: Keys.hideBlockedUsers.rawValue, userDefaults: vgSettingsSuite ?? .standard)
     public var hideBlockedUsers: Bool
     
     @UserDefault(key: Keys.messageFilterKeywords.rawValue)
@@ -665,10 +689,10 @@ public class SGSimpleSettings {
     @UserDefault(key: Keys.sendWithReturnKey.rawValue)
     public var sendWithReturnKey: Bool
     
-    @UserDefault(key: Keys.pinnedMessageNotifications.rawValue, userDefaults: UserDefaults(suiteName: APP_GROUP_IDENTIFIER) ?? .standard)
+    @UserDefault(key: Keys.pinnedMessageNotifications.rawValue, userDefaults: vgSettingsSuite ?? .standard)
     public var pinnedMessageNotifications: String
     
-    @UserDefault(key: Keys.mentionsAndRepliesNotifications.rawValue, userDefaults: UserDefaults(suiteName: APP_GROUP_IDENTIFIER) ?? .standard)
+    @UserDefault(key: Keys.mentionsAndRepliesNotifications.rawValue, userDefaults: vgSettingsSuite ?? .standard)
     public var mentionsAndRepliesNotifications: String
     
     @UserDefault(key: Keys.primaryUserId.rawValue)
@@ -724,7 +748,7 @@ public class SGSimpleSettings {
     @UserDefault(key: Keys.combinedMediaViewer.rawValue)
     public var combinedMediaViewer: Bool
 
-    @UserDefault(key: Keys.hideAccountInNotifications.rawValue, userDefaults: UserDefaults(suiteName: APP_GROUP_IDENTIFIER) ?? .standard)
+    @UserDefault(key: Keys.hideAccountInNotifications.rawValue, userDefaults: vgSettingsSuite ?? .standard)
     public var hideAccountInNotifications: Bool
 }
 

@@ -736,14 +736,42 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         // containerURL returns nil and upstream aborts here, presenting an alert on a
         // window that has not rendered yet — which looks like a permanent black screen.
         // Fall back to a sandbox-local container and keep running.
-        let appGroupUrl: URL
-        if let maybeAppGroupUrl = maybeAppGroupUrl {
-            appGroupUrl = maybeAppGroupUrl
-        } else {
-            appGroupUrl = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("group-container", isDirectory: true)
-            try? FileManager.default.createDirectory(at: appGroupUrl, withIntermediateDirectories: true, attributes: nil)
+        // A new signing profile may add an empty group to an existing local
+        // installation. Keep the original store and its encryption files together.
+        let localStore = FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("group-container",isDirectory:true)
+        let storePreference = "vg.accountStore.v1"
+        let preferred = UserDefaults.standard.string(forKey:storePreference)
+        // A failed launch may leave the metadata folder and a new blank
+        // account directory. The per-account Postbox also owns the journal.
+        func storeRank(_ url:URL) -> Int {
+            let path = rootPathForBasePath(url.path)
+            let files = (try? FileManager.default.contentsOfDirectory(atPath:path)) ?? []
+            for name in files where name.hasPrefix("account-") {
+                let db = path + "/" + name + "/postbox/db/db_sqlite"
+                if let attributes = try? FileManager.default.attributesOfItem(atPath:db),
+                   let size = attributes[.size] as? NSNumber, size.int64Value > 0 { return 2 }
+            }
+            let metadata = (try? FileManager.default.contentsOfDirectory(atPath:path+"/accounts-metadata")) ?? []
+            return metadata.isEmpty ? 0 : 1
         }
-        
+        let appGroupUrl:URL
+        let testRun = CommandLine.arguments.contains("--ui-test")
+        let localRank = storeRank(localStore)
+        let sharedRank = maybeAppGroupUrl.map(storeRank) ?? 0
+        let keepLocal = !testRun && (localRank > sharedRank || (localRank == sharedRank && preferred == "local"))
+        if let shared = maybeAppGroupUrl, !keepLocal {
+            appGroupUrl = shared
+            if !testRun && (preferred == nil || sharedRank == 2) {
+                UserDefaults.standard.set(appGroupName,forKey:storePreference)
+            }
+        } else {
+            appGroupUrl = localStore
+            try? FileManager.default.createDirectory(at:localStore,withIntermediateDirectories:true,attributes:nil)
+            if !testRun && (preferred == nil || (keepLocal && localRank == 2 && maybeAppGroupUrl != nil)) {
+                UserDefaults.standard.set("local",forKey:storePreference)
+            }
+        }
+
         var isDebugConfiguration = false
         #if DEBUG
         isDebugConfiguration = true
@@ -1078,7 +1106,8 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                 
                 // MARK: VGram — the VGram icons only (black is the main one), v3 set
                 icons = [
-                    PresentationAppIcon(name: "SGDefault", imageName: "VGShade4", isDefault: true),
+                    PresentationAppIcon(name: "SGDefault", imageName: "VGQuartz", isDefault: true),
+                    PresentationAppIcon(name: "VGShade4", imageName: "VGShade4"),
                     PresentationAppIcon(name: "VGShade1", imageName: "VGShade1"),
                     PresentationAppIcon(name: "VGShade2", imageName: "VGShade2"),
                     PresentationAppIcon(name: "VGShade3", imageName: "VGShade3"),

@@ -388,11 +388,12 @@ class ThemeSettingsAppIconItemNode: ListViewItemNode, ItemListItemNode {
                             var bordered = true
                             switch icon.name {
                                 case "SGDefault":
-                                    name = "Shadow"
+                                    name = "Quartz"
                                     bordered = false
                                 case "VGShade1": name = "Pearl"
                                 case "VGShade2": name = "Dash"
                                 case "VGShade3": name = "Wink"
+                                case "VGShade4": name = "Shadow"
                                 case "VGShade5": name = "Wave"
                                 case "VGShade6": name = "Joy"
                                 case "VGShade7": name = "Silk"

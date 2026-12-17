@@ -764,8 +764,17 @@ public func chatServiceBackgroundColor(wallpaper: TelegramWallpaper, mediaBox: M
 }
 
 public func updatedPresentationData(accountManager: AccountManager<TelegramAccountManagerTypes>, applicationInForeground: Signal<Bool, NoError>, systemUserInterfaceStyle: Signal<WindowUserInterfaceStyle, NoError>) -> Signal<PresentationData, NoError> {
-    return combineLatest(accountManager.sharedData(keys: [SharedDataKeys.localizationSettings, ApplicationSpecificSharedDataKeys.presentationThemeSettings, ApplicationSpecificSharedDataKeys.contactSynchronizationSettings]), systemUserInterfaceStyle)
-    |> mapToSignal { sharedData, systemUserInterfaceStyle -> Signal<PresentationData, NoError> in
+    let material = Signal<Int,NoError> { subscriber in
+        let publish = {
+            let custom = UserDefaults.standard.bool(forKey:"vg.quartz.custom")
+            subscriber.putNext(VGQuartz.enabled ? (custom ? 2 : 1) : 0)
+        }
+        let observer = NotificationCenter.default.addObserver(forName:VGQuartz.changed,object:nil,queue:.main) { _ in publish() }
+        publish()
+        return ActionDisposable { NotificationCenter.default.removeObserver(observer) }
+    } |> distinctUntilChanged
+    return combineLatest(accountManager.sharedData(keys: [SharedDataKeys.localizationSettings, ApplicationSpecificSharedDataKeys.presentationThemeSettings, ApplicationSpecificSharedDataKeys.contactSynchronizationSettings]), systemUserInterfaceStyle, material)
+    |> mapToSignal { sharedData, systemUserInterfaceStyle, _ -> Signal<PresentationData, NoError> in
         let themeSettings: PresentationThemeSettings
         if let current = sharedData.entries[ApplicationSpecificSharedDataKeys.presentationThemeSettings]?.get(PresentationThemeSettings.self) {
             themeSettings = current
@@ -904,7 +913,7 @@ public func updatedPresentationData(accountManager: AccountManager<TelegramAccou
 // The presentation data with bubble mode off: the bubble-free theme on its plain page. Strings, formats, font sizes and
 // corners as with bubbles; no wallpaper or service colour is read.
 private func bubblelessPresentationData(mediaBox: MediaBox, themeSettings: PresentationThemeSettings, autoNightModeTriggered: Bool, localizationSettings: LocalizationSettings?, nameDisplayOrder: PresentationPersonNameOrder) -> PresentationData {
-    let theme = makeBubblelessPresentationTheme(mediaBox: mediaBox, themeSettings: themeSettings, autoNightModeTriggered: autoNightModeTriggered)
+    let theme = vgAppPalette(makeBubblelessPresentationTheme(mediaBox: mediaBox, themeSettings: themeSettings, autoNightModeTriggered: autoNightModeTriggered),nil)
     
     let dateTimeFormat = currentDateTimeFormat()
     let stringsValue: PresentationStrings
@@ -994,13 +1003,19 @@ public func themeDisplayName(strings: PresentationStrings, reference: Presentati
     return name
 }
 
-// Match only registered VGRAM accents. Downloads and third-party themes retain their own colors.
+// Quartz is a reversible presentation layer. Do not rewrite the account's
+// previous theme or per-chat wallpaper when the app is upgraded.
 private func vgAppPalette(_ original: PresentationTheme, _ selected: PresentationThemeAccentColor?) -> PresentationTheme {
-    guard let selected else { return original }
-    let index = UInt32(bitPattern:selected.index)
-    let region = index >> 24
-    guard region == 1 || region == 2 else { return original }
-    let color = 0xff000000 | (index & 0x00ffffff)
+    let color:UInt32
+    if VGQuartz.enabled && !UserDefaults.standard.bool(forKey:"vg.quartz.custom") {
+        color = 0xff808080
+    } else {
+        guard let selected else { return original }
+        let index = UInt32(bitPattern:selected.index)
+        let region = index >> 24
+        guard region == 1 || region == 2 else { return original }
+        color = 0xff000000 | (index & 0x00ffffff)
+    }
     let dark = original.overallDarkAppearance
     let palette = PresentationThemeSettings.vgSurfaceColors(color, dark:dark)
     let accent = UIColor(rgb:palette.accent)
@@ -1067,8 +1082,11 @@ private func vgAppPalette(_ original: PresentationTheme, _ selected: Presentatio
         storyUnseenPrivateColors: old.storyUnseenPrivateColors,
         storySeenColors: old.storySeenColors
     )
-    return PresentationTheme(name:original.name,index:original.index,referenceTheme:original.referenceTheme,
+    let themed = PresentationTheme(name:original.name,index:original.index,referenceTheme:original.referenceTheme,
         overallDarkAppearance:dark,intro:original.intro,passcode:original.passcode,rootController:root,list:list,
         chatList:chats,chat:original.chat,actionSheet:original.actionSheet,contextMenu:original.contextMenu,
         inAppNotification:original.inAppNotification,chart:original.chart,preview:original.preview)
+    themed.starGift = original.starGift
+    themed.forceSync = original.forceSync
+    return themed
 }

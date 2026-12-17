@@ -25,6 +25,7 @@ private final class VGActivityLogArguments {
     var removeChat: (EnginePeer) -> Void = { _ in }
     var chatMenu: (EnginePeer, [EngineMessage.Id]) -> Void = { _, _ in }
     var toggleCleared: () -> Void = {}
+    var openSnapshots: () -> Void = {}
     var export: () -> Void = {}
     var toggleSelected: (EnginePeer.Id) -> Void = { _ in } // MARK: VGRAM — choosing several chats (item 222)
 
@@ -52,6 +53,7 @@ private enum VGActivityLogEntryId: Hashable {
     case clearedToggle
     case cleared(Int64, Int32)
     case listHeader
+    case snapshots
     case empty
     case deleted(EngineMessage.Id)
     case edited(EngineMessage.Id, Int32)
@@ -68,6 +70,7 @@ private enum VGActivityLogEntry: ItemListNodeEntry {
     case clearedToggle(String, Int, Bool)
     case cleared(index: Int, id: VGActivityLogEntryId, chat: EnginePeer?, messageId: EngineMessage.Id?, label: String, text: String)
     case listHeader(String)
+    case snapshots(String, Int)
     case empty(String)
     case row(index: Int, id: VGActivityLogEntryId, chat: EnginePeer?, messageId: EngineMessage.Id?, label: String, text: String)
     case chat(index: Int, peer: EnginePeer, messageIds: [EngineMessage.Id], text: String, label: String, selecting: Bool, selected: Bool)
@@ -86,7 +89,7 @@ private enum VGActivityLogEntry: ItemListNodeEntry {
             return VGActivityLogSection.info.rawValue
         case .clearedHeader, .clearedToggle, .cleared:
             return VGActivityLogSection.cleared.rawValue
-        case .listHeader, .empty, .row, .chat, .kindHeader:
+        case .listHeader, .snapshots, .empty, .row, .chat, .kindHeader:
             return VGActivityLogSection.list.rawValue
         case .export, .clear:
             return VGActivityLogSection.actions.rawValue
@@ -105,6 +108,8 @@ private enum VGActivityLogEntry: ItemListNodeEntry {
             return .clearedToggle
         case let .cleared(_, id, _, _, _, _):
             return id
+        case .snapshots:
+            return .snapshots
         case .listHeader:
             return .listHeader
         case .empty:
@@ -138,7 +143,7 @@ private enum VGActivityLogEntry: ItemListNodeEntry {
             return 3 + index
         case .listHeader:
             return 100000
-        case .empty:
+        case .snapshots, .empty:
             return 100001
         case let .row(index, _, _, _, _, _):
             return 100002 + index
@@ -176,6 +181,8 @@ private enum VGActivityLogEntry: ItemListNodeEntry {
             return li == ri && lp == rp && lm == rm && lt == rt && ll == rl
         case let (.kindHeader(li, lk, lt), .kindHeader(ri, rk, rt)):
             return li == ri && lk == rk && lt == rt
+        case let (.snapshots(lt, lc), .snapshots(rt, rc)):
+            return lt == rt && lc == rc
         case let (.clearedToggle(lt, lc, le), .clearedToggle(rt, rc, re)):
             return lt == rt && lc == rc && le == re
         case let (.accountsHeader(l), .accountsHeader(r)):
@@ -198,6 +205,10 @@ private enum VGActivityLogEntry: ItemListNodeEntry {
             return ItemListPeerItem(presentationData: presentationData, dateTimeFormat: PresentationDateTimeFormat(), nameDisplayOrder: .firstLast, context: arguments.context, peer: peer, presence: nil, text: .text(presentationData.strings.baseLanguageCode.hasPrefix("ru") ? "Удалено и изменено в этом аккаунте" : "Deleted and edited in this account", .secondary), label: .badge("\(count)"), editing: ItemListPeerItemEditing(editable: false, editing: false, revealed: nil), switchValue: nil, enabled: true, selectable: true, sectionId: self.section, action: {
                 arguments.openAccount(index)
             }, setPeerIdWithRevealedOptions: { _, _ in }, removePeer: { _ in })
+        case let .snapshots(title, count):
+            return ItemListDisclosureItem(presentationData: presentationData, title: title, label: String(count), labelStyle: .text, sectionId: self.section, style: .blocks, disclosureStyle: .arrow, action: {
+                arguments.openSnapshots()
+            })
         case let .clearedToggle(title, count, expanded):
             // MARK: VGRAM — the red badge counts only wiped chats not looked at yet (item 153); opening the list reads them
             return ItemListDisclosureItem(presentationData: presentationData, title: title, label: count > 0 ? "\(count)" : "", labelStyle: count > 0 ? .badge(presentationData.theme.list.itemDestructiveColor) : .text, sectionId: self.section, style: .blocks, disclosureStyle: expanded ? .optionArrows : .arrow, action: {
@@ -434,8 +445,19 @@ private func vgActivityLogEntries(presentationData: PresentationData, deleted: [
         }
         return lhs.lastDate > rhs.lastDate
     })
+    // A snapshot remains part of this account's journal even when the live
+    // message or peer has gone. Do not pass missing ids to the chat renderer.
+    let archived = deleted.reduce(0) { $0 + ((!$1.isKept || $1.chat == nil) ? 1 : 0) }
+    if archived > 0 && !selecting {
+        entries.append(.snapshots(ru ? "Архив без оригиналов" : "Archived copies", archived))
+    }
     if sortedGroups.isEmpty {
-        entries.append(.empty(i18n("DeletedLog.Empty", lang)))
+        if archived == 0 {
+            entries.append(.empty(i18n("DeletedLog.Empty", lang)))
+        } else if !selecting {
+            entries.append(.export(ru ? "Сохранить журнал в файл" : "Save journal to file"))
+            entries.append(.clear(i18n("DeletedLog.Clear", lang)))
+        }
     } else {
         let timeFormatter = DateFormatter()
         timeFormatter.dateStyle = .short
@@ -582,6 +604,9 @@ public func vgActivityLogController(context: AccountContext) -> ViewController {
 
     // MARK: VGRAM — the other logged-in accounts, each with its journal size; a tap opens that account's journal
     var otherContexts: [AccountContext] = []
+    arguments.openSnapshots = {
+        navigationControllerImpl?()?.pushViewController(sgDeletedMessagesLogController(context: context, snapshotsOnly: true))
+    }
     arguments.openAccount = { index in
         guard index < otherContexts.count, let navigationController = navigationControllerImpl?() else {
             return
@@ -710,6 +735,10 @@ public func vgActivityLogController(context: AccountContext) -> ViewController {
 private func vgActivitySearchController(context: AccountContext, query: String, deleted: [SGDeletedMessageLogItem], edited: [VGEditLogItem]) -> ViewController {
     var navigationControllerImpl: (() -> NavigationController?)?
     let arguments = VGActivityLogArguments(context: context, open: { chat, messageId in
+        if let id = messageId, deleted.contains(where: { $0.entry.messageId == id && (!$0.isKept || $0.chat == nil) }) {
+            navigationControllerImpl?()?.pushViewController(sgDeletedMessagesLogController(context: context, snapshotsOnly: true, focusedId: id))
+            return
+        }
         guard let chat, let navigationController = navigationControllerImpl?() else {
             return
         }

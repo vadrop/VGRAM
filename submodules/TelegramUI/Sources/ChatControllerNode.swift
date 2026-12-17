@@ -238,6 +238,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
     private var bananaSnowView: BananaSnowView? // MARK: VGram
     private var vgLiveBackgroundTimer: SwiftSignalKit.Timer? // MARK: VGram — live chat background
     let contentDimNode: ASDisplayNode
+    private lazy var vgStoneWall = VGQuartz()
     let backgroundNode: WallpaperBackgroundNode
     /// False for a wallpaper its host owns (`ChatExternalWallpaper`, a profile's chat tabs): the chat only reads it
     /// (bubble and service backgrounds, content stats) and never inserts, lays out, retints, fades or animates it.
@@ -2603,6 +2604,12 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                 displayMode = .aspectFit
             }
             self.backgroundNode.updateLayout(size: wallpaperBounds.size, displayMode: displayMode, transition: transition)
+            if self.ownsBackgroundNode {
+                let night = self.chatPresentationInterfaceState.theme.overallDarkAppearance
+                self.vgStoneWall.attach(self.backgroundNode.layer,size:wallpaperBounds.size,radius:0,dark:night,wallpaper:true)
+                self.vgStoneWall.layer.backgroundColor = UIColor(white:night ? 0.045 : 0.96,alpha:1).cgColor
+                self.vgStoneWall.layer.zPosition = 1
+            }
         }
 
         transition.updateBounds(node: self.historyNodeContainer, bounds: contentBounds)

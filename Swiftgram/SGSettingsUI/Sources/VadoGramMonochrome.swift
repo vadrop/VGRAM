@@ -15,9 +15,9 @@ public func vadoGramMonochrome(_ presentationData: PresentationData) -> Presenta
     }
     let dark = theme.overallDarkAppearance
     let chosen = UserDefaults.standard.string(forKey:"vadogram.gradientTheme").flatMap { UInt32($0,radix:16) } != nil
-    let accent = chosen ? theme.list.itemAccentColor : UIColor(rgb: dark ? 0xbeb4ff : 0x5841bd)
-    let surface = chosen ? theme.list.blocksBackgroundColor : UIColor(rgb: dark ? 0x09090e : 0xf1f1f7)
-    let panel = chosen ? theme.list.itemBlocksBackgroundColor : UIColor(rgb: dark ? 0x191920 : 0xffffff)
+    let accent = chosen ? theme.list.itemAccentColor : UIColor(white:dark ? 0.96 : 0.10,alpha:1)
+    let surface = chosen ? theme.list.blocksBackgroundColor : UIColor(rgb: dark ? 0x090909 : 0xf1f1f1)
+    let panel = chosen ? theme.list.itemBlocksBackgroundColor : UIColor(rgb: dark ? 0x171717 : 0xffffff)
     let switchColors = theme.list.itemSwitchColors.withUpdated(handleColor:.white, contentColor:accent, positiveColor:accent)
     let list = theme.list.withUpdated(blocksBackgroundColor:surface, modalBlocksBackgroundColor:surface, itemAccentColor:accent,
         itemBlocksBackgroundColor:panel, itemModalBlocksBackgroundColor:panel, itemBlocksSeparatorColor:.clear,

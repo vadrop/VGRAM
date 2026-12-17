@@ -100,12 +100,13 @@ private enum SGDeletedMessagesLogEntry: ItemListNodeEntry {
     }
 }
 
-private func sgDeletedMessagesLogEntries(presentationData: PresentationData, items: [SGDeletedMessageLogItem]) -> [SGDeletedMessagesLogEntry] {
+private func sgDeletedMessagesLogEntries(presentationData: PresentationData, items: [SGDeletedMessageLogItem], snapshotsOnly: Bool) -> [SGDeletedMessagesLogEntry] {
     let strings = presentationData.strings
     let lang = strings.baseLanguageCode
 
     var entries: [SGDeletedMessagesLogEntry] = []
-    entries.append(.info(text: i18n("DeletedLog.Info", lang)))
+    let detail = lang.hasPrefix("ru") ? "Здесь остались записи, которых уже нет в чатах. Для недоступных вложений сохранён только тип." : "Copies of entries no longer in chats. Only the type of missing attachments is available."
+    entries.append(.info(text: snapshotsOnly ? detail : i18n("DeletedLog.Info", lang)))
     if items.isEmpty {
         entries.append(.empty(text: i18n("DeletedLog.Empty", lang)))
         return entries
@@ -132,21 +133,31 @@ private func sgDeletedMessagesLogEntries(presentationData: PresentationData, ite
         }
         if text.isEmpty {
             text = i18n("DeletedLog.NoText", lang)
-        } else if text.count > 500 {
+        } else if item.isKept && item.chat != nil && text.count > 500 {
             text = String(text.prefix(500)) + "…"
         }
         entries.append(.message(index: index, item: item, label: label, text: text))
     }
-    entries.append(.clear(text: i18n("DeletedLog.Clear", lang)))
+    if !snapshotsOnly { entries.append(.clear(text: i18n("DeletedLog.Clear", lang))) }
     return entries
 }
 
 public func sgDeletedMessagesLogController(context: AccountContext) -> ViewController {
+    return sgDeletedMessagesLogController(context: context, snapshotsOnly: false)
+}
+
+func sgDeletedMessagesLogController(context: AccountContext, snapshotsOnly: Bool, focusedId: EngineMessage.Id? = nil) -> ViewController {
     var presentControllerImpl: ((ViewController) -> Void)?
     var navigationControllerImpl: (() -> NavigationController?)?
 
     let arguments = SGDeletedMessagesLogArguments(openMessage: { item in
-        guard let chat = item.chat, let navigationController = navigationControllerImpl?() else {
+        guard item.isKept, let chat = item.chat else {
+            if !snapshotsOnly {
+                navigationControllerImpl?()?.pushViewController(sgDeletedMessagesLogController(context: context, snapshotsOnly: true, focusedId: item.entry.messageId))
+            }
+            return
+        }
+        guard let navigationController = navigationControllerImpl?() else {
             return
         }
         context.sharedContext.navigateToChatController(NavigateToChatControllerParams(navigationController: navigationController, context: context, chatLocation: .peer(chat), subject: .message(id: .id(item.entry.messageId), highlight: ChatControllerSubject.MessageHighlight(quote: nil), timecode: nil, setupReply: false), keepStack: .always))
@@ -164,8 +175,12 @@ public func sgDeletedMessagesLogController(context: AccountContext) -> ViewContr
     let signal = combineLatest(queue: Queue.mainQueue(), context.sharedContext.presentationData, sgDeletedMessagesLog(account: context.account))
     |> map { presentationData, items -> (ItemListControllerState, (ItemListNodeState, Any)) in
         let lang = presentationData.strings.baseLanguageCode
-        let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(i18n("DeletedLog.Title", lang)), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
-        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: sgDeletedMessagesLogEntries(presentationData: presentationData, items: items), style: .blocks)
+        let visible = snapshotsOnly ? items.filter { item in
+            return (!item.isKept || item.chat == nil) && (focusedId == nil || item.entry.messageId == focusedId)
+        } : items
+        let title = snapshotsOnly ? (lang.hasPrefix("ru") ? "Архив без оригиналов" : "Archived copies") : i18n("DeletedLog.Title", lang)
+        let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(title), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
+        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: sgDeletedMessagesLogEntries(presentationData: presentationData, items: visible, snapshotsOnly: snapshotsOnly), style: .blocks)
         return (controllerState, (listState, arguments))
     }
 
