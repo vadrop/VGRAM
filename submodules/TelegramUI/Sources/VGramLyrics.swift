@@ -1157,8 +1157,6 @@ final class VGPlayerViewController: UIViewController {
     private var displayLink: CADisplayLink?
     private var status: MediaPlayerStatus?
     private var loadedKey: String?
-    private var outputLatency: Double = 0.0
-    private var outputLatencyCheckedAt: Double = 0.0
     private var currentFileReference: FileMediaReference?
     /// item 275: the key of lyrics that are laid out by length for now (the heard timing may replace them)
     private var evenTimedKey: String?
@@ -2108,6 +2106,7 @@ final class VGPlayerViewController: UIViewController {
 
     private func showLyrics(_ lines: [VGLyricsLine], fromTiming: Bool = false) {
         if !fromTiming {
+            self.timingGeneration += 1
             self.alignCancel?()
             self.alignCancel = nil
             self.evenTimedKey = nil
@@ -2233,17 +2232,13 @@ final class VGPlayerViewController: UIViewController {
         guard let status = self.status else {
             return nil
         }
-        // MARK: VGRAM — what is heard comes out later than it is played by the output's own delay (a lot with
-        // Bluetooth headphones), so the words wait for it (item 206)
+        // MediaPlayer already publishes the render timebase. Never reapply a
+        // second route delay that vanishes on pause or changes during playback.
         let now = CACurrentMediaTime()
-        if now - self.outputLatencyCheckedAt > 1.0 {
-            self.outputLatencyCheckedAt = now
-            self.outputLatency = min(1.5, max(0.0, AVAudioSession.sharedInstance().outputLatency))
-        }
         guard status.timestamp.isFinite else { return nil }
         var position = status.timestamp
         if case .playing = status.status, status.generationTimestamp > 0.0, status.baseRate.isFinite {
-            position += (now - status.generationTimestamp - self.outputLatency) * status.baseRate
+            position += max(0.0,now - status.generationTimestamp) * status.baseRate
         }
         return max(0.0, status.duration > 0.0 ? min(status.duration, position) : position)
     }
@@ -2306,9 +2301,10 @@ final class VGPlayerViewController: UIViewController {
                 self.lineLabels[previous].attributedText = nil
                 self.lineLabels[previous].text = self.mainTexts[previous] ?? self.lines[previous].text
                 self.lineLabels[previous].layer.shadowOpacity = 0.0
+                self.lineLabels[previous].textColor = UIColor(white:1,alpha:0.60)
             }
             let motion = !self.isScrubbing && !UIAccessibility.isReduceMotionEnabled
-            UIView.animate(withDuration: motion ? 0.22 : 0.0, delay: 0.0, options: [.beginFromCurrentState, .curveEaseOut, .allowUserInteraction], animations: {
+            UIView.animate(withDuration: motion ? 0.12 : 0.0, delay: 0.0, options: [.beginFromCurrentState, .curveEaseOut, .allowUserInteraction], animations: {
                 for (i, label) in self.lineLabels.enumerated() {
                     let distance = abs(i - index)
                     label.alpha = (index < 0 || i == index) ? 1.0 : (distance == 1 ? 0.74 : 0.50)
@@ -2371,6 +2367,7 @@ final class VGPlayerViewController: UIViewController {
         self.timingGeneration += 1
         self.alignCancel?()
         self.alignCancel = nil
+        if let id = self.currentFileId { UserDefaults.standard.set(true,forKey:"vadogram.manualTiming.\(id)") }
         self.setLyricsOffset(value, toast: true)
     }
 
@@ -2378,7 +2375,7 @@ final class VGPlayerViewController: UIViewController {
         guard let fileId = self.currentFileId else {
             return
         }
-        let rounded = (value * 10.0).rounded() / 10.0
+        let rounded = (value * 1000.0).rounded() / 1000.0
         UserDefaults.standard.set(rounded, forKey: "vadogram.lyricsOffset.\(fileId)")
         UserDefaults.standard.set(true, forKey: "vadogram.lyricsAligned.\(fileId)")
         self.activeWords = []
@@ -2520,22 +2517,15 @@ final class VGPlayerViewController: UIViewController {
         }
     }
 
-    /// MARK: VGRAM — the karaoke fill follows the words as they are sung: each word of the found lyrics gets the time it is
-    /// heard in the song and how long it is held, and the lyrics are kept with these times for next time.
-    private func applyWordTimes(heard: [VGHeardWord], offset: Double, fileId: Int64, final: Bool = true) {
-        guard !heard.isEmpty else { return }
-        let current = self.lines.filter { $0.text != "•••" }
-        guard let timed = vgTimeWordsByEar(lines: current, heard: heard, offset: offset, minimumShare: final ? 0.12 : 0.0) else {
-            return
+    private func saveVocalTiming(_ timed:[VGLyricsLine],fileId:Int64) {
+        if VGUserLyrics.load(fileId:fileId) != nil {
+            VGUserLyrics.save(timed,fileId:fileId)
+        } else {
+            VGDownloads.saveLyrics(timed,fileId:fileId,self.accountId)
         }
-        if final {
-            UserDefaults.standard.set(true, forKey: "vadogram.lyricsWordsTried3.\(fileId)")
-            if VGUserLyrics.load(fileId: fileId) != nil {
-                VGUserLyrics.save(timed, fileId: fileId)
-            } else {
-                VGDownloads.saveLyrics(timed, fileId: fileId, self.accountId)
-            }
-        }
+        self.setLyricsOffset(0,toast:false)
+        UserDefaults.standard.removeObject(forKey:"vadogram.manualTiming.\(fileId)")
+        UserDefaults.standard.set(vgTimingStamp(timed),forKey:"vadogram.vocal4.\(fileId)")
         let withDots = vgWithInterludeDots(timed)
         if withDots.count == self.lines.count && zip(withDots, self.lines).allSatisfy({ $0.text == $1.text }) {
             self.lines = withDots
@@ -2546,7 +2536,14 @@ final class VGPlayerViewController: UIViewController {
         }
     }
 
-    /// Hears the start of the song and shifts the found lyrics to where they are really sung.
+    private func vgTimingStamp(_ input:[VGLyricsLine]) -> String {
+        let lines = input.filter { $0.text != "•••" }
+        return lines.map { line in
+            let millis = String(format:"%.3f",line.time ?? 0)
+            return "\(millis)/\(line.words.count)/\(line.text.utf8.count)"
+        }.joined(separator:",")
+    }
+
     private func alignLyricsByEar(manual: Bool) {
         guard self.isSynced, let fileReference = self.currentFileReference, let fileId = self.currentFileId, let key = self.loadedKey else {
             if manual {
@@ -2560,11 +2557,9 @@ final class VGPlayerViewController: UIViewController {
             }
             return
         }
-        // MARK: VGRAM — songs whose words were timed by ear before the second ear (the sound's own starts and drops) are
-        // timed again once, since those times ran late
-        let redoWords = UserDefaults.standard.bool(forKey: "vadogram.lyricsWordsTried2.\(fileId)") && !UserDefaults.standard.bool(forKey: "vadogram.lyricsWordsTried3.\(fileId)")
-        if !manual && !redoWords && UserDefaults.standard.bool(forKey: "vadogram.lyricsAligned.\(fileId)") && !vgLyricsNeedWordTimes(self.lines) {
-            return
+        if !manual {
+            if UserDefaults.standard.bool(forKey:"vadogram.manualTiming.\(fileId)") { return }
+            if UserDefaults.standard.string(forKey:"vadogram.vocal4.\(fileId)") == vgTimingStamp(self.lines) { return }
         }
         self.alignCancel?()
         self.timingGeneration += 1
@@ -2579,36 +2574,20 @@ final class VGPlayerViewController: UIViewController {
             guard let self, self.loadedKey == key else {
                 return
             }
-            let needsWords = manual || vgLyricsNeedWordTimes(lines) || redoWords
-            var partial: (([VGHeardWord]) -> Void)?
-            if needsWords {
-                partial = { [weak self] heard in
-                    guard let self, self.timingGeneration == generation, self.loadedKey == key, self.currentFileId == fileId else {
-                        return
+            guard self.timingGeneration == generation, self.currentFileId == fileId else { return }
+            let cancel = VGSongRecognition.start(context:self.context,path:path,ru:ru,maxDuration:VGSongRecognition.defaultMaxDuration,status:{ _ in },words:{ [weak self] heard in
+                guard let self, self.timingGeneration == generation, self.loadedKey == key, self.currentFileId == fileId else { return }
+                DispatchQueue.global(qos:.userInitiated).async { [weak self] in
+                    let timed = vgAlignRecording(lines,heard:heard)
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self, self.timingGeneration == generation, self.loadedKey == key, self.currentFileId == fileId else { return }
+                        if let timed {
+                            self.saveVocalTiming(timed,fileId:fileId)
+                            if manual { self.vgToast(ru ? "Текст синхронизирован" : "Lyrics synchronized") }
+                        } else if manual {
+                            self.vgToast(ru ? "Мало совпадений. Попробуй ручной сдвиг" : "Too few matches. Try a manual offset")
+                        }
                     }
-                    // MARK: VGRAM — the lyrics' shift found so far is the one the player uses too, so the word times
-                    // (kept in the lyrics' own time) and the playing time agree from the first part on
-                    let offset = vgLyricsOffsetByEar(lines: lines, heard: heard).map { ($0 * 10.0).rounded() / 10.0 }
-                    if let offset {
-                        self.setLyricsOffset(offset, toast: false)
-                    }
-                    self.applyWordTimes(heard: heard, offset: offset ?? self.lyricsOffset, fileId: fileId, final: false)
-                }
-            }
-            let cancel = VGSongRecognition.start(context: self.context, path: path, ru: ru, maxDuration: needsWords ? VGSongRecognition.defaultMaxDuration : 120.0, status: { _ in }, partial: partial, words: { [weak self] heard in
-                guard let self, self.timingGeneration == generation, self.loadedKey == key, self.currentFileId == fileId else {
-                    return
-                }
-                let offset = vgLyricsOffsetByEar(lines: lines, heard: heard).map { ($0 * 10.0).rounded() / 10.0 }
-                if needsWords {
-                    self.applyWordTimes(heard: heard, offset: offset ?? self.lyricsOffset, fileId: fileId)
-                }
-                if let offset {
-                    self.setLyricsOffset(offset, toast: manual || abs(offset) >= 0.5)
-                } else if manual {
-                    self.vgToast(ru ? "Не получилось расслышать слова, сдвинь текст вручную" : "Couldn't hear the words, shift the lyrics by hand")
-                } else {
-                    UserDefaults.standard.set(true, forKey: "vadogram.lyricsAligned.\(fileId)")
                 }
             })
             holder.set(ActionDisposable {
@@ -3620,7 +3599,8 @@ private final class VGVocalSweep: UIView {
         }
         var cursor = 0
         for word in words {
-            let r = string.range(of:word.text,options:[],range:NSRange(location:cursor,length:string.length-cursor))
+            let token = word.text.trimmingCharacters(in:.whitespacesAndNewlines)
+            let r = string.range(of:token,options:[.caseInsensitive,.diacriticInsensitive],range:NSRange(location:cursor,length:string.length-cursor))
             guard r.location != NSNotFound, r.length > 0 else { glyphs.append([]); continue }
             cursor = NSMaxRange(r)
             let range = layout.glyphRange(forCharacterRange:r,actualCharacterRange:nil)
@@ -3630,12 +3610,12 @@ private final class VGVocalSweep: UIView {
         }
     }
     func seek(_ index:Int,_ fraction:CGFloat) {
-        guard glyphs.indices.contains(index), !glyphs[index].isEmpty else {
+        guard glyphs.indices.contains(index), let match = glyphs[...index].lastIndex(where:{ !$0.isEmpty }) else {
             fronts.forEach { $0.isHidden = true }
             return
         }
-        let pieces = glyphs[index]
-        var distance = pieces.reduce(CGFloat.zero) { $0 + $1.width } * fraction
+        let pieces = glyphs[match]
+        var distance = pieces.reduce(CGFloat.zero) { $0 + $1.width } * (match == index ? fraction : 1)
         var box = pieces[0]
         for rect in pieces {
             box = rect

@@ -99,7 +99,7 @@ public func vgRowIconsEnabled() -> Bool {
     return (UserDefaults.standard.object(forKey: "vadogram.rowIcons") as? Bool) ?? true
 }
 
-private func vgRowIconStyle(for title: String) -> (symbol: String, color: UInt32) {
+func vgRowIconStyle(for title: String) -> (symbol: String, color: UInt32) {
     let lower = " " + title.lowercased() + " "
     // A steady number from the title (not Swift's hashValue, which changes between launches)
     var seed: UInt32 = 5381

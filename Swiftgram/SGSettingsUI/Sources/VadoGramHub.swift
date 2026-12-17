@@ -61,6 +61,11 @@ private func vadoGramHubListController(context: AccountContext) -> ViewControlle
         var result = [VadoGramListSection([.logo]), VadoGramListSection([
             .richLink(id:"search",icon:"magnifyingglass",title:ru ? "Поиск настроек" : "Find a setting",subtitle:"")
         ])]
+        result.append(VadoGramListSection([
+            .richLink(id:"ghost",icon:"vg.ghost",title:i18n("VGram.P.Ghost",locale),subtitle:ru ? "Просмотры историй и отметки прочтения" : "Story views and read receipts"),
+            .richLink(id:"themes",icon:"swatchpalette",title:ru ? "Темы и стекло" : "Themes & glass",subtitle:"AMOLED · Graphite · Frost · Aurora"),
+            .richLink(id:"icons",icon:"app.dashed",title:ru ? "Иконка приложения" : "App icon",subtitle:ru ? "Семь кристальных призраков" : "Seven crystal ghosts")
+        ]))
         let pinned = vgPinnedRows(context: context, lang: locale)
         if !pinned.isEmpty {
             result.append(VadoGramListSection([.header(ru ? "Избранное" : "Favorites")] + pinned))
@@ -69,7 +74,6 @@ private func vadoGramHubListController(context: AccountContext) -> ViewControlle
             VadoGramListSection([
                 .header(locale.hasPrefix("ru") ? "Чаты" : "Chats"),
                 row("ninja", "clock.arrow.circlepath", "VGram.P.Ninja"),
-                row("ghost", "vg.ghost", "VGram.P.Ghost"),
                 row("messages", "bubble.left.and.bubble.right", "VGram.P.Messages"),
                 row("chatList", "list.bullet.rectangle", "VGram.P.ChatList"),
                 row("activity", "clock.arrow.circlepath", "VGram.Activity"),
@@ -88,8 +92,6 @@ private func vadoGramHubListController(context: AccountContext) -> ViewControlle
             ]),
             VadoGramListSection([
                 .header(locale.hasPrefix("ru") ? "Внешний вид" : "Look"),
-                .richLink(id: "themes", icon: "swatchpalette", title: ru ? "Темы и стекло" : "Themes & glass", subtitle: ""),
-                .richLink(id: "icons", icon: "app.dashed", title: ru ? "Иконка приложения" : "App icon", subtitle: ""),
                 row("appearance", "paintbrush", "VGram.P.Appearance"),
                 row("profile", "person.crop.circle", "VGram.P.Profile"),
                 row("tabBar", "square.bottomhalf.filled", "VGram.P.TabBar")

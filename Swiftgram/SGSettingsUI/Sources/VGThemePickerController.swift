@@ -33,6 +33,74 @@ private func vgRestore(_ snapshot: [String:Any], context: AccountContext) {
     vadoGramNotifySettingsChanged()
 }
 
+private final class VGPaletteGrid: UIControl {
+    private var cards:[UIButton] = []
+    var selectedSegmentIndex = -1 {
+        didSet {
+            for (i,b) in cards.enumerated() {
+                let selected = i == selectedSegmentIndex
+                b.layer.borderWidth = selected ? 2 : 0
+                b.isSelected = selected
+                b.viewWithTag(40)?.isHidden = !selected
+            }
+        }
+    }
+    init(night:Bool) {
+        super.init(frame:.zero)
+        heightAnchor.constraint(equalToConstant:196).isActive = true
+        for (i,pair) in vgPalette.enumerated() {
+            let dark = night || i == 0
+            let p = PresentationThemeSettings.vgSurfaceColors(pair.1,dark:dark)
+            let card = UIButton(type:.custom)
+            card.layer.cornerRadius = 21
+            card.layer.cornerCurve = .continuous
+            card.backgroundColor = vgColor(p.panel)
+            card.layer.borderColor = vgColor(p.accent).cgColor
+            card.accessibilityLabel = pair.0
+            let title = UILabel()
+            title.text = pair.0
+            title.textColor = vgColor(p.ink)
+            title.font = .systemFont(ofSize:15,weight:.semibold)
+            title.tag = 10
+            card.addSubview(title)
+            let mark = UIImageView(image:UIImage(systemName:"checkmark.circle.fill"))
+            mark.tintColor = vgColor(p.accent)
+            mark.tag = 40
+            card.addSubview(mark)
+            let colors = [p.accent] + PresentationThemeSettings.vgMessageColors(pair.1,dark:dark) + Array(PresentationThemeSettings.vgThemePreviewColors(pair.1,dark:dark).prefix(1))
+            for (j,c) in colors.enumerated() {
+                let dot = UIView()
+                dot.layer.cornerRadius = 13
+                dot.layer.borderColor = vgColor(p.panel).cgColor
+                dot.layer.borderWidth = 2
+                dot.tag = j+20
+                dot.backgroundColor = vgColor(c)
+                dot.isUserInteractionEnabled = false
+                card.addSubview(dot)
+            }
+            card.addAction(UIAction { [weak self] _ in
+                self?.selectedSegmentIndex = i
+                self?.sendActions(for:.valueChanged)
+            },for:.touchUpInside)
+            cards.append(card)
+            addSubview(card)
+        }
+    }
+    required init?(coder:NSCoder) { fatalError() }
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let w = (bounds.width-10)/2
+        for (i,b) in cards.enumerated() {
+            b.frame = CGRect(x:CGFloat(i%2)*(w+10),y:CGFloat(i/2)*103,width:w,height:93)
+            b.viewWithTag(10)?.frame = CGRect(x:15,y:53,width:w-22,height:23)
+            b.viewWithTag(40)?.frame = CGRect(x:w-33,y:18,width:20,height:20)
+            for j in 0..<4 {
+                b.viewWithTag(j+20)?.frame = CGRect(x:13+CGFloat(j)*min(19,(w-75)/3),y:16,width:26,height:26)
+            }
+        }
+    }
+}
+
 final class VGThemePickerController: UIViewController {
     private let context: AccountContext
     private let mode: Int
@@ -59,7 +127,9 @@ final class VGThemePickerController: UIViewController {
     required init?(coder: NSCoder) { fatalError() }
     override func viewDidLoad() {
         super.viewDidLoad()
-        self.view.backgroundColor = .systemGroupedBackground
+        let list = self.context.sharedContext.currentPresentationData.with { $0.theme.list }
+        self.view.backgroundColor = list.blocksBackgroundColor
+        self.view.tintColor = list.itemAccentColor
         self.overrideUserInterfaceStyle = self.context.sharedContext.currentPresentationData.with { $0.theme.overallDarkAppearance } ? .dark : .light
         self.title = mode == 0 ? t("Темы VGRAM","VGRAM themes") : (mode == 1 ? t("Иконка приложения","App icon") : "VGRAM")
         self.navigationItem.rightBarButtonItem = UIBarButtonItem(barButtonSystemItem:.done,target:self,action:#selector(done))
@@ -92,12 +162,17 @@ final class VGThemePickerController: UIViewController {
     }
     private func button(_ title:String, _ symbol:String, _ call:@escaping (VGThemePickerController)->Void) {
         let b = UIButton(type:.system)
-        b.layer.cornerRadius = 16
-        b.backgroundColor = .secondarySystemGroupedBackground
+        let primary = symbol == "checkmark.circle.fill"
+        b.layer.cornerRadius = primary ? 26 : 18
+        b.layer.cornerCurve = .continuous
+        b.backgroundColor = primary ? view.tintColor : .secondarySystemGroupedBackground
+        b.titleLabel?.adjustsFontSizeToFitWidth = true
+        b.titleLabel?.minimumScaleFactor = 0.80
+        if primary { b.tag = 889 }
         b.setImage(UIImage(systemName:symbol),for:.normal)
         b.setTitle("  "+title,for:.normal)
         b.titleLabel?.font = .systemFont(ofSize:16, weight:.medium)
-        b.heightAnchor.constraint(equalToConstant:50).isActive = true
+        b.heightAnchor.constraint(equalToConstant:54).isActive = true
         b.addAction(UIAction { [weak self] _ in if let self { call(self) } },for:.touchUpInside)
         stack.addArrangedSubview(b)
     }
@@ -109,40 +184,63 @@ final class VGThemePickerController: UIViewController {
     private func icons() {
         let current = UIApplication.shared.alternateIconName
         let names = ["Pearl","Dash","Wink","Shadow","Wave","Joy","Silk"]
-        for i in [4,1,2,3,5,6,7] {
+        let all = [4,1,2,3,5,6,7]
+        let active = all.first { (current ?? "VGShade4") == "VGShade\($0)" }
+        let order = active.map { index in [index]+all.filter { $0 != index } } ?? all
+        let palette = context.sharedContext.currentPresentationData.with { $0.theme.list }
+        var row = UIStackView()
+        for (position,i) in order.enumerated() {
+            let hero = position == 0 && active != nil
             let key = "VGShade\(i)"
-            let id: String? = i == 4 ? nil : key
-            let b = UIButton(type:.system)
-            b.backgroundColor = .secondarySystemGroupedBackground
-            b.layer.cornerRadius = 22
-            b.heightAnchor.constraint(equalToConstant:i == 4 ? 100 : 80).isActive = true
+            let id:String? = i == 4 ? nil : key
+            if hero || (position-(active == nil ? 0 : 1)) % 3 == 0 {
+                if position == 1 && active != nil { caption(t("Кристальная коллекция","Crystal collection")) }
+                row = UIStackView()
+                row.axis = .horizontal
+                row.distribution = .fillEqually
+                row.spacing = 10
+                stack.addArrangedSubview(row)
+            }
+            let b = UIButton(type:.custom)
+            b.accessibilityLabel = names[i-1]
+            b.layer.cornerRadius = hero ? 30 : 21
+            b.layer.cornerCurve = .continuous
+            b.backgroundColor = hero ? UIColor(white:0.045,alpha:1) : palette.itemBlocksBackgroundColor
+            b.layer.borderWidth = hero ? 1.5 : 0.5
+            b.layer.borderColor = (hero ? palette.itemAccentColor : palette.itemPrimaryTextColor.withAlphaComponent(0.08)).cgColor
+            b.heightAnchor.constraint(equalToConstant:hero ? 194 : 124).isActive = true
+            row.addArrangedSubview(b)
             let image = UIImageView(image:UIImage(named:key))
             image.clipsToBounds = true
-            image.layer.cornerRadius = i == 4 ? 18 : 13
+            image.layer.cornerCurve = .continuous
+            image.layer.cornerRadius = hero ? 30 : 17
             image.translatesAutoresizingMaskIntoConstraints = false
             b.addSubview(image)
-            NSLayoutConstraint.activate([image.leadingAnchor.constraint(equalTo:b.leadingAnchor,constant:12),image.centerYAnchor.constraint(equalTo:b.centerYAnchor),image.heightAnchor.constraint(equalTo:b.heightAnchor,constant:-24),image.widthAnchor.constraint(equalTo:image.heightAnchor)])
-            b.setTitle(names[i-1],for:.normal)
-            b.setTitleColor(.label,for:.normal)
-            b.titleLabel?.font = .systemFont(ofSize:17,weight:.semibold)
-            if current == id {
-                b.accessibilityTraits.insert(.selected)
-                let check = UIImageView(image:UIImage(systemName:"checkmark.circle.fill"))
-                check.translatesAutoresizingMaskIntoConstraints = false
-                b.addSubview(check)
-                check.trailingAnchor.constraint(equalTo:b.trailingAnchor,constant:-18).isActive = true
-                check.centerYAnchor.constraint(equalTo:b.centerYAnchor).isActive = true
-            }
+            let label = UILabel()
+            label.text = hero ? names[i-1] + t("  ·  Выбрано","  ·  Selected") : names[i-1]
+            label.textColor = hero ? .white : palette.itemPrimaryTextColor
+            label.font = .systemFont(ofSize:hero ? 17 : 14,weight:.semibold)
+            label.translatesAutoresizingMaskIntoConstraints = false
+            b.addSubview(label)
+            NSLayoutConstraint.activate([
+                image.centerXAnchor.constraint(equalTo:b.centerXAnchor), image.topAnchor.constraint(equalTo:b.topAnchor,constant:hero ? 16 : 13),
+                image.heightAnchor.constraint(equalToConstant:hero ? 128 : 72),image.widthAnchor.constraint(equalTo:image.heightAnchor),
+                label.centerXAnchor.constraint(equalTo:b.centerXAnchor),label.bottomAnchor.constraint(equalTo:b.bottomAnchor,constant:hero ? -19 : -13)
+            ])
+            if hero { b.accessibilityTraits.insert(.selected) }
             b.addAction(UIAction { [weak self] _ in
-                guard let self, current != id else { return }
+                guard let self, !hero else { return }
+                self.stack.isUserInteractionEnabled = false
                 self.context.sharedContext.applicationBindings.requestSetAlternateIconName(id, { [weak self] ok in
-                    guard let self, ok else { return }
+                    guard let self else { return }
+                    self.stack.isUserInteractionEnabled = true
+                    guard ok else { return }
                     self.stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
                     self.icons()
                 })
             },for:.touchUpInside)
-            stack.addArrangedSubview(b)
         }
+        if active == nil { for _ in 0..<2 { row.addArrangedSubview(UIView()) } }
     }
     private func choose(_ label:String, _ key:String, _ names:[String], _ values:[String]) {
         caption(label)
@@ -240,7 +338,7 @@ final class VGThemePickerController: UIViewController {
         incoming.text = t("Вечером на связи?","Free tonight?")
         outgoing.text = t("Да, после семи","Yes, after seven")
         stack.addArrangedSubview(preview)
-        let control = UISegmentedControl(items:vgPalette.map { $0.0 })
+        let control = VGPaletteGrid(night:self.overrideUserInterfaceStyle == .dark)
         control.selectedSegmentIndex = vgPalette.firstIndex { $0.1 == self.color } ?? UISegmentedControl.noSegment
         control.addAction(UIAction { [weak self,weak control] _ in
             guard let i = control?.selectedSegmentIndex, vgPalette.indices.contains(i) else { return }
@@ -299,22 +397,39 @@ final class VGThemePickerController: UIViewController {
         }
     }
     private func apply(_ value:UInt32?) {
+        self.stack.isUserInteractionEnabled = false
         vgPrefs.set(value.map { String(format:"%08x",$0) } ?? "",forKey:vgThemeKey)
-        let _ = updatePresentationThemeSettingsInteractively(accountManager: context.sharedContext.accountManager, { $0.withVGramGradientTheme(color:value) }).start()
-        vadoGramNotifySettingsChanged()
-        done()
+        let _ = updatePresentationThemeSettingsInteractively(accountManager: context.sharedContext.accountManager, { $0.withVGramGradientTheme(color:value) }).start(completed:{ [weak self] in
+            DispatchQueue.main.async {
+                vadoGramNotifySettingsChanged()
+                self?.done()
+            }
+        })
     }
     private func refresh() {
-        let dark = color == 0xffbabaff || self.overrideUserInterfaceStyle == .dark
+        let dark = color == 0xffbabaff || (self.view.window?.windowScene?.traitCollection.userInterfaceStyle ?? self.overrideUserInterfaceStyle) == .dark
+        self.overrideUserInterfaceStyle = dark ? .dark : .light
         mesh.colors = PresentationThemeSettings.vgThemePreviewColors(color,dark:dark).map { vgColor($0).cgColor }
         glass.effect = UIBlurEffect(style:blurSlider.value > 0.66 ? .systemThickMaterial : (blurSlider.value > 0.33 ? .systemMaterial : .systemUltraThinMaterial))
         glass.contentView.backgroundColor = (dark ? UIColor.black : UIColor.white).withAlphaComponent(0.8*(1-CGFloat(alphaSlider.value)))
         glassTitle.text = vgPalette.first { $0.1 == color }?.0 ?? "VGRAM"
-        glassTitle.textColor = dark ? .white : .black
-        incoming.backgroundColor = dark ? UIColor(white:0.16,alpha:1) : .white
-        incoming.textColor = dark ? .white : .black
-        outgoing.backgroundColor = vgColor(PresentationThemeSettings.vgMix(color,dark ? 0xff000000 : 0xffffffff,dark ? 0.4 : 0.25))
-        outgoing.textColor = dark ? .white : .black
+        let p = PresentationThemeSettings.vgSurfaceColors(color,dark:dark)
+        let accent = vgColor(p.accent)
+        view.backgroundColor = vgColor(p.canvas)
+        view.tintColor = accent
+        glassTitle.textColor = vgColor(p.ink)
+        incoming.backgroundColor = vgColor(p.panel)
+        incoming.textColor = vgColor(p.ink)
+        outgoing.backgroundColor = vgColor(PresentationThemeSettings.vgMessageColors(color,dark:dark)[0])
+        outgoing.textColor = vgColor(p.ink)
+        for v in stack.arrangedSubviews {
+            if let b = v as? UIButton {
+                let primary = b.tag == 889
+                b.backgroundColor = primary ? accent : vgColor(p.panel)
+                b.tintColor = primary ? vgColor(p.canvas) : accent
+                b.setTitleColor(primary ? vgColor(p.canvas) : vgColor(p.ink),for:.normal)
+            } else if let label = v as? UILabel { label.textColor = vgColor(p.muted) }
+        }
     }
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()

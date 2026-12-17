@@ -272,20 +272,16 @@ func vgLyricsOffsetByEar(lines: [VGLyricsLine], heard: [VGHeardWord]) -> Double?
             continue
         }
         let words = vgLineKeys(line)
-        guard let first = words.first, first.count >= 2 else {
-            continue
-        }
-        let second = words.count > 1 ? words[1] : nil
-        for (i, key) in keys.enumerated() where key == first {
+        guard let first = words.first, words.count >= 2, words.prefix(2).joined().count >= 5 else { continue }
+        var possible:[Double] = []
+        for (i,key) in keys.enumerated() where key == first {
             let delta = heard[i].start - (line.words.first?.time ?? lineTime)
-            if abs(delta) > 30.0 {
-                continue
-            }
-            if let second, (i + 1 >= keys.count || keys[i + 1] != second) {
-                continue
-            }
-            deltas.append(delta)
+            guard abs(delta) <= 30, i+1 < keys.count, keys[i+1] == words[1] else { continue }
+            if words.count > 2 && (i+2 >= keys.count || keys[i+2] != words[2]) { continue }
+            possible.append(delta)
         }
+        // A repeated chorus is not several independent votes for a global shift.
+        if possible.count == 1, let delta = possible.first { deltas.append(delta) }
     }
     guard deltas.count >= 3 else {
         return nil
@@ -534,7 +530,7 @@ func vgTimeWordsByEar(lines: [VGLyricsLine], heard: [VGHeardWord], offset: Doubl
             }
         }
         let sungWords = keys.filter { !$0.isEmpty }.count
-        guard !matches.isEmpty, Double(matches.count) >= Double(sungWords) * 0.34 || matches.count >= 2 else {
+        guard matches.count >= 2 || (sungWords == 1 && (keys.first?.count ?? 0) >= 5) else {
             result.append(line)
             continue
         }
@@ -855,4 +851,98 @@ func vgRefineHeardWords(_ heard: [VGHeardWord], features: VGVocalFeatures?) -> [
         }
     }
     return result
+}
+
+// Work in the media timebase. Anchors are independent line openings; ambiguous
+// repeats and isolated outliers must not move the rest of a verse.
+func vgAlignRecording(_ lines:[VGLyricsLine], heard:[VGHeardWord]) -> [VGLyricsLine]? {
+    guard heard.count >= 4, lines.count >= 2 else { return nil }
+    let global = vgLyricsOffsetByEar(lines:lines,heard:heard)
+    let shift = global ?? 0
+    let keys = heard.map { vgEarKey($0.text) }
+    var positions:[String:[Int]] = [:]
+    for (i,key) in keys.enumerated() where !key.isEmpty { positions[key,default:[]].append(i) }
+    var samples:[(x:Double,d:Double)] = []
+    for line in lines {
+        let words = vgLineKeys(line)
+        guard words.count >= 2, let x = line.words.first?.time ?? line.time, x.isFinite else { continue }
+        let n = min(3,words.count)
+        guard words.prefix(n).joined().count >= 6 else { continue }
+        let hits = (positions[words[0]] ?? []).filter { i in
+            guard i+n <= keys.count, abs(heard[i].start-x-shift) <= 3.5,
+                  heard[i+n-1].start-heard[i].start <= 4.0 else { return false }
+            return keys[i..<(i+n)].elementsEqual(words.prefix(n))
+        }
+        guard hits.count == 1, let i = hits.first else { continue }
+        samples.append((x,heard[i].start-x))
+    }
+    var anchors:[(x:Double,d:Double)] = []
+    for (i,sample) in samples.enumerated() {
+        let nearby = samples[max(i-2,0)...min(i+2,samples.count-1)].filter { abs($0.x-sample.x) <= 45 }
+        let supported = nearby.contains { other in
+            let gap = abs(other.x-sample.x)
+            return gap >= 0.5 && abs(other.d-sample.d) <= min(1.2,0.22+0.035*gap)
+        }
+        guard supported else { continue }
+        if let last = anchors.last {
+            let gap = sample.x-last.x
+            guard gap >= 0.5, abs(sample.d-last.d) < 0.30*gap else { continue }
+        }
+        anchors.append(sample)
+    }
+    let local = anchors.count >= 3
+    func mapTime(_ x:Double) -> Double {
+        guard local, let first = anchors.first, let last = anchors.last else { return max(0,x+shift) }
+        if x <= first.x { return max(0,x+first.d) }
+        if x >= last.x { return max(0,x+last.d) }
+        var lo = 0
+        var hi = anchors.count-1
+        while hi-lo > 1 {
+            let m = (lo+hi)/2
+            if anchors[m].x <= x { lo = m } else { hi = m }
+        }
+        let a = anchors[lo]
+        let b = anchors[hi]
+        let f = (x-a.x)/(b.x-a.x)
+        return max(0,x+a.d+f*(b.d-a.d))
+    }
+    let mapped = lines.map { line -> VGLyricsLine in
+        let words = line.words.map { w in VGLyricsWord(text:w.text,time:w.time.map(mapTime),end:w.end.map(mapTime)) }
+        return VGLyricsLine(time:line.time.map(mapTime),text:line.text,words:words)
+    }
+    let estimated = vgTimeWordsByEar(lines:mapped,heard:heard,offset:0,minimumShare:0.15)
+    guard local || global != nil || estimated != nil else { return nil }
+    guard let estimated else { return mapped }
+    var output = mapped
+    for i in mapped.indices {
+        let line = mapped[i]
+        let candidate = estimated[i]
+        guard let t = candidate.time, !candidate.words.isEmpty, t.isFinite, t >= 0 else { continue }
+        let previous = i > 0 ? (output[i-1].time ?? 0) : 0
+        let next = i+1 < mapped.count ? (mapped[i+1].time ?? Double.infinity) : Double.infinity
+        guard t >= previous, t < next else { continue }
+        let timed = line.words.compactMap { $0.time }
+        if timed.count >= 2 && Set(timed).count > 1 {
+            // Keep enhanced LRC syllables. Only refine a word if its neighbours
+            // uniquely agree, without moving it across another word.
+            let source = line.words
+            let tokens = source.map { vgEarKey($0.text) }
+            var refined = source
+            for j in source.indices where j > 0 && j+1 < source.count {
+                guard let start = source[j].time, let before = refined[j-1].time, let after = source[j+1].time,
+                      !tokens[j].isEmpty else { continue }
+                let hits = (positions[tokens[j]] ?? []).filter { h in
+                    h > 0 && h+1 < keys.count && keys[h-1] == tokens[j-1] && keys[h+1] == tokens[j+1] && abs(heard[h].start-start) <= 0.42
+                }
+                guard hits.count == 1, let index = hits.first else { continue }
+                let word = heard[index]
+                guard word.start > before, word.start < after, word.end > word.start else { continue }
+                refined[j] = VGLyricsWord(text:source[j].text,time:word.start,end:min(after,word.end))
+            }
+            output[i] = VGLyricsLine(time:line.time,text:line.text,words:refined)
+        } else if local || global != nil || vgLineKeys(line).count >= 3 {
+            output[i] = candidate
+        }
+    }
+    return output
 }

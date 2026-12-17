@@ -2708,7 +2708,7 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
     case .appearance:
         return [
             VGBlock(vgT("Меню VGRAM", "VGRAM menu"), [.bool(.vgShakeToOpenMenu), .bool(.vgHideModButton), .bool(.vgRowIcons), .bool(.vgSubpages)]),
-            VGBlock(vgT("Тема", "Theme"), [.link(.vgThemePicker), .link(.vgApplyThemes)], footer: vgT("Светлая чёрно-белая днём и тёмная градиентная, когда на телефоне тёмный режим. Переключается сама вместе с системой.", "Light black-and-white by day and the dark gradient one when the phone is in dark mode. It switches by itself with the system.")),
+            VGBlock(vgT("Тема", "Theme"), [.link(.vgThemePicker)], footer: vgT("Палитра меняет фон, сообщения, меню и вкладки.", "The palette changes backgrounds, messages, menus and tabs.")),
             VGBlock(vgT("Сезонные эффекты", "Seasonal effects"), [.bool(.vgBananaSnow), .many(.vgParticlesKind), .many(.vgParticlesColor), .bool(.vgParticlesTilt), .bool(.vgParticlesEverywhere), .bool(.vgParticlesChatList), .bool(.vgParticlesChats)]),
             VGBlock(vgT("Эффекты: сколько", "Effects: amount"), [.slider(.vgParticlesDensitySlider)]),
             VGBlock(vgT("Эффекты: размер", "Effects: size"), [.slider(.vgParticlesSizeSlider)]),
@@ -4013,6 +4013,14 @@ private final class VGSettingsSearchScreen: ViewController, UITableViewDataSourc
         self.displayNodeDidLoad()
         self.field.placeholder = vgT("Поиск в VGRAM и Telegram", "Search VGRAM and Telegram").string(self.lang)
         self.field.textColor = theme.list.itemPrimaryTextColor
+        self.field.backgroundColor = theme.list.itemBlocksBackgroundColor
+        self.field.tintColor = theme.list.itemAccentColor
+        self.field.layer.cornerCurve = .continuous
+        self.field.layer.cornerRadius = 20
+        self.field.clipsToBounds = true
+        self.tableView.separatorColor = theme.list.itemPrimaryTextColor.withAlphaComponent(0.065)
+        self.tableView.rowHeight = UITableView.automaticDimension
+        self.tableView.estimatedRowHeight = 68
         self.field.returnKeyType = .search
         self.field.autocorrectionType = .no
         self.field.autocapitalizationType = .none
@@ -4164,6 +4172,10 @@ private final class VGSettingsSearchScreen: ViewController, UITableViewDataSourc
         var content = UIListContentConfiguration.subtitleCell()
         content.text = row.title
         content.image = vgRowIcon(for: row.title)
+        content.imageProperties.tintColor = theme.list.itemAccentColor
+        content.textProperties.font = .systemFont(ofSize:16,weight:.semibold)
+        content.secondaryTextProperties.font = .systemFont(ofSize:13,weight:.regular)
+        content.directionalLayoutMargins = NSDirectionalEdgeInsets(top:13,leading:14,bottom:13,trailing:12)
         content.secondaryText = row.crumb
         content.textToSecondaryTextVerticalPadding = 3.0
         content.textProperties.numberOfLines = 0
@@ -4179,7 +4191,7 @@ private final class VGSettingsSearchScreen: ViewController, UITableViewDataSourc
             let star = UIButton(type: .system)
             star.frame = CGRect(x: 0, y: 0, width: 44, height: 44)
             star.setImage(UIImage(systemName: active ? "star.fill" : "star"), for: .normal)
-            star.tintColor = active ? .systemOrange : .secondaryLabel
+            star.tintColor = active ? theme.list.itemAccentColor : theme.list.itemSecondaryTextColor
             star.accessibilityLabel = self.lang.hasPrefix("ru") ? (active ? "Убрать из избранного" : "В избранное") : (active ? "Unpin" : "Pin")
             star.addAction(UIAction { [weak self] _ in
                 var pins = vgPins.filter { $0 != pin }

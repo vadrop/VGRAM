@@ -86,48 +86,18 @@ private struct VadoGramListEntry: ItemListNodeEntry {
         case let .header(text):
             return ItemListSectionHeaderItem(presentationData: presentationData, text: text, sectionId: self.section)
         case let .link(id, title, label):
-            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: label, sectionId: self.section, style: .blocks, action: {
-                args.tap(id)
-            })
+            return VGControlItem(data:presentationData,sectionId:self.section,title:title,subtitle:label,showIcon:self.showIcons,open:{ args.tap(id) })
         case let .iconLink(id, icon, title, label):
-            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: vadoGramIcon(icon, dark: presentationData.theme.overallDarkAppearance), title: title, label: label, sectionId: self.section, style: .blocks, action: {
-                args.tap(id)
-            })
+            return VGControlItem(data:presentationData,sectionId:self.section,title:title,subtitle:label,symbol:icon,showIcon:self.showIcons,open:{ args.tap(id) })
         case let .toggle(id, title, value):
-            // MARK: VGRAM — the iOS switch
-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: title, value: value, type: .regular, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { updated in
-                args.toggle(id, updated)
-            })
+            return VGControlItem(data:presentationData,sectionId:self.section,title:title,value:value,showIcon:self.showIcons,update:{ args.toggle(id,$0) })
         case let .footer(text):
             return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
         case .logo:
             return VadoGramLogoItem(dark: presentationData.theme.overallDarkAppearance, sectionId: self.section)
         case let .richLink(id, icon, title, subtitle):
-            let attributedTitle = NSAttributedString(string: title, font: Font.medium(presentationData.fontSize.itemListBaseFontSize), textColor: presentationData.theme.list.itemPrimaryTextColor)
-            let shortLabel = subtitle.hasPrefix("@") ? subtitle : ""
-            let image = self.showIcons ? vgSettingsIcon(symbol: icon, color: vgHubTint(id)) : nil
-            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: image, title: title, attributedTitle: attributedTitle, label: shortLabel, sectionId: self.section, style: .blocks, action: {
-                args.tap(id)
-            })
+            return VGControlItem(data:presentationData,sectionId:self.section,title:title,subtitle:subtitle,symbol:icon,showIcon:self.showIcons,open:{ args.tap(id) })
         }
-    }
-}
-
-// One colour family per section, independent of the current language.
-private func vgHubTint(_ id: String) -> UInt32 {
-    switch id {
-    case "ghost", "privacy", "security", "hiddenChats":
-        return 0x6156CB
-    case "themes", "appearance", "profile", "chatList", "tabBar":
-        return 0xB64379
-    case "messages", "bookmarks", "activity", "ninja":
-        return 0x2476CF
-    case "calls", "network", "ai", "spotify", "backup":
-        return 0x15867D
-    case "vipnConnect", "vipnTrial", "vipnChannel":
-        return 0x495F9C
-    default:
-        return 0x586273
     }
 }
 

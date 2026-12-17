@@ -14,12 +14,16 @@ public func vadoGramMonochrome(_ presentationData: PresentationData) -> Presenta
         return presentationData.withUpdated(theme: cache.result)
     }
     let dark = theme.overallDarkAppearance
-    let mono: UIColor = dark ? .white : .black
-    // MARK: VGRAM — item 262: a switch that is on is green, as in iOS, so it never blends into a white track
-    let switchGreen = UIColor(rgb: 0x34C759)
-    let switchColors = theme.list.itemSwitchColors.withUpdated(handleColor: .white, contentColor: switchGreen, positiveColor: switchGreen)
-    let list = theme.list.withUpdated(itemAccentColor: mono, itemSwitchColors: switchColors)
-    let navigationBar = theme.rootController.navigationBar.withUpdated(buttonColor: mono, accentTextColor: mono)
+    let chosen = UserDefaults.standard.string(forKey:"vadogram.gradientTheme").flatMap { UInt32($0,radix:16) } != nil
+    let accent = chosen ? theme.list.itemAccentColor : UIColor(rgb: dark ? 0xbeb4ff : 0x5841bd)
+    let surface = chosen ? theme.list.blocksBackgroundColor : UIColor(rgb: dark ? 0x09090e : 0xf1f1f7)
+    let panel = chosen ? theme.list.itemBlocksBackgroundColor : UIColor(rgb: dark ? 0x191920 : 0xffffff)
+    let switchColors = theme.list.itemSwitchColors.withUpdated(handleColor:.white, contentColor:accent, positiveColor:accent)
+    let list = theme.list.withUpdated(blocksBackgroundColor:surface, modalBlocksBackgroundColor:surface, itemAccentColor:accent,
+        itemBlocksBackgroundColor:panel, itemModalBlocksBackgroundColor:panel, itemBlocksSeparatorColor:.clear,
+        disclosureArrowColor:accent, sectionHeaderTextColor:theme.list.itemSecondaryTextColor, itemSwitchColors:switchColors)
+    let navigationBar = theme.rootController.navigationBar.withUpdated(buttonColor:accent, accentTextColor:accent,
+        blurredBackgroundColor:surface.withAlphaComponent(0.82),opaqueBackgroundColor:surface,separatorColor:.clear)
     let rootController = theme.rootController.withUpdated(navigationBar: navigationBar)
     let result = PresentationTheme(name: theme.name, index: theme.index, referenceTheme: theme.referenceTheme, overallDarkAppearance: theme.overallDarkAppearance, intro: theme.intro, passcode: theme.passcode, rootController: rootController, list: list, chatList: theme.chatList, chat: theme.chat, actionSheet: theme.actionSheet, contextMenu: theme.contextMenu, inAppNotification: theme.inAppNotification, chart: theme.chart, preview: theme.preview)
     vadoGramMonochromeCache = (theme, result)

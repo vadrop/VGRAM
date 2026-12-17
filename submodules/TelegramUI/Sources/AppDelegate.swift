@@ -1086,55 +1086,6 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                     PresentationAppIcon(name: "VGShade6", imageName: "VGShade6"),
                     PresentationAppIcon(name: "VGShade7", imageName: "VGShade7"),
 
-                    PresentationAppIcon(name: "VGBlue", imageName: "VGBlue"),
-                    PresentationAppIcon(name: "VGWhite", imageName: "VGWhite"),
-                    PresentationAppIcon(name: "VGNight", imageName: "VGNight"),
-                    PresentationAppIcon(name: "VGRed", imageName: "VGRed"),
-                    PresentationAppIcon(name: "VGCoral", imageName: "VGCoral"),
-                    PresentationAppIcon(name: "VGOrange", imageName: "VGOrange"),
-                    PresentationAppIcon(name: "VGAmber", imageName: "VGAmber"),
-                    PresentationAppIcon(name: "VGGold", imageName: "VGGold"),
-                    PresentationAppIcon(name: "VGLemon", imageName: "VGLemon"),
-                    PresentationAppIcon(name: "VGLime", imageName: "VGLime"),
-                    PresentationAppIcon(name: "VGGreen", imageName: "VGGreen"),
-                    PresentationAppIcon(name: "VGEmerald", imageName: "VGEmerald"),
-                    PresentationAppIcon(name: "VGMint", imageName: "VGMint"),
-                    PresentationAppIcon(name: "VGTeal", imageName: "VGTeal"),
-                    PresentationAppIcon(name: "VGCyan", imageName: "VGCyan"),
-                    PresentationAppIcon(name: "VGSky", imageName: "VGSky"),
-                    PresentationAppIcon(name: "VGAzure", imageName: "VGAzure"),
-                    PresentationAppIcon(name: "VGIndigo", imageName: "VGIndigo"),
-                    PresentationAppIcon(name: "VGViolet", imageName: "VGViolet"),
-                    PresentationAppIcon(name: "VGPurple", imageName: "VGPurple"),
-                    PresentationAppIcon(name: "VGOrchid", imageName: "VGOrchid"),
-                    PresentationAppIcon(name: "VGMagenta", imageName: "VGMagenta"),
-                    PresentationAppIcon(name: "VGPink", imageName: "VGPink"),
-                    PresentationAppIcon(name: "VGRose", imageName: "VGRose"),
-                    PresentationAppIcon(name: "VGBrown", imageName: "VGBrown"),
-                    PresentationAppIcon(name: "VGSunset", imageName: "VGSunset"),
-                    PresentationAppIcon(name: "VGOcean", imageName: "VGOcean"),
-                    PresentationAppIcon(name: "VGAurora", imageName: "VGAurora"),
-                    PresentationAppIcon(name: "VGPeach", imageName: "VGPeach"),
-                    PresentationAppIcon(name: "VGCandy", imageName: "VGCandy"),
-                    PresentationAppIcon(name: "VGLava", imageName: "VGLava"),
-                    PresentationAppIcon(name: "VGForest", imageName: "VGForest"),
-                    PresentationAppIcon(name: "VGTwilight", imageName: "VGTwilight"),
-                    PresentationAppIcon(name: "VGBlackGold", imageName: "VGBlackGold"),
-                    PresentationAppIcon(name: "VGBlackRed", imageName: "VGBlackRed"),
-                    PresentationAppIcon(name: "VGBlackBlue", imageName: "VGBlackBlue"),
-                    PresentationAppIcon(name: "VGBlackGreen", imageName: "VGBlackGreen"),
-                    PresentationAppIcon(name: "VGBlackPurple", imageName: "VGBlackPurple"),
-                    PresentationAppIcon(name: "VGBlackPink", imageName: "VGBlackPink"),
-                    PresentationAppIcon(name: "VGBlackOrange", imageName: "VGBlackOrange"),
-                    PresentationAppIcon(name: "VGBlackSilver", imageName: "VGBlackSilver"),
-                    PresentationAppIcon(name: "VGWhiteBlue", imageName: "VGWhiteBlue"),
-                    PresentationAppIcon(name: "VGWhiteRed", imageName: "VGWhiteRed"),
-                    PresentationAppIcon(name: "VGWhitePurple", imageName: "VGWhitePurple"),
-                    PresentationAppIcon(name: "VGWhiteGreen", imageName: "VGWhiteGreen"),
-                    PresentationAppIcon(name: "VGGraphite", imageName: "VGGraphite"),
-                    PresentationAppIcon(name: "VGSilver", imageName: "VGSilver"),
-                    PresentationAppIcon(name: "VGMidnight", imageName: "VGMidnight"),
-                    PresentationAppIcon(name: "VGWine", imageName: "VGWine"),
                 ]
                 
                 return icons
@@ -1148,38 +1099,35 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                 return nil
             }
         }, requestSetAlternateIconName: { name, completion in
-            // MARK: VGRAM — item 316: the icon is changed on the main queue once the app is active, tried again once if
-            // iOS refuses, and a refusal is shown with iOS's own reason instead of nothing happening
-            let attempt: (@escaping (Error?) -> Void) -> Void = { done in
-                Queue.mainQueue().async {
-                    application.setAlternateIconName(name, completionHandler: { error in
-                        Queue.mainQueue().async {
-                            done(error)
-                        }
-                    })
+            Queue.mainQueue().async {
+                let ru = Locale.preferredLanguages.first?.hasPrefix("ru") == true
+                func fail(_ reason: String) {
+                    completion(false)
+                    guard application.applicationState == .active else { return }
+                    var top = application.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap { $0.windows }.first(where: { $0.isKeyWindow })?.rootViewController
+                    while let presented = top?.presentedViewController { top = presented }
+                    let alert = UIAlertController(title: ru ? "Иконка не изменена" : "Icon unchanged", message: reason, preferredStyle: .alert)
+                    alert.addAction(UIAlertAction(title: "OK", style: .default))
+                    top?.present(alert, animated: true)
+                }
+                guard name != application.alternateIconName else { completion(true); return }
+                guard application.applicationState == .active else { completion(false); return }
+                let unavailable = ru ? "В этой установке iOS не разрешает менять иконку. При переподписи IPA сохрани исходные иконки и раздел CFBundleIcons." : "iOS disabled alternate icons for this installation. Preserve the original icons and CFBundleIcons when re-signing the IPA."
+                guard application.supportsAlternateIcons else { fail(unavailable); return }
+                if let name {
+                    let icons = Bundle.main.object(forInfoDictionaryKey: "CFBundleIcons") as? [String:Any]
+                    let variants = icons?["CFBundleAlternateIcons"] as? [String:Any]
+                    guard variants?[name] != nil else { fail(unavailable); return }
+                }
+                application.setAlternateIconName(name) { error in
+                    Queue.mainQueue().async {
+                        if let error {
+                            let ns = error as NSError
+                            fail(unavailable + "\n\n\(ns.domain) · \(ns.code)")
+                        } else { completion(true) }
+                    }
                 }
             }
-            attempt({ error in
-                guard let error else {
-                    completion(true)
-                    return
-                }
-                Logger.shared.log("App \(self.episodeId)", "failed to set alternate icon with error \(error.localizedDescription)")
-                Queue.mainQueue().after(0.8, {
-                    attempt({ secondError in
-                        if let secondError {
-                            var top = application.connectedScenes.compactMap({ $0 as? UIWindowScene }).flatMap({ $0.windows }).first(where: { $0.isKeyWindow })?.rootViewController
-                            while let presented = top?.presentedViewController {
-                                top = presented
-                            }
-                            let alert = UIAlertController(title: nil, message: "iOS: " + secondError.localizedDescription, preferredStyle: .alert)
-                            alert.addAction(UIAlertAction(title: "OK", style: .default))
-                            top?.present(alert, animated: true)
-                        }
-                        completion(secondError == nil)
-                    })
-                })
-            })
         }, forceOrientation: { orientation in
             let value = orientation.rawValue
             if #available(iOSApplicationExtension 16.0, iOS 16.0, *) {

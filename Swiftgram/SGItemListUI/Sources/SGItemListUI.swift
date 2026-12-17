@@ -7,6 +7,7 @@ import SGAPIToken
 import Foundation
 import UIKit
 import Display
+import AsyncDisplayKit
 import SwiftSignalKit
 import TelegramCore
 import MtProtoKit
@@ -192,40 +193,26 @@ public enum SGItemListUIEntry<Section: SGItemListSection, BoolSetting: Hashable,
     
     public func item(presentationData: ItemListPresentationData, arguments: Any) -> ListViewItem {
         let arguments = arguments as! SGItemListArguments<BoolSetting, SliderSetting, OneFromManySetting, DisclosureLink, ActionType>
-        switch self {
-        case let .header(_, _, string, badge):
-            return ItemListSectionHeaderItem(presentationData: presentationData, text: string, badge: badge, sectionId: self.section)
-            
-        case let .toggle(_, _, setting, value, text, enabled):
-            // MARK: VGRAM — the iOS switch (the user asked for the switches back instead of ON/OFF pills); bold title and
-            // the description stay inside the card
-            // MARK: VGRAM — a short row: the name and the switch, with a small "More" line under the name. A tap on the row
-            // shows the description in a window (the user asked for short rows instead of wide ones with long text).
-            let (title, description) = sgSplitRowText(text)
-            let isRussian = presentationData.strings.baseLanguageCode == "ru"
-            let moreAction: (() -> Void)? = description.map { description in
+        func details(_ title:String, _ description:String?) -> (() -> Void)? {
+            return description.map { description in
                 return {
                     let alert = textAlertController(context: arguments.context, title: title, text: description, actions: [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})])
                     arguments.context.sharedContext.mainWindow?.present(alert, on: .root)
                 }
             }
-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: vgRowIcon(for: title), title: title, text: description == nil ? nil : (isRussian ? "Подробнее" : "More"), textColor: .accent, value: value, type: .regular, enabled: enabled, maximumNumberOfLines: 2, sectionId: self.section, style: .blocks, updated: { value in
-                arguments.setBoolValue(setting, value)
-            }, action: moreAction)
+        }
+        switch self {
+        case let .header(_, _, string, badge):
+            return ItemListSectionHeaderItem(presentationData: presentationData, text: string, badge: badge, sectionId: self.section)
+            
+        case let .toggle(_, _, setting, value, text, enabled):
+            let (title, description) = sgSplitRowText(text)
+            return VGControlItem(data:presentationData,sectionId:self.section,title:title,subtitle:description ?? "",enabled:enabled,value:value,info:details(title,description),update:{ arguments.setBoolValue(setting,$0) })
         case let .notice(_, _, string):
             return ItemListTextItem(presentationData: presentationData, text: .markdown(string), sectionId: self.section)
         case let .disclosure(_, _, link, text):
-            // MARK: VGRAM — like the switches: only the name shows, the description waits behind "More" (item 164)
             let (title, description) = sgSplitRowText(text)
-            let isRussian = presentationData.strings.baseLanguageCode == "ru"
-            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: vgRowIcon(for: title), title: title, titleFont: .regular, label: "", additionalDetailLabel: description == nil ? nil : (isRussian ? "Подробнее" : "More"), sectionId: self.section, style: .blocks, action: {
-                arguments.openDisclosureLink(link)
-            }, vgDetailAction: description.map { description in
-                return {
-                    let alert = textAlertController(context: arguments.context, title: title, text: description, actions: [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})])
-                    arguments.context.sharedContext.mainWindow?.present(alert, on: .root)
-                }
-            })
+            return VGControlItem(data:presentationData,sectionId:self.section,title:title,subtitle:description ?? "",info:details(title,description),open:{ arguments.openDisclosureLink(link) })
         case let .percentageSlider(_, _, setting, value):
             return SliderPercentageItem(
                 theme: presentationData.theme,
@@ -244,20 +231,15 @@ public enum SGItemListUIEntry<Section: SGItemListSection, BoolSetting: Hashable,
         
         case let .oneFromManySelector(_, _, settingName, text, value, enabled):
             let (title, description) = sgSplitRowText(text)
-            let isRussian = presentationData.strings.baseLanguageCode == "ru"
-            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: vgRowIcon(for: title), title: title, enabled: enabled, titleFont: .regular, label: value, sgLabelMaximumNumberOfLines: 2, additionalDetailLabel: description == nil ? nil : (isRussian ? "Подробнее" : "More"), sectionId: self.section, style: .blocks, disclosureStyle: .optionArrows, action: {
-                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) // Closing search keyboard if active
+            return VGControlItem(data:presentationData,sectionId:self.section,title:title,subtitle:value,enabled:enabled,info:details(title,description),rowTag:SGOneFromManyTag(setting:settingName),selectedValue:true,open:{
+                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder),to:nil,from:nil,for:nil)
                 arguments.setOneFromManyValue(settingName)
-            }, tag: SGOneFromManyTag(setting: settingName), vgDetailAction: description.map { description in
-                return {
-                    let alert = textAlertController(context: arguments.context, title: title, text: description, actions: [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})])
-                    arguments.context.sharedContext.mainWindow?.present(alert, on: .root)
-                }
             })
         case let .action(_, _, actionType, text, kind):
-            return ItemListActionItem(presentationData: presentationData, systemStyle: .glass, title: text, kind: kind, alignment: .natural, sectionId: self.section, style: .blocks, action: {
-                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) // Closing search keyboard if active
-                    arguments.action(actionType)
+            let (title, description) = sgSplitRowText(text)
+            return VGControlItem(data:presentationData,sectionId:self.section,title:title,subtitle:description ?? "",destructive:kind == .destructive,open:{
+                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder),to:nil,from:nil,for:nil)
+                arguments.action(actionType)
             })
         case let .searchInput(_, _, title, text, placeholder):
             return ItemListSingleLineInputItem(presentationData: presentationData, systemStyle: .glass, title: title, text: text, placeholder: placeholder, type: .regular(capitalization: false, autocorrection: false), returnKeyType: .done, spacing: 3.0, clearType: .always, selectAllOnFocus: false, secondaryStyle: false, sectionId: self.section, textUpdated: { input in arguments.searchInput(input) }, action: {}, dismissKeyboardOnEnter: true)
@@ -371,4 +353,243 @@ public func filterSGItemListUIEntrires<Section: SGItemListSection & Hashable, Bo
     }
     
     return filteredEntries
+}
+
+public final class VGControlItem: ListViewItem, ItemListItem {
+    public let sectionId:ItemListSectionId
+    public let isAlwaysPlain = true
+    let data:ItemListPresentationData
+    let title:String
+    let subtitle:String
+    let symbol:String?
+    let enabled:Bool
+    let value:Bool?
+    let info:(() -> Void)?
+    let rowTag:ItemListItemTag?
+    let selectedValue:Bool
+    let showIcon:Bool
+    let destructive:Bool
+    let open:(() -> Void)?
+    let update:((Bool) -> Void)?
+    let titleFont:UIFont
+    let detailFont:UIFont
+    public init(data:ItemListPresentationData,sectionId:ItemListSectionId,title:String,subtitle:String = "",symbol:String? = nil,enabled:Bool = true,value:Bool? = nil,info:(() -> Void)? = nil,rowTag:ItemListItemTag? = nil,selectedValue:Bool = false,showIcon:Bool? = nil,destructive:Bool = false,open:(() -> Void)? = nil,update:((Bool) -> Void)? = nil) {
+        self.data = data
+        self.sectionId = sectionId
+        self.title = title
+        self.subtitle = subtitle
+        self.symbol = symbol
+        self.enabled = enabled
+        self.value = value
+        self.info = info
+        self.rowTag = rowTag
+        self.selectedValue = selectedValue
+        self.showIcon = symbol == "magnifyingglass" || (showIcon ?? vgRowIconsEnabled())
+        self.destructive = destructive
+        self.open = open
+        self.update = update
+        let size = data.fontSize.itemListBaseFontSize
+        self.titleFont = .systemFont(ofSize:max(15,size-1),weight:.semibold)
+        self.detailFont = .systemFont(ofSize:max(13,size-4),weight:.regular)
+    }
+    public func nodeConfiguredForParams(async: @escaping (@escaping () -> Void) -> Void, params: ListViewItemLayoutParams, synchronousLoads: Bool, neighbors: ListViewItemNeighbors, completion: @escaping (ListViewItemNode, @escaping () -> (Signal<Void, NoError>?, (ListViewItemApply) -> Void)) -> Void) {
+        async {
+            let node = VGControlItemNode()
+            let (layout, apply) = node.asyncLayout()(self, params)
+            node.contentSize = layout.contentSize
+            node.insets = layout.insets
+            Queue.mainQueue().async {
+                completion(node, {
+                    return (nil, { _ in apply() })
+                })
+            }
+        }
+    }
+
+    public func updateNode(async: @escaping (@escaping () -> Void) -> Void, node: @escaping () -> ListViewItemNode, params: ListViewItemLayoutParams, neighbors: ListViewItemNeighbors, animation: ListViewItemUpdateAnimation, completion: @escaping (ListViewItemNodeLayout, @escaping (ListViewItemApply) -> Void) -> Void) {
+        Queue.mainQueue().async {
+            guard let nodeValue = node() as? VGControlItemNode else {
+                return
+            }
+            let makeLayout = nodeValue.asyncLayout()
+            async {
+                let (layout, apply) = makeLayout(self, params)
+                Queue.mainQueue().async {
+                    completion(layout, { _ in
+                        apply()
+                    })
+                }
+            }
+        }
+    }
+}
+
+private final class VGControlSurface: UIControl {
+    private let caption = UILabel()
+    private let detail = UILabel()
+    private let glyph = UIImageView()
+    private let arrow = UIImageView()
+    private let toggle = UISwitch()
+    private let info = UIButton(type:.system)
+    private let glow = CAGradientLayer()
+    private var tapAction: (() -> Void)?
+    private var showInfo: (() -> Void)?
+    private var change: ((Bool) -> Void)?
+    private var isSearch = false
+    private var titleHeight: CGFloat = 0
+    private var subtitleHeight: CGFloat = 0
+
+    override init(frame:CGRect) {
+        super.init(frame:frame)
+        layer.cornerCurve = .continuous
+        layer.borderWidth = 0.6
+        clipsToBounds = true
+        glow.startPoint = CGPoint(x:0,y:0)
+        glow.endPoint = CGPoint(x:1,y:1)
+        layer.addSublayer(glow)
+        let children:[UIView] = [caption,detail,glyph,arrow,toggle,info]
+        children.forEach { addSubview($0) }
+        glyph.contentMode = .center
+        glyph.clipsToBounds = true
+        glyph.layer.cornerRadius = 13
+        glyph.layer.cornerCurve = .continuous
+        caption.numberOfLines = 0
+        detail.numberOfLines = 2
+        arrow.contentMode = .center
+        info.setImage(UIImage(systemName:"info.circle"),for:.normal)
+        info.addTarget(self,action:#selector(explain),for:.touchUpInside)
+        toggle.addTarget(self,action:#selector(flipped),for:.valueChanged)
+        addTarget(self,action:#selector(openRow),for:.touchUpInside)
+    }
+    required init?(coder:NSCoder) { fatalError() }
+    @objc private func explain() { showInfo?() }
+    @objc private func flipped() { change?(toggle.isOn) }
+    @objc private func openRow() {
+        if !toggle.isHidden {
+            toggle.setOn(!toggle.isOn,animated:!UIAccessibility.isReduceMotionEnabled)
+            flipped()
+        } else { tapAction?() }
+    }
+    override func accessibilityActivate() -> Bool {
+        guard isEnabled else { return false }
+        openRow()
+        return true
+    }
+    override var isHighlighted:Bool {
+        didSet { glow.opacity = isHighlighted ? 1 : 0.22 }
+    }
+    func bind(_ item:VGControlItem, titleHeight:CGFloat, subtitleHeight:CGFloat) {
+        self.titleHeight = titleHeight
+        self.subtitleHeight = subtitleHeight
+        let theme = item.data.theme
+        let palette = theme.list
+        let accent = item.destructive ? palette.itemDestructiveColor : palette.itemAccentColor
+        let ink = palette.itemPrimaryTextColor
+        isSearch = item.symbol == "magnifyingglass"
+        layer.cornerRadius = isSearch ? 24 : 19
+        layer.borderColor = ink.withAlphaComponent(theme.overallDarkAppearance ? 0.10 : 0.055).cgColor
+        backgroundColor = palette.itemBlocksBackgroundColor
+        glow.colors = [accent.withAlphaComponent(isSearch ? 0.32 : 0.17).cgColor,accent.withAlphaComponent(0).cgColor]
+        glow.opacity = 0.22
+        alpha = item.enabled ? 1 : 0.50
+        isEnabled = item.enabled
+        caption.text = item.title
+        caption.textColor = isSearch ? palette.itemSecondaryTextColor : (item.destructive ? accent : ink)
+        caption.font = item.titleFont
+        detail.text = item.subtitle
+        detail.font = item.detailFont
+        detail.textColor = item.selectedValue ? accent : palette.itemSecondaryTextColor
+        let symbol = item.symbol ?? vgRowIconStyle(for:item.title).symbol
+        let config = UIImage.SymbolConfiguration(pointSize:17,weight:.medium)
+        glyph.isHidden = !item.showIcon
+        glyph.backgroundColor = isSearch ? .clear : accent.withAlphaComponent(theme.overallDarkAppearance ? 0.15 : 0.095)
+        glyph.tintColor = accent
+        if symbol == "vg.ghost" {
+            glyph.image = vgGhostGlyph(side:23,color:accent,filled:true)
+        } else {
+            glyph.image = UIImage(systemName:symbol,withConfiguration:config) ?? UIImage(systemName:"slider.horizontal.3",withConfiguration:config)
+        }
+        arrow.image = UIImage(systemName:item.selectedValue ? "chevron.up.chevron.down" : "chevron.right",withConfiguration:UIImage.SymbolConfiguration(pointSize:12,weight:.semibold))
+        arrow.tintColor = palette.itemSecondaryTextColor.withAlphaComponent(0.6)
+        arrow.isHidden = item.value != nil || isSearch
+        toggle.onTintColor = accent
+        toggle.isHidden = item.value == nil
+        toggle.isEnabled = item.enabled
+        toggle.setOn(item.value ?? false,animated:false)
+        toggle.accessibilityLabel = item.title
+        toggle.accessibilityHint = item.subtitle
+        info.isHidden = item.info == nil
+        info.isEnabled = item.enabled
+        info.tintColor = palette.itemSecondaryTextColor
+        info.accessibilityLabel = item.data.strings.baseLanguageCode.hasPrefix("ru") ? "Описание" : "Details"
+        tapAction = item.open
+        showInfo = item.info
+        change = item.update
+        caption.isAccessibilityElement = false
+        detail.isAccessibilityElement = false
+        isAccessibilityElement = item.value == nil && item.info == nil
+        if item.value == nil && item.info != nil {
+            caption.isAccessibilityElement = true
+            caption.accessibilityTraits = .button
+            caption.isUserInteractionEnabled = false
+            caption.accessibilityCustomActions = [UIAccessibilityCustomAction(name:item.title,actionHandler:{ [weak self] _ in
+                self?.accessibilityActivate() ?? false
+            })]
+        }
+        accessibilityLabel = [item.title,item.subtitle].filter { !$0.isEmpty }.joined(separator:", ")
+        accessibilityTraits = .button
+        setNeedsLayout()
+    }
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        glow.frame = bounds
+        CATransaction.commit()
+        let y = bounds.midY
+        glyph.frame = CGRect(x:isSearch ? 6 : 12,y:y-19,width:38,height:38)
+        let left:CGFloat = glyph.isHidden ? 16 : (isSearch ? 45 : 62)
+        toggle.sizeToFit()
+        toggle.center = CGPoint(x:bounds.width-14-toggle.bounds.width/2,y:y)
+        arrow.frame = CGRect(x:bounds.width-35,y:y-16,width:25,height:32)
+        let right:CGFloat = toggle.isHidden ? (isSearch ? 14 : 40) : 76
+        info.frame = CGRect(x:bounds.width-right-42,y:y-22,width:44,height:44)
+        let textWidth = max(1,bounds.width-left-right-(info.isHidden ? 0 : 42))
+        let gap:CGFloat = subtitleHeight > 0 ? 3 : 0
+        caption.frame = CGRect(x:left,y:floor(y-(titleHeight+subtitleHeight+gap)/2),width:textWidth,height:titleHeight)
+        detail.frame = CGRect(x:left,y:caption.frame.maxY+gap,width:textWidth,height:subtitleHeight)
+    }
+}
+
+private final class VGControlItemNode: ListViewItemNode, ItemListItemNode {
+    private var surface: VGControlSurface?
+    private var itemTag: ItemListItemTag?
+    var tag: ItemListItemTag? { itemTag }
+    init() { super.init(layerBacked:false) }
+    func asyncLayout() -> (VGControlItem,ListViewItemLayoutParams) -> (ListViewItemNodeLayout,()->Void) {
+        return { [weak self] item,params in
+            let left = max(15,params.leftInset)
+            let width = max(1,params.width-left-max(15,params.rightInset))
+            let search = item.symbol == "magnifyingglass"
+            let inset:CGFloat = item.showIcon ? (search ? 45 : 62) : 16
+            let right:CGFloat = item.value == nil ? (search ? 14 : 40) : 76
+            let textWidth = max(1,width-inset-right-(item.info == nil ? 0 : 42))
+            let box = CGSize(width:textWidth,height:4096)
+            let th = ceil((item.title as NSString).boundingRect(with:box,options:[.usesLineFragmentOrigin,.usesFontLeading],attributes:[.font:item.titleFont],context:nil).height)+1
+            let dh:CGFloat = item.subtitle.isEmpty ? 0 : ceil(min(item.detailFont.lineHeight*2,(item.subtitle as NSString).boundingRect(with:box,options:[.usesLineFragmentOrigin,.usesFontLeading],attributes:[.font:item.detailFont],context:nil).height))+1
+            let height:CGFloat = max(search ? 49 : 62,th+dh+(dh>0 ? 26 : 22))
+            let layout = ListViewItemNodeLayout(contentSize:CGSize(width:params.width,height:height+8),insets:.zero)
+            return (layout,{
+                guard let self else { return }
+                let control = self.surface ?? VGControlSurface(frame:.zero)
+                if self.surface == nil {
+                    self.surface = control
+                    self.view.addSubview(control)
+                }
+                self.itemTag = item.rowTag
+                control.frame = CGRect(x:left,y:4,width:width,height:height)
+                control.bind(item,titleHeight:th,subtitleHeight:dh)
+            })
+        }
+    }
 }

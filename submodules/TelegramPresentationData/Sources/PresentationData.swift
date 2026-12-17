@@ -432,7 +432,7 @@ public func currentPresentationDataAndSettings(accountManager: AccountManager<Te
         }
         
         let effectiveColors = themeSettings.themeSpecificAccentColors[effectiveTheme.index]
-        let theme = makePresentationTheme(mediaBox: accountManager.mediaBox, themeReference: effectiveTheme, baseTheme: preferredBaseTheme, accentColor: effectiveColors?.colorFor(baseTheme: preferredBaseTheme ?? .day), bubbleColors: effectiveColors?.customBubbleColors ?? [], baseColor: effectiveColors?.baseColor) ?? defaultPresentationTheme
+        let theme = vgAppPalette(makePresentationTheme(mediaBox: accountManager.mediaBox, themeReference: effectiveTheme, baseTheme: preferredBaseTheme, accentColor: effectiveColors?.colorFor(baseTheme: preferredBaseTheme ?? .day), bubbleColors: effectiveColors?.customBubbleColors ?? [], wallpaper: effectiveColors?.wallpaper, baseColor: effectiveColors?.baseColor) ?? defaultPresentationTheme, effectiveColors)
         
         var effectiveChatWallpaper: TelegramWallpaper = (themeSettings.themeSpecificChatWallpapers[coloredThemeIndex(reference: effectiveTheme, accentColor: effectiveColors)] ?? themeSettings.themeSpecificChatWallpapers[effectiveTheme.index]) ?? theme.chat.defaultWallpaper
         if case .builtin = effectiveChatWallpaper {
@@ -855,7 +855,7 @@ public func updatedPresentationData(accountManager: AccountManager<TelegramAccou
                             effectiveColors = nil
                         }
                         
-                        let themeValue = makePresentationTheme(mediaBox: accountManager.mediaBox, themeReference: effectiveTheme, baseTheme: preferredBaseTheme, accentColor: effectiveColors?.colorFor(baseTheme: preferredBaseTheme ?? .day), bubbleColors: effectiveColors?.customBubbleColors ?? [], wallpaper: effectiveColors?.wallpaper, baseColor: effectiveColors?.baseColor, serviceBackgroundColor: serviceBackgroundColor) ?? defaultPresentationTheme
+                        let themeValue = vgAppPalette(makePresentationTheme(mediaBox: accountManager.mediaBox, themeReference: effectiveTheme, baseTheme: preferredBaseTheme, accentColor: effectiveColors?.colorFor(baseTheme: preferredBaseTheme ?? .day), bubbleColors: effectiveColors?.customBubbleColors ?? [], wallpaper: effectiveColors?.wallpaper, baseColor: effectiveColors?.baseColor, serviceBackgroundColor: serviceBackgroundColor) ?? defaultPresentationTheme, effectiveColors)
                         
                         if autoNightModeTriggered && !switchedToNightModeWallpaper {
                             switch effectiveChatWallpaper {
@@ -992,4 +992,83 @@ public func themeDisplayName(strings: PresentationStrings, reference: Presentati
         }
     }
     return name
+}
+
+// Match only registered VGRAM accents. Downloads and third-party themes retain their own colors.
+private func vgAppPalette(_ original: PresentationTheme, _ selected: PresentationThemeAccentColor?) -> PresentationTheme {
+    guard let selected else { return original }
+    let index = UInt32(bitPattern:selected.index)
+    let region = index >> 24
+    guard region == 1 || region == 2 else { return original }
+    let color = 0xff000000 | (index & 0x00ffffff)
+    let dark = original.overallDarkAppearance
+    let palette = PresentationThemeSettings.vgSurfaceColors(color, dark:dark)
+    let accent = UIColor(rgb:palette.accent)
+    let surface = UIColor(rgb:palette.canvas)
+    let panel = UIColor(rgb:palette.panel)
+    let ink = UIColor(rgb:palette.ink)
+    let muted = UIColor(rgb:palette.muted)
+    let separator = ink.withAlphaComponent(0.085)
+    let highlight = UIColor(rgb:PresentationThemeSettings.vgMix(palette.panel,palette.accent,0.16))
+    let pinned = UIColor(rgb:PresentationThemeSettings.vgMix(palette.panel,palette.accent,0.078))
+    let badgeInk: UIColor = dark ? .black : .white
+    let switches = original.list.itemSwitchColors.withUpdated(handleColor:.white, contentColor:accent, positiveColor:accent)
+    let list = original.list.withUpdated(blocksBackgroundColor:surface, modalBlocksBackgroundColor:surface,
+        plainBackgroundColor:panel, modalPlainBackgroundColor:panel, itemPrimaryTextColor:ink, itemSecondaryTextColor:muted,
+        itemAccentColor:accent, itemHighlightedColor:highlight, itemBlocksBackgroundColor:panel,
+        itemModalBlocksBackgroundColor:panel, itemHighlightedBackgroundColor:highlight, itemBlocksSeparatorColor:separator,
+        itemPlainSeparatorColor:separator, disclosureArrowColor:muted, sectionHeaderTextColor:muted,
+        freeTextColor:muted, freeMonoIconColor:accent, itemSwitchColors:switches)
+    let bar = original.rootController.navigationBar.withUpdated(buttonColor:accent,primaryTextColor:ink,secondaryTextColor:muted,
+        accentTextColor:accent,blurredBackgroundColor:surface.withAlphaComponent(0.82),opaqueBackgroundColor:surface,separatorColor:separator,
+        badgeBackgroundColor:accent)
+    let tabs = original.rootController.tabBar.withUpdated(backgroundColor:panel.withAlphaComponent(0.88),
+        separatorColor:separator,iconColor:muted,selectedIconColor:accent,textColor:muted,selectedTextColor:accent,
+        badgeBackgroundColor:accent,badgeStrokeColor:panel,badgeTextColor:badgeInk)
+    let root = original.rootController.withUpdated(tabBar:tabs,navigationBar:bar)
+    let old = original.chatList
+    let chats = PresentationThemeChatList(
+        backgroundColor: surface,
+        itemSeparatorColor: separator,
+        itemBackgroundColor: panel,
+        pinnedItemBackgroundColor: pinned,
+        itemHighlightedBackgroundColor: highlight,
+        pinnedItemHighlightedBackgroundColor: highlight,
+        itemSelectedBackgroundColor: highlight,
+        titleColor: ink,
+        secretTitleColor: old.secretTitleColor,
+        dateTextColor: muted,
+        authorNameColor: ink,
+        messageTextColor: muted,
+        messageHighlightedTextColor: old.messageHighlightedTextColor,
+        messageDraftTextColor: old.messageDraftTextColor,
+        checkmarkColor: accent,
+        pendingIndicatorColor: old.pendingIndicatorColor,
+        failedFillColor: old.failedFillColor,
+        failedForegroundColor: old.failedForegroundColor,
+        muteIconColor: old.muteIconColor,
+        unreadBadgeActiveBackgroundColor: accent,
+        unreadBadgeActiveTextColor: badgeInk,
+        unreadBadgeInactiveBackgroundColor: old.unreadBadgeInactiveBackgroundColor,
+        unreadBadgeInactiveTextColor: old.unreadBadgeInactiveTextColor,
+        reactionBadgeActiveBackgroundColor: accent,
+        pinnedBadgeColor: old.pinnedBadgeColor,
+        pinnedSearchBarColor: pinned,
+        regularSearchBarColor: pinned,
+        sectionHeaderFillColor: surface,
+        sectionHeaderTextColor: muted,
+        verifiedIconFillColor: accent,
+        verifiedIconForegroundColor: badgeInk,
+        secretIconColor: old.secretIconColor,
+        pinnedArchiveAvatarColor: old.pinnedArchiveAvatarColor,
+        unpinnedArchiveAvatarColor: old.unpinnedArchiveAvatarColor,
+        onlineDotColor: old.onlineDotColor,
+        storyUnseenColors: old.vgThemeStoryUnseenColors,
+        storyUnseenPrivateColors: old.storyUnseenPrivateColors,
+        storySeenColors: old.storySeenColors
+    )
+    return PresentationTheme(name:original.name,index:original.index,referenceTheme:original.referenceTheme,
+        overallDarkAppearance:dark,intro:original.intro,passcode:original.passcode,rootController:root,list:list,
+        chatList:chats,chat:original.chat,actionSheet:original.actionSheet,contextMenu:original.contextMenu,
+        inAppNotification:original.inAppNotification,chart:original.chart,preview:original.preview)
 }

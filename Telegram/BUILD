@@ -1075,8 +1075,7 @@ genrule(
 sh_binary(
     name = "AddAlternateIcons",
     data = [
-        "Telegram-iOS/AlternateIcons.plist",
-        "Telegram-iOS/AlternateIcons-iPad.plist",
+        ":VGShade1", ":VGShade2", ":VGShade3", ":VGShade5", ":VGShade6", ":VGShade7",
     ],
     srcs = [":GenerateAddAlternateIcons"],
 )
@@ -2271,6 +2270,7 @@ ios_application(
         ":RequiredDeviceCapabilitiesPlist",
         ":UrlTypesInfoPlist",
     ],
+    ipa_post_processor = ":AddAlternateIcons",
     app_icons = [ ":{}_icon".format(name) for name in composer_icon_folders ],
     alternate_icons = [
         ":{}".format(name) for name in alternate_icon_folders

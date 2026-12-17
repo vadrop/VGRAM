@@ -141,6 +141,8 @@ private final class ThemeSettingsAppIconNode : ASDisplayNode {
     func setup(theme: PresentationTheme, icon: UIImage, title: NSAttributedString, locked: Bool, color: UIColor, bordered: Bool, selected: Bool, action: @escaping () -> Void) {
         self.locked = locked
         self.iconNode.image = icon
+        self.iconNode.cornerRadius = 15.0
+        self.iconNode.clipsToBounds = true
         self.textNode.attributedText = title
         self.overlayNode.image = generateBorderImage(theme: theme, bordered: bordered, selected: selected)
         self.lockNode.isHidden = !locked
@@ -159,6 +161,7 @@ private final class ThemeSettingsAppIconNode : ASDisplayNode {
         }
         self.activateAreaNode.accessibilityTraits = accessibilityTraits
         
+        self.textNode.alpha = selected ? 1 : 0.72
         self.setNeedsLayout()
     }
     
@@ -262,12 +265,7 @@ class ThemeSettingsAppIconItemNode: ListViewItemNode, ItemListItemNode {
             let nodeSize = CGSize(width: 74.0, height: 102.0)
             let sideInset: CGFloat = 8.0
             let availableWidth = params.width - sideInset * 2.0 - params.leftInset - params.rightInset
-            let columnCount: Int
-            if UIDevice.current.userInterfaceIdiom == .pad && availableWidth >= nodeSize.width * 5.0 + 4.0 * 8.0 {
-                columnCount = 5
-            } else {
-                columnCount = 4
-            }
+            let columnCount = max(2, min(7, Int((availableWidth + 5.0) / (nodeSize.width + 5.0))))
             let height: CGFloat = nodeSize.height * ceil(CGFloat(item.icons.count) / CGFloat(columnCount)) + 12.0
             
             contentSize = CGSize(width: params.width, height: height)
@@ -365,7 +363,8 @@ class ThemeSettingsAppIconItemNode: ListViewItemNode, ItemListItemNode {
                     var i = 0
                     for icon in item.icons {
                         if i > 0 && i % columnCount == 0 {
-                            x = sideInset
+                            let remaining = min(columnCount, item.icons.count - i)
+                            x = sideInset + (nodeSize.width + spacing) * CGFloat(columnCount - remaining) / 2
                             y += nodeSize.height + verticalSpacing
                         }
                         let nodeFrame = CGRect(x: x, y: y, width: nodeSize.width, height: nodeSize.height)

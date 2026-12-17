@@ -764,7 +764,7 @@ func vgPresentAddToPlaylist(context: AccountContext, messageId: EngineMessage.Id
 // MARK: VGRAM — the music section looks like Apple Music's Library (item 195): a large title with search and add
 // buttons, rows with icons (Playlists, Artists, Songs, Downloaded), a row of big playlist cards with
 // «Избранное» first, a grid of recently added songs with their covers, and a glass mini-player over the tab bar.
-private let vgLibraryAccent = UIColor(red: 0.98, green: 0.18, blue: 0.33, alpha: 1.0)
+
 
 private func vgMessageFile(_ message: EngineRawMessage) -> TelegramMediaFile? {
     for media in message.media {
@@ -856,9 +856,20 @@ private final class VGLibraryRowCell: UICollectionViewCell {
     override init(frame: CGRect) {
         super.init(frame: frame)
         self.icon.contentMode = .scaleAspectFit
-        self.icon.tintColor = vgLibraryAccent
-        self.label.font = .systemFont(ofSize: 20.0, weight: .regular)
-        self.chevron.image = UIImage(systemName: "chevron.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 14.0, weight: .semibold))
+        self.contentView.layer.cornerCurve = .continuous
+        self.contentView.layer.cornerRadius = 22
+        self.contentView.layer.borderWidth = 0.6
+        self.contentView.clipsToBounds = true
+        self.icon.layer.cornerCurve = .continuous
+        self.icon.layer.cornerRadius = 12
+        self.icon.contentMode = .center
+        self.label.adjustsFontSizeToFitWidth = true
+        self.label.minimumScaleFactor = 0.74
+        self.separator.isHidden = true
+        self.isAccessibilityElement = true
+        self.accessibilityTraits = .button
+        self.label.font = .systemFont(ofSize: 17.0, weight: .semibold)
+        self.chevron.image = UIImage(systemName: "arrow.up.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 14.0, weight: .semibold))
         self.chevron.contentMode = .center
         self.highlight.layer.cornerRadius = 12.0
         self.highlight.layer.cornerCurve = .continuous
@@ -875,11 +886,10 @@ private final class VGLibraryRowCell: UICollectionViewCell {
     override func layoutSubviews() {
         super.layoutSubviews()
         let bounds = self.contentView.bounds
-        self.icon.frame = CGRect(x: 0.0, y: (bounds.height - 28.0) / 2.0, width: 30.0, height: 28.0)
-        self.label.frame = CGRect(x: 46.0, y: 0.0, width: bounds.width - 46.0 - 24.0, height: bounds.height)
-        self.chevron.frame = CGRect(x: bounds.width - 16.0, y: 0.0, width: 16.0, height: bounds.height)
-        self.separator.frame = CGRect(x: 46.0, y: bounds.height - 0.5, width: bounds.width - 46.0, height: 0.5)
-        self.highlight.frame = bounds.insetBy(dx: -10.0, dy: 2.0)
+        self.icon.frame = CGRect(x:13,y:11,width:36,height:36)
+        self.label.frame = CGRect(x:14,y:bounds.height-36,width:max(1,bounds.width-24),height:25)
+        self.chevron.frame = CGRect(x:bounds.width-35,y:15,width:24,height:24)
+        self.highlight.frame = bounds
     }
 
     // MARK: VGRAM — a pressed row lights up and gives a soft click, like Apple Music's (item 217)
@@ -915,11 +925,14 @@ private final class VGLibraryCoverCell: UICollectionViewCell {
         super.init(frame: frame)
         self.cover.contentMode = .scaleAspectFill
         self.cover.clipsToBounds = true
-        self.cover.layer.cornerRadius = 10.0
+        self.cover.layer.cornerRadius = 19
+        self.layer.shadowOpacity = 0.13
+        self.layer.shadowRadius = 10
+        self.layer.shadowOffset = CGSize(width:0,height:5)
         self.cover.layer.cornerCurve = .continuous
         self.glyph.contentMode = .center
-        self.title.font = .systemFont(ofSize: 15.0, weight: .medium)
-        self.subtitle.font = .systemFont(ofSize: 15.0, weight: .regular)
+        self.title.font = .systemFont(ofSize: 16.0, weight: .semibold)
+        self.subtitle.font = .systemFont(ofSize: 13.0, weight: .regular)
         for view in [self.cover, self.glyph, self.title, self.subtitle] as [UIView] {
             self.contentView.addSubview(view)
         }
@@ -945,6 +958,7 @@ private final class VGLibraryCoverCell: UICollectionViewCell {
         super.layoutSubviews()
         let width = self.contentView.bounds.width
         self.cover.frame = CGRect(x: 0.0, y: 0.0, width: width, height: width)
+        self.layer.shadowPath = UIBezierPath(roundedRect:self.cover.frame,cornerRadius:19).cgPath
         self.glyph.frame = self.cover.frame
         self.title.frame = CGRect(x: 0.0, y: width + 6.0, width: width, height: 19.0)
         self.subtitle.frame = CGRect(x: 0.0, y: width + 25.0, width: width, height: 19.0)
@@ -1246,7 +1260,7 @@ final class VGMusicLibraryController: ViewController, UICollectionViewDataSource
         let mist = VGLibraryMist(frame:self.displayNode.view.bounds)
         mist.autoresizingMask = [.flexibleWidth,.flexibleHeight]
         mist.isUserInteractionEnabled = false
-        mist.configure(dark:theme.overallDarkAppearance)
+        mist.configure(theme:theme)
         self.displayNode.view.insertSubview(mist,at:0)
 
         let ru = self.ru
@@ -1341,10 +1355,12 @@ final class VGMusicLibraryController: ViewController, UICollectionViewDataSource
         }
         switch section {
         case .rows:
-            let item = NSCollectionLayoutItem(layoutSize: NSCollectionLayoutSize(widthDimension: .fractionalWidth(1.0), heightDimension: .absolute(56.0)))
-            let group = NSCollectionLayoutGroup.vertical(layoutSize: NSCollectionLayoutSize(widthDimension: .fractionalWidth(1.0), heightDimension: .absolute(56.0)), subitems: [item])
-            let result = NSCollectionLayoutSection(group: group)
-            result.contentInsets = NSDirectionalEdgeInsets(top: 8.0, leading: side, bottom: 8.0, trailing: side)
+            let columns = environment.container.effectiveContentSize.width >= 600 ? 3 : 2
+            let item = NSCollectionLayoutItem(layoutSize:NSCollectionLayoutSize(widthDimension:.fractionalWidth(1/CGFloat(columns)),heightDimension:.fractionalHeight(1)))
+            item.contentInsets = NSDirectionalEdgeInsets(top:5,leading:5,bottom:5,trailing:5)
+            let group = NSCollectionLayoutGroup.horizontal(layoutSize:NSCollectionLayoutSize(widthDimension:.fractionalWidth(1),heightDimension:.absolute(102)),subitem:item,count:columns)
+            let result = NSCollectionLayoutSection(group:group)
+            result.contentInsets = NSDirectionalEdgeInsets(top:4,leading:side-5,bottom:14,trailing:side-5)
             let header = NSCollectionLayoutBoundarySupplementaryItem(layoutSize: NSCollectionLayoutSize(widthDimension: .fractionalWidth(1.0), heightDimension: .absolute(self.isTab ? 108.0 : 64.0)), elementKind: "header", alignment: .top)
             result.boundarySupplementaryItems = [header]
             return result
@@ -1458,6 +1474,11 @@ final class VGMusicLibraryController: ViewController, UICollectionViewDataSource
             let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "row", for: indexPath) as! VGLibraryRowCell
             let row = self.rows[indexPath.item]
             cell.icon.image = UIImage(systemName: row.icon, withConfiguration: UIImage.SymbolConfiguration(pointSize: 22.0, weight: .regular))
+            cell.accessibilityLabel = row.title
+            cell.icon.tintColor = theme.list.itemAccentColor
+            cell.icon.backgroundColor = theme.list.itemAccentColor.withAlphaComponent(0.12)
+            cell.contentView.backgroundColor = theme.list.itemBlocksBackgroundColor.withAlphaComponent(0.84)
+            cell.contentView.layer.borderColor = theme.list.itemPrimaryTextColor.withAlphaComponent(0.07).cgColor
             cell.label.text = row.title
             cell.label.textColor = theme.list.itemPrimaryTextColor
             cell.chevron.tintColor = theme.list.disclosureArrowColor
@@ -1478,7 +1499,7 @@ final class VGMusicLibraryController: ViewController, UICollectionViewDataSource
                     cell.cover.image = nil
                     cell.cover.backgroundColor = UIColor(white: 0.94, alpha: 1.0)
                     cell.glyph.image = UIImage(systemName: "star.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 64.0, weight: .bold))
-                    cell.glyph.tintColor = vgLibraryAccent
+                    cell.glyph.tintColor = theme.list.itemAccentColor
                 } else {
                     cell.cover.backgroundColor = nil
                     cell.cover.image = vgGradientImage(seed: playlist.name, size: CGSize(width: 170.0, height: 170.0))
@@ -1491,7 +1512,7 @@ final class VGMusicLibraryController: ViewController, UICollectionViewDataSource
                 cell.cover.image = nil
                 cell.cover.backgroundColor = theme.list.itemPrimaryTextColor.withAlphaComponent(0.07)
                 cell.glyph.image = UIImage(systemName: "plus", withConfiguration: UIImage.SymbolConfiguration(pointSize: 44.0, weight: .semibold))
-                cell.glyph.tintColor = vgLibraryAccent
+                cell.glyph.tintColor = theme.list.itemAccentColor
             }
             return cell
         default:
@@ -1973,7 +1994,7 @@ private final class VGSongCell: UITableViewCell {
         self.cover.clipsToBounds = true
         self.cover.layer.cornerCurve = .continuous
         self.glyph.contentMode = .center
-        self.titleLabel.font = .systemFont(ofSize: 16.0, weight: .regular)
+        self.titleLabel.font = .systemFont(ofSize: 16.0, weight: .medium)
         self.artistLabel.font = .systemFont(ofSize: 13.0, weight: .regular)
         self.mark.contentMode = .center
         self.moreButton.setImage(UIImage(systemName: "ellipsis", withConfiguration: UIImage.SymbolConfiguration(pointSize: 15.0, weight: .semibold)), for: .normal)
@@ -2005,7 +2026,7 @@ private final class VGSongCell: UITableViewCell {
         let side: CGFloat = 20.0
         let size = self.coverSize
         self.cover.frame = CGRect(x: side, y: (bounds.height - size) / 2.0, width: size, height: size)
-        self.cover.layer.cornerRadius = self.round ? size / 2.0 : (size > 50.0 ? 8.0 : 6.0)
+        self.cover.layer.cornerRadius = self.round ? size / 2.0 : (size > 50.0 ? 15.0 : 12.0)
         self.glyph.frame = self.cover.frame
         let textX = side + size + 14.0
         let trailing: CGFloat = self.showsMore ? 44.0 : 20.0
@@ -2037,9 +2058,11 @@ private final class VGLibraryButtonsView: UIView {
     override init(frame: CGRect) {
         super.init(frame: frame)
         for (button, icon) in [(self.playButton, "play.fill"), (self.shuffleButton, "shuffle")] {
-            button.layer.cornerRadius = 12.0
+            button.layer.cornerRadius = 24
             button.layer.cornerCurve = .continuous
-            button.titleLabel?.font = .systemFont(ofSize: 17.0, weight: .semibold)
+            button.titleLabel?.font = .systemFont(ofSize: 15.0, weight: .semibold)
+            button.titleLabel?.adjustsFontSizeToFitWidth = true
+            button.titleLabel?.minimumScaleFactor = 0.7
             button.setImage(UIImage(systemName: icon, withConfiguration: UIImage.SymbolConfiguration(pointSize: 15.0, weight: .bold)), for: .normal)
             self.addSubview(button)
         }
@@ -2053,9 +2076,12 @@ private final class VGLibraryButtonsView: UIView {
         self.playButton.setTitle(ru ? " Воспроизвести" : " Play", for: .normal)
         self.shuffleButton.setTitle(ru ? " Перемешать" : " Shuffle", for: .normal)
         for button in [self.playButton, self.shuffleButton] {
-            button.backgroundColor = theme.list.itemPrimaryTextColor.withAlphaComponent(0.08)
-            button.tintColor = vgLibraryAccent
-            button.setTitleColor(vgLibraryAccent, for: .normal)
+            let primary = button === self.playButton
+            let accent = theme.list.itemAccentColor
+            let ink = primary ? theme.list.itemBlocksBackgroundColor : accent
+            button.backgroundColor = primary ? accent : theme.list.itemBlocksBackgroundColor.withAlphaComponent(0.90)
+            button.tintColor = ink
+            button.setTitleColor(ink, for: .normal)
         }
     }
 
@@ -2157,7 +2183,7 @@ private class VGLibraryListScreen: ViewController, UITableViewDataSource, UITabl
         let mist = VGLibraryMist(frame:self.displayNode.view.bounds)
         mist.autoresizingMask = [.flexibleWidth,.flexibleHeight]
         mist.isUserInteractionEnabled = false
-        mist.configure(dark:theme.overallDarkAppearance)
+        mist.configure(theme:theme)
         self.displayNode.view.insertSubview(mist,at:0)
         self.tableView.delaysContentTouches = false
         self.tableView.backgroundColor = .clear
@@ -2253,7 +2279,7 @@ private class VGLibraryListScreen: ViewController, UITableViewDataSource, UITabl
         cell.titleLabel.textColor = theme.list.itemPrimaryTextColor
         cell.artistLabel.textColor = theme.list.itemSecondaryTextColor
         cell.separator.backgroundColor = theme.list.itemPlainSeparatorColor
-        cell.moreButton.tintColor = theme.list.itemPrimaryTextColor
+        cell.moreButton.tintColor = theme.list.itemAccentColor
         cell.mark.tintColor = theme.list.itemSecondaryTextColor
         cell.cover.backgroundColor = theme.list.itemPrimaryTextColor.withAlphaComponent(0.07)
         cell.glyph.tintColor = theme.list.itemSecondaryTextColor
@@ -2366,7 +2392,7 @@ private final class VGSongsScreen: VGLibraryListScreen, UITextFieldDelegate {
             let playlist = VGPlaylistStore.load(self.accountId)[safe: playlistIndex]
             let side: CGFloat = 230.0
             self.artwork.autoresizingMask = []
-            self.artwork.layer.cornerRadius = 12.0
+            self.artwork.layer.cornerRadius = 34.0
             self.artwork.layer.cornerCurve = .continuous
             self.artwork.clipsToBounds = true
             self.artwork.contentMode = .scaleAspectFill
@@ -2376,7 +2402,7 @@ private final class VGSongsScreen: VGLibraryListScreen, UITextFieldDelegate {
                 self.artwork.image = nil
                 self.artwork.backgroundColor = theme.list.itemPrimaryTextColor.withAlphaComponent(0.06)
                 self.artworkGlyph.image = UIImage(systemName: "star.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 90.0, weight: .bold))
-                self.artworkGlyph.tintColor = vgLibraryAccent
+                self.artworkGlyph.tintColor = self.presentationData.theme.list.itemAccentColor
             } else {
                 self.artwork.image = vgGradientImage(seed: playlist?.name ?? "", size: CGSize(width: side, height: side))
                 self.artworkGlyph.image = UIImage(systemName: "music.note.list", withConfiguration: UIImage.SymbolConfiguration(pointSize: 64.0, weight: .semibold))
@@ -2439,7 +2465,7 @@ private final class VGSongsScreen: VGLibraryListScreen, UITextFieldDelegate {
             // The search settings: which music bot looks for songs that aren't in any chat yet
             let settings = UIButton(type: .system)
             settings.setImage(UIImage(systemName: "slider.horizontal.3", withConfiguration: UIImage.SymbolConfiguration(pointSize: 18.0, weight: .medium)), for: .normal)
-            settings.tintColor = vgLibraryAccent
+            settings.tintColor = self.presentationData.theme.list.itemAccentColor
             settings.addTarget(self, action: #selector(self.searchSettingsPressed), for: .touchUpInside)
             header.addSubview(settings)
             let fieldY = y
@@ -2983,9 +3009,9 @@ private final class VGSongsScreen: VGLibraryListScreen, UITextFieldDelegate {
             if vgMusicSearchBot() == nil {
                 content.text = self.ru ? "Выбрать бота поиска музыки" : "Choose a music search bot"
                 content.secondaryText = self.ru ? "Один раз, потом ищет прямо здесь" : "Once, then it searches right here"
-                content.textProperties.color = vgLibraryAccent
+                content.textProperties.color = self.presentationData.theme.list.itemAccentColor
                 content.image = UIImage(systemName: "sparkle.magnifyingglass")
-                content.imageProperties.tintColor = vgLibraryAccent
+                content.imageProperties.tintColor = self.presentationData.theme.list.itemAccentColor
             } else {
                 content.text = self.botStatus
                 content.textProperties.color = self.presentationData.theme.list.itemSecondaryTextColor
@@ -3249,10 +3275,10 @@ private final class VGPlaylistsScreen: VGLibraryListScreen {
         cell.cover.image = nil
         if indexPath.row == 0 {
             cell.titleLabel.text = self.ru ? "Новый плейлист…" : "New Playlist…"
-            cell.titleLabel.textColor = vgLibraryAccent
+            cell.titleLabel.textColor = self.presentationData.theme.list.itemAccentColor
             cell.artistLabel.text = ""
             cell.glyph.image = UIImage(systemName: "plus", withConfiguration: UIImage.SymbolConfiguration(pointSize: 26.0, weight: .semibold))
-            cell.glyph.tintColor = vgLibraryAccent
+            cell.glyph.tintColor = self.presentationData.theme.list.itemAccentColor
             cell.mark.image = nil
         } else {
             let index = indexPath.row - 1
@@ -3265,7 +3291,7 @@ private final class VGPlaylistsScreen: VGLibraryListScreen {
             if playlist.isFavorites {
                 cell.cover.backgroundColor = UIColor(white: 0.94, alpha: 1.0)
                 cell.glyph.image = UIImage(systemName: "star.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 26.0, weight: .bold))
-                cell.glyph.tintColor = vgLibraryAccent
+                cell.glyph.tintColor = self.presentationData.theme.list.itemAccentColor
             } else if let cover = self.covers[index] {
                 cell.cover.image = cover
                 cell.glyph.image = nil
@@ -3394,18 +3420,17 @@ func vgHandlePlaylistLink(context: AccountContext, url: String, present: @escapi
 
 private final class VGLibraryMist: UIView {
     private var pools: [CAGradientLayer] = []
-    func configure(dark: Bool) {
-        let palette: [UIColor] = [
-            UIColor(red:0.51,green:0.39,blue:0.95,alpha:1),
-            UIColor(red:0.13,green:0.64,blue:0.85,alpha:1),
-            UIColor(red:0.92,green:0.43,blue:0.65,alpha:1)
-        ]
+    func configure(theme:PresentationTheme) {
+        let dark = theme.overallDarkAppearance
+        backgroundColor = theme.list.blocksBackgroundColor
+        let accent = theme.list.itemAccentColor
+        let palette:[UIColor] = [accent,theme.list.itemBlocksBackgroundColor,accent]
         for color in palette {
             let glow = CAGradientLayer()
             glow.type = .radial
             glow.startPoint = CGPoint(x:0.5,y:0.5)
             glow.endPoint = CGPoint(x:1,y:1)
-            glow.colors = [color.withAlphaComponent(dark ? 0.40 : 0.21).cgColor,color.withAlphaComponent(0).cgColor]
+            glow.colors = [color.withAlphaComponent(dark ? 0.21 : 0.14).cgColor,color.withAlphaComponent(0).cgColor]
             self.layer.addSublayer(glow)
             pools.append(glow)
         }
