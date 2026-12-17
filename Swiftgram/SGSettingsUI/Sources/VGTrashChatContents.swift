@@ -3,9 +3,8 @@ import SwiftSignalKit
 import TelegramCore
 import AccountContext
 
-// MARK: VGram — one chat of "Deleted and edited": the stored deleted and edited messages of one chat, shown like
-// a normal conversation (stickers, photos, videos, round videos, voice messages, files). Messages can be deleted
-// from the journal one by one and their text changed on this device; the list updates live.
+// Optional native viewer for the original attachment. The parent journal is
+// independent of this view and never loses an entry when a source disappears.
 final class VGTrashChatContents: ChatCustomContentsProtocol, VGTitledChatContents {
     let kind: ChatCustomContentsKind = .hashTagSearch(publicPosts: false)
     let vgTitle: String
@@ -31,16 +30,16 @@ final class VGTrashChatContents: ChatCustomContentsProtocol, VGTitledChatContent
     private func reload() {
         let context = self.context
         let ids = Array(Set(self.messageIds))
+        var loaded: [EngineMessage.Id: EngineMessage] = [:]
         let isFirst = Atomic<Bool>(value: true)
         self.viewPromise.set(context.engine.data.subscribe(EngineDataMap(ids.map { TelegramEngine.EngineData.Item.Messages.Message(id: $0) }))
         |> map { result -> (EngineRawMessageHistoryView, EngineViewUpdateType) in
-            var messages: [EngineMessage] = []
             for (_, message) in result {
                 if let message {
-                    messages.append(message)
+                    loaded[message.id] = message
                 }
             }
-            messages.sort(by: { $0.index < $1.index })
+            let messages = loaded.values.sorted(by: { $0.index < $1.index })
             let entries = messages.map { message in
                 EngineRawMessageHistoryEntry(message: message._asMessage(), isRead: true, location: nil, monthLocation: nil, attributes: EngineRawMutableMessageHistoryEntryAttributes(authorIsContact: false))
             }
@@ -61,11 +60,11 @@ final class VGTrashChatContents: ChatCustomContentsProtocol, VGTitledChatContent
     func enqueueMessages(messages: [EnqueueMessage]) {
     }
 
-    // MARK: VGram — "Delete" here takes the messages out of the journal only; the kept copies stay in the chat
+    // Journal deletion is explicit and revision-specific in the parent timeline.
     func deleteMessages(ids: [EngineMessage.Id]) {
         let removed = Set(ids)
         self.messageIds.removeAll(where: { removed.contains($0) })
-        let _ = vgRemoveFromActivityLog(account: self.context.account, peerId: nil, messageIds: ids).start()
+        // Removing a preview must never delete every revision of the source.
         self.reload()
     }
 

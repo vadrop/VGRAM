@@ -65,6 +65,10 @@ extension ReplayContext {
         // dialog's top (`.UpperHistoryBlock`) or a `.Random` copy may be older than an edit recorded meanwhile.
         if location == .InOrder {
             for message in messages where message.attributes.contains(where: { $0 is EditedMessageAttribute }) {
+                if case let .Id(id) = message.id, let previous = transaction.getMessage(id),
+                   let edit = message.attributes.first(where: { $0 is EditedMessageAttribute }) as? EditedMessageAttribute {
+                    vgAddEditLogEntry(transaction: transaction, previous: previous, newText: message.text, date: edit.date)
+                }
                 transaction.recordMessageEdit(message)
             }
         }
@@ -407,7 +411,7 @@ extension ReplayContext {
                 generatedEvent = reactionGeneratedEvent(previousMessage.reactionsAttribute, message.reactionsAttribute, message: message, transaction: transaction)
             }
 
-            return .update(mergedServerMessageUpdate(previous: previousMessage, updated: message))
+            return .update(mergedServerMessageUpdate(previous: previousMessage, updated: message, transaction: transaction))
         })
         // A fetch in flight may be bringing the message with its old content, over the edited one or, with none stored
         // here, instead of it; it stores this edit in its place (Postbox's record of recent edits,
@@ -727,17 +731,13 @@ public func vgNotificationServiceKeepsDeleted() -> Bool {
 public func vgNotificationServiceDeleteMessages(transaction: Transaction, mediaBox: MediaBox, ids: [MessageId], pushTexts: [MessageId: (title: String, text: String, date: Int32)] = [:]) {
     if SGSimpleSettings.shared.keepDeletedMessages {
         let now = Int32(Date().timeIntervalSince1970)
-        for id in ids {
+        let kept = ids.filter { $0.namespace == Namespaces.Message.Cloud && vgKeepsDeletedMessages(transaction: transaction, peerId: $0.peerId) }
+        for id in kept {
             guard transaction.getMessage(id) == nil, let push = pushTexts[id], !push.text.isEmpty else {
                 continue
             }
-            var text = push.text
-            if transaction.getPeer(id.peerId) == nil, !push.title.isEmpty {
-                text = push.title + ": " + text
-            }
-            vgAddPushDeletedLogEntry(transaction: transaction, id: id, text: text, date: push.date, deletedDate: now)
+            vgAddPushDeletedLogEntry(transaction: transaction, id: id, text: push.text, date: push.date, deletedDate: now, chatTitle: push.title)
         }
-        let kept = ids.filter { $0.namespace == Namespaces.Message.Cloud && vgKeepsDeletedMessages(transaction: transaction, peerId: $0.peerId) }
         sgMarkMessagesAsDeleted(transaction: transaction, ids: kept)
         let keptSet = Set(kept)
         let rest = ids.filter { !keptSet.contains($0) }

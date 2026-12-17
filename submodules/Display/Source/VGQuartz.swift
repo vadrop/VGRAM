@@ -158,6 +158,18 @@ public final class VGQuartz: NSObject {
                     let distance = max(0, radius - inset)
                     points.append(CGPoint(x: cx + distance * cos(angle), y: cy + distance * sin(angle)))
                 }
+                // Split long, straight bands into alternating, offset prism cuts.
+                let horizontal = corner % 2 == 0
+                let span = (horizontal ? w : h) - 2 * radius
+                if !isRound && span > 14, let p = points.last {
+                    let count = min(6, Int(ceil(span / 22)))
+                    let direction: CGFloat = corner < 2 ? -1 : 1
+                    for part in 1 ..< max(1, count) {
+                        let skew: CGFloat = part % 2 == 0 ? -0.65 : 1
+                        let offset = direction * span * (CGFloat(part) + skew * twist) / CGFloat(count)
+                        points.append(CGPoint(x: p.x + (horizontal ? offset : 0), y: p.y + (horizontal ? 0 : offset)))
+                    }
+                }
             }
             return points
         }
@@ -193,7 +205,7 @@ public final class VGQuartz: NSObject {
             let lights: [CGFloat] = [0.13,0.74,0.35,0.97,0.26,0.57,0.18,0.38,0.92,0.54,0.16,0.81,0.32,0.66,0.19,0.45,0.95,0.24,0.41,0.22]
             for i in outer.indices {
                 let j = (i + 1) % outer.count
-                let light = lights[i]
+                let light = lights[i % lights.count]
                 let reflected = lights[(i + 7) % lights.count]
                 let hue = (i % 3 == 0 || i % 5 == 1) ? accent : ice
                 let k: CGFloat = subtle ? 0.49 : 1
@@ -211,8 +223,21 @@ public final class VGQuartz: NSObject {
             c.setStrokeColor(ice.withAlphaComponent(subtle ? 0.12 : 0.52).cgColor)
             c.strokePath()
             if !subtle {
-                for index in [outer.count * 5 / 8, outer.count / 8] {
+                // Opposing highlights stay on the bevel, even on extra wide capsules.
+                for side in [false, true] {
+                    let target = side ? CGPoint(x: w, y: h) : CGPoint.zero
+                    func distance(_ p: CGPoint) -> CGFloat { return hypot(p.x - target.x, p.y - target.y) }
+                    guard let index = ridge.indices.min(by: { distance(ridge[$0]) < distance(ridge[$1]) }) else { continue }
                     let p = ridge[index]
+                    let j = (index + 1) % ridge.count
+                    let k = (index + ridge.count - 1) % ridge.count
+                    face(ridge[k], outer[index], inner[j], ice, 0.34)
+                    face(outer[k], ridge[index], ridge[j], .white, 0.55)
+                    if !clearCenter {
+                        let tip = CGPoint(x: p.x + (center.x - p.x) * 0.42, y: p.y + (center.y - p.y) * 0.42)
+                        face(ridge[k], ridge[index], tip, .white, 0.16)
+                        face(ridge[index], inner[j], tip, accent, 0.09)
+                    }
                     let glint = [UIColor.white.withAlphaComponent(0.91).cgColor, accent.withAlphaComponent(mono ? 0.22 : 0.53).cgColor, accent.withAlphaComponent(0).cgColor]
                     if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: glint as CFArray, locations: [0,0.26,1]) {
                         c.drawRadialGradient(gradient, startCenter: p, startRadius: 0, endCenter: p, endRadius: min(11, center.y * 0.56), options: [])

@@ -778,6 +778,7 @@ public class ItemListPeerItemNode: ItemListRevealOptionsItemNode, ItemListItemNo
     /// The transition the next update applies a change of the tints with (`ItemListPeerItem.tintsText`); used once.
     public var pendingTintTransition: ComponentTransition?
     private let labelNode: TextNodeWithEntities
+    private lazy var vgBadgeCrystal = VGQuartz()
     private let labelBadgeNode: ASImageNode
     private var labelArrowNode: ASImageNode?
     private let statusNode: TextNode
@@ -1765,6 +1766,9 @@ public class ItemListPeerItemNode: ItemListRevealOptionsItemNode, ItemListItemNo
                     transition.updateFrame(node: strongSelf.labelNode.textNode, frame: labelFrame)
                     
                     strongSelf.labelBadgeNode.frame = CGRect(origin: CGPoint(x: floorToScreenPixels(labelFrame.midX - badgeWidth * 0.5), y: floorToScreenPixels(labelFrame.midY - badgeDiameter * 0.5)), size: CGSize(width: badgeWidth, height: badgeDiameter))
+                    if strongSelf.labelBadgeNode.image != nil {
+                        strongSelf.vgBadgeCrystal.attach(strongSelf.labelBadgeNode.layer, size: strongSelf.labelBadgeNode.bounds.size, radius: badgeDiameter * 0.5, dark: item.presentationData.theme.overallDarkAppearance, surface: .badge)
+                    }
                     
                     let avatarFrame = CGRect(origin: CGPoint(x: params.leftInset + additionalLeftInset + revealOffset + editingOffset + 15.0, y: floorToScreenPixels((layout.contentSize.height - avatarSize) / 2.0)), size: CGSize(width: avatarSize, height: avatarSize))
                     transition.updateFrame(node: strongSelf.avatarNode, frame: avatarFrame)

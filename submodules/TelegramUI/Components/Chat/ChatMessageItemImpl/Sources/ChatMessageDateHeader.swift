@@ -243,6 +243,8 @@ private final class ChatMessageDateContentNode: ASDisplayNode {
     public let labelNode: TextNode
     public let backgroundNode: NavigationBackgroundNode
     public let stickBackgroundNode: ASImageNode
+    private let dateBevel = ASDisplayNode()
+    private lazy var dateQuartz = VGQuartz()
     
     private var backgroundContent: WallpaperBubbleBackgroundNode?
     private var text: String
@@ -318,12 +320,14 @@ private final class ChatMessageDateContentNode: ASDisplayNode {
         self.backgroundNode.updateColor(color: selectDateFillStaticColor(theme: presentationData.theme.theme, wallpaper: presentationData.theme.wallpaper), enableBlur: fullTranslucency && dateFillNeedsBlur(theme: presentationData.theme.theme, wallpaper: presentationData.theme.wallpaper), transition: .immediate)
         self.stickBackgroundNode.image = graphics.dateFloatingBackground
         self.stickBackgroundNode.alpha = 0.0
+        self.dateBevel.isUserInteractionEnabled = false
         
         if let backgroundContent = self.backgroundContent {
             self.addSubnode(backgroundContent)
         } else {
             self.addSubnode(self.backgroundNode)
         }
+        self.addSubnode(self.dateBevel)
         self.addSubnode(self.labelNode)
                 
         let titleFont = Font.medium(min(18.0, floor(presentationData.fontSize.baseDisplaySize * 13.0 / 17.0)))
@@ -385,6 +389,7 @@ private final class ChatMessageDateContentNode: ASDisplayNode {
                 self.hasBubblelessState = false
                 self.backgroundNode.alpha = 1.0
                 self.backgroundContent?.alpha = 1.0
+                self.dateBevel.alpha = 1.0
                 self.labelNode.alpha = 1.0
                 self.glassView?.removeFromSuperview()
                 self.glassView = nil
@@ -396,6 +401,7 @@ private final class ChatMessageDateContentNode: ASDisplayNode {
         self.hasBubblelessState = true
         self.backgroundNode.alpha = 0.0
         self.backgroundContent?.alpha = 0.0
+        self.dateBevel.alpha = 0.0
         
         let state = chatMessageBubblelessDateState(stickDistanceFactor: self.stickDistanceFactor, isFlashing: self.isFlashing)
         var materialisesLater = false
@@ -462,6 +468,8 @@ private final class ChatMessageDateContentNode: ASDisplayNode {
         transition.updateFrame(node: self.stickBackgroundNode, frame: CGRect(origin: CGPoint(), size: backgroundFrame.size))
         transition.updateFrame(node: self.backgroundNode, frame: backgroundFrame)
         self.backgroundNode.update(size: backgroundFrame.size, cornerRadius: backgroundFrame.size.height / 2.0, transition: transition)
+        transition.updateFrame(node: self.dateBevel, frame: backgroundFrame)
+        self.dateQuartz.attach(self.dateBevel.layer, size: backgroundFrame.size, radius: min(8, backgroundFrame.height * 0.5), dark: self.presentationData.theme.theme.overallDarkAppearance, weight: 1.18, surface: .badge)
         let labelFrame = CGRect(origin: CGPoint(x: backgroundFrame.origin.x + chatDateInset, y: backgroundFrame.origin.y + floorToScreenPixels((backgroundSize.height - labelSize.height) / 2.0)), size: labelSize)
         
         transition.updatePosition(node: self.labelNode, position: labelFrame.center)
@@ -517,6 +525,8 @@ private final class ChatMessagePeerContentNode: ASDisplayNode {
     public let labelNode: TextNode
     public let backgroundNode: NavigationBackgroundNode
     public let stickBackgroundNode: ASImageNode
+    private let dateBevel = ASDisplayNode()
+    private lazy var dateQuartz = VGQuartz()
     
     private var backgroundContent: WallpaperBubbleBackgroundNode?
     private var text: String
@@ -563,6 +573,7 @@ private final class ChatMessagePeerContentNode: ASDisplayNode {
         self.backgroundNode.updateColor(color: selectDateFillStaticColor(theme: presentationData.theme.theme, wallpaper: presentationData.theme.wallpaper), enableBlur: fullTranslucency && dateFillNeedsBlur(theme: presentationData.theme.theme, wallpaper: presentationData.theme.wallpaper), transition: .immediate)
         self.stickBackgroundNode.image = graphics.dateFloatingBackground
         self.stickBackgroundNode.alpha = 0.0
+        self.dateBevel.isUserInteractionEnabled = false
         
         if let backgroundContent = self.backgroundContent {
             self.addSubnode(backgroundContent)
@@ -570,6 +581,7 @@ private final class ChatMessagePeerContentNode: ASDisplayNode {
             self.addSubnode(self.backgroundNode)
         }
         
+        self.addSubnode(self.dateBevel)
         switch displayHeader.contents {
         case let .peer(peer):
             let avatarNode = AvatarNode(font: avatarPlaceholderFont(size: 8.0))
@@ -697,6 +709,8 @@ private final class ChatMessagePeerContentNode: ASDisplayNode {
         transition.updateFrame(node: self.stickBackgroundNode, frame: CGRect(origin: CGPoint(), size: backgroundFrame.size))
         transition.updateFrame(node: self.backgroundNode, frame: backgroundFrame)
         self.backgroundNode.update(size: backgroundFrame.size, cornerRadius: backgroundFrame.size.height / 2.0, transition: transition)
+        transition.updateFrame(node: self.dateBevel, frame: backgroundFrame)
+        self.dateQuartz.attach(self.dateBevel.layer, size: backgroundFrame.size, radius: min(8, backgroundFrame.height * 0.5), dark: self.presentationData.theme.theme.overallDarkAppearance, weight: 1.18, surface: .badge)
         let labelFrame = CGRect(origin: CGPoint(x: backgroundFrame.origin.x + avatarInset + avatarDiameter + avatarSpacing, y: backgroundFrame.origin.y + floorToScreenPixels((backgroundSize.height - labelSize.height) / 2.0)), size: labelSize)
         
         transition.updatePosition(node: self.labelNode, position: labelFrame.center)

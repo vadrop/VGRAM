@@ -2864,3 +2864,13 @@ The layer 234 integration keeps `updateChannelTooLong`'s last-message raise (Rec
 snapshots' refresh and deletions ("Forum topics an answer carries"); topic edits are `EditForumTopic`. News and agent
 updates use their enabled Core API conditions on this branch. Generic request wrappers forward their inner response
 parser without changing sync ordering.
+
+## VGRAM local journal
+
+For incoming text changes with history enabled, the edit replay, folded in-order
+edits and feed refreshes record both texts in the account's Postbox transaction.
+The revision identifier is independent of message ID and second. No network
+requests, message flags or read counters are required to browse the journal.
+On first read, the account imports matching legacy preference rows once.
+The migration marker survives explicit journal clears. Only locally available
+messages can be recorded, and media playback still depends on the original.

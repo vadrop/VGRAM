@@ -2211,7 +2211,7 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
                     pushControllerImpl?(sgSettingsPageController(context: context, page: page, subBlock: index))
                 }
             case .deletedMessagesLog:
-                pushControllerImpl?(sgDeletedMessagesLogController(context: context))
+                pushControllerImpl?(vgActivityLogController(context: context))
             // MARK: VadoGram
             case .plugins:
                 pushControllerImpl?(ayuGramPluginsController(context: context))
@@ -2338,8 +2338,7 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
                 presentControllerImpl?(textAlertController(context: context, title: nil, text: i18n("DeletedLog.Clear.Confirm", lang), actions: [
                     TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {}),
                     TextAlertAction(type: .destructiveAction, title: i18n("DeletedLog.Clear", lang), action: {
-                        let _ = sgClearDeletedMessagesLog(account: context.account).start()
-                        vgClearEditLog()
+                        let _ = vgClearActivityLog(account: context.account).start()
                     })
                 ]), nil)
             case .islandLabelText: // MARK: VGram — your own text under the Dynamic Island

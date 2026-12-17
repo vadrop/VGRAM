@@ -22,7 +22,7 @@ func storeFeedMessages(transaction: Transaction, accountPeerId: PeerId, messages
         }
         if transaction.getMessage(id) != nil {
             transaction.updateMessage(id, update: { previousMessage in
-                return .update(mergedServerMessageUpdate(previous: previousMessage, updated: storeMessage))
+                return .update(mergedServerMessageUpdate(previous: previousMessage, updated: storeMessage, transaction: transaction))
             })
         } else {
             addedMessages.append(storeMessage)

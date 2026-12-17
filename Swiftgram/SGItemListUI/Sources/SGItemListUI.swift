@@ -378,6 +378,7 @@ public final class VGControlItem: ListViewItem, ItemListItem {
     let titleFont:UIFont
     let detailFont:UIFont
     let journal:Bool
+    var journalHeader:Bool { journal && symbol == "calendar" && !showIcon && !selectable }
     public init(data:ItemListPresentationData,sectionId:ItemListSectionId,title:String,subtitle:String = "",symbol:String? = nil,enabled:Bool = true,value:Bool? = nil,info:(() -> Void)? = nil,rowTag:ItemListItemTag? = nil,selectedValue:Bool = false,showIcon:Bool? = nil,destructive:Bool = false,journal:Bool = false,open:(() -> Void)? = nil,update:((Bool) -> Void)? = nil) {
         self.data = data
         self.sectionId = sectionId
@@ -439,6 +440,7 @@ private final class VGControlSurface: UIView {
     private let track = UIView()
     private let thumb = UIImageView()
     private let finish = VGQuartz()
+    private let iconCrystal = VGQuartz()
     private let switchFinish = VGQuartz()
     private var model:VGControlItem?
     private var th:CGFloat = 0
@@ -464,7 +466,7 @@ private final class VGControlSurface: UIView {
         glyph.contentMode = .center
         glyph.clipsToBounds = true
         glyph.layer.cornerCurve = .continuous
-        glyph.layer.cornerRadius = 10
+        glyph.layer.cornerRadius = 15
         arrow.contentMode = .center
         infoMark.contentMode = .center
         caption.numberOfLines = 0
@@ -502,13 +504,26 @@ private final class VGControlSurface: UIView {
         let accent = item.destructive ? palette.itemDestructiveColor : palette.itemAccentColor
         backgroundColor = palette.itemBlocksBackgroundColor.withAlphaComponent(0.94)
         alpha = item.enabled ? 1 : 0.5
+        layer.cornerRadius = item.journalHeader ? 9 : 15
+        caption.textAlignment = item.journalHeader ? .center : .natural
         caption.font = item.titleFont
         caption.text = item.title
-        caption.textColor = item.journal ? palette.itemSecondaryTextColor : (item.destructive ? accent : palette.itemPrimaryTextColor)
+        caption.textColor = item.journalHeader ? palette.itemPrimaryTextColor : item.journal ? palette.itemSecondaryTextColor : (item.destructive ? accent : palette.itemPrimaryTextColor)
         detail.numberOfLines = item.journal ? 0 : 1
+        detail.attributedText = nil
         detail.text = item.subtitle
         detail.font = item.detailFont
         detail.textColor = item.journal ? palette.itemPrimaryTextColor : (item.selectedValue ? accent : palette.itemSecondaryTextColor)
+        if item.journal && item.symbol == "pencil" {
+            let ru = item.data.strings.baseLanguageCode.hasPrefix("ru")
+            let divider = (item.subtitle as NSString).range(of: ru ? "\n\nСтало\n" : "\n\nAfter\n")
+            if divider.location != NSNotFound {
+                let styled = NSMutableAttributedString(string:item.subtitle,attributes:[.font:item.detailFont, .foregroundColor:palette.itemPrimaryTextColor])
+                styled.addAttribute(.foregroundColor,value:palette.itemSecondaryTextColor,range:NSRange(location:0,length:divider.location))
+                styled.addAttribute(.foregroundColor,value:accent,range:divider)
+                detail.attributedText = styled
+            }
+        }
         glyph.isHidden = !item.showIcon
         glyph.tintColor = accent
         glyph.backgroundColor = accent.withAlphaComponent(dark ? 0.13 : 0.08)
@@ -530,7 +545,11 @@ private final class VGControlSurface: UIView {
             let ru = item.data.strings.baseLanguageCode.hasPrefix("ru")
             accessibilityCustomActions = [UIAccessibilityCustomAction(name:ru ? "Описание" : "Details",actionHandler:{ _ in info(); return true })]
         } else { accessibilityCustomActions = nil }
-        finish.attach(layer,size:bounds.size,radius:15,dark:dark,weight:item.journal ? 0.58 : 1,surface:.row)
+        let material: VGQuartz.Surface = item.journalHeader ? .badge : (item.journal && item.symbol == "pencil" ? .outgoing : .incoming)
+        finish.attach(layer,size:bounds.size,radius:layer.cornerRadius,dark:dark,weight:item.journalHeader ? 1.2 : 1,surface:material)
+        if item.showIcon {
+            iconCrystal.attach(glyph.layer,size:CGSize(width:30,height:30),radius:15,dark:dark,weight:1.2)
+        }
         if item.value != nil { switchFinish.attach(track.layer,size:CGSize(width:45,height:26),radius:13,dark:dark,weight:1.35) }
         setNeedsLayout()
     }
@@ -556,6 +575,11 @@ private final class VGControlSurface: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         let y = bounds.midY
+        if model?.journalHeader == true {
+            caption.frame = bounds.insetBy(dx:11,dy:0)
+            detail.frame = .zero
+            return
+        }
         let journal = model?.journal == true
         glyph.frame = CGRect(x:9,y:journal ? 11 : y-15,width:30,height:30)
         track.frame = CGRect(x:bounds.width-56,y:y-13,width:45,height:26)
@@ -595,8 +619,11 @@ private final class VGControlItemNode: ListViewItemNode, ItemListItemNode {
             if item.journal && !item.subtitle.isEmpty {
                 dh = ceil((item.subtitle as NSString).boundingRect(with:CGSize(width:textWidth,height:100000),options:[.usesLineFragmentOrigin,.usesFontLeading],attributes:[.font:item.detailFont],context:nil).height)+2
             }
-            let height:CGFloat = item.journal ? max(54,th+dh+27) : max(44,th+dh+(dh>0 ? 12 : 14))
-            let layout = ListViewItemNodeLayout(contentSize:CGSize(width:params.width,height:height+4),insets:.zero)
+            let header = item.journalHeader
+            let chipWidth = header ? min(width,ceil((item.title as NSString).size(withAttributes:[.font:item.titleFont]).width)+28) : width
+            let height:CGFloat = header ? max(27,th+10) : (item.journal ? max(54,th+dh+27) : max(44,th+dh+(dh>0 ? 12 : 14)))
+            let gap:CGFloat = header ? 9 : 3
+            let layout = ListViewItemNodeLayout(contentSize:CGSize(width:params.width,height:height+2*gap),insets:.zero)
             return (layout,{
                 guard let self else { return }
                 let surface = self.surface ?? VGControlSurface(frame:.zero)
@@ -605,7 +632,7 @@ private final class VGControlItemNode: ListViewItemNode, ItemListItemNode {
                     self.view.addSubview(surface)
                 }
                 self.itemTag = item.rowTag
-                surface.frame = CGRect(x:left,y:2,width:width,height:height)
+                surface.frame = CGRect(x:left+floor((width-chipWidth)/2),y:gap,width:chipWidth,height:height)
                 surface.bind(item,titleHeight:th,subtitleHeight:dh)
             })
         }

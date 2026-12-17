@@ -7,7 +7,7 @@ import SGSimpleSettings
 /// unchanged, a resolved fact check over a pending one with the same hash, and unlocked paid media.
 /// (`SeedConfiguration.mergeMessageAttributes`, which Postbox applies to every update, keeps the rest.)
 /// Used by edit updates and by feed pages, which refresh posts the account may already store.
-func mergedServerMessageUpdate(previous previousMessage: Message, updated message: StoreMessage) -> StoreMessage {
+func mergedServerMessageUpdate(previous previousMessage: Message, updated message: StoreMessage, transaction: Transaction? = nil) -> StoreMessage {
     var updatedFlags = message.flags
     var updatedLocalTags = message.localTags
     var updatedAttributes = message.attributes
@@ -49,7 +49,9 @@ func mergedServerMessageUpdate(previous previousMessage: Message, updated messag
         editHistory.append(SGEditHistoryAttribute.Entry(text: previousMessage.text, date: previousVersionDate))
         // MARK: VGram — list edits of incoming messages under "Deleted and edited"
         if previousMessage.flags.contains(.Incoming) {
-            vgAddEditLogEntry(messageId: previousMessage.id, authorId: previousMessage.author?.id, oldText: previousMessage.text, newText: message.text)
+            if let transaction, let edit = message.attributes.first(where: { $0 is EditedMessageAttribute }) as? EditedMessageAttribute {
+                vgAddEditLogEntry(transaction: transaction, previous: previousMessage, newText: message.text, date: edit.date)
+            }
             vgPostActivityEvent(kind: "edited", message: previousMessage, text: message.text, oldText: previousMessage.text)
         }
         if editHistory.count > SGEditHistoryAttribute.maxEntries {
