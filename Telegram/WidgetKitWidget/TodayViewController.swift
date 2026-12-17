@@ -932,6 +932,42 @@ struct Static_AvatarsWidget: Widget {
     }
 }
 
+
+import ActivityKit
+@available(iOS 16.2, *)
+struct VGLineAttributes: ActivityAttributes {
+    struct ContentState: Codable, Hashable {
+        var title: String
+        var line: String
+    }
+}
+
+@available(iOSApplicationExtension 16.2, iOS 16.2, *)
+struct VGLiveLyrics: Widget {
+    var body: some WidgetConfiguration {
+        ActivityConfiguration(for:VGLineAttributes.self) { context in
+            VStack(alignment:.leading,spacing:6) {
+                Text(context.state.title).font(.caption).lineLimit(1)
+                Text(context.isStale ? "…" : context.state.line).font(.headline).lineLimit(2)
+            }.padding()
+        } dynamicIsland: { context in
+            DynamicIsland {
+                DynamicIslandExpandedRegion(.center) {
+                    Text(context.state.title).font(.caption).lineLimit(1)
+                }
+                DynamicIslandExpandedRegion(.bottom) {
+                    Text(context.isStale ? "…" : context.state.line).font(.headline).lineLimit(2)
+                }
+            } compactLeading: {
+                Image(systemName:"waveform")
+            } compactTrailing: {
+                Text(context.isStale ? "…" : context.state.line).font(.caption2).lineLimit(1)
+            } minimal: {
+                Image(systemName:"music.note")
+            }
+        }
+    }
+}
 @main
 struct AllWidgetsEntryPoint {
     static func main() {
@@ -948,6 +984,7 @@ struct AllWidgets: WidgetBundle {
    var body: some Widget {
         Static_Widget()
         Static_AvatarsWidget()
+        if #available(iOSApplicationExtension 16.2, iOS 16.2, *) { VGLiveLyrics() }
    }
 }
 

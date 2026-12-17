@@ -353,6 +353,7 @@ class TabBarNode: ASDisplayNode, ASGestureRecognizerDelegate {
     
     private var badgeImage: UIImage
 
+    private var vgMaterial: UIVisualEffectView?
     let backgroundNode: NavigationBackgroundNode
     private var tabBarNodeContainers: [TabBarNodeContainer] = []
     
@@ -660,9 +661,35 @@ class TabBarNode: ASDisplayNode, ASGestureRecognizerDelegate {
     func updateLayout(size: CGSize, leftInset: CGFloat, rightInset: CGFloat, additionalSideInsets: UIEdgeInsets, bottomInset: CGFloat, transition: ContainedViewLayoutTransition) {
         self.validLayout = (size, leftInset, rightInset, additionalSideInsets, bottomInset)
 
-        transition.updateFrame(node: self.backgroundNode, frame: CGRect(origin: CGPoint(), size: size))
-        self.backgroundNode.update(size: size, transition: transition)
-        
+        let prefs = UserDefaults.standard
+        let style = prefs.string(forKey:"vg.tabs") ?? "default"
+        let inset: CGFloat = style == "float" ? 12 : (style == "mini" ? 22 : 0)
+        let h = inset > 0 ? min(size.height, max(48, size.height - bottomInset + 6)) : size.height
+        let bar = CGRect(x:inset,y:0,width:max(0,size.width - inset * 2),height:h)
+        transition.updateFrame(node:self.backgroundNode,frame:bar)
+        self.backgroundNode.update(size:bar.size,transition:transition)
+        let styled = style != "default" || prefs.object(forKey:"vg.glass") != nil
+        self.backgroundNode.alpha = styled ? 0 : 1
+        if styled {
+            let material = self.vgMaterial ?? UIVisualEffectView()
+            if self.vgMaterial == nil {
+                self.vgMaterial = material
+                material.isUserInteractionEnabled = false
+                self.view.insertSubview(material,at:0)
+            }
+            let power = (prefs.object(forKey:"vg.blur") as? NSNumber)?.floatValue ?? 0.5
+            let transparency = CGFloat((prefs.object(forKey:"vg.glass") as? NSNumber)?.floatValue ?? 0.55)
+            material.effect = UIBlurEffect(style:power > 0.66 ? .systemThickMaterial : (power > 0.33 ? .systemMaterial : .systemUltraThinMaterial))
+            material.frame = bar
+            material.contentView.backgroundColor = UIColor.systemBackground.withAlphaComponent((1 - transparency) * (style == "glass" ? 0.25 : 0.8))
+            material.clipsToBounds = true
+            material.layer.cornerRadius = inset > 0 ? h / 2 : 0
+            material.layer.borderWidth = inset > 0 ? 0.5 : 0
+            material.layer.borderColor = UIColor.white.withAlphaComponent(0.24).cgColor
+        } else {
+            self.vgMaterial?.removeFromSuperview()
+            self.vgMaterial = nil
+        }
         let horizontal = !leftInset.isZero
         if self.horizontal != horizontal {
             self.horizontal = horizontal
@@ -728,7 +755,7 @@ class TabBarNode: ASDisplayNode, ASGestureRecognizerDelegate {
                 node.textImageNode.frame = CGRect(origin: CGPoint(), size: CGSize())
                 
                 
-                let scaleFactor: CGFloat = horizontal ? 0.8 : 1.0
+                let scaleFactor: CGFloat = horizontal || style == "mini" ? 0.8 : 1.0
                 node.animationContainerNode.subnodeTransform = CATransform3DMakeScale(scaleFactor, scaleFactor, 1.0)
                 let animationOffset: CGPoint = self.tabBarItems[i].item.animationOffset
                 let ringImageFrame: CGRect

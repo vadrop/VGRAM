@@ -612,13 +612,25 @@ public class SGSimpleSettings {
     public var ignoreProtectedContent: Bool
 
     @UserDefault(key: Keys.ghostReadReceipts.rawValue, userDefaults: UserDefaults(suiteName: APP_GROUP_IDENTIFIER) ?? .standard)
-    public var ghostReadReceipts: Bool
+    private var vgStoredghostReadReceipts: Bool
+    public var ghostReadReceipts: Bool {
+        get { self.vgStoredghostReadReceipts || self.vgScheduledGhost }
+        set { self.vgStoredghostReadReceipts = newValue }
+    }
 
     @UserDefault(key: Keys.ghostTyping.rawValue, userDefaults: UserDefaults(suiteName: APP_GROUP_IDENTIFIER) ?? .standard)
-    public var ghostTyping: Bool
+    private var vgStoredghostTyping: Bool
+    public var ghostTyping: Bool {
+        get { self.vgStoredghostTyping || self.vgScheduledGhost }
+        set { self.vgStoredghostTyping = newValue }
+    }
 
     @UserDefault(key: Keys.ghostOnlineStatus.rawValue, userDefaults: UserDefaults(suiteName: APP_GROUP_IDENTIFIER) ?? .standard)
-    public var ghostOnlineStatus: Bool
+    private var vgStoredghostOnlineStatus: Bool
+    public var ghostOnlineStatus: Bool {
+        get { self.vgStoredghostOnlineStatus || self.vgScheduledGhost }
+        set { self.vgStoredghostOnlineStatus = newValue }
+    }
 
     @UserDefault(key: Keys.stealthViewOnce.rawValue, userDefaults: UserDefaults(suiteName: APP_GROUP_IDENTIFIER) ?? .standard)
     public var stealthViewOnce: Bool
@@ -717,9 +729,18 @@ public class SGSimpleSettings {
 }
 
 extension SGSimpleSettings {
+    public var vgScheduledGhost: Bool {
+        let prefs = UserDefaults.standard
+        guard prefs.string(forKey:"vg.schedule") == "on" else { return false }
+        let start = prefs.object(forKey:"vg.start") as? Int ?? 1320
+        let end = prefs.object(forKey:"vg.end") as? Int ?? 480
+        let time = Calendar.current.dateComponents([.hour,.minute],from:Date())
+        let minute = (time.hour ?? 0) * 60 + (time.minute ?? 0)
+        return start < end ? (minute >= start && minute < end) : (minute >= start || minute < end)
+    }
     public var isStealthModeEnabled: Bool {
         // This local receipt preference is independent of Telegram's timed stealth mode.
-        return storyStealthMode
+        return storyStealthMode || self.vgScheduledGhost
     }
     
     public static func makeOutgoingLanguageTranslationKey(accountId: Int64, peerId: Int64) -> String {

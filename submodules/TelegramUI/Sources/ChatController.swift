@@ -1,3 +1,4 @@
+import NaturalLanguage
 import SGSimpleSettings
 import SGStrings // MARK: VGram
 import Foundation
@@ -4084,6 +4085,22 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
             })
         }, openSearch: {
         }, setupReply: { [weak self] messageId in
+            if let controller = self {
+                switch UserDefaults.standard.string(forKey:"vg.swipe") {
+                case "templates": controller.vgReplies(); return
+                case "copy":
+                    if !controller.presentationInterfaceState.copyProtectionEnabled,
+                       !controller.presentationInterfaceState.myCopyProtectionEnabled,
+                       controller.chatLocation.peerId?.namespace != Namespaces.Peer.SecretChat,
+                       let message = controller.chatDisplayNode.historyNode.messageInCurrentHistoryView(messageId)?._asMessage(),
+                       !message.isCopyProtected(), !message.text.isEmpty {
+                        UIPasteboard.general.string = message.text
+                        UINotificationFeedbackGenerator().notificationOccurred(.success)
+                        return
+                    }
+                default: break
+                }
+            }
             self?.interfaceInteraction?.setupReplyMessage(messageId, nil, { _, f in f() })
         }, canSetupReply: { [weak self] message in
             if Namespaces.Message.allEphemeral.contains(message.id.namespace) {
@@ -7929,12 +7946,191 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         }
     }
 
+    private var vgActions: UIButton?
+    private var vgIndicatorClock: Foundation.Timer?
+    private var vgTemplatesKey: String { "vg.templates.\(self.context.account.peerId.toInt64())" }
+    private var vgStoryKey: String? {
+        guard let id = self.chatLocation.peerId else { return nil }
+        return "vg.hideStory.\(self.context.account.peerId.toInt64()).\(id.toInt64())"
+    }
+    private func vgSetupGestures() {
+        if self.vgActions == nil {
+            let tap = UITapGestureRecognizer(target:self,action:#selector(vgCurtain))
+            tap.numberOfTouchesRequired = 2
+            let hold = UILongPressGestureRecognizer(target:self,action:#selector(vgLongPress(_:)))
+            hold.minimumNumberOfTouches = 2
+            hold.maximumNumberOfTouches = 2
+            tap.require(toFail:hold)
+            self.view.addGestureRecognizer(tap)
+            self.view.addGestureRecognizer(hold)
+            let button = UIButton(type:.system)
+            button.translatesAutoresizingMaskIntoConstraints = false
+            button.addTarget(self,action:#selector(vgChatActions),for:.touchUpInside)
+            button.backgroundColor = UIColor.black.withAlphaComponent(0.68)
+            button.tintColor = UIColor(white:1,alpha:0.95)
+            button.layer.cornerRadius = 17
+            self.view.addSubview(button)
+            NSLayoutConstraint.activate([
+                button.topAnchor.constraint(equalTo:self.view.safeAreaLayoutGuide.topAnchor,constant:52),
+                button.trailingAnchor.constraint(equalTo:self.view.trailingAnchor,constant:-12),
+                button.heightAnchor.constraint(equalToConstant:34),
+                button.widthAnchor.constraint(equalToConstant:44)
+            ])
+            self.vgActions = button
+        }
+        self.vgRefreshIndicator()
+        self.vgIndicatorClock?.invalidate()
+        self.vgIndicatorClock = Foundation.Timer.scheduledTimer(withTimeInterval:30,repeats:true) { [weak self] _ in self?.vgRefreshIndicator() }
+    }
+    private func vgPrivacyState() -> [String] {
+        let excepted = self.chatLocation.peerId.map { VGGhostExceptions.contains($0.toInt64()) } ?? false
+        let settings = SGSimpleSettings.shared
+        var labels: [String] = []
+        if !excepted {
+            if settings.ghostReadReceipts { labels.append("Прочтение") }
+            if settings.ghostTyping { labels.append("Набор текста") }
+            if settings.ghostOnlineStatus { labels.append("Онлайн") }
+        }
+        if settings.isStealthModeEnabled || self.vgStoryKey.map({ UserDefaults.standard.bool(forKey:$0) }) == true { labels.append("Истории") }
+        return labels
+    }
+    private func vgRefreshIndicator() {
+        let state = self.vgPrivacyState()
+        self.vgActions?.isHidden = state.isEmpty || UserDefaults.standard.string(forKey:"vg.indicator") == "off"
+        self.vgActions?.accessibilityLabel = state.joined(separator:", ")
+        self.vgActions?.setImage(UIImage(systemName:"eye.slash.fill"),for:.normal)
+    }
+    @objc private func vgLongPress(_ gesture:UILongPressGestureRecognizer) {
+        if gesture.state == .began { self.vgChatActions() }
+    }
+    @objc private func vgCurtain() {
+        guard let window = self.view.window else { return }
+        self.view.endEditing(true)
+        let cover = UIButton(type:.custom)
+        cover.backgroundColor = .black
+        cover.frame = window.bounds
+        cover.autoresizingMask = [.flexibleWidth,.flexibleHeight]
+        cover.setImage(UIImage(systemName:"eye.slash.fill"),for:.normal)
+        cover.tintColor = .darkGray
+        cover.accessibilityLabel = "Показать чат"
+        cover.addAction(UIAction { [weak cover] _ in cover?.removeFromSuperview() },for:.touchUpInside)
+        window.addSubview(cover)
+    }
+    private func vgShowAlert(_ alert:UIAlertController) {
+        guard var host = self.view.window?.rootViewController else { return }
+        while let next = host.presentedViewController { host = next }
+        host.present(alert,animated:true)
+    }
+    @objc private func vgChatActions() {
+        let flags = self.vgPrivacyState()
+        let a = UIAlertController(title:"VGRAM",message:flags.isEmpty ? "Невидимка выключена" : "Скрыто · " + flags.joined(separator:" · "),preferredStyle:.alert)
+        a.addAction(UIAlertAction(title:"Найти по смыслу",style:.default) { [weak self] _ in self?.vgEnterText(search:true) })
+        a.addAction(UIAlertAction(title:"Быстрые ответы",style:.default) { [weak self] _ in self?.vgReplies() })
+        if let id = self.chatLocation.peerId {
+            let excepted = VGGhostExceptions.contains(id.toInt64())
+            a.addAction(UIAlertAction(title:excepted ? "Убрать исключение" : "Исключить чат из невидимки",style:.default) { [weak self] _ in
+                VGGhostExceptions.set(id.toInt64(),excepted:!excepted)
+                self?.vgRefreshIndicator()
+            })
+        }
+        if let key = self.vgStoryKey {
+            let local = UserDefaults.standard.bool(forKey:key)
+            a.addAction(UIAlertAction(title:local ? "Истории · по общим настройкам" : "Всегда скрывать просмотр историй",style:.default) { [weak self] _ in
+                UserDefaults.standard.set(!local,forKey:key)
+                self?.vgRefreshIndicator()
+            })
+        }
+        a.addAction(UIAlertAction(title:"Готово",style:.cancel))
+        self.vgShowAlert(a)
+    }
+    private func vgReplies() {
+        let a = UIAlertController(title:"Быстрые ответы",message:"Текст добавится в черновик",preferredStyle:.alert)
+        let items = UserDefaults.standard.stringArray(forKey:self.vgTemplatesKey) ?? []
+        for reply in items {
+            a.addAction(UIAlertAction(title:reply,style:.default) { [weak self] _ in
+                guard let self else { return }
+                let draft = NSMutableAttributedString(attributedString:self.presentationInterfaceState.interfaceState.effectiveInputState.inputText)
+                draft.append(NSAttributedString(string:(draft.length == 0 ? "" : " ") + reply))
+                self.updateTextInputState(ChatTextInputState(inputText:draft))
+            })
+        }
+        a.addAction(UIAlertAction(title:"Новый шаблон",style:.default) { [weak self] _ in self?.vgEnterText(search:false) })
+        if !items.isEmpty {
+            a.addAction(UIAlertAction(title:"Удалить шаблон",style:.destructive) { [weak self] _ in
+                guard let self else { return }
+                let key = self.vgTemplatesKey
+                let list = UIAlertController(title:"Удалить шаблон",message:nil,preferredStyle:.alert)
+                for item in items {
+                    list.addAction(UIAlertAction(title:item,style:.destructive) { _ in
+                        UserDefaults.standard.set(items.filter { $0 != item },forKey:key)
+                    })
+                }
+                list.addAction(UIAlertAction(title:"Отмена",style:.cancel))
+                self.vgShowAlert(list)
+            })
+        }
+        a.addAction(UIAlertAction(title:"Отмена",style:.cancel))
+        self.vgShowAlert(a)
+    }
+    private func vgEnterText(search:Bool) {
+        let a = UIAlertController(title:search ? "Поиск по смыслу" : "Новый шаблон",message:search ? "Среди загруженных сообщений этого чата" : nil,preferredStyle:.alert)
+        a.addTextField()
+        a.addAction(UIAlertAction(title:"Отмена",style:.cancel))
+        a.addAction(UIAlertAction(title:search ? "Найти" : "Добавить",style:.default) { [weak self,weak a] _ in
+            guard let self, let q = a?.textFields?.first?.text?.trimmingCharacters(in:.whitespacesAndNewlines), !q.isEmpty else { return }
+            if !search {
+                var items = UserDefaults.standard.stringArray(forKey:self.vgTemplatesKey) ?? []
+                if !items.contains(q) { items.append(q) }
+                UserDefaults.standard.set(items,forKey:self.vgTemplatesKey)
+                return
+            }
+            var lines: [(MessageId,String)] = []
+            self.chatDisplayNode.historyNode.forEachMessageInCurrentHistoryView { message in
+                if !message.text.isEmpty { lines.append((message.id,String(message.text.prefix(600)))) }
+                return true
+            }
+            let candidates = lines
+            DispatchQueue.global(qos:.userInitiated).async { [weak self] in
+                let lang = NLLanguageRecognizer.dominantLanguage(for:q) ?? .russian
+                let embedding = NLEmbedding.sentenceEmbedding(for:lang)
+                let query = q.lowercased()
+                let words = query.split(separator:" ").map { String($0) }
+                var hits: [(MessageId,String,Double)] = []
+                for (id,body) in candidates {
+                    let lower = body.lowercased()
+                    let exact = lower.contains(query)
+                    let count = words.filter { lower.contains($0) }.count
+                    var rank = exact ? 2.0 : Double(count)/Double(max(1,words.count))
+                    if !exact, let embedding {
+                        let relevance = 1.0 - embedding.distance(between:query,and:lower)
+                        if relevance > 0.35 { rank = max(rank,relevance) }
+                    }
+                    if rank > 0 { hits.append((id,body,rank)) }
+                }
+                let best = Array(hits.sorted { $0.2 > $1.2 }.prefix(6))
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.view.window != nil else { return }
+                    let list = UIAlertController(title:best.isEmpty ? "Ничего не найдено" : "Результаты",message:embedding == nil ? "На устройстве доступен только поиск по словам" : nil,preferredStyle:.alert)
+                    for (id,body,_) in best {
+                        list.addAction(UIAlertAction(title:String(body.prefix(80)),style:.default) { [weak self] _ in
+                            self?.navigateToMessage(from:nil,to:.id(id,NavigateToMessageParams(timestamp:nil,quote:nil)),forceInCurrentChat:false)
+                        })
+                    }
+                    list.addAction(UIAlertAction(title:"Закрыть",style:.cancel))
+                    self.vgShowAlert(list)
+                }
+            }
+        })
+        self.vgShowAlert(a)
+    }
+
     private var vgGhostOpenPeerId: Int64?
     let vgBeatBubbles = VGBeatBubbles() // MARK: VGRAM — bubbles dancing to the music
 
     override public func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         self.forwardSideListAppearance(.didAppear, animated: animated)
+        self.vgSetupGestures()
         self.vgBeatBubbles.start(context: self.context, historyNode: self.chatDisplayNode.historyNode)
         // MARK: VGRAM — item 317: «Экспорт чата» chosen in this chat's profile
         if case let .peer(peerId) = self.chatLocation, let pending = UserDefaults.standard.object(forKey: "vadogram.pendingChatExport") as? NSNumber, pending.int64Value == peerId.toInt64() {
@@ -8410,6 +8606,8 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
     
     override public func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
+        self.vgIndicatorClock?.invalidate()
+        self.vgIndicatorClock = nil
         self.forwardSideListAppearance(.didDisappear, animated: animated)
         if let peerId = self.vgGhostOpenPeerId {
             self.vgGhostOpenPeerId = nil

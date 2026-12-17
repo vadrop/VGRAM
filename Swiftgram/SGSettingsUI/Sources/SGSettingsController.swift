@@ -2621,20 +2621,10 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
         ]
     case .ghost:
         return [
-            VGBlock([.bool(.ghostModeAll)]),
-            VGBlock(vgT("Истории", "Stories"), [.bool(.storyStealthMode), .bool(.warnOnStoriesOpen)]),
-            VGBlock(vgT("Статус и активность", "Status and activity"), [
-                .bool(.ghostOnlineStatus), .bool(.ghostTyping), .bool(.vgGhostHideTyping),
-                .bool(.vgGhostHideRecording), .bool(.vgGhostHideUploading), .bool(.vgGhostHideListened),
-                .bool(.stealthViewOnce)
-            ]),
-            VGBlock(vgT("Отправка сообщений", "Sending messages"), [
-                .bool(.vgOfflineAfterSending), .bool(.vgReadOnSend), .bool(.vgReadOnReaction),
-                .bool(.vgGhostSendDelay), .bool(.vgGhostSilentSend)
-            ]),
+            VGBlock(vgT("Режим призрака", "Ghost mode"), [.bool(.ghostModeAll), .bool(.storyStealthMode), .bool(.ghostOnlineStatus), .bool(.ghostTyping), .bool(.vgOfflineAfterSending), .bool(.vgReadOnSend), .bool(.vgReadOnReaction), .bool(.vgGhostSendDelay), .bool(.vgGhostSilentSend), .bool(.vgGhostHideListened), .bool(.vgGhostButton), .link(.ghostExceptions)], footer: vgT("Режим призрака включает все пункты «Не…», а «Не отмечать прочитанным» включается и выключается только вместе с ним. Остальное можно изменить отдельно. В исключениях — чаты, где призрак не работает.", "Ghost mode turns on every \"Don't…\" item; Don't mark as read goes on and off only with it. The rest can be changed separately. Exceptions are chats ghost mode leaves alone.")),
+            VGBlock(vgT("Призрак по отдельности", "Ghost item by item"), [.bool(.vgGhostHideTyping), .bool(.vgGhostHideRecording), .bool(.vgGhostHideUploading)], footer: vgT("Работают, когда общий пункт выключен.", "They work when the general item is off.")),
             VGBlock(vgT("Онлайн", "Online"), [.bool(.vgAlwaysOnline), .bool(.vgShowOwnLastSeen)]),
-            VGBlock([.link(.ghostExceptions)]),
-            VGBlock([.bool(.vgGhostButton)])
+            VGBlock(vgT("Истории и медиа", "Stories and media"), [.bool(.warnOnStoriesOpen), .bool(.stealthViewOnce)])
         ]
     case .privacy:
         return [
@@ -3312,13 +3302,6 @@ private func vgArrangeEntries(_ entries: [SGControllerEntry], page: VadoGramSett
         }
         return result
     }
-    // Keep the master switch and story preferences together in both menu layouts.
-    if page == .ghost {
-        for block in blocks {
-            emit(header: block.header, keys: block.keys, footer: block.footer)
-        }
-        return result
-    }
     let presentBlocks = blocks.enumerated().filter { item in item.element.keys.contains(where: { key in rows[key] != nil }) }
     // MARK: VGRAM — a setting that is a single switch stays right on the page (no extra screen to flip one switch);
     // only groups of several settings open on their own screen, and their row is just the group's name.
@@ -3888,7 +3871,27 @@ private func vgApplySliderPercent(_ setting: SGSliderSetting, _ percent: Int32) 
 // (from the field's callback and, as a backup, from the system's "text changed" notice), every VGRAM setting is
 // indexed once with its name, explanation, group and section, Telegram's own settings come from Telegram's search,
 // and a tap opens the screen where the setting lives and makes it flash.
+private let vgPinKey = "vadogram.quickPins"
+private var vgPins: [String] { UserDefaults.standard.stringArray(forKey: vgPinKey) ?? [] }
+
+func vgPinnedRows(context: AccountContext, lang: String) -> [VadoGramListRow] {
+    let ids = vgPins
+    guard !ids.isEmpty else { return [] }
+    let index = vgBuildSearchIndex(context: context, lang: lang)
+    return ids.compactMap { id -> VadoGramListRow? in
+        guard let item = index.first(where: { $0.pin == id }) else { return nil }
+        return .richLink(id: id, icon: "star.fill", title: item.title, subtitle: item.crumb)
+    }
+}
+
+func vgOpenPin(_ id: String, context: AccountContext, navigation: NavigationController?) {
+    let lang = context.sharedContext.currentPresentationData.with { $0.strings.baseLanguageCode }
+    guard let item = vgBuildSearchIndex(context: context, lang: lang).first(where: { $0.pin == id }) else { return }
+    navigation?.pushViewController(sgSettingsPageController(context: context, page: item.page, subBlock: item.blockSize > 1 ? item.blockIndex : nil, focus: AnyHashable(item.key)))
+}
+
 private struct VGSearchIndexItem {
+    var pin: String { "pin/" + String(describing: self.page) + "/" + String(describing: self.key) }
     let key: VGRow
     let title: String
     let words: [String]
@@ -3959,6 +3962,7 @@ public func vgSettingsSearchController(context: AccountContext) -> ViewControlle
 
 private final class VGSettingsSearchScreen: ViewController, UITableViewDataSource, UITableViewDelegate, UITextFieldDelegate {
     private struct Row {
+        var pin: String? = nil
         let title: String
         let crumb: String
         let open: () -> Void
@@ -4074,8 +4078,8 @@ private final class VGSettingsSearchScreen: ViewController, UITableViewDataSourc
         let queryWords = vgSearchWords(self.query, lang: lang)
         var sections: [(title: String, rows: [Row])] = []
         func settingRow(_ item: VGSearchIndexItem) -> Row {
-            return Row(title: item.title, crumb: item.crumb, open: { [weak self] in
-                let subBlock = item.page != .ghost && item.blockSize > 1 ? item.blockIndex : nil
+            return Row(pin: item.pin, title: item.title, crumb: item.crumb, open: { [weak self] in
+                let subBlock = item.blockSize > 1 ? item.blockIndex : nil
                 self?.openScreen(sgSettingsPageController(context: context, page: item.page, subBlock: subBlock, focus: AnyHashable(item.key)))
             })
         }
@@ -4168,7 +4172,25 @@ private final class VGSettingsSearchScreen: ViewController, UITableViewDataSourc
         content.secondaryTextProperties.color = theme.list.itemSecondaryTextColor
         cell.contentConfiguration = content
         cell.backgroundColor = theme.list.itemBlocksBackgroundColor
+        cell.accessoryView = nil
         cell.accessoryType = .disclosureIndicator
+        if let pin = row.pin {
+            let active = vgPins.contains(pin)
+            let star = UIButton(type: .system)
+            star.frame = CGRect(x: 0, y: 0, width: 44, height: 44)
+            star.setImage(UIImage(systemName: active ? "star.fill" : "star"), for: .normal)
+            star.tintColor = active ? .systemOrange : .secondaryLabel
+            star.accessibilityLabel = self.lang.hasPrefix("ru") ? (active ? "Убрать из избранного" : "В избранное") : (active ? "Unpin" : "Pin")
+            star.addAction(UIAction { [weak self] _ in
+                var pins = vgPins.filter { $0 != pin }
+                if !active { pins.insert(pin, at: 0) }
+                vgCheckpoint()
+                UserDefaults.standard.set(pins, forKey: vgPinKey)
+                self?.tableView.reloadData()
+                vadoGramNotifySettingsChanged()
+            }, for: .touchUpInside)
+            cell.accessoryView = star
+        }
         let selected = UIView()
         selected.backgroundColor = theme.list.itemHighlightedBackgroundColor
         cell.selectedBackgroundView = selected

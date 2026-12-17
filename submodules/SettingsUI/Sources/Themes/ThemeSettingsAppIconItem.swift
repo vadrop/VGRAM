@@ -381,15 +381,22 @@ class ThemeSettingsAppIconItemNode: ListViewItemNode, ItemListItemNode {
                         }
                         imageNode.lockNode.image = strongSelf.lockImage
                         
-                        if let image = UIImage(named: icon.imageName, in: getAppBundle(), compatibleWith: nil) {
+                        let preview = UIImage(named: icon.imageName, in: getAppBundle(), compatibleWith: nil)
+                        if let image = preview ?? UIImage(named: icon.imageName) {
                             let selected = icon.name == item.currentIconName
 
                             var name = "Icon"
                             var bordered = true
                             switch icon.name {
                                 case "SGDefault":
-                                    name = item.strings.Appearance_AppIconDefault
+                                    name = "Shadow"
                                     bordered = false
+                                case "VGShade1": name = "Pearl"
+                                case "VGShade2": name = "Dash"
+                                case "VGShade3": name = "Wink"
+                                case "VGShade5": name = "Wave"
+                                case "VGShade6": name = "Joy"
+                                case "VGShade7": name = "Silk"
                                 case "SGBlack":
                                     name = "Black"
                                     bordered = false

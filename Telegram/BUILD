@@ -325,6 +325,13 @@ filegroup(
 
 # MARK: Swiftgram alternative icons
 alternate_icon_folders = [
+    "VGShade1",
+    "VGShade2",
+    "VGShade3",
+    "VGShade5",
+    "VGShade6",
+    "VGShade7",
+
     "SGDefault",
     # MARK: VGram alternate icons (v3)
     "VGBlue",
@@ -2004,6 +2011,8 @@ plist_fragment(
     extension = "plist",
     template = 
     """
+    <key>NSSupportsLiveActivities</key>
+    <true/>
     <key>BGTaskSchedulerPermittedIdentifiers</key>
     <array>
         <string>{telegram_bundle_id}.refresh</string>
@@ -2268,6 +2277,8 @@ ios_application(
     ],
     resources = [
         ":LaunchScreen",
+        "Telegram-iOS/VGShade4@2x.png",
+        "Telegram-iOS/VGShade4@3x.png",
         #":DefaultAppIcon",
     ] + ([":WidgetRuntimeExtension_ExtensionPoint"] if telegram_has_widget_runtime_extension else []),
     frameworks = [

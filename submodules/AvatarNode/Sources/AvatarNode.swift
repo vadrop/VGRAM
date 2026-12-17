@@ -1357,6 +1357,7 @@ public final class AvatarNode: ASDisplayNode {
     public let contentNode: ContentNode
     private var vgGlowObserver: NSObjectProtocol?
     private var vgGlowLayer: CAShapeLayer?
+    private var vgHalo: CAShapeLayer?
     private var vgGlowMask: CAGradientLayer?
     private var vgRoundGlowLayer: CAGradientLayer?
     /// MARK: VGRAM — item 280: with rounded-square avatars the halo is a rounded square too
@@ -1389,6 +1390,34 @@ public final class AvatarNode: ASDisplayNode {
         }
         guard self.isNodeLoaded else {
             return
+        }
+        if UserDefaults.standard.string(forKey:"vg.ring") == "on", self.bounds.width >= 36, self.bounds.height == self.bounds.width {
+            let ring = self.vgHalo ?? CAShapeLayer()
+            if self.vgHalo == nil {
+                self.vgHalo = ring
+                ring.fillColor = nil
+                ring.strokeColor = UIColor(red:0.71,green:0.63,blue:1,alpha:0.92).cgColor
+                ring.lineCap = .round
+                ring.lineWidth = 1.6
+                ring.zPosition = 1
+                self.layer.addSublayer(ring)
+            }
+            ring.frame = self.bounds
+            ring.path = UIBezierPath(ovalIn:self.bounds.insetBy(dx:1.5,dy:1.5)).cgPath
+            if UIAccessibility.isReduceMotionEnabled {
+                ring.removeAllAnimations()
+            } else if ring.animation(forKey:"vg.pulse") == nil {
+                let pulse = CABasicAnimation(keyPath:"opacity")
+                pulse.fromValue = 0.32
+                pulse.toValue = 1
+                pulse.duration = 1.8
+                pulse.autoreverses = true
+                pulse.repeatCount = .infinity
+                ring.add(pulse,forKey:"vg.pulse")
+            }
+        } else {
+            self.vgHalo?.removeFromSuperlayer()
+            self.vgHalo = nil
         }
         let enabled = UserDefaults.standard.bool(forKey: "vadogram.avatarGlow") && !self.bounds.isEmpty
         guard enabled else {

@@ -16,7 +16,6 @@ public enum VadoGramListRow {
     case link(id: String, title: String, label: String)
     case iconLink(id: String, icon: String, title: String, label: String)
     case toggle(id: String, title: String, value: Bool)
-    case storyPrivacy(title: String, detail: String, enabled: Bool)
     case footer(String)
     case logo // MARK: VGram — the wordmark at the top
     case richLink(id: String, icon: String, title: String, subtitle: String)
@@ -70,8 +69,6 @@ private struct VadoGramListEntry: ItemListNodeEntry {
             return lId == rId && lIcon == rIcon && lTitle == rTitle && lLabel == rLabel
         case let (.toggle(lId, lTitle, lValue), .toggle(rId, rTitle, rValue)):
             return lId == rId && lTitle == rTitle && lValue == rValue
-        case let (.storyPrivacy(lt, ld, lv), .storyPrivacy(rt, rd, rv)):
-            return lt == rt && ld == rd && lv == rv
         case let (.footer(l), .footer(r)):
             return l == r
         case (.logo, .logo):
@@ -100,13 +97,6 @@ private struct VadoGramListEntry: ItemListNodeEntry {
             // MARK: VGRAM — the iOS switch
             return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: title, value: value, type: .regular, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { updated in
                 args.toggle(id, updated)
-            })
-        case let .storyPrivacy(title, detail, enabled):
-            let icon = self.showIcons ? vgSettingsIcon(symbol: enabled ? "eye.slash.fill" : "eye.fill", color: 0x6156CB) : nil
-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon,
-                                      title: title, text: detail, value: enabled, type: .regular, maximumNumberOfLines: 0,
-                                      sectionId: self.section, style: .blocks, updated: { value in
-                args.toggle("storyPrivacy", value)
             })
         case let .footer(text):
             return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)

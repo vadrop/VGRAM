@@ -1556,7 +1556,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
     // dissolves, over the real send animation. Plain Core Animation, a few layers for under half a second.
     private func vgPlaySendAnimation(textInputPanelNode: ChatTextInputPanelNode) {
         let mode = UserDefaults.standard.string(forKey: "vadogram.sendAnimation") ?? "off"
-        guard mode == "fly" || mode == "dissolve", !UIAccessibility.isReduceMotionEnabled else {
+        guard mode == "fly" || mode == "dissolve" || mode == "lift", !UIAccessibility.isReduceMotionEnabled else {
             return
         }
         guard !textInputPanelNode.inputTextState.isEmpty, let sourceView = textInputPanelNode.richTextInputNode?.asNode.view else {
@@ -1582,7 +1582,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                 })
             } else {
                 UIView.animate(withDuration: 0.4, delay: 0.0, options: [.curveEaseOut], animations: {
-                    snapshot.transform = CGAffineTransform(scaleX: 1.18, y: 1.18).translatedBy(x: 0.0, y: -12.0)
+                    snapshot.transform = mode == "lift" ? CGAffineTransform(translationX:0,y:-64) : CGAffineTransform(scaleX: 1.18, y: 1.18).translatedBy(x: 0.0, y: -12.0)
                     snapshot.alpha = 0.0
                 }, completion: { _ in
                     snapshot.removeFromSuperview()

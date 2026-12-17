@@ -1243,6 +1243,11 @@ final class VGMusicLibraryController: ViewController, UICollectionViewDataSource
         let theme = self.presentationData.theme
         self.displayNode.backgroundColor = theme.list.plainBackgroundColor
         self.displayNodeDidLoad()
+        let mist = VGLibraryMist(frame:self.displayNode.view.bounds)
+        mist.autoresizingMask = [.flexibleWidth,.flexibleHeight]
+        mist.isUserInteractionEnabled = false
+        mist.configure(dark:theme.overallDarkAppearance)
+        self.displayNode.view.insertSubview(mist,at:0)
 
         let ru = self.ru
         self.rows = [
@@ -2149,6 +2154,11 @@ private class VGLibraryListScreen: ViewController, UITableViewDataSource, UITabl
         let theme = self.presentationData.theme
         self.displayNode.backgroundColor = theme.list.plainBackgroundColor
         self.displayNodeDidLoad()
+        let mist = VGLibraryMist(frame:self.displayNode.view.bounds)
+        mist.autoresizingMask = [.flexibleWidth,.flexibleHeight]
+        mist.isUserInteractionEnabled = false
+        mist.configure(dark:theme.overallDarkAppearance)
+        self.displayNode.view.insertSubview(mist,at:0)
         self.tableView.delaysContentTouches = false
         self.tableView.backgroundColor = .clear
         self.tableView.separatorStyle = .none
@@ -3380,4 +3390,36 @@ func vgHandlePlaylistLink(context: AccountContext, url: String, present: @escapi
         })
     ]))
     return true
+}
+
+private final class VGLibraryMist: UIView {
+    private var pools: [CAGradientLayer] = []
+    func configure(dark: Bool) {
+        let palette: [UIColor] = [
+            UIColor(red:0.51,green:0.39,blue:0.95,alpha:1),
+            UIColor(red:0.13,green:0.64,blue:0.85,alpha:1),
+            UIColor(red:0.92,green:0.43,blue:0.65,alpha:1)
+        ]
+        for color in palette {
+            let glow = CAGradientLayer()
+            glow.type = .radial
+            glow.startPoint = CGPoint(x:0.5,y:0.5)
+            glow.endPoint = CGPoint(x:1,y:1)
+            glow.colors = [color.withAlphaComponent(dark ? 0.40 : 0.21).cgColor,color.withAlphaComponent(0).cgColor]
+            self.layer.addSublayer(glow)
+            pools.append(glow)
+        }
+    }
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let w = bounds.width, h = bounds.height
+        let points = [CGPoint(x:0.14*w,y:0.12*h),CGPoint(x:w,y:0.38*h),CGPoint(x:w*0.2,y:h)]
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for (index,pool) in pools.enumerated() {
+            pool.bounds = CGRect(x:0,y:0,width:w*1.6,height:max(w*1.5,h*0.68))
+            pool.position = points[index]
+        }
+        CATransaction.commit()
+    }
 }

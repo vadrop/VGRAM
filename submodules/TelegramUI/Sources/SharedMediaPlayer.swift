@@ -175,6 +175,65 @@ final class SharedMediaPlayer {
             }
         }
     }
+    private var vgClock: Foundation.Timer?
+    private var vgLastTick = 0.0
+    private var vgSeconds = 0.0
+    private var vgTail: MediaPlayer?
+    private var vgStart = 0.0
+    private var vgAdvancing = false
+
+    private func vgFinishFade() {
+        self.vgTail?.pause()
+        self.vgTail = nil
+        self.vgAdvancing = false
+        if case let .audio(player)? = self.playbackItem { player.vgMixGain(1) }
+    }
+    private func vgMusicTick() {
+        let now = CACurrentMediaTime()
+        let delta = now - self.vgLastTick
+        self.vgLastTick = now
+        let prefs = UserDefaults.standard
+        let deadline = prefs.double(forKey:"vg.sleepUntil")
+        if deadline > 0, Date().timeIntervalSince1970 >= deadline {
+            prefs.removeObject(forKey:"vg.sleepUntil")
+            self.control(.playback(.pause))
+            vgStopLyricsActivity()
+            return
+        }
+        guard let value = self._playbackStateValue, case let .item(item) = value,
+              case let .audio(current)? = self.playbackItem else { return }
+        if let tail = self.vgTail, tail !== current {
+            let f = min(1.0,max(0.0,(now-self.vgStart)/3.0))
+            tail.vgMixGain(cos(f * Double.pi / 2))
+            current.vgMixGain(sin(f * Double.pi / 2))
+            if f >= 1 { self.vgFinishFade() }
+        }
+        guard case .playing = item.status.status else { return }
+        if delta > 0, delta < 2 { self.vgSeconds += delta }
+        if self.vgSeconds >= 1.0 {
+            let date = Date()
+            let key = "vg.listen.\(self.engine.account.peerId.toInt64())"
+            var log = prefs.dictionary(forKey:key) as? [String:Int] ?? [:]
+            let day = String(Int(Calendar.current.startOfDay(for:date).timeIntervalSince1970))
+            log[day,default:0] += Int(self.vgSeconds)
+            self.vgSeconds.formTruncatingRemainder(dividingBy:1)
+            if log.count > 367 { log = log.filter { (Double($0.key) ?? 0) > date.timeIntervalSince1970 - 366*86400 } }
+            prefs.set(log,forKey:key)
+        }
+        guard prefs.bool(forKey:"vg.fade"), self.vgTail == nil, !self.vgAdvancing, item.status.duration > 12 else { return }
+        if case .item = self.playlist.looping { return }
+        let remaining = item.status.duration - item.status.timestamp
+        guard remaining > 0.6, remaining <= 3 else { return }
+        switch item.order {
+        case .regular: guard item.previousItem != nil else { return }
+        case .reversed: guard item.nextItem != nil else { return }
+        case .random: return
+        }
+        self.vgAdvancing = true
+        self.vgStart = now
+        self.scheduledPlaybackAction = .play
+        self.playlist.control(.next)
+    }
     private var currentPlayedToEnd = false
     private var scheduledPlaybackAction: SharedMediaPlayerPlaybackControlAction?
     private var scheduledStartTime: Double?
@@ -223,8 +282,14 @@ final class SharedMediaPlayer {
                 if state.item?.playbackData != strongSelf.stateValue?.item?.playbackData {
                     if let playbackItem = strongSelf.playbackItem {
                         switch playbackItem {
-                            case .audio:
-                                playbackItem.pause()
+                            case let .audio(outgoing):
+                                if strongSelf.vgAdvancing, strongSelf.vgTail == nil, state.item != nil {
+                                    strongSelf.vgTail = outgoing
+                                    outgoing.actionAtEnd = .action({})
+                                    strongSelf.vgAdvancing = false
+                                } else {
+                                    playbackItem.pause()
+                                }
                             case let .instantVideo(node):
                                node.setSoundEnabled(false)
                                strongSelf.overlayMediaManager.controller?.removeNode(node, customTransition: false)
@@ -396,6 +461,9 @@ final class SharedMediaPlayer {
             }
         })
         
+        if case .music = type {
+            self.vgClock = Foundation.Timer.scheduledTimer(withTimeInterval:0.15,repeats:true) { [weak self] _ in self?.vgMusicTick() }
+        }
         self.playbackStateValueDisposable = (self.playbackState
         |> deliverOnMainQueue).startStrict(next: { [weak self] value in
             self?._playbackStateValue = value
@@ -436,6 +504,9 @@ final class SharedMediaPlayer {
     }
     
     deinit {
+        self.vgClock?.invalidate()
+        self.vgTail?.pause()
+        if case .music = self.type { vgStopLyricsActivity() }
         self.stateDisposable?.dispose()
         self.markItemAsPlayedDisposable.dispose()
         self.inForegroundDisposable?.dispose()
@@ -459,6 +530,7 @@ final class SharedMediaPlayer {
     }
     
     func control(_ action: SharedMediaPlayerControlAction) {
+        if self.vgTail != nil || self.vgAdvancing { self.vgFinishFade() }
         switch action {
             case .next:
                 self.scheduledPlaybackAction = .play
@@ -510,6 +582,7 @@ final class SharedMediaPlayer {
     }
     
     func stop() {
+        self.vgFinishFade()
         if let playbackItem = self.playbackItem {
             switch playbackItem {
                 case let .audio(player):

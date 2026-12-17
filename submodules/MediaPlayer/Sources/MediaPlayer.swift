@@ -485,6 +485,9 @@ private final class MediaPlayerContext {
         }
     }
     
+    fileprivate func vgMixGain(_ gain: Double) {
+        self.audioRenderer?.renderer.setVolume(min(1.0,max(0.0,gain)))
+    }
     fileprivate func play(faded: Bool = false) {
         assert(self.queue.isCurrent())
         
@@ -1160,6 +1163,11 @@ public final class MediaPlayer {
         }
     }
     
+    public func vgMixGain(_ gain: Double) {
+        self.queue.async {
+            self.contextRef?.takeUnretainedValue().vgMixGain(gain)
+        }
+    }
     public func play() {
         self.queue.async {
             if let context = self.contextRef?.takeUnretainedValue() {

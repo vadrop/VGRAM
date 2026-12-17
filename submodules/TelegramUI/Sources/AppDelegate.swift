@@ -1078,7 +1078,14 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                 
                 // MARK: VGram — the VGram icons only (black is the main one), v3 set
                 icons = [
-                    PresentationAppIcon(name: "SGDefault", imageName: "SGDefault", isDefault: true),
+                    PresentationAppIcon(name: "SGDefault", imageName: "VGShade4", isDefault: true),
+                    PresentationAppIcon(name: "VGShade1", imageName: "VGShade1"),
+                    PresentationAppIcon(name: "VGShade2", imageName: "VGShade2"),
+                    PresentationAppIcon(name: "VGShade3", imageName: "VGShade3"),
+                    PresentationAppIcon(name: "VGShade5", imageName: "VGShade5"),
+                    PresentationAppIcon(name: "VGShade6", imageName: "VGShade6"),
+                    PresentationAppIcon(name: "VGShade7", imageName: "VGShade7"),
+
                     PresentationAppIcon(name: "VGBlue", imageName: "VGBlue"),
                     PresentationAppIcon(name: "VGWhite", imageName: "VGWhite"),
                     PresentationAppIcon(name: "VGNight", imageName: "VGNight"),
@@ -3026,6 +3033,10 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
             }
         }
         |> deliverOnMainQueue).start(next: { sharedContext, context, authContext in
+            if url.scheme == "vadogram", url.host == "theme", let context {
+                vgPresentThemePicker(context:context.context, link:url)
+                return
+            }
             let url = sgActionRequestHandlerSanitizer(url) // MARK: Swiftgram
             if let authContext = authContext, let confirmationCode = parseConfirmationCodeUrl(sharedContext: sharedContext, url: url) {
                 authContext.rootController.applyConfirmationCode(confirmationCode)

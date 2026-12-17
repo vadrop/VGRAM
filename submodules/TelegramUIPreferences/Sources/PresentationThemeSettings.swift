@@ -752,6 +752,13 @@ public struct PresentationThemeSettings: Codable {
 
     /// The four colours of a VGRAM theme's wallpaper, light or dark (also drawn on the theme cards).
     public static func vgThemePreviewColors(_ color: UInt32, dark: Bool) -> [UInt32] {
+        switch color {
+        case 0xffbabaff: return [0xff000000,0xff000000,0xff000000,0xff000000]
+        case 0xff939eae: return dark ? [0xff141619,0xff292e36,0xff17191e,0xff353d46] : [0xffd5d9df,0xfff2f3f7,0xffaeb7c2,0xffe4e6eb]
+        case 0xff59b7ff: return dark ? [0xff0c1b2a,0xff19495f,0xff253459,0xff0e1921] : [0xffcbecff,0xfff5faff,0xffc9d6fa,0xffabdfef]
+        case 0xff48d4af: return dark ? [0xff061921,0xff155c56,0xff42316c,0xff0f263b] : [0xffa6efe0,0xffe4d9ff,0xff83dace,0xffcedfff]
+        default: break
+        }
         if dark {
             return [vgMix(color, 0xff000000, 0.35), vgMix(color, 0xff000000, 0.7), vgMix(color, 0xff000000, 0.5), vgMix(color, 0xff000000, 0.85)]
         }
@@ -791,7 +798,7 @@ public struct PresentationThemeSettings: Codable {
         wallpapers.removeValue(forKey: PresentationThemeReference.builtin(.night).index)
         wallpapers.removeValue(forKey: PresentationThemeReference.builtin(.neutral).index)
         wallpapers.removeValue(forKey: PresentationThemeReference.builtin(.neutralNight).index)
-        return PresentationThemeSettings(theme: .builtin(.day), themePreferredBaseTheme: self.themePreferredBaseTheme, themeSpecificAccentColors: accents, themeSpecificChatWallpapers: wallpapers, useSystemFont: self.useSystemFont, fontSize: self.fontSize, listsFontSize: self.listsFontSize, chatBubbleSettings: self.chatBubbleSettings, automaticThemeSwitchSetting: AutomaticThemeSwitchSetting(force: false, trigger: .system, theme: .builtin(.night)), largeEmoji: self.largeEmoji, reduceMotion: self.reduceMotion)
+        return PresentationThemeSettings(theme: .builtin(color == 0xffbabaff ? .night : .day), themePreferredBaseTheme: self.themePreferredBaseTheme, themeSpecificAccentColors: accents, themeSpecificChatWallpapers: wallpapers, useSystemFont: self.useSystemFont, fontSize: self.fontSize, listsFontSize: self.listsFontSize, chatBubbleSettings: self.chatBubbleSettings, automaticThemeSwitchSetting: AutomaticThemeSwitchSetting(force: false, trigger: .system, theme: .builtin(.night)), largeEmoji: self.largeEmoji, reduceMotion: self.reduceMotion)
     }
 
     public func withVGramDefaultThemes() -> PresentationThemeSettings {

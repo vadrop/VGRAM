@@ -58,38 +58,47 @@ private func vadoGramHubListController(context: AccountContext) -> ViewControlle
         let row: (String, String, String) -> VadoGramListRow = { id, icon, titleKey in
             return .richLink(id: id, icon: icon, title: i18n(titleKey, locale), subtitle: "")
         }
-        return [
-            VadoGramListSection([.logo]),
+        var result = [VadoGramListSection([.logo]), VadoGramListSection([
+            .richLink(id:"search",icon:"magnifyingglass",title:ru ? "Поиск настроек" : "Find a setting",subtitle:"")
+        ])]
+        let pinned = vgPinnedRows(context: context, lang: locale)
+        if !pinned.isEmpty {
+            result.append(VadoGramListSection([.header(ru ? "Избранное" : "Favorites")] + pinned))
+        }
+        result += [
             VadoGramListSection([
-                .storyPrivacy(title: vgStoryViewTitle(locale),
-                              detail: ru ? "Ответы и реакции видны автору" : "Authors can see replies and reactions",
-                              enabled: SGSimpleSettings.shared.isStealthModeEnabled),
+                .header(locale.hasPrefix("ru") ? "Чаты" : "Chats"),
+                row("ninja", "clock.arrow.circlepath", "VGram.P.Ninja"),
                 row("ghost", "vg.ghost", "VGram.P.Ghost"),
-                row("privacy", "hand.raised.fill", "VGram.P.Privacy"),
-                row("security", "lock.shield.fill", "VGram.P.Security"),
-                .richLink(id: "hiddenChats", icon: "lock.fill", title: ru ? "Скрытые чаты" : "Hidden chats", subtitle: "")
-            ]),
-            VadoGramListSection([
-                .header(ru ? "Внешний вид" : "Appearance"),
-                .richLink(id: "themes", icon: "paintpalette.fill", title: ru ? "Темы VGRAM" : "VGRAM themes", subtitle: ""),
-                row("appearance", "slider.horizontal.3", "VGram.P.Appearance"),
-                row("profile", "person.crop.circle.fill", "VGram.P.Profile"),
-                row("chatList", "list.bullet.rectangle.fill", "VGram.P.ChatList"),
-                row("tabBar", "rectangle.bottomthird.inset.filled", "VGram.P.TabBar")
-            ]),
-            VadoGramListSection([
-                .header(ru ? "Чаты" : "Chats"),
-                row("messages", "bubble.left.and.bubble.right.fill", "VGram.P.Messages"),
-                row("bookmarks", "bookmark.fill", "VGram.Bookmarks"),
+                row("messages", "bubble.left.and.bubble.right", "VGram.P.Messages"),
+                row("chatList", "list.bullet.rectangle", "VGram.P.ChatList"),
                 row("activity", "clock.arrow.circlepath", "VGram.Activity"),
-                row("ninja", "archivebox.fill", "VGram.P.Ninja")
+                row("bookmarks", "bookmark", "VGram.Bookmarks"),
+                .richLink(id: "hiddenChats", icon: "eye.slash", title: locale.hasPrefix("ru") ? "Скрытые чаты" : "Hidden chats", subtitle: locale.hasPrefix("ru") ? "Чаты, спрятанные из списка, за Face ID" : "Chats hidden from the list, behind Face ID")
             ]),
             VadoGramListSection([
-                .header(ru ? "Инструменты" : "Tools"),
-                row("calls", "phone.fill", "VGram.P.Calls"),
-                row("network", "globe", "VGram.P.Network"),
+                .header(locale.hasPrefix("ru") ? "Приватность и защита" : "Privacy and protection"),
+                row("privacy", "hand.raised", "VGram.P.Privacy"),
+                row("security", "lock.shield", "VGram.P.Security")
+            ]),
+            VadoGramListSection([
+                .header(locale.hasPrefix("ru") ? "Звонки и сеть" : "Calls and network"),
+                row("calls", "phone", "VGram.P.Calls"),
+                row("network", "globe", "VGram.P.Network")
+            ]),
+            VadoGramListSection([
+                .header(locale.hasPrefix("ru") ? "Внешний вид" : "Look"),
+                .richLink(id: "themes", icon: "swatchpalette", title: ru ? "Темы и стекло" : "Themes & glass", subtitle: ""),
+                .richLink(id: "icons", icon: "app.dashed", title: ru ? "Иконка приложения" : "App icon", subtitle: ""),
+                row("appearance", "paintbrush", "VGram.P.Appearance"),
+                row("profile", "person.crop.circle", "VGram.P.Profile"),
+                row("tabBar", "square.bottomhalf.filled", "VGram.P.TabBar")
+            ]),
+            VadoGramListSection([
+                .header(locale.hasPrefix("ru") ? "Прочее" : "Other"),
                 row("ai", "sparkles", "VGram.P.AI"),
-                .richLink(id: "spotify", icon: "music.note", title: "Spotify", subtitle: ""),
+                .richLink(id: "spotify", icon: "music.note.list", title: "Spotify", subtitle: locale.hasPrefix("ru") ? "Что играет в Spotify, с текстом песни" : "What Spotify plays, with lyrics"),
+                .richLink(id: "studio", icon: "slider.horizontal.3", title: ru ? "Жесты, расписание и профили" : "Gestures, schedule & profiles", subtitle: ""),
                 row("backup", "arrow.up.arrow.down", "VGram.P.Backup")
             ]),
             VadoGramListSection([
@@ -108,10 +117,15 @@ private func vadoGramHubListController(context: AccountContext) -> ViewControlle
                 .footer(i18n("VadoGram.About.Notice", locale))
             ])
         ]
+        return result
     }, tap: { id, controller in
         let navigationController = controller?.navigationController as? NavigationController
         let openTelegram: (String) -> Void = { url in
             context.sharedContext.openExternalUrl(context: context, urlContext: .generic, url: url, forceExternal: false, presentationData: context.sharedContext.currentPresentationData.with { $0 }, navigationController: navigationController, dismissInput: {})
+        }
+        if id.hasPrefix("pin/") {
+            vgOpenPin(id, context: context, navigation: navigationController)
+            return
         }
         if id == "search" {
             navigationController?.pushViewController(vgSettingsSearchController(context: context))
@@ -153,6 +167,8 @@ private func vadoGramHubListController(context: AccountContext) -> ViewControlle
             return
         }
         switch id {
+        case "studio", "icons":
+            vgPresentStudio(context: context, icons: id == "icons")
         case "themes":
             vgPresentThemePicker(context: context)
         case "spotify":
@@ -174,13 +190,6 @@ private func vadoGramHubListController(context: AccountContext) -> ViewControlle
         default:
             break
         }
-    }, toggle: { id, enabled in
-        if id == "storyPrivacy" {
-            SGSimpleSettings.shared.storyStealthMode = enabled
-            vadoGramNotifySettingsChanged()
-        }
-    }, search: { controller in
-        // MARK: VGRAM — the magnifier at the top right opens the settings search too (item 186)
-        (controller?.navigationController as? NavigationController)?.pushViewController(vgSettingsSearchController(context: context))
+    }, toggle: { _, _ in
     })
 }

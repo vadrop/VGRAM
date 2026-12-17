@@ -684,8 +684,8 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
                     presentControllerImpl?(context.sharedContext.makeSGUpdateIOSController(), nil)
                 }
             } else {
-                currentAppIconName.set(icon.name)
-                context.sharedContext.applicationBindings.requestSetAlternateIconName(icon.isDefault ? nil : icon.name, { _ in
+                context.sharedContext.applicationBindings.requestSetAlternateIconName(icon.isDefault ? nil : icon.name, { changed in
+                    if changed { currentAppIconName.set(icon.name) }
                 })
             }
         })

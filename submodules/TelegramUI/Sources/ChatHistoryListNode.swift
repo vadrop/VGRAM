@@ -5117,6 +5117,20 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
                     strongSelf._buttonKeyboardMessage.set(.single(transition.keyboardButtonsMessage))
                 }
                 
+                if UserDefaults.standard.string(forKey:"vg.appear") == "on", !UIAccessibility.isReduceMotionEnabled,
+                   !transition.insertItems.isEmpty, transition.insertItems.count <= 4 {
+                    var added = Set<MessageId>()
+                    for change in transition.insertItems {
+                        if let messageItem = change.item as? ChatMessageItem {
+                            for (message,_) in messageItem.content { added.insert(message.id) }
+                        }
+                    }
+                    strongSelf.forEachVisibleItemNode { node in
+                        if let cell = node as? ChatMessageItemView, let id = cell.item?.message.id, added.contains(id) {
+                            cell.layer.animateAlpha(from:0,to:1,duration:0.23)
+                        }
+                    }
+                }
                 if (transition.animateIn || animateIn) && !"".isEmpty {
                     let heightNorm = strongSelf.bounds.height - strongSelf.insets.top
                     strongSelf.forEachVisibleItemNode { itemNode in
