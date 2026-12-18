@@ -3362,7 +3362,7 @@ private final class VGPlaylistsScreen: VGLibraryListScreen {
             cell.mark.image = UIImage(systemName: "chevron.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13.0, weight: .semibold))
             cell.mark.tintColor = self.presentationData.theme.list.disclosureArrowColor
             if playlist.isFavorites {
-                cell.cover.backgroundColor = theme.list.itemAccentColor.withAlphaComponent(0.16)
+                cell.cover.backgroundColor = self.presentationData.theme.list.itemAccentColor.withAlphaComponent(0.16)
                 cell.glyph.image = UIImage(systemName: "star.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 26.0, weight: .bold))
                 cell.glyph.tintColor = self.presentationData.theme.list.itemAccentColor
             } else if let cover = self.covers[index] {
