@@ -151,7 +151,7 @@ private enum VGPlaylistStore {
         if let context = vgMusicContext, context.account.peerId.toInt64() == accountId {
             let previous = load(accountId)
             for (index, playlist) in list.enumerated() {
-                guard let chatPeerId = playlist.chatPeerId, index < previous.count, previous[index].chatPeerId == chatPeerId else {
+                guard let chatPeerId = playlist.chatPeerId, chatPeerId != accountId, index < previous.count, previous[index].chatPeerId == chatPeerId else {
                     continue
                 }
                 let old = Set(previous[index].ids)
@@ -411,20 +411,7 @@ private func vgMusicController(context: AccountContext, playlistIndex: Int?, que
         tracksPromise.set(vgDownloadChanges()
         |> mapToSignal { _ -> Signal<[EngineRawMessage], NoError> in
             let ids = VGDownloads.load(accountId).compactMap { VGPlaylistStore.messageId($0.id) }
-            if ids.isEmpty {
-                return .single([])
-            }
-            return context.engine.messages.getMessagesLoadIfNecessary(ids, strategy: .local)
-            |> map { result -> [EngineRawMessage] in
-                if case let .result(messages) = result {
-                    let byId = Dictionary(messages.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-                    return ids.compactMap { byId[$0] }
-                }
-                return []
-            }
-            |> `catch` { _ -> Signal<[EngineRawMessage], NoError> in
-                return .single([])
-            }
+            return vgMessagesByIds(context: context, ids: ids, localOnly: true)
         })
     } else if let playlistIndex {
         let ids = (VGPlaylistStore.load(accountId)[safe: playlistIndex]?.ids ?? []).compactMap(VGPlaylistStore.messageId)
@@ -441,9 +428,10 @@ private func vgMusicController(context: AccountContext, playlistIndex: Int?, que
             return vgMessagesByIds(context: context, ids: load, localOnly: false)
         })
     } else {
-        tracksPromise.set(context.engine.messages.searchMessages(location: .general(scope: .everywhere, groupId: nil, tags: .music, minDate: nil, maxDate: nil, folderId: nil, communityId: nil), query: query, state: nil, limit: 200)
-        |> map { result, _ -> [EngineRawMessage] in
-            return result.messages
+        let ru = context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode.hasPrefix("ru")
+        tracksPromise.set(vgLibrarySongs(context: context, ru: ru)
+        |> map { songs -> [EngineRawMessage] in
+            return songs.filter { query.isEmpty || vgSearchKey($0.artist + " " + $0.title).contains(vgSearchKey(query)) }.map { $0.message }
         })
     }
 
@@ -1255,6 +1243,7 @@ final class VGMusicLibraryController: ViewController, UICollectionViewDataSource
     private var collectionView: UICollectionView?
     private let miniPlayer = VGMiniPlayerView()
     private var recent: [EngineRawMessage] = []
+    private var recentChats: [EngineRawMessage] = []
     private var playlists: [VGPlaylist] = []
     private weak var quartzMist:VGLibraryMist?
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
@@ -1380,18 +1369,16 @@ final class VGMusicLibraryController: ViewController, UICollectionViewDataSource
         self.miniPlayer.nextButton.tintColor = theme.list.itemPrimaryTextColor
         self.displayNode.view.addSubview(self.miniPlayer)
 
-        // Recently added songs from all chats, newest first, each song once
+        self.refreshRecent()
         self.recentDisposable = (self.context.engine.messages.searchMessages(location: .general(scope: .everywhere, groupId: nil, tags: .music, minDate: nil, maxDate: nil, folderId: nil, communityId: nil), query: "", state: nil, limit: 100)
-        |> map { [ru] result, _ -> [EngineRawMessage] in
-            return Array(vgUniqueSongs(result.messages.sorted(by: { $0.timestamp > $1.timestamp }), ru: ru).prefix(40).map { $0.message })
-        }
-        |> deliverOnMainQueue).start(next: { [weak self] list in
-            guard let self else {
-                return
-            }
-            self.recent = list
-            self.collectionView?.reloadSections(IndexSet(integer: Section.recent.rawValue))
+        |> deliverOnMainQueue).start(next: { [weak self] result, _ in
+            self?.recentChats = result.messages
+            self?.refreshRecent()
         })
+        self.observers.append(NotificationCenter.default.addObserver(forName: VGLocalMusic.changed, object: nil, queue: .main, using: { [weak self] notification in
+            guard let self, (notification.object as? Int64) == self.accountId else { return }
+            self.refreshRecent()
+        }))
 
         self.observers.append(NotificationCenter.default.addObserver(forName: VGPlaylistStore.changed, object: nil, queue: .main, using: { [weak self] _ in
             guard let self else {
@@ -1405,6 +1392,12 @@ final class VGMusicLibraryController: ViewController, UICollectionViewDataSource
         |> deliverOnMainQueue).start(next: { [weak self] value in
             self?.updateMiniPlayer(value?.1, type: value?.2)
         })
+    }
+
+    private func refreshRecent() {
+        let messages = VGLocalMusic.messages(self.accountId) + self.recentChats
+        self.recent = vgUniqueSongs(messages.sorted(by: { $0.timestamp > $1.timestamp }), ru: self.ru).prefix(40).map { $0.message }
+        self.collectionView?.reloadSections(IndexSet(integer: Section.recent.rawValue))
     }
 
     private func layoutSection(_ index: Int, environment: NSCollectionLayoutEnvironment) -> NSCollectionLayoutSection? {
@@ -1892,12 +1885,14 @@ private func vgUniqueSongs(_ messages: [EngineRawMessage], ru: Bool) -> [VGSong]
     return result
 }
 
-/// Every song from the chats, newest first.
+/// Merge local imports and chat audio without posting the imports to Telegram.
 private func vgLibrarySongs(context: AccountContext, ru: Bool) -> Signal<[VGSong], NoError> {
+    let local = VGLocalMusic.messages(context.account.peerId.toInt64())
     return context.engine.messages.searchMessages(location: .general(scope: .everywhere, groupId: nil, tags: .music, minDate: nil, maxDate: nil, folderId: nil, communityId: nil), query: "", state: nil, limit: 400)
     |> map { result, _ -> [VGSong] in
-        return vgUniqueSongs(result.messages.sorted(by: { $0.timestamp > $1.timestamp }), ru: ru)
+        return vgUniqueSongs((local + result.messages).sorted(by: { $0.timestamp > $1.timestamp }), ru: ru)
     }
+    |> timeout(6.0, queue: Queue.concurrentDefaultQueue(), alternate: .single(vgUniqueSongs(local.sorted(by: { $0.timestamp > $1.timestamp }), ru: ru)))
 }
 
 /// MARK: VGRAM — item 261: the songs of a playlist, in its order. Each chat's songs load on their own, so one song from a
@@ -1911,7 +1906,13 @@ private func vgMessagesByIds(context: AccountContext, ids: [EngineMessage.Id], l
     }
     var groups: [EnginePeer.Id: [EngineMessage.Id]] = [:]
     var order: [EnginePeer.Id] = []
-    for id in mapped {
+    let accountId = context.account.peerId.toInt64()
+    let localIds = mapped.filter { VGLocalMusic.owns($0, accountId) }
+    let local = VGLocalMusic.messages(accountId, ids: localIds)
+    if mapped.count == localIds.count {
+        return .single(local)
+    }
+    for id in mapped where !VGLocalMusic.owns(id, accountId) {
         if groups[id.peerId] == nil {
             order.append(id.peerId)
         }
@@ -1948,7 +1949,7 @@ private func vgMessagesByIds(context: AccountContext, ids: [EngineMessage.Id], l
     return combineLatest(signals)
     |> map { results -> [EngineRawMessage] in
         var byId: [EngineMessage.Id: EngineRawMessage] = [:]
-        for message in results.flatMap({ $0 }) {
+        for message in local + results.flatMap({ $0 }) {
             byId[message.id] = message
         }
         return mapped.compactMap { byId[$0] }
@@ -2025,6 +2026,24 @@ private func vgPresentSongActions(context: AccountContext, message: EngineRawMes
                 list[playlistIndex].ids.removeAll(where: { $0 == trackId })
                 VGPlaylistStore.save(list, accountId)
             }
+        }))
+    }
+    if VGLocalMusic.owns(message.id, accountId) && playlistIndex == nil {
+        items.append(ActionSheetButtonItem(title: ru ? "Удалить из медиатеки" : "Remove from library", color: .destructive, action: { [weak sheet] in
+            sheet?.dismissAnimated()
+            present(textAlertController(context: context, title: nil, text: ru ? "Удалить трек с устройства и из всех плейлистов VGRAM?" : "Remove this track from the device and all VGRAM playlists?", actions: [
+                TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {}),
+                TextAlertAction(type: .defaultAction, title: ru ? "Удалить" : "Remove", action: {
+                    guard VGLocalMusic.remove(message.id, accountId) else { return }
+                    var list = VGPlaylistStore.load(accountId)
+                    for index in list.indices {
+                        list[index].ids.removeAll(where: { $0 == trackId })
+                    }
+                    VGPlaylistStore.save(list, accountId)
+                    VGDownloads.remove(id: trackId, accountId)
+                    NotificationCenter.default.post(name: VGLocalMusic.changed, object: accountId)
+                })
+            ]))
         }))
     }
     sheet.setItemGroups([ActionSheetItemGroup(items: items), ActionSheetItemGroup(items: [ActionSheetButtonItem(title: presentationData.strings.Common_Cancel, action: { [weak sheet] in
@@ -2402,7 +2421,6 @@ private final class VGSongsScreen: VGLibraryListScreen, UITextFieldDelegate {
     private var query = ""
     // The music bot's answer for the current words (item 227)
     private var botResults: [ChatContextResult] = []
-    private var botPeerId: EnginePeer.Id?
     private var botStatus: String?
     private var botQuery = ""
     private var botDisposable: Disposable?
@@ -2660,6 +2678,10 @@ private final class VGSongsScreen: VGLibraryListScreen, UITextFieldDelegate {
             self?.reload()
         }
         self.observers.append(NotificationCenter.default.addObserver(forName: VGPlaylistStore.changed, object: nil, queue: .main, using: refresh))
+        self.observers.append(NotificationCenter.default.addObserver(forName: VGLocalMusic.changed, object: nil, queue: .main, using: { [weak self] notification in
+            guard let self, (notification.object as? Int64) == self.accountId else { return }
+            self.reload()
+        }))
         if case .downloaded = self.kind {
             self.downloadsDisposable = (vgDownloadChanges() |> deliverOnMainQueue).start(next: { [weak self] _ in
                 self?.reload()
@@ -2694,7 +2716,7 @@ private final class VGSongsScreen: VGLibraryListScreen, UITextFieldDelegate {
             |> map { messages in
                 return messages.compactMap { vgSongInfo($0, ru: ru) }
             }
-            if let chatPeerId = playlist?.chatPeerId {
+            if let chatPeerId = playlist?.chatPeerId, chatPeerId != accountId {
                 // MARK: VGRAM — item 318: a joint playlist also has every song sent to its chat, newest first
                 let chat = context.engine.messages.searchMessages(location: .peer(peerId: EnginePeer.Id(chatPeerId), fromId: nil, tags: .music, reactions: nil, threadId: nil, minDate: nil, maxDate: nil), query: "", state: nil, limit: 400)
                 |> map { result, _ -> [VGSong] in
@@ -2821,7 +2843,6 @@ private final class VGSongsScreen: VGLibraryListScreen, UITextFieldDelegate {
         self.botQuery = query
         self.botDisposable?.dispose()
         self.botResults = []
-        self.botPeerId = nil
         guard !query.isEmpty, let bot = vgMusicSearchBot() else {
             self.botStatus = nil
             self.tableView.reloadData()
@@ -2835,9 +2856,8 @@ private final class VGSongsScreen: VGLibraryListScreen, UITextFieldDelegate {
                 return
             }
             switch result {
-            case let .results(results, peerId):
+            case let .results(results, _):
                 self.botResults = results
-                self.botPeerId = peerId
                 self.botStatus = nil
             case let .message(text):
                 self.botStatus = text
@@ -2982,7 +3002,7 @@ private final class VGSongsScreen: VGLibraryListScreen, UITextFieldDelegate {
                 controller.peerSelected = { [weak self, weak controller] peer, _ in
                     controller?.dismiss()
                     var list = VGPlaylistStore.load(accountId)
-                    guard playlistIndex < list.count else {
+                    guard peer.id != context.account.peerId, playlistIndex < list.count else {
                         return
                     }
                     let songIds = list[playlistIndex].ids.compactMap(VGPlaylistStore.messageId).filter { $0.namespace == Namespaces.Message.Cloud && $0.peerId != peer.id }
@@ -3096,7 +3116,7 @@ private final class VGSongsScreen: VGLibraryListScreen, UITextFieldDelegate {
             return cell
         }
         if indexPath.section == 1 {
-            // A song the bot found: it is saved to Saved Messages and plays at a tap
+            // Play the inline result from the local music library.
             let cell = tableView.dequeueReusableCell(withIdentifier: "song", for: indexPath) as! VGSongCell
             self.styleCell(cell)
             cell.round = false
@@ -3145,12 +3165,12 @@ private final class VGSongsScreen: VGLibraryListScreen, UITextFieldDelegate {
                 self.chooseBot()
                 return
             }
-            guard !self.botRowsAreStatus, indexPath.row < self.botResults.count, let botId = self.botPeerId else {
+            guard !self.botRowsAreStatus, indexPath.row < self.botResults.count else {
                 return
             }
             self.searchField?.resignFirstResponder()
             let context = self.context
-            vgPlayBotResult(context: context, botId: botId, result: self.botResults[indexPath.row], present: { [weak self] c in
+            vgPlayBotResult(context: context, result: self.botResults[indexPath.row], present: { [weak self] c in
                 self?.presentController(c)
             }, play: { [weak self] message, queue in
                 vgPlayTrack(context: context, message: message, queue: queue, navigationController: self?.navigationController as? NavigationController, present: { [weak self] c in

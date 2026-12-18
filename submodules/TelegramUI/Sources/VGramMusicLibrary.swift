@@ -1,6 +1,4 @@
-// MARK: VGRAM — the music library like Apple Music (items 177-180): own covers, own songs from the Files app,
-// search through a Telegram music bot, downloads with a toast. Own songs and bot results go to Saved Messages, so
-// they become ordinary Telegram songs: they play, sync between devices, go into playlists and can be downloaded.
+// VGRAM music library. Imported tracks stay on this device, scoped to the current account.
 import Foundation
 import UIKit
 import Display
@@ -93,7 +91,153 @@ func vgPickCover(from host: UIViewController, fileId: Int64, accountId: Int64) {
 }
 
 // MARK: Own songs
-/// Songs from the Files app (mp3, m4a, wav, flac…) go to Saved Messages as music with their title and artist.
+// The player accepts a custom queue of messages. These are in-memory adapters only.
+// Negative local ids belong to this account's library and never enter chat history.
+enum VGLocalMusic {
+    static let changed = Notification.Name("vadogram.localMusicChanged")
+
+    private struct Track: Codable {
+        let id: Int32
+        let timestamp: Int32
+        let file: TelegramMediaFile
+
+        func message(_ accountId: Int64) -> EngineRawMessage {
+            let messageId = EngineMessage.Id(peerId: EnginePeer.Id(accountId), namespace: Namespaces.Message.Local, id: id)
+            var media = file
+            if let source = file.resource as? LocalFileReferenceMediaResource {
+                // The iOS container's absolute path may change when the app is updated.
+                let url = VGLocalMusic.sourceURL(source.randomId, accountId)
+                media = file.withUpdatedResource(LocalFileReferenceMediaResource(localFilePath: url.path, randomId: source.randomId, size: file.size))
+            }
+            return EngineRawMessage(stableId: UInt32(bitPattern: id), stableVersion: 0, id: messageId,
+                globallyUniqueId: nil, groupingKey: nil, groupInfo: nil, threadId: nil, timestamp: timestamp,
+                flags: [], tags: [.music], globalTags: [], localTags: [], customTags: [], forwardInfo: nil,
+                author: nil, text: "", attributes: [], media: [media], peers: .init(), associatedMessages: .init(),
+                associatedMessageIds: [], associatedMedia: [:], associatedThreadInfo: nil, associatedStories: [:])
+        }
+    }
+
+    private static let lock = NSLock()
+    private static var catalogs: [Int64: [Int32: Track]] = [:]
+
+    static func owns(_ id: EngineMessage.Id, _ accountId: Int64) -> Bool {
+        return id.namespace == Namespaces.Message.Local && id.id < 0 && id.peerId.toInt64() == accountId
+    }
+
+    static func sourceURL(_ fileId: Int64, _ accountId: Int64) -> URL {
+        return VGDownloads.folder(accountId).appendingPathComponent("source-\(fileId).audio")
+    }
+
+    private static func folder(_ accountId: Int64) -> URL {
+        return VGDownloads.folder(accountId).appendingPathComponent("Library", isDirectory: true)
+    }
+
+    // Called under lock. Store each entry separately so a failed write cannot lose other tracks.
+    private static func load(_ accountId: Int64) -> [Int32: Track] {
+        if let cached = catalogs[accountId] {
+            return cached
+        }
+        let urls = (try? FileManager.default.contentsOfDirectory(at: folder(accountId), includingPropertiesForKeys: nil)) ?? []
+        var entries: [Int32: Track] = [:]
+        for url in urls where url.pathExtension == "json" {
+            if let data = try? Data(contentsOf: url), let track = try? JSONDecoder().decode(Track.self, from: data),
+               track.id < 0, url.lastPathComponent == "\(track.id).json" {
+                entries[track.id] = track
+            }
+        }
+        catalogs[accountId] = entries
+        return entries
+    }
+
+    static func messages(_ accountId: Int64, ids: [EngineMessage.Id]? = nil) -> [EngineRawMessage] {
+        lock.lock()
+        let entries = load(accountId)
+        lock.unlock()
+        if let ids {
+            return ids.filter { owns($0, accountId) }.compactMap { entries[$0.id]?.message(accountId) }
+        }
+        return entries.values.map { $0.message(accountId) }
+    }
+
+    static func save(_ file: TelegramMediaFile, _ accountId: Int64) -> EngineRawMessage? {
+        lock.lock()
+        defer { lock.unlock() }
+        let entries = load(accountId)
+        let key = EngineMediaResource(file.resource).id.stringRepresentation
+        let existing = entries.values.first { EngineMediaResource($0.file.resource).id.stringRepresentation == key }
+        var id = existing?.id ?? Int32.random(in: -Int32.max ... -1)
+        while existing == nil && entries[id] != nil {
+            id = Int32.random(in: -Int32.max ... -1)
+        }
+        // Inline web results use a generated file id. Preserve it for cover art and downloads.
+        let media: TelegramMediaFile
+        if let existing, file.fileId.namespace == Namespaces.Media.LocalFile {
+            media = existing.file.withUpdatedResource(file.resource)
+        } else {
+            media = file
+        }
+        let track = Track(id: id, timestamp: Int32(Date().timeIntervalSince1970), file: media)
+        do {
+            let directory = folder(accountId)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try JSONEncoder().encode(track).write(to: directory.appendingPathComponent("\(id).json"), options: .atomic)
+            catalogs[accountId]?[id] = track
+            return track.message(accountId)
+        } catch {
+            return nil
+        }
+    }
+
+    static func saveResult(_ result: ChatContextResult, _ accountId: Int64) -> EngineRawMessage? {
+        let file: TelegramMediaFile
+        switch result {
+        case let .internalReference(reference):
+            guard let audio = reference.file else { return nil }
+            if audio.isMusic {
+                file = audio
+            } else {
+                var duration = 0
+                var attributes = audio.attributes.filter { attribute in
+                    if case let .Audio(_, seconds, _, _, _) = attribute {
+                        duration = seconds
+                        return false
+                    }
+                    return true
+                }
+                attributes.append(.Audio(isVoice: false, duration: duration, title: result.title, performer: result.description, waveform: nil))
+                file = audio.withUpdatedAttributes(attributes)
+            }
+        case let .externalReference(reference):
+            guard let content = reference.content else { return nil }
+            let id = Int64.random(in: 1 ... Int64.max)
+            let ext = content.mimeType.contains("mpeg") ? "mp3" : "m4a"
+            file = TelegramMediaFile(fileId: EngineMedia.Id(namespace: Namespaces.Media.LocalFile, id: id),
+                partialReference: nil, resource: content.resource, previewRepresentations: [], videoThumbnails: [],
+                immediateThumbnailData: nil, mimeType: content.mimeType, size: content.size > 0 ? Int64(content.size) : nil,
+                attributes: [.FileName(fileName: "music.\(ext)"), .Audio(isVoice: false, duration: Int(content.duration ?? 0),
+                    title: result.title, performer: result.description, waveform: nil)], alternativeRepresentations: [])
+        }
+        return save(file, accountId)
+    }
+
+    static func remove(_ id: EngineMessage.Id, _ accountId: Int64) -> Bool {
+        guard owns(id, accountId) else { return false }
+        lock.lock()
+        defer { lock.unlock() }
+        guard let track = load(accountId)[id.id] else { return false }
+        do {
+            try FileManager.default.removeItem(at: folder(accountId).appendingPathComponent("\(id.id).json"))
+            catalogs[accountId]?[id.id] = nil
+            if let source = track.file.resource as? LocalFileReferenceMediaResource {
+                try? FileManager.default.removeItem(at: sourceURL(source.randomId, accountId))
+            }
+            return true
+        } catch {
+            return false
+        }
+    }
+}
+
 func vgPickOwnSongs(from host: UIViewController, context: AccountContext, present: @escaping (ViewController) -> Void) {
     let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.audio, .mp3, .mpeg4Audio, .wav], asCopy: true)
     picker.allowsMultipleSelection = true
@@ -101,49 +245,56 @@ func vgPickOwnSongs(from host: UIViewController, context: AccountContext, presen
     delegate.documents = { urls in
         let presentationData = context.sharedContext.currentPresentationData.with { $0 }
         let ru = presentationData.strings.baseLanguageCode.hasPrefix("ru")
-        var messages: [EnqueueMessage] = []
-        for url in urls {
-            let id = Int64.random(in: Int64.min ... Int64.max)
-            let fileName = url.lastPathComponent
-            let path = NSTemporaryDirectory() + "vgown-\(id)-" + fileName
-            guard (try? FileManager.default.copyItem(atPath: url.path, toPath: path)) != nil else {
-                continue
-            }
-            let asset = AVURLAsset(url: URL(fileURLWithPath: path))
-            var title = (fileName as NSString).deletingPathExtension
-            var artist: String?
-            for item in asset.commonMetadata {
-                if item.commonKey == .commonKeyTitle, let value = item.stringValue, !value.isEmpty {
-                    title = value
-                } else if item.commonKey == .commonKeyArtist, let value = item.stringValue, !value.isEmpty {
-                    artist = value
+        let accountId = context.account.peerId.toInt64()
+        DispatchQueue.global(qos: .userInitiated).async {
+            var count = 0
+            for url in urls {
+                let id = Int64.random(in: Int64.min ... Int64.max)
+                let fileName = url.lastPathComponent
+                let path = VGLocalMusic.sourceURL(id, accountId).path
+                guard (try? FileManager.default.copyItem(atPath: url.path, toPath: path)) != nil else {
+                    continue
+                }
+                let asset = AVURLAsset(url: url)
+                var title = (fileName as NSString).deletingPathExtension
+                var artist: String?
+                for item in asset.commonMetadata {
+                    if item.commonKey == .commonKeyTitle, let value = item.stringValue, !value.isEmpty {
+                        title = value
+                    } else if item.commonKey == .commonKeyArtist, let value = item.stringValue, !value.isEmpty {
+                        artist = value
+                    }
+                }
+                let seconds = CMTimeGetSeconds(asset.duration)
+                let duration = seconds.isFinite ? Int(seconds) : 0
+                let size = (try? FileManager.default.attributesOfItem(atPath: path))?[.size] as? NSNumber
+                let ext = url.pathExtension.lowercased()
+                let mimeType: String
+                switch ext {
+                case "mp3":
+                    mimeType = "audio/mpeg"
+                case "wav":
+                    mimeType = "audio/wav"
+                case "flac":
+                    mimeType = "audio/flac"
+                case "ogg", "oga", "opus":
+                    mimeType = "audio/ogg"
+                default:
+                    mimeType = "audio/mp4"
+                }
+                let file = TelegramMediaFile(fileId: EngineMedia.Id(namespace: Namespaces.Media.LocalFile, id: id), partialReference: nil, resource: LocalFileReferenceMediaResource(localFilePath: path, randomId: id, size: size?.int64Value), previewRepresentations: [], videoThumbnails: [], immediateThumbnailData: nil, mimeType: mimeType, size: size?.int64Value, attributes: [.FileName(fileName: fileName), .Audio(isVoice: false, duration: duration, title: title, performer: artist, waveform: nil)], alternativeRepresentations: [])
+                if VGLocalMusic.save(file, accountId) != nil {
+                    count += 1
+                } else {
+                    try? FileManager.default.removeItem(atPath: path)
                 }
             }
-            let seconds = CMTimeGetSeconds(asset.duration)
-            let duration = seconds.isFinite ? Int(seconds) : 0
-            let size = (try? FileManager.default.attributesOfItem(atPath: path))?[.size] as? NSNumber
-            let ext = url.pathExtension.lowercased()
-            let mimeType: String
-            switch ext {
-            case "mp3":
-                mimeType = "audio/mpeg"
-            case "wav":
-                mimeType = "audio/wav"
-            case "flac":
-                mimeType = "audio/flac"
-            case "ogg", "oga", "opus":
-                mimeType = "audio/ogg"
-            default:
-                mimeType = "audio/mp4"
+            let text = ru ? "Добавлено на устройство \(count) из \(urls.count)" : "Added \(count) of \(urls.count) to this device"
+            DispatchQueue.main.async {
+                NotificationCenter.default.post(name: VGLocalMusic.changed, object: accountId)
+                present(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: text, timeout: nil, customUndoText: nil), action: { _ in return false }))
             }
-            let file = TelegramMediaFile(fileId: EngineMedia.Id(namespace: Namespaces.Media.LocalFile, id: id), partialReference: nil, resource: LocalFileReferenceMediaResource(localFilePath: path, randomId: id), previewRepresentations: [], videoThumbnails: [], immediateThumbnailData: nil, mimeType: mimeType, size: size?.int64Value, attributes: [.FileName(fileName: fileName), .Audio(isVoice: false, duration: duration, title: title, performer: artist, waveform: nil)], alternativeRepresentations: [])
-            messages.append(.message(text: "", attributes: [], inlineStickers: [:], mediaReference: .standalone(media: file), threadId: nil, replyToMessageId: nil, replyToStoryId: nil, localGroupingKey: nil, correlationId: nil, bubbleUpEmojiOrStickersets: []))
         }
-        guard !messages.isEmpty else {
-            return
-        }
-        let _ = enqueueMessages(account: context.account, peerId: context.account.peerId, messages: messages).startStandalone()
-        present(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: ru ? "Песни загружаются в Избранное и появятся в «Музыке» (\(messages.count))" : "Songs are uploading to Saved Messages and will appear in Music (\(messages.count))", timeout: nil, customUndoText: nil), action: { _ in return false }))
     }
     VGPickerDelegate.current = delegate
     picker.delegate = delegate
@@ -245,7 +396,6 @@ enum VGBotSearchResult {
 
 /// One request to the bot: only audio comes back.
 func vgBotSearch(context: AccountContext, bot: String, query: String, ru: Bool) -> Signal<VGBotSearchResult, NoError> {
-    let savedId = context.account.peerId
     return context.engine.peers.resolvePeerByName(name: bot, referrer: nil)
     |> mapToSignal { result -> Signal<VGBotSearchResult, NoError> in
         guard case let .result(peer) = result else {
@@ -254,14 +404,14 @@ func vgBotSearch(context: AccountContext, bot: String, query: String, ru: Bool) 
         guard let peer, case let .user(user) = peer, user.botInfo?.inlinePlaceholder != nil else {
             return .single(.message(ru ? "@\(bot) не найден или не умеет искать. Смени бота в настройках поиска." : "@\(bot) wasn't found or can't search. Change the bot in the search settings."))
         }
-        return context.engine.messages.requestChatContextResults(botId: peer.id, peerId: savedId, query: query, offset: "")
+        return context.engine.messages.requestChatContextResults(botId: peer.id, peerId: context.account.peerId, query: query, offset: "")
         |> map { value -> VGBotSearchResult in
             let results = (value?.results.results ?? []).filter { result in
                 if case let .internalReference(reference) = result, let file = reference.file {
                     return file.isMusic || file.isVoice || file.mimeType.hasPrefix("audio/")
                 }
                 if case let .externalReference(reference) = result {
-                    return reference.type == "audio" || reference.type == "voice"
+                    return reference.content != nil && (reference.type == "audio" || reference.type == "voice")
                 }
                 return false
             }
@@ -295,54 +445,17 @@ func vgBotResultTitle(_ result: ChatContextResult, ru: Bool) -> (String, String)
     return (title.isEmpty ? (ru ? "Без названия" : "Untitled") : title, subtitle)
 }
 
-/// Saves the song to Saved Messages (without "via @bot") and plays it at once.
-func vgPlayBotResult(context: AccountContext, botId: EnginePeer.Id, result: ChatContextResult, present: @escaping (ViewController) -> Void, play: @escaping (EngineRawMessage, [EngineRawMessage]) -> Void) {
-    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
-    let ru = presentationData.strings.baseLanguageCode.hasPrefix("ru")
-    // MARK: VGRAM — item 318: a found song is kept in the music bot's own chat, not in «Избранное» (Saved Messages)
-    let savedId = botId
-    let correlationId = Int64.random(in: 1 ... Int64.max)
-    guard let message = context.engine.messages.outgoingMessageWithChatContextResult(to: savedId, threadId: nil, botId: botId, result: result, replyToMessageId: nil, replyToStoryId: nil, hideVia: true, silentPosting: true, scheduleTime: nil, sendPaidMessageStars: nil, postpone: false, correlationId: correlationId) else {
+/// Play the inline media itself. No outgoing message or pending id is needed.
+func vgPlayBotResult(context: AccountContext, result: ChatContextResult, present: @escaping (ViewController) -> Void, play: @escaping (EngineRawMessage, [EngineRawMessage]) -> Void) {
+    let accountId = context.account.peerId.toInt64()
+    guard let song = VGLocalMusic.saveResult(result, accountId) else {
+        let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+        let ru = presentationData.strings.baseLanguageCode.hasPrefix("ru")
+        present(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: ru ? "Не удалось открыть трек на устройстве" : "Couldn't open this track on this device", timeout: 2.0, customUndoText: nil), action: { _ in return false }))
         return
     }
-    present(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: ru ? "Включаю…" : "Playing…", timeout: 2.0, customUndoText: nil), action: { _ in return false }))
-    let _ = (enqueueMessages(account: context.account, peerId: savedId, messages: [message])
-    |> mapToSignal { ids -> Signal<[EngineRawMessage], NoError> in
-        let messageIds = ids.compactMap { $0 }
-        if messageIds.isEmpty {
-            return .single([])
-        }
-        return context.engine.messages.getMessagesLoadIfNecessary(messageIds, strategy: .local)
-        |> map { result -> [EngineRawMessage] in
-            if case let .result(messages) = result {
-                return messages
-            }
-            return []
-        }
-        |> `catch` { _ -> Signal<[EngineRawMessage], NoError> in
-            return .single([])
-        }
-    }
-    |> deliverOnMainQueue).startStandalone(next: { messages in
-        if let first = messages.first {
-            play(first, [first])
-            // MARK: VGRAM — item 255: once it is sent, the star and the download keep the song's real id
-            vgWaitSentSong(context: context, correlationId: correlationId, localId: first.id, attempt: 0)
-        }
-    })
-}
-
-private func vgWaitSentSong(context: AccountContext, correlationId: Int64, localId: EngineMessage.Id, attempt: Int) {
-    if let realId = context.account.pendingMessageManager.synchronouslyLookupCorrelationId(correlationId: correlationId) {
-        vgReplaceSongId(accountId: context.account.peerId.toInt64(), from: localId, to: realId)
-        return
-    }
-    if attempt >= 240 {
-        return
-    }
-    Queue.mainQueue().after(0.5, {
-        vgWaitSentSong(context: context, correlationId: correlationId, localId: localId, attempt: attempt + 1)
-    })
+    NotificationCenter.default.post(name: VGLocalMusic.changed, object: accountId)
+    play(song, [song])
 }
 
 private final class VGBotResultsArguments {
@@ -397,82 +510,37 @@ private enum VGBotResultsEntry: ItemListNodeEntry {
     }
 }
 
-/// The bot's answer as a list. A tap saves the song to Saved Messages (without "via @bot") and plays it at once.
+/// The list and the inline search use the same local playback path.
 private func vgBotResultsController(context: AccountContext, bot: String, query: String, play: @escaping (EngineRawMessage, [EngineRawMessage]) -> Void) -> ViewController {
     let presentationData = context.sharedContext.currentPresentationData.with { $0 }
     let ru = presentationData.strings.baseLanguageCode.hasPrefix("ru")
-    let savedId = context.account.peerId
-    let state = Promise<(String?, [ChatContextResult], EnginePeer.Id?)>((ru ? "Ищу…" : "Searching…", [], nil))
-    var current: ([ChatContextResult], EnginePeer.Id?) = ([], nil)
+    let state = Promise<(String?, [ChatContextResult])>((ru ? "Ищу…" : "Searching…", []))
+    var current: [ChatContextResult] = []
     var presentImpl: ((ViewController) -> Void)?
 
-    state.set(context.engine.peers.resolvePeerByName(name: bot, referrer: nil)
-    |> mapToSignal { result -> Signal<(String?, [ChatContextResult], EnginePeer.Id?), NoError> in
-        guard case let .result(peer) = result else {
-            return .complete()
-        }
-        guard let peer, case let .user(user) = peer, user.botInfo?.inlinePlaceholder != nil else {
-            return .single((ru ? "@\(bot) не найден или не умеет искать inline. Укажи другого бота через «Сменить бота»." : "@\(bot) wasn't found or can't search inline. Pick another bot with Change the bot.", [], nil))
-        }
-        return context.engine.messages.requestChatContextResults(botId: peer.id, peerId: savedId, query: query, offset: "")
-        |> map { value -> (String?, [ChatContextResult], EnginePeer.Id?) in
-            let results = (value?.results.results ?? []).filter { result in
-                if case let .internalReference(reference) = result, let file = reference.file {
-                    return file.isMusic || file.isVoice || file.mimeType.hasPrefix("audio/")
-                }
-                if case let .externalReference(reference) = result {
-                    return reference.type == "audio" || reference.type == "voice"
-                }
-                return false
-            }
-            return (results.isEmpty ? (ru ? "Ничего не нашлось. Попробуй по-другому написать название." : "Nothing found. Try writing the name another way.") : nil, results, peer.id)
-        }
-        |> `catch` { _ -> Signal<(String?, [ChatContextResult], EnginePeer.Id?), NoError> in
-            return .single((ru ? "Бот не ответил. Попробуй ещё раз позже." : "The bot didn't answer. Try again later.", [], nil))
+    state.set(vgBotSearch(context: context, bot: bot, query: query, ru: ru)
+    |> map { response -> (String?, [ChatContextResult]) in
+        switch response {
+        case let .results(results, _):
+            return (nil, results)
+        case let .message(text):
+            return (text, [])
         }
     })
 
     let arguments = VGBotResultsArguments(open: { index in
-        guard index < current.0.count, let botId = current.1 else {
-            return
-        }
-        let result = current.0[index]
-        guard let message = context.engine.messages.outgoingMessageWithChatContextResult(to: savedId, threadId: nil, botId: botId, result: result, replyToMessageId: nil, replyToStoryId: nil, hideVia: true, silentPosting: true, scheduleTime: nil, sendPaidMessageStars: nil, postpone: false, correlationId: nil) else {
-            return
-        }
-        presentImpl?(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: ru ? "Сохраняю в Избранное и включаю…" : "Saving to Saved Messages and playing…", timeout: 2.0, customUndoText: nil), action: { _ in return false }))
-        let _ = (enqueueMessages(account: context.account, peerId: savedId, messages: [message])
-        |> mapToSignal { ids -> Signal<[EngineRawMessage], NoError> in
-            let messageIds = ids.compactMap { $0 }
-            if messageIds.isEmpty {
-                return .single([])
-            }
-            return context.engine.messages.getMessagesLoadIfNecessary(messageIds, strategy: .local)
-            |> map { result -> [EngineRawMessage] in
-                if case let .result(messages) = result {
-                    return messages
-                }
-                return []
-            }
-            |> `catch` { _ -> Signal<[EngineRawMessage], NoError> in
-                return .single([])
-            }
-        }
-        |> deliverOnMainQueue).startStandalone(next: { messages in
-            if let first = messages.first {
-                play(first, [first])
-            }
-        })
+        guard current.indices.contains(index) else { return }
+        vgPlayBotResult(context: context, result: current[index], present: { presentImpl?($0) }, play: play)
     })
 
     let signal = combineLatest(queue: .mainQueue(), context.sharedContext.presentationData, state.get())
     |> map { presentationData, value -> (ItemListControllerState, (ItemListNodeState, Any)) in
-        current = (value.1, value.2)
+        current = value.1
         var entries: [VGBotResultsEntry] = []
         if let text = value.0 {
             entries.append(.info(text))
         } else {
-            entries.append(.info(ru ? "Нажми на песню: она сохранится в Избранное и сразу заиграет. Потом её можно скачать и добавить в плейлист." : "Tap a song: it is saved to Saved Messages and starts playing. Then you can download it and add it to a playlist."))
+            entries.append(.info(ru ? "Нажми на песню, чтобы включить её и добавить в медиатеку на этом устройстве." : "Tap a song to play it and add it to the library on this device."))
         }
         for (index, result) in value.1.enumerated() {
             var title = result.title ?? ""

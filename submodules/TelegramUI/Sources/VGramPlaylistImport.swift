@@ -11,7 +11,7 @@ import UndoUI
 
 // MARK: VGRAM — moving a playlist from VK Music, Yandex Music or Apple Music (item 229). Songs from those services
 // can't be copied, so only the list of songs comes over: from a public link, from text, or read off screenshots.
-// Every song is then found by the music search bot, saved to Saved Messages and put into a new VGRAM playlist.
+// Every song is then found by the music search bot, indexed locally and put into a new VGRAM playlist.
 
 struct VGImportTrack: Equatable {
     var title: String
@@ -718,6 +718,9 @@ final class VGPlaylistImportJob {
         self.isFinished = true
         VGPlaylistImportJob.active.removeAll(where: { $0 === self })
         self.finished(self.found)
+        if self.found > 0 {
+            NotificationCenter.default.post(name: VGLocalMusic.changed, object: self.context.account.peerId.toInt64())
+        }
         if self.detached {
             let ru = self.ru
             let text = ru ? "Перенос плейлиста «\(self.name)» закончен: \(self.found) из \(self.tracks.count)" : "The playlist \"\(self.name)\" is imported: \(self.found) of \(self.tracks.count)"
@@ -748,7 +751,6 @@ final class VGPlaylistImportJob {
         self.onUpdate?(nil)
         let context = self.context
         let ru = self.ru
-        let savedId = context.account.peerId
         var answered = false
         self.disposable?.dispose()
         self.disposable = (vgBotSearch(context: context, bot: self.bot, query: track.query, ru: ru)
@@ -758,33 +760,17 @@ final class VGPlaylistImportJob {
             guard let self, !self.cancelled else {
                 return
             }
-            let correlationId = Int64.random(in: 1 ... Int64.max)
-            guard case let .results(results, botId) = result, let chosen = vgPickImportResult(results, for: track, ru: ru), let message = context.engine.messages.outgoingMessageWithChatContextResult(to: savedId, threadId: nil, botId: botId, result: chosen, replyToMessageId: nil, replyToStoryId: nil, hideVia: true, silentPosting: true, scheduleTime: nil, sendPaidMessageStars: nil, postpone: false, correlationId: correlationId) else {
+            guard case let .results(results, _) = result,
+                  let chosen = vgPickImportResult(results, for: track, ru: ru),
+                  let song = VGLocalMusic.saveResult(chosen, context.account.peerId.toInt64()) else {
                 self.miss(track)
                 return
             }
-            let _ = (enqueueMessages(account: context.account, peerId: savedId, messages: [message])
-            |> deliverOnMainQueue).startStandalone(next: { [weak self] ids in
-                guard let self, !self.cancelled else {
-                    return
-                }
-                guard let localId = ids.compactMap({ $0 }).first else {
-                    self.miss(track)
-                    return
-                }
-                // The song is kept by the id it gets once it's sent: the temporary one disappears after sending
-                self.resolveSent(correlationId: correlationId, localId: localId, attempt: 0, completion: { [weak self] id in
-                    guard let self, !self.cancelled else {
-                        return
-                    }
-                    self.found += 1
-                    self.appendSong(id)
-                    self.onUpdate?("✓ " + track.display)
-                    // A pause between songs, so the bot and Telegram don't slow us down
-                    Queue.mainQueue().after(1.0, { [weak self] in
-                        self?.step()
-                    })
-                })
+            self.found += 1
+            self.appendSong(song.id)
+            self.onUpdate?("✓ " + track.display)
+            Queue.mainQueue().after(1.0, { [weak self] in
+                self?.step()
             })
         }, completed: { [weak self] in
             // The bot's name didn't resolve to anyone: this song is skipped, the rest go on
@@ -794,20 +780,6 @@ final class VGPlaylistImportJob {
                 }
                 self.miss(track)
             }
-        })
-    }
-
-    private func resolveSent(correlationId: Int64, localId: EngineMessage.Id, attempt: Int, completion: @escaping (EngineMessage.Id) -> Void) {
-        if let id = self.context.account.pendingMessageManager.synchronouslyLookupCorrelationId(correlationId: correlationId) {
-            completion(id)
-            return
-        }
-        if attempt >= 90 {
-            completion(localId)
-            return
-        }
-        Queue.mainQueue().after(0.5, { [weak self] in
-            self?.resolveSent(correlationId: correlationId, localId: localId, attempt: attempt + 1, completion: completion)
         })
     }
 }
