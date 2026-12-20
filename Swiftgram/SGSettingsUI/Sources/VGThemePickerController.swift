@@ -16,7 +16,7 @@ private func vgColor(_ value: UInt32) -> UIColor {
 
 private let vgPalette: [(String, UInt32)] = [("Mono",0xff808080),("Amethyst",0xffad70f5),("Rose",0xfff579a5),("AMOLED",0xffbabaff),("Graphite",0xff939eae),("Frost",0xff59b7ff),("Aurora",0xff48d4af)]
 private let vgPrefs = UserDefaults.standard
-private let vgStyleKeys = ["vg.quartz","vg.quartz.power","vg.quartz.custom","vadogram.gradientTheme","vg.glass","vg.blur","vg.tabs","vg.ring","vg.swipe","vg.appear","vadogram.sendAnimation","vg.appearance","vg.schedule","vg.start","vg.end","vg.player","vg.spectrum","vg.fade","vadogram.quickPins"]
+private let vgStyleKeys = ["vg.quartz","vg.quartz.power","vg.quartz.custom","vadogram.gradientTheme","vg.glass","vg.blur","vg.tabs","vg.ring","vg.swipe","vg.appear","vadogram.sendAnimation","vg.appearance","vg.schedule","vg.start","vg.end","vg.player","vg.spectrum","vg.fade","vadogram.quickPins","vadogram.quickPinLabels"]
 private func vgSnapshot() -> [String:Any] {
     return vgPrefs.dictionaryRepresentation().filter { vgStyleKeys.contains($0.key) }
 }
@@ -116,6 +116,32 @@ private final class VGPaletteGrid: UIControl {
 }
 
 final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
+    var favoriteFocus: String?
+    private weak var favoriteView: UIView?
+    private weak var favoriteScroll: UIScrollView?
+
+    private func allowFavorite(_ view: UIView, _ key: String, _ title: String) {
+        let item = VGFavorite("theme/\(mode)/" + key, title, self.title ?? "VGRAM")
+        if item.id == favoriteFocus { favoriteView = view }
+        VGFavoritePress.attach(to: view, target: { _ in item }, show: { [weak self] favorite in
+            guard let self else { return }
+            favorite.toggle(in: self.view, ru: self.ru)
+        })
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        guard let target = favoriteView, let scroll = favoriteScroll, favoriteFocus != nil else { return }
+        favoriteFocus = nil
+        scroll.scrollRectToVisible(target.convert(target.bounds, to: scroll).insetBy(dx: 0, dy: -40), animated: false)
+        let ring = UIView(frame: target.bounds.insetBy(dx: -3, dy: -3))
+        ring.isUserInteractionEnabled = false
+        ring.layer.cornerRadius = 12
+        ring.layer.borderWidth = 2
+        ring.layer.borderColor = view.tintColor.cgColor
+        target.addSubview(ring)
+        UIView.animate(withDuration: 0.55, delay: 0.7, options: [], animations: { ring.alpha = 0 }, completion: { _ in ring.removeFromSuperview() })
+    }
     private weak var backdrop:VGQuartzBackdrop?
     private weak var paletteGrid:VGPaletteGrid?
     private let quartzSwitch = UISwitch()
@@ -143,6 +169,7 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
         header.spacing = 8
         header.heightAnchor.constraint(greaterThanOrEqualToConstant:44).isActive = true
         stack.addArrangedSubview(header)
+        allowFavorite(header, "vg.quartz", name.text ?? "VGRAM")
         let glow = UILabel()
         glow.text = t("Неоновые переливы","Animated glow")
         glow.font = .preferredFont(forTextStyle: .body)
@@ -155,6 +182,7 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
         row.spacing = 8
         row.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
         stack.addArrangedSubview(row)
+        allowFavorite(row, "neon", glow.text ?? "VGRAM")
         let label = UILabel()
         label.text = t("Интенсивность","Intensity")
         label.font = .systemFont(ofSize:14,weight:.medium)
@@ -171,6 +199,7 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
         controls.spacing = 8
         controls.heightAnchor.constraint(greaterThanOrEqualToConstant:44).isActive = true
         stack.addArrangedSubview(controls)
+        allowFavorite(controls, "vg.quartz.power", label.text ?? "VGRAM")
         updatePower()
     }
     private func updatePower() {
@@ -232,6 +261,7 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
         self.title = mode == 0 ? t("Темы VGRAM","VGRAM themes") : (mode == 1 ? t("Иконка приложения","App icon") : "VGRAM")
         self.navigationItem.rightBarButtonItem = UIBarButtonItem(barButtonSystemItem:.done,target:self,action:#selector(done))
         let scroll = UIScrollView()
+        favoriteScroll = scroll
         scroll.translatesAutoresizingMaskIntoConstraints = false
         let wall = VGQuartzBackdrop(frame:view.bounds)
         wall.dark = self.overrideUserInterfaceStyle == .dark
@@ -281,6 +311,7 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
         b.heightAnchor.constraint(equalToConstant:47).isActive = true
         b.addAction(UIAction { [weak self] _ in if let self { call(self) } },for:.touchUpInside)
         stack.addArrangedSubview(b)
+        allowFavorite(b, symbol, title)
     }
     private func message(_ text:String) {
         let a = UIAlertController(title:"VGRAM",message:text,preferredStyle:.alert)
@@ -352,6 +383,7 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
             b.layer.borderColor = (hero ? palette.itemAccentColor : palette.itemPrimaryTextColor.withAlphaComponent(0.08)).cgColor
             b.heightAnchor.constraint(equalToConstant:hero ? 194 : 124).isActive = true
             row.addArrangedSubview(b)
+            allowFavorite(b, key, names[i])
             let image = UIImageView(image:UIImage(named:key))
             image.clipsToBounds = true
             image.layer.cornerCurve = .continuous
@@ -393,6 +425,7 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
             if key == "vg.tabs" || key == "vg.ring" { VGQuartz.refresh() }
         },for:.valueChanged)
         stack.addArrangedSubview(control)
+        allowFavorite(control, key, label)
     }
     private func tools() {
         choose(t("Свайп по сообщению","Message swipe"),"vg.swipe",ru ? ["Ответ","Копия","Шаблоны"] : ["Reply","Copy","Replies"],["reply","copy","templates"])
@@ -417,6 +450,7 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
             l.text = name
             let row = UIStackView(arrangedSubviews:[l,picker])
             row.distribution = .equalSpacing
+            allowFavorite(row, key, name)
             stack.addArrangedSubview(row)
         }
         caption(t("Профиль этого аккаунта · оформление, жесты, расписание, музыка и избранное","This account · appearance, gestures, schedule, music and pins"))
@@ -516,8 +550,10 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
             self?.refresh()
         }, for:.valueChanged)
         stack.addArrangedSubview(modePicker)
+        allowFavorite(modePicker, "vg.appearance", t("Светлая и тёмная тема", "Light and dark mode"))
         let control = VGPaletteGrid(night:self.overrideUserInterfaceStyle == .dark)
         self.paletteGrid = control
+        allowFavorite(control, "palette", t("Цвет темы", "Theme color"))
         control.selectedSegmentIndex = vgPalette.firstIndex { $0.1 == self.color } ?? UISegmentedControl.noSegment
         control.addAction(UIAction { [weak self,weak control] _ in
             guard let i = control?.selectedSegmentIndex, vgPalette.indices.contains(i) else { return }
@@ -538,6 +574,7 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
             slider.value = (vgPrefs.object(forKey:key) as? NSNumber)?.floatValue ?? 0.55
             slider.addAction(UIAction { [weak self] _ in self?.refresh() },for:.valueChanged)
             stack.addArrangedSubview(slider)
+            allowFavorite(slider, key, label)
         }
         if let (rgb,alpha,blur) = incomingLink {
             self.color = rgb
@@ -708,4 +745,13 @@ final class VGColorPickerHelper: NSObject, UIColorPickerViewControllerDelegate {
         }
         VGColorPickerHelper.current = nil
     }
+}
+
+func vgOpenFavoriteTheme(context: AccountContext, mode: Int, id: String) {
+    let window = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap { $0.windows }.first { $0.isKeyWindow }
+    guard var host = window?.rootViewController else { return }
+    while let presented = host.presentedViewController { host = presented }
+    let picker = VGThemePickerController(context: context, mode: mode)
+    picker.favoriteFocus = id
+    host.present(UINavigationController(rootViewController: picker), animated: true)
 }

@@ -125,7 +125,8 @@ private func ayuFakeLocationChangesSignal() -> Signal<Int, NoError> {
     }
 }
 
-public func ayuGramFakeLocationController(context: AccountContext) -> ViewController {
+public func ayuGramFakeLocationController(context: AccountContext, favoriteFocus: String? = nil) -> ViewController {
+    let favorites = VGFavoriteList(favoriteFocus)
     var pushImpl: ((ViewController) -> Void)?
 
     let openPicker: (Bool) -> Void = { enableAfter in
@@ -157,12 +158,29 @@ public func ayuGramFakeLocationController(context: AccountContext) -> ViewContro
     |> deliverOnMainQueue
     |> map { data, _ -> (ItemListControllerState, (ItemListNodeState, Any)) in
         let locale = data.strings.baseLanguageCode
+        let entries = ayuFakeLocationEntries(data: data)
+        let favoriteLocale = data.strings.baseLanguageCode
+        let favoriteSection = i18n("Ayu.FakeLocation.Title", favoriteLocale)
+        let scroll = favorites.update(entries.map { entry -> VGFavorite? in
+            guard let title = entry.favoriteTitle(favoriteLocale) else { return nil }
+            return VGFavorite("detail/location/" + String(entry.stableId), title, favoriteSection)
+        })
         let state = ItemListControllerState(presentationData: ItemListPresentationData(data), title: .text(i18n("Ayu.FakeLocation.Title", locale)), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: data.strings.Common_Back))
-        return (state, (ItemListNodeState(presentationData: ItemListPresentationData(data), entries: ayuFakeLocationEntries(data: data), style: .blocks, animateChanges: true), arguments))
+        return (state, (ItemListNodeState(presentationData: ItemListPresentationData(data), entries: entries, style: .blocks, initialScrollToItem: scroll, animateChanges: true), arguments))
     }
     let controller = ItemListController(context: context, state: signal)
+    favorites.install(on: controller, context: context)
     pushImpl = { [weak controller] next in
         (controller?.navigationController as? NavigationController)?.pushViewController(next)
     }
     return controller
+}
+
+private extension AyuFakeLocationEntry {
+    func favoriteTitle(_ locale: String) -> String? {
+        switch self {
+        case let .toggle(t, _, _), let .point(t, _), let .reset(t): return t
+        default: return nil
+        }
+    }
 }

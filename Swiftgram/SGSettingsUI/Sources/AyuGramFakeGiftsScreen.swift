@@ -202,7 +202,8 @@ private func ayuFakePicker(context: AccountContext, gift: StarGift.Gift, holder:
     )
 }
 
-public func ayuGramFakeGiftsController(context: AccountContext) -> ViewController {
+public func ayuGramFakeGiftsController(context: AccountContext, favoriteFocus: String? = nil) -> ViewController {
+    let favorites = VGFavoriteList(favoriteFocus)
     let holder = AyuFakeGiftsHolder()
     let store = AyuGramLocalFakeGifts.shared
     let accountPeerId = context.account.peerId
@@ -257,11 +258,18 @@ public func ayuGramFakeGiftsController(context: AccountContext) -> ViewControlle
             entries.append(.destructive(id: 13, section: .mine, title: i18n("Ayu.FakeGifts.RemoveAll", locale)))
         }
 
+        let favoriteLocale = data.strings.baseLanguageCode
+        let favoriteSection = i18n("Ayu.FakeGifts.Title", favoriteLocale)
+        let scroll = favorites.update(entries.map { entry -> VGFavorite? in
+            guard let title = entry.favoriteTitle(favoriteLocale) else { return nil }
+            return VGFavorite("detail/gifts/" + String(entry.stableId), title, favoriteSection)
+        })
         let state = ItemListControllerState(presentationData: ItemListPresentationData(data), title: .text(i18n("Ayu.FakeGifts.Title", locale)), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: data.strings.Common_Back))
-        let listState = ItemListNodeState(presentationData: ItemListPresentationData(data), entries: entries, style: .blocks, animateChanges: true)
+        let listState = ItemListNodeState(presentationData: ItemListPresentationData(data), entries: entries, style: .blocks, initialScrollToItem: scroll, animateChanges: true)
         return (state, (listState, arguments))
     }
     let controller = ItemListController(context: context, state: signal)
+    favorites.install(on: controller, context: context)
     controller.didDisappear = { _ in
         let _ = holder
     }
@@ -329,4 +337,13 @@ public func ayuGramFakeGiftsCatalogController(context: AccountContext) -> ViewCo
         }
     )
     return GiftStoreCatalogScreen(context: context, configuration: configuration)
+}
+
+private extension AyuFakeGiftsEntry {
+    func favoriteTitle(_ locale: String) -> String? {
+        switch self {
+        case let .toggle(_, _, t, _), let .destructive(_, _, t): return t
+        default: return nil
+        }
+    }
 }

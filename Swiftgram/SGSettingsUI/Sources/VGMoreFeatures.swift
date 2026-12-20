@@ -19,8 +19,21 @@ func ayuGramRowIcon(_ symbol: String, color: UIColor) -> UIImage? {
     vgSettingsIcon(symbol: symbol, color: VGQuartz.enabled ? VGQuartz.color & 0x00ffffff : 0x56565c)
 }
 
-func vgMoreFeatures(context: AccountContext) -> ViewController {
-    return vadoGramListController(context: context, title: { $0.hasPrefix("ru") ? "Дополнительные функции" : "More features" }, sections: { locale in
+func vgMoreFeatures(context: AccountContext, favoriteFocus: String? = nil) -> ViewController {
+    return vadoGramListController(context: context, title: { $0.hasPrefix("ru") ? "Дополнительные функции" : "More features" }, favoriteScope: "extras", favoriteFocus: favoriteFocus, sections: vgExtrasSections, tap: { id, controller in
+        vgExtrasTap(id, context: context, controller: controller)
+    }, toggle: { id, enabled in
+        if id == "neon" {
+            AyuGramSettings.shared.set("staticQuartz", !enabled)
+            VGQuartz.refresh()
+        } else {
+            AyuGramSettings.shared.set(id, enabled)
+        }
+        vadoGramNotifySettingsChanged()
+    })
+}
+
+func vgExtrasSections(_ locale: String) -> [VadoGramListSection] {
         let ru = locale.hasPrefix("ru")
         let settings = AyuGramSettings.shared
         func toggle(_ key: String, _ russian: String, _ english: String) -> VadoGramListRow {
@@ -64,7 +77,9 @@ func vgMoreFeatures(context: AccountContext) -> ViewController {
         ])
         let bearing = UserDefaults.standard.object(forKey: "vadogram.particleBearing") as? NSNumber
         return [chat, privacy, player, look, VadoGramListSection([.direction("vadogram.particleBearing", bearing?.doubleValue, nil, nil)])]
-    }, tap: { id, controller in
+}
+
+func vgExtrasTap(_ id: String, context: AccountContext, controller: ViewController?) {
         let push: (ViewController) -> Void = { [weak controller] next in
             (controller?.navigationController as? NavigationController)?.pushViewController(next)
         }
@@ -81,13 +96,4 @@ func vgMoreFeatures(context: AccountContext) -> ViewController {
         })
         default: break
         }
-    }, toggle: { id, enabled in
-        if id == "neon" {
-            AyuGramSettings.shared.set("staticQuartz", !enabled)
-            VGQuartz.refresh()
-        } else {
-            AyuGramSettings.shared.set(id, enabled)
-        }
-        vadoGramNotifySettingsChanged()
-    })
 }

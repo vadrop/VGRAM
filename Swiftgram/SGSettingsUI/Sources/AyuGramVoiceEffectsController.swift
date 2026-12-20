@@ -169,7 +169,8 @@ private func ayuVoiceEffectsEntries(data: PresentationData, settings: AyuGramVoi
     return entries
 }
 
-public func ayuGramVoiceEffectsController(context: AccountContext) -> ViewController {
+public func ayuGramVoiceEffectsController(context: AccountContext, favoriteFocus: String? = nil) -> ViewController {
+    let favorites = VGFavoriteList(favoriteFocus)
     var presentImpl: ((ViewController) -> Void)?
 
     let changes = Signal<Int, NoError> { subscriber in
@@ -260,12 +261,30 @@ public func ayuGramVoiceEffectsController(context: AccountContext) -> ViewContro
     let signal = combineLatest(context.sharedContext.presentationData, changes)
     |> deliverOnMainQueue
     |> map { data, _ -> (ItemListControllerState, (ItemListNodeState, Any)) in
+        let entries = ayuVoiceEffectsEntries(data: data, settings: AyuGramVoiceEffectsSettings.current)
+        let favoriteLocale = data.strings.baseLanguageCode
+        let favoriteSection = i18n("Ayu.VoiceFx.Title", favoriteLocale)
+        let scroll = favorites.update(entries.map { entry -> VGFavorite? in
+            guard let title = entry.favoriteTitle(favoriteLocale) else { return nil }
+            return VGFavorite("detail/voice/" + String(entry.stableId), title, favoriteSection)
+        })
         let state = ItemListControllerState(presentationData: ItemListPresentationData(data), title: .text(i18n("Ayu.VoiceFx.Title", data.strings.baseLanguageCode)), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: data.strings.Common_Back))
-        return (state, (ItemListNodeState(presentationData: ItemListPresentationData(data), entries: ayuVoiceEffectsEntries(data: data, settings: AyuGramVoiceEffectsSettings.current), style: .blocks), arguments))
+        return (state, (ItemListNodeState(presentationData: ItemListPresentationData(data), entries: entries, style: .blocks, initialScrollToItem: scroll), arguments))
     }
     let controller = ItemListController(context: context, state: signal)
+    favorites.install(on: controller, context: context)
     presentImpl = { [weak controller] c in
         controller?.present(c, in: .window(.root))
     }
     return controller
+}
+
+private extension AyuVoiceEffectsEntry {
+    func favoriteTitle(_ locale: String) -> String? {
+        switch self {
+        case let .preset(_, _, title, _), let .toggle(_, _, _, _, _, title, _, _), let .action(_, _, _, title, _): return title
+        case .bands: return "EQ"
+        default: return nil
+        }
+    }
 }

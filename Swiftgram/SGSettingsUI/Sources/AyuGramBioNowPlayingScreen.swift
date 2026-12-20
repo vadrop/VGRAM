@@ -156,7 +156,8 @@ private func ayuBioNotificationSignal(_ name: Notification.Name, accountId: Int6
     }
 }
 
-public func ayuGramBioNowPlayingController(context: AccountContext) -> ViewController {
+public func ayuGramBioNowPlayingController(context: AccountContext, favoriteFocus: String? = nil) -> ViewController {
+    let favorites = VGFavoriteList(favoriteFocus)
     let accountId = context.account.peerId.id._internalGetInt64Value()
     let peerId = context.account.peerId
     let store = AyuGramBioNowPlayingStore.shared
@@ -273,13 +274,31 @@ public func ayuGramBioNowPlayingController(context: AccountContext) -> ViewContr
         entries.append(.timeout(title: s("Ayu.BioNowPlaying.Timeout"), label: ayuBioTimeoutLabel(config.timeoutMinutes, locale: locale)))
         entries.append(.timeoutInfo(text: s("Ayu.BioNowPlaying.TimeoutInfo")))
 
+        let favoriteLocale = presentationData.strings.baseLanguageCode
+        let favoriteSection = i18n("Ayu.BioNowPlaying.Title", favoriteLocale)
+        let scroll = favorites.update(entries.map { entry -> VGFavorite? in
+            guard let title = entry.favoriteTitle(favoriteLocale) else { return nil }
+            return VGFavorite("detail/bio/" + String(entry.stableId), title, favoriteSection)
+        })
         let state = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(s("Ayu.BioNowPlaying.Title")), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
-        return (state, (ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks), arguments))
+        return (state, (ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks, initialScrollToItem: scroll), arguments))
     }
 
     let controller = ItemListController(context: context, state: signal)
+    favorites.install(on: controller, context: context)
     presentControllerImpl = { [weak controller] value in
         controller?.present(value, in: .window(.root))
     }
     return controller
+}
+
+private extension AyuBioNowPlayingEntry {
+    func favoriteTitle(_ locale: String) -> String? {
+        switch self {
+        case let .toggle(t, _), let .resetTemplate(t), let .timeout(t, _): return t
+        case .appleMusic: return "Apple Music"
+        case .template: return i18n("Ayu.BioNowPlaying.TemplateSection", locale)
+        default: return nil
+        }
+    }
 }

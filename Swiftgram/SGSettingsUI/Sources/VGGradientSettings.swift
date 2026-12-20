@@ -24,9 +24,9 @@ private enum VGGradient {
     }
 }
 
-func vgGradientSettings(context: AccountContext) -> ViewController {
+func vgGradientSettings(context: AccountContext, favoriteFocus: String? = nil) -> ViewController {
     typealias G = VGGradient
-    return vadoGramListController(context: context, title: { $0.hasPrefix("ru") ? "Градиент списка чатов" : "Chat list gradient" }, sections: { language in
+    return vadoGramListController(context: context, title: { $0.hasPrefix("ru") ? "Градиент списка чатов" : "Chat list gradient" }, favoriteScope: "gradient", favoriteFocus: favoriteFocus, sections: { language in
         let ru = language.hasPrefix("ru")
         let styles = ru ? ["Линейный","Радиальный","Круговой"] : ["Linear","Radial","Conic"]
         let speeds = ru ? ["Медленно","Обычно","Быстро"] : ["Slow","Medium","Fast"]

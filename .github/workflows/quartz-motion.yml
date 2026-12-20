@@ -1,4 +1,4 @@
-name: Quartz motion check
+name: VGRAM settings check
 on:
   push:
     branches: [vgram/quartz-motion-check]
@@ -13,12 +13,7 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: |
-            submodules/Display/Source
+            Swiftgram/SGSettingsUI/Sources
             quartz-tests
-      - name: Check the isolated UIKit overlay on iOS
-        run: bash quartz-tests/record.sh
-      - uses: actions/upload-artifact@v4
-        with:
-          name: quartz-motion
-          path: quartz.mp4
-          retention-days: 1
+      - name: Check Swift syntax, gestures and saved settings
+        run: bash quartz-tests/favorites.sh
