@@ -245,6 +245,58 @@ public protocol ExperimentalInternalTranslationService: AnyObject {
 
 public var engineExperimentalInternalTranslationService: ExperimentalInternalTranslationService?
 
+func _internal_translateMessagesOnDevice(account: Account, groups: [String: [EngineMessage.Id: String]], toLang: String, generateEntitiesFunction: @escaping (String) -> [MessageTextEntity]) -> Signal<Never, TranslationError> {
+    guard let service = engineExperimentalInternalTranslationService else {
+        return .fail(.generic)
+    }
+    var signals: [Signal<Bool, NoError>] = []
+    for (fromLang, texts) in groups {
+        var mappedTexts: [AnyHashable: String] = [:]
+        for (id, text) in texts {
+            mappedTexts[AnyHashable(id)] = text
+        }
+        signals.append(
+            service.translate(texts: mappedTexts, fromLang: fromLang, toLang: toLang)
+            |> timeout(120.0, queue: Queue.concurrentDefaultQueue(), alternate: .single(nil))
+            |> take(1)
+            |> mapToSignal { result -> Signal<Bool, NoError> in
+                guard let result else {
+                    return .single(false)
+                }
+                return account.postbox.transaction { transaction -> Bool in
+                    var updatedAny = false
+                    for (id, _) in texts {
+                        guard let translated = result[AnyHashable(id)], !translated.isEmpty else {
+                            continue
+                        }
+                        updatedAny = true
+                        let updatedAttribute = TranslationMessageAttribute(text: translated, entities: generateEntitiesFunction(translated), toLang: toLang)
+                        transaction.updateMessage(id, update: { currentMessage in
+                            let storeForwardInfo = currentMessage.forwardInfo.flatMap(StoreMessageForwardInfo.init)
+                            var attributes = currentMessage.attributes.filter { !($0 is TranslationMessageAttribute) }
+                            attributes.append(updatedAttribute)
+                            return .update(StoreMessage(id: currentMessage.id, customStableId: nil, globallyUniqueId: currentMessage.globallyUniqueId, groupingKey: currentMessage.groupingKey, threadId: currentMessage.threadId, timestamp: currentMessage.timestamp, flags: StoreMessageFlags(currentMessage.flags), tags: currentMessage.tags, globalTags: currentMessage.globalTags, localTags: currentMessage.localTags, forwardInfo: storeForwardInfo, authorId: currentMessage.author?.id, text: currentMessage.text, attributes: attributes, media: currentMessage.media))
+                        })
+                    }
+                    return updatedAny
+                }
+            }
+        )
+    }
+    if signals.isEmpty {
+        return .complete()
+    }
+    return combineLatest(signals)
+    |> castError(TranslationError.self)
+    |> mapToSignal { results -> Signal<Never, TranslationError> in
+        if results.contains(true) {
+            return .complete()
+        } else {
+            return .fail(.generic)
+        }
+    }
+}
+
 /// Translates rich messages (those carrying a `RichTextMessageAttribute`) by id via
 /// `messages.translateRichMessage`, stores each result as a `TranslationMessageAttribute` with the
 /// translated `InstantPage` (unless `storeTranslation` is false), and returns the pages keyed by message id.

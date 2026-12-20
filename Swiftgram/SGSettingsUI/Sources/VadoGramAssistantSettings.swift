@@ -26,6 +26,7 @@ public func vadoGramAssistantSettingsController(context: AccountContext) -> View
                 .header(i18n("Ayu.AIProvider", locale)),
                 .link(id: "provider", title: i18n("Ayu.AIProvider", locale), label: ai.provider.title),
                 .link(id: "key", title: i18n("Ayu.AIKey", locale), label: ai.key.isEmpty ? i18n("Ayu.AIKeyNone", locale) : "••••"),
+                .link(id: "deleteKey", title: i18n("Ayu.AIKeyDelete", locale), label: ""),
                 .link(id: "model", title: i18n("Ayu.AIModel", locale), label: ai.model),
                 .footer(i18n("VadoGram.AI.Footer", locale))
             ]),
@@ -61,12 +62,22 @@ public func vadoGramAssistantSettingsController(context: AccountContext) -> View
                 ActionSheetItemGroup(items: [ActionSheetButtonItem(title: data.strings.Common_Cancel, color: .accent, action: { [weak sheet] in sheet?.dismissAnimated() })])
             ])
             present(sheet)
+        case "deleteKey":
+            let provider = AyuGramAssistantConfig.current.provider
+            present(textAlertController(context: context, title: provider.title, text: i18n("Ayu.AIKeyDelete", locale), actions: [
+                TextAlertAction(type: .genericAction, title: data.strings.Common_Cancel, action: {}),
+                TextAlertAction(type: .defaultAction, title: data.strings.Common_Delete, action: {
+                    if !AyuGramAssistantConfig.removeKey(for: provider) {
+                        present(textAlertController(context: context, title: nil, text: i18n("Ayu.AIKeyFailed", locale), actions: [TextAlertAction(type: .defaultAction, title: data.strings.Common_OK, action: {})]))
+                    }
+                })
+            ]))
         case "key":
             let config = AyuGramAssistantConfig.current
-            present(promptController(context: context, text: i18n("Ayu.AIKey", locale) + " · " + config.provider.title, value: config.key, placeholder: config.provider.keyHint, characterLimit: 400, apply: { value in
-                if let value {
-                    AyuGramAssistantConfig.setKey(value.trimmingCharacters(in: .whitespacesAndNewlines))
-                }
+            present(promptController(context: context, text: i18n("Ayu.AIKey", locale) + " · " + config.provider.title, value: "", placeholder: config.provider.keyHint, characterLimit: 400, apply: { value in
+                guard let value, !value.isEmpty else { return }
+                let success = AyuGramAssistantConfig.setKey(value, for: config.provider)
+                present(textAlertController(context: context, title: config.provider.title, text: i18n(success ? "Ayu.AIKeyStored" : "Ayu.AIKeyFailed", locale), actions: [TextAlertAction(type: .defaultAction, title: data.strings.Common_OK, action: {})]))
             }))
         case "model":
             let config = AyuGramAssistantConfig.current

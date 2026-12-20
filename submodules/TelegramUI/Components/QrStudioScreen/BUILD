@@ -35,6 +35,8 @@ swift_library(
     copts = ["-warnings-as-errors"],
     data = [":QrStudioMetalSourcesBundle"],
     deps = [
+        "//Swiftgram/SGStrings:SGStrings",
+        "//Swiftgram/AyuGramProfileExtras:AyuGramProfileExtras",
         "//submodules/AccountContext",
         "//submodules/ComponentFlow",
         "//submodules/Components/BundleIconComponent",

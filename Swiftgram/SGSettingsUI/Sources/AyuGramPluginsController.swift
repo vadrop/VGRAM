@@ -175,8 +175,11 @@ public func ayuGramPresentPluginInstall(context: AccountContext, package: AyuGra
     present(textAlertController(context: context, title: i18n(exists ? "Ayu.Plugins.UpdateTitle" : "Ayu.Plugins.InstallTitle", locale), text: lines.joined(separator: "\n"), actions: [
         TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {}),
         TextAlertAction(type: .defaultAction, title: i18n(exists ? "Ayu.Plugins.Update" : "Ayu.Plugins.Install", locale), action: {
-            AyuGramPluginManager.shared.install(package)
-            completion?()
+            if AyuGramPluginManager.shared.install(package) {
+                completion?()
+            } else {
+                present(textAlertController(context: context, title: package.info.name, text: i18n("Ayu.Plugins.InstallFailed", locale), actions: [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})]))
+            }
         })
     ]))
 }
@@ -186,9 +189,22 @@ public func ayuGramInstallPlugin(context: AccountContext, fileURL: URL, present:
     let locale = presentationData.strings.baseLanguageCode
     do {
         let package = try ayuGramReadPluginPackage(at: fileURL)
-        // VadoGram: no upload to the AyuGram marketplace scanner, the plugin stays on this device.
-        let _ = locale
-        ayuGramPresentPluginInstall(context: context, package: package, present: present)
+        let ru = locale.hasPrefix("ru")
+        let scan = ru ? "Проверить на устройстве" : "Check on device"
+        let explanation = ru ? "Проверить идентификатор, размер и синтаксис JavaScript без запуска? Проверка не гарантирует безопасность." : "Check the ID, size and JavaScript syntax without running the plugin? This cannot guarantee safety."
+        present(textAlertController(context: context, title: package.info.name, text: explanation, actions: [
+            TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {}),
+            TextAlertAction(type: .genericAction, title: i18n("Ayu.Plugins.SkipScan", locale), action: {
+                ayuGramPresentPluginInstall(context: context, package: package, notice: i18n("Ayu.Plugins.NotScanned", locale), present: present)
+            }),
+            TextAlertAction(type: .defaultAction, title: scan, action: {
+                guard vgCheckPluginSource(package) else {
+                    present(textAlertController(context: context, title: package.info.name, text: i18n("Ayu.Plugins.BadFile", locale), actions: [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})]))
+                    return
+                }
+                ayuGramPresentPluginInstall(context: context, package: package, notice: ru ? "Синтаксис проверен локально." : "Syntax checked locally.", present: present)
+            })
+        ], actionLayout: .vertical))
     } catch {
         present(textAlertController(context: context, title: nil, text: i18n("Ayu.Plugins.BadFile", locale), actions: [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})]))
     }

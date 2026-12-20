@@ -173,6 +173,10 @@ func inputContextPanelForChatPresentationIntefaceState(_ chatPresentationInterfa
         }
     }
     
+    if let panel = ayuTikTokSendPanel(chatPresentationInterfaceState, context: context, currentPanel: currentPanel, interfaceInteraction: interfaceInteraction, chatPresentationContext: chatPresentationContext) {
+        return panel
+    }
+
     guard let inputQueryResult = chatPresentationInterfaceState.inputQueryResults.values.sorted(by: { lhs, rhs in
         let (lhsP, lhsHasItems) = inputQueryResultPriority(lhs)
         let (rhsP, rhsHasItems) = inputQueryResultPriority(rhs)

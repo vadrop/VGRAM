@@ -623,6 +623,13 @@ public extension TelegramEngine {
             return self.account.postbox.mediaBox.completedResourceStoragePath(id: MediaResourceId(id.stringRepresentation), pathExtension: pathExtension)
         }
 
+        public func exportResourceContents(storagePath: String, to destinationPath: String, maximumBytes: Int64) -> Bool {
+            guard let size = MediaBoxContent.contentSize(path: storagePath), size > 0, size <= maximumBytes else {
+                return false
+            }
+            return MediaBoxContent.export(path: storagePath, to: destinationPath)
+        }
+
         public func storeResourceData(id: EngineMediaResource.Id, data: Data, synchronous: Bool = false) {
             self.account.postbox.mediaBox.storeResourceData(MediaResourceId(id.stringRepresentation), data: data, synchronous: synchronous)
         }

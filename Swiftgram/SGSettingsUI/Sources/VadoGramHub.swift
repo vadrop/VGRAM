@@ -74,6 +74,7 @@ private func vadoGramHubListController(context: AccountContext) -> ViewControlle
             VadoGramListSection([
                 .header(locale.hasPrefix("ru") ? "Чаты" : "Chats"),
                 row("ninja", "clock.arrow.circlepath", "VGram.P.Ninja"),
+                .richLink(id: "extras", icon: "slider.horizontal.3", title: ru ? "Дополнительные функции" : "More features", subtitle: ""),
                 row("messages", "bubble.left.and.bubble.right", "VGram.P.Messages"),
                 row("chatList", "list.bullet.rectangle", "VGram.P.ChatList"),
                 row("activity", "clock.arrow.circlepath", "VGram.Activity"),
@@ -169,6 +170,8 @@ private func vadoGramHubListController(context: AccountContext) -> ViewControlle
             return
         }
         switch id {
+        case "extras":
+            navigationController?.pushViewController(vgMoreFeatures(context: context))
         case "studio", "icons":
             vgPresentStudio(context: context, icons: id == "icons")
         case "themes":

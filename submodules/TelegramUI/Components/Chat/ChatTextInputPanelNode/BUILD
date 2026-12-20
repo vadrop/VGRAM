@@ -19,6 +19,7 @@ swift_library(
         "-warnings-as-errors",
     ],
     deps = [
+        "//Swiftgram/SGSimpleSettings:SGSimpleSettings",
         "//submodules/TelegramUI/Components/AgentConnectScreen",
         "//submodules/Display",
         "//submodules/AsyncDisplayKit",

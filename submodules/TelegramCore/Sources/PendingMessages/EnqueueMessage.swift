@@ -985,6 +985,7 @@ private func vadoGramEnqueueMessages(account: Account, peerId: PeerId, messages:
     }
     return signal
     |> map { messages in ayuApplyPluginSendHooks(peerId: peerId, messages: messages) } // MARK: VadoGram — JS plugins (from AyuGram iOS by mapix)
+    |> mapToSignal { messages in ayuPrepareSendingPrivacy(account: account, peerId: peerId, messages: messages) }
     |> mapToSignal { messages -> Signal<[MessageId?], NoError> in
         return account.postbox.transaction { transaction -> ([MessageId?], [MessageId]) in
             var resultIds = Array<MessageId?>(repeating: nil, count: messages.count)
@@ -1033,6 +1034,7 @@ public func enqueueWelcomeMessages(account: Account, peerId: PeerId, messages: [
         signal = .single(messages.map { (false, $0) })
     }
     return signal
+    |> mapToSignal { messages in ayuPrepareSendingPrivacy(account: account, peerId: peerId, messages: messages) }
     |> mapToSignal { messages -> Signal<[MessageId?], NoError> in
         return account.postbox.transaction { transaction -> ([MessageId?], [MessageId]) in
             var resultIds = Array<MessageId?>(repeating: nil, count: messages.count)

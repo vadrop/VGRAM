@@ -15,6 +15,7 @@ import MultiAnimationRenderer
 import ShimmerEffect
 import GenerateStickerPlaceholderImage
 import EntityKeyboard
+import SGSimpleSettings
 
 private func generateBubbleImage(foreground: UIColor, diameter: CGFloat, shadowBlur: CGFloat) -> UIImage? {
     return generateImage(CGSize(width: diameter + shadowBlur * 2.0, height: diameter + shadowBlur * 2.0), rotatedContext: { size, context in
@@ -227,7 +228,7 @@ public final class ReactionNode: ASDisplayNode, ReactionItemNode {
         
         super.init()
         
-        if case .stars = item.reaction.rawValue {
+        if case .stars = item.reaction.rawValue, !AyuGramSettings.shared.extra.hidePaidReactionGlow {
             let starsEffectLayer = StarsButtonEffectLayer()
             self.starsEffectLayer = starsEffectLayer
             self.layer.addSublayer(starsEffectLayer)

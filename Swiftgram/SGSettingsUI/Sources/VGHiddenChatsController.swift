@@ -190,7 +190,10 @@ public func vgOpenHiddenChats(context: AccountContext, push: @escaping (ViewCont
     let authContext = LAContext()
     var error: NSError?
     guard authContext.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else {
-        push(vgHiddenChatsList(context: context))
+        let data = context.sharedContext.currentPresentationData.with { $0 }
+        let message = ru ? "Включи код-пароль в настройках iPhone для доступа к скрытым чатам." : "Set a device passcode to open hidden chats."
+        let alert = textAlertController(context: context, title: nil, text: message, actions: [TextAlertAction(type: .defaultAction, title: data.strings.Common_OK, action: {})])
+        context.sharedContext.mainWindow?.present(alert, on: .root)
         return
     }
     authContext.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: ru ? "Открыть скрытые чаты" : "Open hidden chats", reply: { success, _ in

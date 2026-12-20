@@ -10,6 +10,7 @@ import AccountContext
 import TelegramUniversalVideoContent
 import DeviceProximity
 import PeerMessagesMediaPlaylist
+import SGSimpleSettings
 
 private enum SharedMediaPlaybackItem: Equatable {
     case audio(MediaPlayer)
@@ -112,6 +113,8 @@ private enum SharedMediaPlaybackItem: Equatable {
 }
 
 final class SharedMediaPlayer {
+    static let ayuMusicRateKey = "ayuGram.musicPlaybackRate"
+
     private weak var context: AccountContext?
     private weak var mediaManager: MediaManager?
     let engine: TelegramEngine
@@ -260,7 +263,11 @@ final class SharedMediaPlayer {
         playlist.setLooping(initialLooping)
         self.playlist = playlist
         self.playerIndex = playerIndex
-        self.playbackRate = initialPlaybackRate
+        if type == .music, AyuGramSettings.shared.extra.rememberPlaybackSpeed, let storedRate = UserDefaults.standard.object(forKey: SharedMediaPlayer.ayuMusicRateKey) as? Int32 {
+            self.playbackRate = AudioPlaybackRate(rawValue: storedRate)
+        } else {
+            self.playbackRate = initialPlaybackRate
+        }
         self.controlPlaybackWithProximity = controlPlaybackWithProximity
         self.type = type
         
@@ -298,7 +305,7 @@ final class SharedMediaPlayer {
                     strongSelf.playbackItem = nil
                     if let item = state.item, let playbackData = item.playbackData {
                         let rateValue: Double
-                        if case .music = playbackData.type {
+                        if case .music = playbackData.type, !AyuGramSettings.shared.extra.rememberPlaybackSpeed {
                             rateValue = 1.0
                         } else {
                             rateValue = strongSelf.playbackRate.doubleValue
@@ -355,8 +362,13 @@ final class SharedMediaPlayer {
                                                 }
                                                 return
                                             }
-                                            strongSelf.scheduledPlaybackAction = .play
-                                            strongSelf.control(.next)
+                                            if strongSelf.type == .voice, AyuGramSettings.shared.extra.noVoiceAutoplay {
+                                                strongSelf.playbackItem?.pause()
+                                                strongSelf.playedToEnd?()
+                                            } else {
+                                                strongSelf.scheduledPlaybackAction = .play
+                                                strongSelf.control(.next)
+                                            }
                                     }
                                 }
                             }
@@ -569,6 +581,9 @@ final class SharedMediaPlayer {
                 self.playlist.setLooping(looping)
             case let .setBaseRate(baseRate):
                 self.playbackRate = baseRate
+                if self.type == .music, AyuGramSettings.shared.extra.rememberPlaybackSpeed, baseRate.doubleValue < 4.0 {
+                    UserDefaults.standard.set(baseRate.rawValue, forKey: SharedMediaPlayer.ayuMusicRateKey)
+                }
                 if let playbackItem = self.playbackItem {
                     let rateValue: Double = baseRate.doubleValue
                     switch playbackItem {

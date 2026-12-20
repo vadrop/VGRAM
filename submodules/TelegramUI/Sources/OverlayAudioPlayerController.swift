@@ -9,6 +9,7 @@ import UndoUI
 import AttachmentFileController
 import LegacyMediaPickerUI
 import ICloudResources
+import SGSimpleSettings
 
 final class OverlayAudioPlayerControllerImpl: ViewController, OverlayAudioPlayerController {
     private let context: AccountContext
@@ -27,6 +28,7 @@ final class OverlayAudioPlayerControllerImpl: ViewController, OverlayAudioPlayer
     }
     
     private var accountInUseDisposable: Disposable?
+    private let ayuIdleTimerDisposable = MetaDisposable()
     
     init(
         context: AccountContext,
@@ -61,6 +63,7 @@ final class OverlayAudioPlayerControllerImpl: ViewController, OverlayAudioPlayer
     
     deinit {
         self.accountInUseDisposable?.dispose()
+        self.ayuIdleTimerDisposable.dispose()
     }
     
     override public func loadDisplayNode() {
@@ -267,8 +270,16 @@ final class OverlayAudioPlayerControllerImpl: ViewController, OverlayAudioPlayer
         }
     }
 
+    override public func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        self.ayuIdleTimerDisposable.set(nil)
+    }
+
     override public func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        if case .music = self.type, AyuGramSettings.shared.extra.playerKeepScreenOn {
+            self.ayuIdleTimerDisposable.set(self.context.sharedContext.applicationBindings.pushIdleTimerExtension())
+        }
         
         if !self.animatedIn {
             self.animatedIn = true

@@ -1,3 +1,4 @@
+import SGSimpleSettings
 // MARK: Swiftgram
 import SGStrings
 //
@@ -120,6 +121,7 @@ final class AuthorizedApplicationContext {
     private let loggedOutDisposable = MetaDisposable()
     private let inAppNotificationSettingsDisposable = MetaDisposable()
     private let notificationMessagesDisposable = MetaDisposable()
+    private let incomingSoundDisposable = MetaDisposable()
     private let termsOfServiceUpdatesDisposable = MetaDisposable()
     private let termsOfServiceProceedToBotDisposable = MetaDisposable()
     private let watchNavigateToMessageDisposable = MetaDisposable()
@@ -388,18 +390,34 @@ final class AuthorizedApplicationContext {
                             guard !locked else {
                                 return
                             }
-                            let isMuted = firstMessage.attributes.contains(where: { attribute in
+                            let rules = AyuGramNotificationRules.current
+                            let personal = firstMessage.attributes.contains { $0 is ConsumablePersonalMentionMessageAttribute }
+                            let verdict = rules.keywordVerdict(text: firstMessage.text, isMentionOrReply: personal)
+                            guard verdict != .hide else { return }
+                            let isMuted = rules.isQuiet() || verdict == .quiet || firstMessage.attributes.contains(where: { attribute in
                                 if let attribute = attribute as? NotificationInfoMessageAttribute {
                                     return attribute.flags.contains(.muted)
                                 } else {
                                     return false
                                 }
                             })
-                            if !isMuted {
+                            if notify && !isMuted {
                                 if firstMessage.id.peerId == context.account.peerId, !firstMessage.flags.contains(.WasScheduled) {
                                 } else {
                                     if inAppNotificationSettings.playSounds {
-                                        serviceSoundManager.playIncomingMessageSound()
+                                        let message = firstMessage
+                                        let global = context.engine.data.get(TelegramEngine.EngineData.Item.NotificationSettings.Global())
+                                        strongSelf.incomingSoundDisposable.set((global |> deliverOnMainQueue).startStrict(next: { [weak strongSelf] settings in
+                                            let sound: PeerMessageSound
+                                            if let channel = message.peers[message.id.peerId] as? TelegramChannel, case .broadcast = channel.info {
+                                                sound = settings.channels.sound._asMessageSound()
+                                            } else if message.id.peerId.namespace == Namespaces.Peer.CloudUser || message.id.peerId.namespace == Namespaces.Peer.SecretChat {
+                                                sound = settings.privateChats.sound._asMessageSound()
+                                            } else {
+                                                sound = settings.groupChats.sound._asMessageSound()
+                                            }
+                                            strongSelf?.playIncomingSound(sound, lock: appLockContext)
+                                        }))
                                     }
                                     if inAppNotificationSettings.vibrate {
                                         serviceSoundManager.playVibrationSound()
@@ -877,6 +895,29 @@ final class AuthorizedApplicationContext {
         }
     }
     
+    private func playIncomingSound(_ sound: PeerMessageSound, lock: AppLockContextImpl) {
+        let context = self.context
+        self.incomingSoundDisposable.set((AyuGramNotificationSound.resolve(account: context.account, sound: sound)
+        |> mapToSignal { resolved -> Signal<AyuGramNotificationSound, NoError> in
+            return combineLatest(context.sharedContext.activeAccountContexts, lock.isCurrentlyLocked)
+            |> take(1)
+            |> map { accounts, locked in
+                return !locked && accounts.primary?.account.id == context.account.id ? resolved : .silent
+            }
+        }
+        |> deliverOnMainQueue).startStrict(next: { resolved in
+            guard UIApplication.shared.applicationState == .active, context.sharedContext.currentInAppNotificationSettings.with({ $0.playSounds }) else { return }
+            switch resolved {
+            case .silent:
+                break
+            case .system:
+                serviceSoundManager.playIncomingMessageSound()
+            case let .file(url):
+                serviceSoundManager.playIncomingMessageSound(url: url)
+            }
+        }))
+    }
+
     deinit {
         self.context.account.postbox.clearCaches()
         self.showNewsTabDisposable?.dispose()
@@ -885,6 +926,7 @@ final class AuthorizedApplicationContext {
         self.loggedOutDisposable.dispose()
         self.inAppNotificationSettingsDisposable.dispose()
         self.notificationMessagesDisposable.dispose()
+        self.incomingSoundDisposable.dispose()
         self.termsOfServiceUpdatesDisposable.dispose()
         self.passcodeLockDisposable.dispose()
         self.passcodeStatusDisposable.dispose()

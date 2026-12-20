@@ -33,8 +33,18 @@ public final class ServiceSoundManager {
         }
     }
     
-    public func playIncomingMessageSound() {
+    public func playIncomingMessageSound(url: URL? = nil) {
         self.queue.async {
+            if let url {
+                var sound: SystemSoundID = 0
+                if AudioServicesCreateSystemSoundID(url as CFURL, &sound) == noErr {
+                    let soundId = sound
+                    AudioServicesPlaySystemSoundWithCompletion(soundId) {
+                        AudioServicesDisposeSystemSoundID(soundId)
+                    }
+                    return
+                }
+            }
             if let incomingMessageSound = self.incomingMessageSound {
                 AudioServicesPlaySystemSound(incomingMessageSound)
             }

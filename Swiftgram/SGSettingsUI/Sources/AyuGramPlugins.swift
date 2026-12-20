@@ -745,7 +745,7 @@ public func ayuGramReadPluginPackage(at url: URL) throws -> AyuGramPluginPackage
         manifest = object
     }
     let entry = (manifest["main"] as? String) ?? ((manifest["entryPoints"] as? [String: Any])?["main"] as? String) ?? "main.js"
-    guard !entry.contains(".."), let source = try? String(contentsOf: root.appendingPathComponent(entry), encoding: .utf8) else {
+    guard let entryURL = AyuGramPluginStorage.child(entry, in: root), let source = try? String(contentsOf: entryURL, encoding: .utf8) else {
         throw AyuGramPluginParseError.noSource
     }
     var info = ayuGramParsePluginSource(source, fallbackName: url.deletingPathExtension().lastPathComponent)
@@ -889,26 +889,34 @@ public final class AyuGramPluginManager {
         NotificationCenter.default.post(name: AyuGramPluginManager.didChange, object: nil)
     }
 
-    public func install(_ package: AyuGramPluginPackage) {
-        let directory = self.pluginDirectory(package.info.id)
+    @discardableResult
+    public func install(_ package: AyuGramPluginPackage) -> Bool {
+        guard let storage = try? AyuGramPluginStorage(base: Self.baseDirectory, id: package.info.id) else { return false }
+        let previous = self.plugins
         self.stopRuntime(package.info.id)
-        try? FileManager.default.removeItem(at: directory)
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        if let files = package.files, let items = try? FileManager.default.contentsOfDirectory(at: files, includingPropertiesForKeys: nil) {
-            for item in items {
-                try? FileManager.default.copyItem(at: item, to: directory.appendingPathComponent(item.lastPathComponent))
-            }
+        do {
+            try storage.activate(source: package.source, python: false, files: package.files)
+        } catch {
+            if let old = previous.first(where: { $0.id == package.info.id && $0.enabled }), self.context != nil { self.launch(old) }
+            return false
         }
-        try? package.source.write(to: directory.appendingPathComponent("main.js"), atomically: true, encoding: .utf8)
         var info = package.info
         info.enabled = true
         info.installedAt = Date().timeIntervalSince1970
         self.plugins.removeAll(where: { $0.id == info.id })
         self.plugins.append(info)
-        self.saveIndex()
-        if self.context != nil {
-            self.launch(info)
+        do {
+            try JSONEncoder().encode(self.plugins).write(to: Self.indexURL, options: .atomic)
+        } catch {
+            self.plugins = previous
+            try? storage.rollback()
+            if let old = previous.first(where: { $0.id == package.info.id && $0.enabled }), self.context != nil { self.launch(old) }
+            return false
         }
+        storage.finish()
+        NotificationCenter.default.post(name: Self.didChange, object: nil)
+        if self.context != nil { self.launch(info) }
+        return true
     }
 
     private func stopRuntime(_ id: String) {
@@ -1121,4 +1129,15 @@ public final class AyuGramPluginManager {
             completion(["id": String(user.id.toInt64()), "firstName": user.firstName ?? "", "lastName": user.lastName ?? "", "username": user.addressName ?? "", "isPremium": peer.isPremium])
         })
     }
+}
+
+func vgCheckPluginSource(_ package: AyuGramPluginPackage) -> Bool {
+    guard AyuGramPluginStorage.validId(package.info.id), !package.source.isEmpty,
+          package.source.utf8.count <= 4 * 1024 * 1024,
+          let context = JSGlobalContextCreate(nil), let script = JSStringCreateWithCFString(package.source as CFString) else { return false }
+    defer {
+        JSStringRelease(script)
+        JSGlobalContextRelease(context)
+    }
+    return JSCheckScriptSyntax(context, script, nil, 1, nil)
 }

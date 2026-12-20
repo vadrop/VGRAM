@@ -45,6 +45,72 @@ public final class VGQuartz: NSObject {
     }()
     public let layer = CALayer()
     private let tips = CAShapeLayer()
+    private var refraction: CAGradientLayer?
+    private var rim: CAShapeLayer?
+    private let delay = Double.random(in: 0.0 ... 3.2)
+
+    // A one-point band follows the bezel. The centre, labels and images never receive a tint.
+    private func updateRefraction(radius: CGFloat, tint: UIColor, quiet: Bool) {
+        guard !reduceMotion, !UIAccessibility.isReduceTransparencyEnabled,
+              !ProcessInfo.processInfo.isLowPowerModeEnabled,
+              !UserDefaults.standard.bool(forKey: "vadogram.extra.staticQuartz"),
+              layer.mask == nil, size.width * size.height < 155000 else {
+            clearRefraction()
+            return
+        }
+        let gradient = refraction ?? CAGradientLayer()
+        let outline = rim ?? CAShapeLayer()
+        if refraction == nil {
+            refraction = gradient
+            rim = outline
+            gradient.mask = outline
+            layer.addSublayer(gradient)
+            outline.fillColor = nil
+            outline.strokeColor = UIColor.white.cgColor
+            gradient.startPoint = CGPoint(x: 0.0, y: 0.25)
+            gradient.endPoint = CGPoint(x: 1.0, y: 0.75)
+        }
+        var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        tint.getHue(&h, saturation: &s, brightness: &b, alpha: &a)
+        let prism = UIColor(hue: (h + 0.095).truncatingRemainder(dividingBy: 1), saturation: s * 0.82, brightness: dark ? 1 : 0.84, alpha: 1)
+        let clear = tint.withAlphaComponent(0).cgColor
+        gradient.colors = [clear, tint.cgColor, UIColor.white.cgColor, prism.cgColor, clear]
+        gradient.opacity = quiet ? 0.51 : 0.95
+        gradient.frame = layer.bounds
+        outline.frame = gradient.bounds
+        outline.lineWidth = quiet ? 1.0 : 1.55
+        outline.path = UIBezierPath(roundedRect: outline.bounds.insetBy(dx: 0.85, dy: 0.85), cornerRadius: max(0, radius - 0.85)).cgPath
+        if gradient.animation(forKey: "vg.refraction") == nil {
+            let shine = CABasicAnimation(keyPath: "locations")
+            shine.fromValue = [-0.70, -0.46, -0.35, -0.27, 0.0]
+            shine.toValue = [1.0, 1.24, 1.35, 1.43, 1.7]
+            shine.duration = 4.8 + delay
+            shine.timeOffset = delay
+            shine.repeatCount = .infinity
+            shine.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            gradient.add(shine, forKey: "vg.refraction")
+        }
+        if layer.shadowOpacity > 0, layer.animation(forKey: "vg.glow") == nil {
+            let pulse = CABasicAnimation(keyPath: "shadowOpacity")
+            pulse.fromValue = layer.shadowOpacity * 0.44
+            pulse.toValue = layer.shadowOpacity
+            pulse.duration = 2.4 + delay * 0.5
+            pulse.autoreverses = true
+            pulse.repeatCount = .infinity
+            pulse.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            layer.add(pulse, forKey: "vg.glow")
+        } else if layer.shadowOpacity == 0 {
+            layer.removeAnimation(forKey: "vg.glow")
+        }
+    }
+
+    private func clearRefraction() {
+        refraction?.removeAllAnimations()
+        refraction?.removeFromSuperlayer()
+        refraction = nil
+        rim = nil
+        layer.removeAnimation(forKey: "vg.glow")
+    }
     private var dark = false
     private var wallpaper = false
     private var weight: CGFloat = 1
@@ -64,7 +130,7 @@ public final class VGQuartz: NSObject {
         layer.contentsGravity = .resize
         layer.masksToBounds = false
         layer.shadowOffset = .zero
-        for name in [VGQuartz.changed, UIAccessibility.reduceMotionStatusDidChangeNotification, UIAccessibility.reduceTransparencyStatusDidChangeNotification] {
+        for name in [VGQuartz.changed, Notification.Name.NSProcessInfoPowerStateDidChange, UIAccessibility.reduceMotionStatusDidChangeNotification, UIAccessibility.reduceTransparencyStatusDidChangeNotification] {
             NotificationCenter.default.addObserver(self, selector: #selector(updateStyle), name: name, object: nil)
         }
     }
@@ -106,7 +172,7 @@ public final class VGQuartz: NSObject {
         reduceMotion = UIAccessibility.isReduceMotionEnabled
         // Leave wallpapers, flat table rows and full-width navigation backdrops alone.
         layer.isHidden = !VGQuartz.enabled || !active || wallpaper || size.width < 9 || size.height < 9 || (radius <= 0 && layer.mask == nil)
-        guard !layer.isHidden else { layer.contents = nil; return }
+        guard !layer.isHidden else { clearRefraction(); layer.contents = nil; return }
         let compact = min(size.width, size.height)
         let r = min(48, min(compact * 0.5, radius > 0 ? radius : 16))
         let cap = ceil(r) + 2
@@ -167,6 +233,7 @@ public final class VGQuartz: NSObject {
             layer.shadowOpacity = 0
             layer.shadowPath = nil
         }
+        updateRefraction(radius: r, tint: VGQuartz.tint(color, dark: dark), quiet: quiet)
         let contrast: CGFloat = reduced ? 0.86 : 1
         opacity = Float(min(1, VGQuartz.strength * weight * contrast))
         layer.opacity = reduceMotion ? opacity : opacity * Float(0.93 + 0.07 * sin(phase * .pi))

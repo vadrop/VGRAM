@@ -82,6 +82,7 @@ public final class ChatPanelInterfaceInteraction {
     public let setupReplyMessage: (EngineMessage.Id?, EngineMessageReplyInnerSubject?, @escaping (ContainedViewLayoutTransition, @escaping () -> Void) -> Void) -> Void
     public let sgSelectLastWordIfIdle: () -> Void
     public let sgSetNewLine: () -> Void
+    public var ayuTranslateInput: ((Bool) -> Void)?
     public let setupEditMessage: (EngineMessage.Id?, @escaping (ContainedViewLayoutTransition) -> Void) -> Void
     public let beginMessageSelection: ([EngineMessage.Id], @escaping (ContainedViewLayoutTransition) -> Void) -> Void
     public let cancelMessageSelection: (ContainedViewLayoutTransition) -> Void

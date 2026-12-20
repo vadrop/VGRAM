@@ -194,31 +194,40 @@ public enum SGItemListUIEntry<Section: SGItemListSection, BoolSetting: Hashable,
     
     public func item(presentationData: ItemListPresentationData, arguments: Any) -> ListViewItem {
         let arguments = arguments as! SGItemListArguments<BoolSetting, SliderSetting, OneFromManySetting, DisclosureLink, ActionType>
-        func details(_ title:String, _ description:String?) -> (() -> Void)? {
-            return description.map { description in
-                return {
-                    let alert = textAlertController(context: arguments.context, title: title, text: description, actions: [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})])
-                    arguments.context.sharedContext.mainWindow?.present(alert, on: .root)
-                }
-            }
-        }
         switch self {
         case let .header(_, _, string, badge):
             if let toggle = arguments.toggleSection, let badge, badge == "vg.open" || badge == "vg.closed" {
                 let expanded = badge == "vg.open"
                 let section = self.section
-                return VGControlItem(data:presentationData, sectionId:section, title:string, symbol:"square.stack.3d.up", showIcon:true, open:{ toggle(section) }, foldExpanded:expanded)
+                return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: string, label: expanded ? "−" : "+", sectionId: section, style: .blocks, disclosureStyle: .none, action: { toggle(section) })
             }
             return ItemListSectionHeaderItem(presentationData: presentationData, text: string, badge: badge, sectionId: self.section)
             
         case let .toggle(_, _, setting, value, text, enabled):
             let (title, description) = sgSplitRowText(text)
-            return VGControlItem(data:presentationData,sectionId:self.section,title:title,subtitle:description ?? "",enabled:enabled,value:value,info:details(title,description),update:{ arguments.setBoolValue(setting,$0) })
+            let isRussian = presentationData.strings.baseLanguageCode == "ru"
+            let moreAction: (() -> Void)? = description.map { description in
+                return {
+                    let alert = textAlertController(context: arguments.context, title: title, text: description, actions: [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})])
+                    arguments.context.sharedContext.mainWindow?.present(alert, on: .root)
+                }
+            }
+            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: vgRowIcon(for: title), title: title, text: description == nil ? nil : (isRussian ? "Подробнее" : "More"), textColor: .accent, value: value, type: .regular, enabled: enabled, maximumNumberOfLines: 2, sectionId: self.section, style: .blocks, updated: { value in
+                arguments.setBoolValue(setting, value)
+            }, action: moreAction)
         case let .notice(_, _, string):
             return ItemListTextItem(presentationData: presentationData, text: .markdown(string), sectionId: self.section)
         case let .disclosure(_, _, link, text):
             let (title, description) = sgSplitRowText(text)
-            return VGControlItem(data:presentationData,sectionId:self.section,title:title,subtitle:description ?? "",info:details(title,description),open:{ arguments.openDisclosureLink(link) })
+            let isRussian = presentationData.strings.baseLanguageCode == "ru"
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: vgRowIcon(for: title), title: title, titleFont: .regular, label: "", additionalDetailLabel: description == nil ? nil : (isRussian ? "Подробнее" : "More"), sectionId: self.section, style: .blocks, action: {
+                arguments.openDisclosureLink(link)
+            }, vgDetailAction: description.map { description in
+                return {
+                    let alert = textAlertController(context: arguments.context, title: title, text: description, actions: [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})])
+                    arguments.context.sharedContext.mainWindow?.present(alert, on: .root)
+                }
+            })
         case let .percentageSlider(_, _, setting, value):
             return SliderPercentageItem(
                 theme: presentationData.theme,
@@ -237,15 +246,20 @@ public enum SGItemListUIEntry<Section: SGItemListSection, BoolSetting: Hashable,
         
         case let .oneFromManySelector(_, _, settingName, text, value, enabled):
             let (title, description) = sgSplitRowText(text)
-            return VGControlItem(data:presentationData,sectionId:self.section,title:title,subtitle:value,enabled:enabled,info:details(title,description),rowTag:SGOneFromManyTag(setting:settingName),selectedValue:true,open:{
-                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder),to:nil,from:nil,for:nil)
+            let isRussian = presentationData.strings.baseLanguageCode == "ru"
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: vgRowIcon(for: title), title: title, enabled: enabled, titleFont: .regular, label: value, sgLabelMaximumNumberOfLines: 2, additionalDetailLabel: description == nil ? nil : (isRussian ? "Подробнее" : "More"), sectionId: self.section, style: .blocks, disclosureStyle: .optionArrows, action: {
+                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) // Closing search keyboard if active
                 arguments.setOneFromManyValue(settingName)
+            }, tag: SGOneFromManyTag(setting: settingName), vgDetailAction: description.map { description in
+                return {
+                    let alert = textAlertController(context: arguments.context, title: title, text: description, actions: [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})])
+                    arguments.context.sharedContext.mainWindow?.present(alert, on: .root)
+                }
             })
         case let .action(_, _, actionType, text, kind):
-            let (title, description) = sgSplitRowText(text)
-            return VGControlItem(data:presentationData,sectionId:self.section,title:title,subtitle:description ?? "",destructive:kind == .destructive,open:{
-                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder),to:nil,from:nil,for:nil)
-                arguments.action(actionType)
+            return ItemListActionItem(presentationData: presentationData, systemStyle: .glass, title: text, kind: kind, alignment: .natural, sectionId: self.section, style: .blocks, action: {
+                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) // Closing search keyboard if active
+                    arguments.action(actionType)
             })
         case let .searchInput(_, _, title, text, placeholder):
             return ItemListSingleLineInputItem(presentationData: presentationData, systemStyle: .glass, title: title, text: text, placeholder: placeholder, type: .regular(capitalization: false, autocorrection: false), returnKeyType: .done, spacing: 3.0, clearType: .always, selectAllOnFocus: false, secondaryStyle: false, sectionId: self.section, textUpdated: { input in arguments.searchInput(input) }, action: {}, dismissKeyboardOnEnter: true)

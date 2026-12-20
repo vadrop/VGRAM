@@ -1,3 +1,4 @@
+import SGSimpleSettings
 import Foundation
 import UIKit
 import Display
@@ -23,6 +24,7 @@ private let titleFont: UIFont = Font.semibold(15.0)
 
 public final class ChatMessageWebpageBubbleContentNode: ChatMessageBubbleContentNode {
     private var webPage: TelegramMediaWebpage?
+    private var ayuShowsLinkedMedia = false
     
     public private(set) var contentNode: ChatMessageAttachedContentNode
     
@@ -40,6 +42,10 @@ public final class ChatMessageWebpageBubbleContentNode: ChatMessageBubbleContent
         self.addSubnode(self.contentNode)
         self.contentNode.openMedia = { [weak self] mode in
             if let strongSelf = self, let item = strongSelf.item {
+                if strongSelf.ayuShowsLinkedMedia, let webPage = strongSelf.webPage, case let .Loaded(content) = webPage.content {
+                    item.controllerInteraction.openUrl(ChatControllerInteraction.OpenUrl(url: content.url, concealed: false, progress: strongSelf.contentNode.makeProgress()))
+                    return
+                }
                 if let webPage = strongSelf.webPage, case let .Loaded(content) = webPage.content {
                     if let _ = content.instantPage {
                         if instantPageType(of: content) != .album {
@@ -241,6 +247,7 @@ public final class ChatMessageWebpageBubbleContentNode: ChatMessageBubbleContent
             var entities: [MessageTextEntity]?
             var titleBadge: String?
             var mediaAndFlags: ([EngineRawMedia], ChatMessageAttachedContentNodeMediaFlags)?
+            var ayuLinkedMedia: EngineRawMedia?
             var badge: String?
             
             var actionIcon: ChatMessageAttachedContentActionIcon?
@@ -302,6 +309,19 @@ public final class ChatMessageWebpageBubbleContentNode: ChatMessageBubbleContent
                 
                 let themeMimeType = "application/x-tgtheme-ios"
                 
+                if AyuGramSettings.shared.extra.linkedPostMedia, item.message.adAttribute == nil, webpage.story == nil, let target = AyuLinkedPostTarget(url: webpage.url, allowChannel: webpage.type == "telegram_channel") {
+                    let store = AyuLinkedPostMediaStore.shared
+                    if let media = store.media(context: item.context, target: target) {
+                        ayuLinkedMedia = media
+                    } else if !store.isFailed(context: item.context, target: target) {
+                        let messageId = item.message.id
+                        let controllerInteraction = item.controllerInteraction
+                        store.load(context: item.context, target: target, completion: {
+                            let _ = controllerInteraction.requestMessageUpdate(messageId, false, nil)
+                        })
+                    }
+                }
+
                 switch webpage.type {
                 case "telegram_background":
                     var colors: [UInt32] = []
@@ -576,6 +596,10 @@ public final class ChatMessageWebpageBubbleContentNode: ChatMessageBubbleContent
                         }
                     }
                 }
+
+                if let ayuLinkedMedia {
+                    mediaAndFlags = ([ayuLinkedMedia], [.preferMediaBeforeText])
+                }
             } else if let adAttribute = item.message.adAttribute {
                 switch adAttribute.messageType {
                 case .sponsored:
@@ -620,6 +644,7 @@ public final class ChatMessageWebpageBubbleContentNode: ChatMessageBubbleContent
                 entities = entities?.filter(\.isShownFromSuspiciousPeer)
             }
             
+            let ayuShowsLinkedMedia = ayuLinkedMedia != nil
             let (initialWidth, continueLayout) = contentNodeLayout(item.presentationData, item.controllerInteraction.automaticMediaDownloadSettings, item.associatedData, item.attributes, item.context, item.controllerInteraction, item.message, item.read, item.chatLocation, title, titleBadge, subtitle, text, entities, mediaAndFlags, badge, actionIcon, actionTitle, displayLine, layoutConstants, preparePosition, constrainedSize, item.controllerInteraction.presentationContext.animationCache, item.controllerInteraction.presentationContext.animationRenderer)
             
             let contentProperties = ChatMessageBubbleContentProperties(hidesSimpleAuthorHeader: false, headerSpacing: 8.0, hidesBackground: .never, forceFullCorners: false, forceAlignment: .none)
@@ -636,6 +661,7 @@ public final class ChatMessageWebpageBubbleContentNode: ChatMessageBubbleContent
                         }
                         self.item = item
                         self.webPage = webPage
+                        self.ayuShowsLinkedMedia = ayuShowsLinkedMedia
                         
                         if let updatedContentNode {
                             let previousPosition = self.contentNode.position

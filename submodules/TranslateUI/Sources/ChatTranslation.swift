@@ -250,6 +250,25 @@ public func updateChatTranslationStateInteractively(engine: TelegramEngine, peer
 @available(iOS 12.0, *)
 private let languageRecognizer = NLLanguageRecognizer()
 
+public func sgOnDeviceTranslationActive() -> Bool {
+    guard SGSimpleSettings.shared.translationBackendEnum == .system else {
+        return false
+    }
+    if #available(iOS 18.0, macCatalyst 26.0, *) {
+        return engineExperimentalInternalTranslationService != nil
+    }
+    return false
+}
+
+private func sgDetectMessageLanguage(_ text: String) -> String? {
+    let recognizer = NLLanguageRecognizer()
+    recognizer.processString(text)
+    guard let language = recognizer.languageHypotheses(withMaximum: 1).max(by: { $0.value < $1.value })?.key, language != .undetermined else {
+        return nil
+    }
+    return language.rawValue
+}
+
 public func translateMessageIds(context: AccountContext, messageIds: [EngineMessage.Id], fromLang: String?, toLang: String, viaText: Bool = false, forQuickTranslate: Bool = false) -> Signal<Never, NoError> {
     // MARK: Swiftgram
     let sgBackend = SGSimpleSettings.shared.translationBackendEnum
@@ -315,6 +334,31 @@ public func translateMessageIds(context: AccountContext, messageIds: [EngineMess
             }
         }
         
+        if sgOnDeviceTranslationActive() {
+            var groups: [String: [EngineMessage.Id: String]] = [:]
+            for (messageId, text) in messageDictToTranslate {
+                if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    continue
+                }
+                guard let sourceLang = sgDetectMessageLanguage(text) ?? fromLang else {
+                    continue
+                }
+                if normalizeTranslationLanguage(sourceLang) == normalizeTranslationLanguage(toLang) {
+                    continue
+                }
+                groups[sourceLang, default: [:]][messageId] = text
+            }
+            if groups.isEmpty {
+                return .complete()
+            }
+            return context.engine.messages.translateMessagesOnDevice(groups: groups, toLang: toLang, generateEntitiesFunction: { text in
+                generateTextEntities(text, enabledTypes: .all)
+            })
+            |> `catch` { _ -> Signal<Never, NoError> in
+                return .complete()
+            }
+        }
+
         let translationConfiguration = TranslationConfiguration.with(appConfiguration: context.currentAppConfiguration.with { $0 })
         var enableLocalIfPossible = false
         switch translationConfiguration.auto {

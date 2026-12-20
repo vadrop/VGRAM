@@ -283,6 +283,25 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
         button(t("Вернуть основную иконку", "Restore primary icon"), "arrow.counterclockwise") { c in
             c.changeIcon(UIApplication.shared.alternateIconName == nil ? "VGQuartz" : nil)
         }
+        button(t("Экспорт иконки в PNG", "Export icon as PNG"), "square.and.arrow.up") { c in
+            guard let image = UIImage(named: current ?? "VGQuartz"), let png = image.pngData() else { return }
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            do {
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                let file = directory.appendingPathComponent("VGRAM.png")
+                try png.write(to: file, options: .atomic)
+                let share = UIActivityViewController(activityItems: [file], applicationActivities: nil)
+                share.popoverPresentationController?.sourceView = c.view
+                share.popoverPresentationController?.sourceRect = CGRect(x: c.view.bounds.midX, y: c.view.bounds.midY, width: 1, height: 1)
+                share.completionWithItemsHandler = { _, _, _, _ in try? FileManager.default.removeItem(at: directory) }
+                c.present(share, animated: true)
+            } catch {
+                try? FileManager.default.removeItem(at: directory)
+                let alert = UIAlertController(title: "VGRAM", message: error.localizedDescription, preferredStyle: .alert)
+                alert.addAction(UIAlertAction(title: "OK", style: .default))
+                c.present(alert, animated: true)
+            }
+        }
         let names = [t("Осн.", "Primary"),"Pearl","Dash","Wink","Shadow","Wave","Joy","Silk"]
         let all = [0,4,1,2,3,5,6,7]
         let active = all.first { index in

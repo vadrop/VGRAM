@@ -16,6 +16,12 @@ swift_library(
         "-warnings-as-errors",
     ],
     deps = [
+        "//submodules/TelegramUI/Components/Gifts/GiftItemComponent:GiftItemComponent",
+        "//submodules/TelegramUI/Components/Gifts/GiftStoreScreen:GiftStoreScreen",
+        "//Swiftgram/AyuGramProfileExtras:AyuGramProfileExtras",
+        "//submodules/TextFormat:TextFormat",
+        "//submodules/AvatarNode:AvatarNode",
+        "//submodules/LocationUI:LocationUI",
         "//Swiftgram/SGItemListUI:SGItemListUI",
         "//Swiftgram/SGLogging:SGLogging",
         "//Swiftgram/SGSimpleSettings:SGSimpleSettings",

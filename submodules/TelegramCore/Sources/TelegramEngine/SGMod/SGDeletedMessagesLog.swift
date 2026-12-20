@@ -515,6 +515,14 @@ func vgPostReadEvent(peerId: PeerId, title: String) {
 // MARK: VGRAM — when a whole chat is deleted or cleared by you, or you leave a group or channel, its messages go
 // into the «Удалённые» journal first (item 202, a switch in the settings). Batch the writes so the ordered index is rebuilt only once.
 func vgLogWholeChatBeforeRemoval(transaction: Transaction, peerId: PeerId, threadId: Int64? = nil, minTimestamp: Int32? = nil, maxTimestamp: Int32? = nil) {
+    if threadId == nil, minTimestamp == nil, maxTimestamp == nil, AyuGramNotificationRules.current.chatDeletedAlerts {
+        let title = transaction.getPeer(peerId)?.debugDisplayTitle ?? ""
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(name: vgActivityEventNotification, object: nil, userInfo: [
+                "kind": "removedChat", "peerId": peerId.toInt64(), "chat": title, "isPrivate": peerId.namespace == Namespaces.Peer.CloudUser
+            ])
+        }
+    }
     guard SGSimpleSettings.shared.keepDeletedMessages, (UserDefaults.standard.object(forKey: "vadogram.keepDeletedChats") as? Bool) ?? true else {
         return
     }

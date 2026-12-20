@@ -7445,11 +7445,49 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
                                 }
                                 item.controllerInteraction.navigateToMessage(item.message.id, attribute.messageId, NavigateToMessageParams(timestamp: nil, quote: attribute.isQuote ? attribute.quote.flatMap { quote in NavigateToMessageParams.Quote(string: quote.text, offset: quote.offset) } : nil, progress: progress))
                             }, contextMenuOnLongPress: true))
+                        } else if self.selectionNode == nil, case .longTap = gesture, let peek = item.controllerInteraction.ayuPeekMessage, let attribute = item.message.attributes.first(where: { $0 is ReplyMessageAttribute }) as? ReplyMessageAttribute {
+                            let fromId = item.message.id
+                            let quote = attribute.isQuote ? attribute.quote.flatMap { quote in ChatControllerSubject.MessageHighlight.Quote(string: quote.text, offset: quote.offset) } : nil
+                            return .action(InternalBubbleTapAction.Action({ [weak self] in
+                                guard let self, let replyInfoNode = self.replyInfoNode else {
+                                    return
+                                }
+                                peek(fromId, attribute.messageId, quote, replyInfoNode)
+                            }))
                         } else {
                             return .openContextMenu(InternalBubbleTapAction.OpenContextMenu(tapMessage: item.content.firstMessage, selectAll: false, subFrame: self.backgroundNode.frame, disableDefaultPressAnimation: true))
                         }
                     }
                     
+                    if self.selectionNode == nil, case .longTap = gesture, let forwardInfoNode = self.forwardInfoNode, forwardInfoNode.frame.contains(location), !forwardInfoNode.hasAction(at: self.view.convert(location, to: forwardInfoNode.view)), let forwardInfo = item.message.forwardInfo {
+                        if let sourceMessageId = forwardInfo.sourceMessageId, let peek = item.controllerInteraction.ayuPeekMessage {
+                            var isAccessible = true
+                            if let channel = forwardInfo.author as? TelegramChannel, channel.addressName == nil {
+                                if case let .broadcast(info) = channel.info, info.flags.contains(.hasDiscussionGroup) {
+                                } else if case .member = channel.participationStatus {
+                                } else if !item.message.id.peerId.isReplies {
+                                    isAccessible = false
+                                }
+                            }
+                            if isAccessible {
+                                return .action(InternalBubbleTapAction.Action({ [weak self] in
+                                    guard let self, let forwardInfoNode = self.forwardInfoNode else {
+                                        return
+                                    }
+                                    peek(nil, sourceMessageId, nil, forwardInfoNode)
+                                }))
+                            }
+                        } else if let peer = forwardInfo.source ?? forwardInfo.author, let peek = item.controllerInteraction.ayuPeekPeer {
+                            let peerId = peer.id
+                            return .action(InternalBubbleTapAction.Action({ [weak self] in
+                                guard let self, let forwardInfoNode = self.forwardInfoNode else {
+                                    return
+                                }
+                                peek(peerId, forwardInfoNode)
+                            }))
+                        }
+                    }
+
                     var tapMessage: Message? = item.content.firstMessage
                     var selectAll = true
                     var hasFiles = false

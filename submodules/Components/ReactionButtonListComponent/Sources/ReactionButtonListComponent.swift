@@ -17,12 +17,17 @@ import TextFormat
 import AppBundle
 import AnimatedTextComponent
 import StaticGlassBackground
+import SGSimpleSettings
 
 private let tagImage: UIImage? = {
     return generateTintedImage(image: UIImage(bundleImageName: "Chat/Message/ReactionTagBackground"), color: .white)?.stretchableImage(withLeftCapWidth: 8, topCapHeight: 15)
 }()
 
 private final class StarsButtonEffectLayer: SimpleLayer {
+    static var ayuIsHidden: Bool {
+        return AyuGramSettings.shared.extra.hidePaidReactionGlow
+    }
+
     let emitterLayer = CAEmitterLayer()
     
     override init() {
@@ -1243,7 +1248,7 @@ public final class ReactionButtonAsyncNode: ContextControllerSourceView {
             glassView.removeFromSuperview()
         }
         
-        if case .stars = layout.spec.component.reaction.value {
+        if case .stars = layout.spec.component.reaction.value, !StarsButtonEffectLayer.ayuIsHidden {
             let starsEffectLayer: StarsButtonEffectLayer
             if let current = self.starsEffectLayer {
                 starsEffectLayer = current

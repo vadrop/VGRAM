@@ -30,7 +30,20 @@ final class VGActivityNotifier {
                 self.showRead(peerId: peerId, chat: info["chat"] as? String ?? "")
                 return
             }
-            guard VadoGramSettings.notifyDeletedEdited else {
+            let rules = AyuGramNotificationRules.current
+            let kind = info["kind"] as? String
+            if kind == "removedChat" {
+                guard rules.chatDeletedAlerts, rules.alertsInGroups || (info["isPrivate"] as? Bool == true) else { return }
+                let content = UNMutableNotificationContent()
+                content.title = "VGRAM"
+                content.body = (Locale.preferredLanguages.first ?? "ru").hasPrefix("ru") ? "История чата удалена" : "Chat history deleted"
+                let request = UNNotificationRequest(identifier: "vg-removed-chat-\(peerId)", content: content, trigger: nil)
+                UNUserNotificationCenter.current().add(request, withCompletionHandler: nil)
+                return
+            }
+            let selected = (kind == "deleted" && rules.deletedAlerts) || (kind == "edited" && rules.editedAlerts)
+            let allowed = selected && (rules.alertsInGroups || (info["isPrivate"] as? Bool == true))
+            guard VadoGramSettings.notifyDeletedEdited || allowed else {
                 return
             }
             self.pending[peerId, default: []].append(info)
@@ -93,6 +106,8 @@ final class VGActivityNotifier {
         if !deleted.isEmpty && !edited.isEmpty {
             content.body += "\n" + i18n("VGram.Notify.AlsoEdited", lang).replacingOccurrences(of: "%@", with: "\(edited.count)")
         }
+        let rules = AyuGramNotificationRules.current
+        guard rules.keywordVerdict(text: content.body, isMentionOrReply: false) != .hide else { return }
         let request = UNNotificationRequest(identifier: "vg-activity-\(peerId)-\(Int(Date().timeIntervalSince1970 * 1000))", content: content, trigger: nil)
         UNUserNotificationCenter.current().add(request, withCompletionHandler: nil)
     }

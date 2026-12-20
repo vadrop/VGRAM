@@ -374,12 +374,11 @@ final class AuthorizationSequenceCodeEntryControllerNode: ASDisplayNode, UITextF
     }
     
     func updateCode(_ code: String) {
+        guard !self.inProgress else {
+            return
+        }
         self.codeInputView.text = code
         self.codeChanged(text: code)
-
-        if let codeLength = self.requiredCodeLength, code.count == Int(codeLength) {
-            self.loginWithCode?(code)
-        }
     }
     
     var requiredCodeLength: Int32? {
@@ -394,6 +393,8 @@ final class AuthorizationSequenceCodeEntryControllerNode: ASDisplayNode, UITextF
             case let .sms(length):
                 return length
             case let .fragment(_, length):
+                return length
+            case let .email(_, length, _, _, _, _), let .firebase(_, length):
                 return length
             default:
                 return nil
@@ -1026,29 +1027,8 @@ final class AuthorizationSequenceCodeEntryControllerNode: ASDisplayNode, UITextF
     
     private func codeChanged(text: String) {
         self.updateNextEnabled?(!text.isEmpty)
-        if let codeType = self.codeType {
-            var codeLength: Int32?
-            switch codeType {
-                case let .call(length):
-                    codeLength = length
-                case let .otherSession(length):
-                    codeLength = length
-                case let .missedCall(_, length):
-                    codeLength = length
-                case let .sms(length):
-                    codeLength = length
-                case let .email(_, length, _, _, _, _):
-                    codeLength = length
-                case let .fragment(_, length):
-                    codeLength = length
-                case let .firebase(_, length):
-                    codeLength = length
-                default:
-                    break
-            }
-            if let codeLength = codeLength, text.count == Int(codeLength) {
-                self.loginWithCode?(text)
-            }
+        if let codeLength = self.requiredCodeLength, text.count == Int(codeLength) {
+            self.loginWithCode?(text)
         }
     }
 
@@ -1100,6 +1080,9 @@ final class AuthorizationSequenceCodeEntryControllerNode: ASDisplayNode, UITextF
     }
     
     @objc func nextOptionNodePressed() {
+        guard !self.inProgress else {
+            return
+        }
         self.requestAnotherOption?()
     }
     

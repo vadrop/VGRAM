@@ -37,6 +37,37 @@ private let minimumCountToDisplayFilters = 0
 private let minimumCountToDisplayFilters = 18
 #endif
 
+public final class GiftStoreFakePicker {
+    public let addTitle: String
+    public let addedTitle: String
+    public let numberTitle: String
+    public let subtitle: String
+    public let isAdded: (StarGift.UniqueGift) -> Bool
+    public let toggle: (StarGift.UniqueGift) -> Bool
+    public let findNumber: (StarGift.UniqueGift?, @escaping () -> ViewController?) -> Void
+    public let updated: Signal<Int, NoError>
+
+    public init(
+        addTitle: String,
+        addedTitle: String,
+        numberTitle: String,
+        subtitle: String,
+        isAdded: @escaping (StarGift.UniqueGift) -> Bool,
+        toggle: @escaping (StarGift.UniqueGift) -> Bool,
+        findNumber: @escaping (StarGift.UniqueGift?, @escaping () -> ViewController?) -> Void,
+        updated: Signal<Int, NoError>
+    ) {
+        self.addTitle = addTitle
+        self.addedTitle = addedTitle
+        self.numberTitle = numberTitle
+        self.subtitle = subtitle
+        self.isAdded = isAdded
+        self.toggle = toggle
+        self.findNumber = findNumber
+        self.updated = updated
+    }
+}
+
 public final class GiftStoreContentComponent: Component {
     let context: AccountContext
     let resaleGiftsContext: ResaleGiftsContext
@@ -55,6 +86,7 @@ public final class GiftStoreContentComponent: Component {
     let scrollToTop: () -> Void
     let controller: () -> ViewController?
     let completion: ((StarGift.UniqueGift) -> Void)?
+    let fakePicker: GiftStoreFakePicker?
     
     public init(
         context: AccountContext,
@@ -73,7 +105,8 @@ public final class GiftStoreContentComponent: Component {
         starsTopUpOptions: Signal<[StarsTopUpOption]?, NoError>?,
         scrollToTop: @escaping () -> Void,
         controller: @escaping () -> ViewController?,
-        completion: ((StarGift.UniqueGift) -> Void)?
+        completion: ((StarGift.UniqueGift) -> Void)?,
+        fakePicker: GiftStoreFakePicker? = nil
     ) {
         self.context = context
         self.resaleGiftsContext = resaleGiftsContext
@@ -92,10 +125,14 @@ public final class GiftStoreContentComponent: Component {
         self.scrollToTop = scrollToTop
         self.controller = controller
         self.completion = completion
+        self.fakePicker = fakePicker
     }
 
     public static func ==(lhs: GiftStoreContentComponent, rhs: GiftStoreContentComponent) -> Bool {
         if lhs.context !== rhs.context {
+            return false
+        }
+        if lhs.fakePicker !== rhs.fakePicker {
             return false
         }
         if lhs.peerId != rhs.peerId {
@@ -131,6 +168,7 @@ public final class GiftStoreContentComponent: Component {
         private var selectedFilterId: AnyHashable?
         
         private var starGiftsDisposable: Disposable?
+        private var fakePickerDisposable: Disposable?
         fileprivate var starGiftsContext: ResaleGiftsContext?
         fileprivate var starGiftsState: ResaleGiftsContext.State?
         
@@ -151,6 +189,7 @@ public final class GiftStoreContentComponent: Component {
         
         deinit {
             self.starGiftsDisposable?.dispose()
+            self.fakePickerDisposable?.dispose()
         }
         
         private var currentGifts: ([StarGift], Set<String>, Set<String>, Set<String>)?
@@ -181,7 +220,7 @@ public final class GiftStoreContentComponent: Component {
             let availableHeight = bounds.height
             
             var topInset = component.navigationHeight + 53.0
-            if let initialCount = self.initialCount, initialCount < minimumCountToDisplayFilters {
+            if let initialCount = self.initialCount, initialCount < minimumCountToDisplayFilters, component.fakePicker == nil {
                 topInset = component.navigationHeight
             }
                         
@@ -240,12 +279,17 @@ public final class GiftStoreContentComponent: Component {
                             color: ribbonColor
                         )
                                                 
-                        let priceString: String
+                        var priceString: String
                         if uniqueGift.resellAmounts?.contains(where: { $0.currency == .stars }) != true, let tonAmount = uniqueGift.resellAmounts?.first(where: { $0.currency == .ton }) {
                             // A Fragment lot may be priced in TON alone.
                             priceString = formatTonAmountText(tonAmount.amount.value, dateTimeFormat: component.dateTimeFormat, maxDecimalPositions: nil, formatString: component.strings.Currency_Grams)
                         } else {
                             priceString = "# \(presentationStringsFormattedNumber(Int32(uniqueGift.resellAmounts?.first(where: { $0.currency == .stars })?.amount.value ?? 0), component.dateTimeFormat.groupingSeparator))"
+                        }
+                        var isFakeAdded = false
+                        if let fakePicker = component.fakePicker {
+                            isFakeAdded = fakePicker.isAdded(uniqueGift)
+                            priceString = isFakeAdded ? fakePicker.addedTitle : fakePicker.addTitle
                         }
                         let subject: GiftItemComponent.Subject = .uniqueGift(
                             gift: uniqueGift,
@@ -263,12 +307,22 @@ public final class GiftStoreContentComponent: Component {
                                             strings: component.strings,
                                             peer: nil,
                                             subject: subject,
-                                            ribbon: ribbon
+                                            ribbon: ribbon,
+                                            isSelected: isFakeAdded
                                         )
                                     ),
                                     effectAlignment: .center,
                                     action: { [weak self] in
                                         guard let self, let component = self.component else {
+                                            return
+                                        }
+                                        if let fakePicker = component.fakePicker {
+                                            if fakePicker.toggle(uniqueGift) {
+                                                HapticFeedback().impact(.light)
+                                            } else {
+                                                HapticFeedback().error()
+                                            }
+                                            self.state?.updated(transition: .easeInOut(duration: 0.2))
                                             return
                                         }
                                         if component.confirmPurchaseImmediately, let starsTopUpOptions = component.starsTopUpOptions {
@@ -984,6 +1038,15 @@ public final class GiftStoreContentComponent: Component {
             self.state = state
             
             if self.component == nil {
+                if let fakePicker = component.fakePicker {
+                    self.fakePickerDisposable = (fakePicker.updated
+                    |> deliverOnMainQueue).start(next: { [weak self] _ in
+                        guard let self, !self.isUpdating else {
+                            return
+                        }
+                        self.state?.updated(transition: .immediate)
+                    })
+                }
                 self.starGiftsContext = component.resaleGiftsContext
                 self.starGiftsDisposable = (self.starGiftsContext!.state
                 |> deliverOnMainQueue).start(next: { [weak self] state in
@@ -1078,6 +1141,7 @@ public final class GiftStoreContentComponent: Component {
                 case model
                 case backdrop
                 case symbol
+                case number
             }
             
             var filterItems: [FilterSelectorComponent.Item] = []
@@ -1160,6 +1224,26 @@ public final class GiftStoreContentComponent: Component {
                     }
                 }
             ))
+            if let fakePicker = component.fakePicker {
+                filterItems.append(FilterSelectorComponent.Item(
+                    id: AnyHashable(FilterItemId.number),
+                    index: 0,
+                    title: fakePicker.numberTitle,
+                    action: { [weak self] _ in
+                        guard let self, let component = self.component else {
+                            return
+                        }
+                        var sample: StarGift.UniqueGift?
+                        for gift in self.starGiftsState?.gifts ?? [] {
+                            if case let .unique(uniqueGift) = gift {
+                                sample = uniqueGift
+                                break
+                            }
+                        }
+                        fakePicker.findNumber(sample, component.controller)
+                    }
+                ))
+            }
                         
             let loadingTransition: ComponentTransition = .easeInOut(duration: 0.25)
             
@@ -1186,7 +1270,7 @@ public final class GiftStoreContentComponent: Component {
                 // With no listings at all `initialCount` stays nil: the filters are shown then as well.
                 let displaysFilters = true
                 #else
-                let displaysFilters = (self.initialCount ?? 0) >= minimumCountToDisplayFilters
+                let displaysFilters = (self.initialCount ?? 0) >= minimumCountToDisplayFilters || component.fakePicker != nil
                 #endif
                 if displaysFilters {
                     loadingTransition.setAlpha(view: filterSelectorView, alpha: 1.0)
@@ -1238,23 +1322,29 @@ final class GiftStoreScreenComponent: Component {
     let overNavigationContainer: UIView
     let peerId: EnginePeer.Id
     let gift: StarGift.Gift
+    let fakePicker: GiftStoreFakePicker?
     
     init(
         context: AccountContext,
         resaleGiftsContext: ResaleGiftsContext,
         overNavigationContainer: UIView,
         peerId: EnginePeer.Id,
-        gift: StarGift.Gift
+        gift: StarGift.Gift,
+        fakePicker: GiftStoreFakePicker? = nil
     ) {
         self.context = context
         self.resaleGiftsContext = resaleGiftsContext
         self.overNavigationContainer = overNavigationContainer
         self.peerId = peerId
         self.gift = gift
+        self.fakePicker = fakePicker
     }
 
     static func ==(lhs: GiftStoreScreenComponent, rhs: GiftStoreScreenComponent) -> Bool {
         if lhs.context !== rhs.context {
+            return false
+        }
+        if lhs.fakePicker !== rhs.fakePicker {
             return false
         }
         if lhs.peerId != rhs.peerId {
@@ -1466,7 +1556,7 @@ final class GiftStoreScreenComponent: Component {
             let headerSideInset: CGFloat = 24.0 + environment.safeInsets.left
                         
             var topPanelHeight = environment.navigationHeight + 53.0
-            if let initialCount = self.initialCount, initialCount < minimumCountToDisplayFilters {
+            if let initialCount = self.initialCount, initialCount < minimumCountToDisplayFilters, component.fakePicker == nil {
                 topPanelHeight = environment.navigationHeight
             }
             
@@ -1505,7 +1595,7 @@ final class GiftStoreScreenComponent: Component {
                 transition.setFrame(view: self.balanceBackgroundView, frame: balanceBackgroundFrame)
                 self.balanceBackgroundView.update(size: balanceBackgroundFrame.size, cornerRadius: balanceBackgroundFrame.height * 0.5, isDark: environment.theme.overallDarkAppearance, tintColor: .init(kind: .panel), isInteractive: true, transition: transition)
             }
-            if self.balanceBackgroundView.superview == nil {
+            if self.balanceBackgroundView.superview == nil && component.fakePicker == nil {
                 component.overNavigationContainer.addSubview(self.balanceBackgroundView)
             }
             
@@ -1556,7 +1646,8 @@ final class GiftStoreScreenComponent: Component {
                         controller: {
                             return controller()
                         },
-                        completion: nil
+                        completion: nil,
+                        fakePicker: component.fakePicker
                     )
                 ),
                 environment: {
@@ -1587,7 +1678,7 @@ final class GiftStoreScreenComponent: Component {
             let subtitleSize = self.subtitle.update(
                 transition: transition,
                 component: AnyComponent(BalancedTextComponent(
-                    text: .plain(NSAttributedString(string: effectiveCount == 0 ? environment.strings.Gift_Store_ForResaleNoResults :  environment.strings.Gift_Store_ForResale(effectiveCount), font: Font.regular(13.0), textColor: theme.rootController.navigationBar.secondaryTextColor)),
+                    text: .plain(NSAttributedString(string: component.fakePicker?.subtitle ?? (effectiveCount == 0 ? environment.strings.Gift_Store_ForResaleNoResults :  environment.strings.Gift_Store_ForResale(effectiveCount)), font: Font.regular(13.0), textColor: theme.rootController.navigationBar.secondaryTextColor)),
                     horizontalAlignment: .center,
                     maximumNumberOfLines: 1
                 )),
@@ -1602,7 +1693,7 @@ final class GiftStoreScreenComponent: Component {
                 transition.setFrame(view: subtitleView, frame: subtitleFrame)
             }
             
-            if let gramsBalance = self.gramsBalance, gramsBalance == 0, offeredResaleCurrencyFilter(context: component.context, forCrafting: component.resaleGiftsContext.forCrafting, peerId: component.peerId).contains(.stars) {
+            if component.fakePicker == nil, let gramsBalance = self.gramsBalance, gramsBalance == 0, offeredResaleCurrencyFilter(context: component.context, forCrafting: component.resaleGiftsContext.forCrafting, peerId: component.peerId).contains(.stars) {
                 let starsFilterSize = self.starsFilter.update(
                     transition: transition,
                     component: AnyComponent(
@@ -1674,7 +1765,8 @@ public class GiftStoreScreen: ViewControllerComponentContainer {
     public init(
         context: AccountContext,
         peerId: EnginePeer.Id,
-        gift: StarGift.Gift
+        gift: StarGift.Gift,
+        fakePicker: GiftStoreFakePicker? = nil
     ) {
         self.context = context
         self.overNavigationContainer = SparseContainerView()
@@ -1687,7 +1779,8 @@ public class GiftStoreScreen: ViewControllerComponentContainer {
             resaleGiftsContext: resaleGiftsContext,
             overNavigationContainer: self.overNavigationContainer,
             peerId: peerId,
-            gift: gift
+            gift: gift,
+            fakePicker: fakePicker
         ), navigationBarAppearance: .transparent, theme: .default, updatedPresentationData: nil)
         
         self.navigationItem.backBarButtonItem = UIBarButtonItem(title: self.context.sharedContext.currentPresentationData.with { $0 }.strings.Common_Back, style: .plain, target: nil, action: nil)

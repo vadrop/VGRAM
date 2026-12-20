@@ -58,6 +58,7 @@ public enum CloudSoundBuiltinCategory {
 }
 
 private func getCloudSoundOrDefault(id: Int32, isModern: Bool) -> Int64 {
+    guard id >= 0 && id <= Int32.max - 100 else { return cloudSoundMapping[100]! }
     if isModern {
         if let value = cloudSoundMapping[id + 100] {
             return value
@@ -168,6 +169,21 @@ public enum PeerMessageSound: Equatable, Codable {
     case bundledClassic(id: Int32)
     case cloud(fileId: Int64)
     
+    public var notificationFileId: Int64? {
+        switch self {
+        case .none:
+            return nil
+        case .default:
+            return cloudSoundMapping[200]
+        case let .bundledModern(id):
+            return getCloudSoundOrDefault(id: id, isModern: true)
+        case let .bundledClassic(id):
+            return getCloudSoundOrDefault(id: id, isModern: false)
+        case let .cloud(fileId):
+            return fileId
+        }
+    }
+
     public var id: Id {
         switch self {
         case .none:

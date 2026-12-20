@@ -22,6 +22,7 @@ final class QrStudioGiftsTabView: UIView, UIScrollViewDelegate {
     var selected: ((Int64) -> Void)?
     var loadMore: (() -> Void)?
     var browse: (() -> Void)?
+    var fakeGifts: (() -> Void)?
 
     private let emptyView = UIView()
     private let emptySticker = ComponentView<Empty>()
@@ -29,6 +30,10 @@ final class QrStudioGiftsTabView: UIView, UIScrollViewDelegate {
     private let emptyTextLabel = UILabel()
     private let browseButton = HighlightTrackingButton()
     private let browseLabel = UILabel()
+    private let fakeButton = HighlightTrackingButton()
+    private let fakeLabel = UILabel()
+    private let emptyFakeButton = HighlightTrackingButton()
+    private let emptyFakeLabel = UILabel()
 
     private let titleLabel = UILabel()
     private let vibrantHeaders = QrStudioVibrantHeaders()
@@ -47,16 +52,19 @@ final class QrStudioGiftsTabView: UIView, UIScrollViewDelegate {
     private static let columns = 3
     private static let top: CGFloat = 16.0 + 17.0 + 12.0
     private static let bannerHeight: CGFloat = 150.0
+    private static let fakeButtonHeight: CGFloat = 40.0
+    private static let fakeButtonBlock: CGFloat = 52.0
 
-    static func compactHeight(count: Int, width: CGFloat, bottomInset: CGFloat) -> CGFloat? {
+    static func compactHeight(count: Int, width: CGFloat, bottomInset: CGFloat, hasFakeGiftsButton: Bool = false) -> CGFloat? {
+        let extra: CGFloat = hasFakeGiftsButton ? QrStudioGiftsTabView.fakeButtonBlock : 0.0
         switch count {
         case 0:
-            return 312.0
+            return 312.0 + extra
         case 1, 2:
-            return QrStudioGiftsTabView.top + QrStudioGiftsTabView.bannerHeight + 12.0 + bottomInset
+            return QrStudioGiftsTabView.top + QrStudioGiftsTabView.bannerHeight + 12.0 + extra + bottomInset
         case 3:
             let side = floor((width - QrStudioGiftsTabView.sideInset * 2.0 - QrStudioGiftsTabView.spacing * 2.0) / 3.0)
-            return ceil(QrStudioGiftsTabView.top + side + 12.0 + bottomInset)
+            return ceil(QrStudioGiftsTabView.top + side + 12.0 + extra + bottomInset)
         default:
             return nil
         }
@@ -97,6 +105,18 @@ final class QrStudioGiftsTabView: UIView, UIScrollViewDelegate {
         }
         self.emptyView.addSubview(self.browseButton)
 
+        for (button, label) in [(self.fakeButton, self.fakeLabel), (self.emptyFakeButton, self.emptyFakeLabel)] {
+            button.clipsToBounds = true
+            button.isHidden = true
+            button.addSubview(label)
+            label.font = Font.semibold(15.0)
+            button.addTarget(self, action: #selector(self.fakePressed), for: .touchUpInside)
+            button.highligthedChanged = { [weak button] highlighted in
+                button?.alpha = highlighted ? 0.7 : 1.0
+            }
+        }
+        self.scrollView.addSubview(self.fakeButton)
+        self.emptyView.addSubview(self.emptyFakeButton)
     }
 
     required init?(coder: NSCoder) {
@@ -105,6 +125,27 @@ final class QrStudioGiftsTabView: UIView, UIScrollViewDelegate {
 
     @objc private func browsePressed() {
         self.browse?()
+    }
+
+    @objc private func fakePressed() {
+        self.fakeGifts?()
+    }
+
+    private func layoutFakeButton(_ button: HighlightTrackingButton, label: UILabel, title: String?, theme: PresentationTheme, width: CGFloat, y: CGFloat) {
+        guard let title else {
+            button.isHidden = true
+            return
+        }
+        button.isHidden = false
+        label.text = title
+        label.textColor = theme.list.itemAccentColor
+        let labelSize = label.sizeThatFits(CGSize(width: width, height: QrStudioGiftsTabView.fakeButtonHeight))
+        let buttonWidth = min(width - QrStudioGiftsTabView.sideInset * 2.0, ceil(labelSize.width) + 44.0)
+        button.backgroundColor = theme.list.itemAccentColor.withAlphaComponent(0.12)
+        button.layer.cornerRadius = QrStudioGiftsTabView.fakeButtonHeight * 0.5
+        button.frame = CGRect(x: floor((width - buttonWidth) * 0.5), y: y, width: buttonWidth, height: QrStudioGiftsTabView.fakeButtonHeight)
+        label.frame = CGRect(x: 22.0, y: floor((QrStudioGiftsTabView.fakeButtonHeight - ceil(labelSize.height)) * 0.5), width: buttonWidth - 44.0, height: ceil(labelSize.height))
+        button.accessibilityLabel = title
     }
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
@@ -131,7 +172,7 @@ final class QrStudioGiftsTabView: UIView, UIScrollViewDelegate {
         return CGRect(x: QrStudioGiftsTabView.sideInset + CGFloat(column) * (itemSide + QrStudioGiftsTabView.spacing), y: QrStudioGiftsTabView.top + CGFloat(row) * (itemSide + QrStudioGiftsTabView.spacing), width: itemSide, height: itemSide)
     }
 
-    func update(size: CGSize, context: AccountContext, theme: PresentationTheme, strings: PresentationStrings, gifts: [QrStudioGift], isLoaded: Bool, selectedId: Int64?, revealSelection: Bool, scrollsToSelection: Bool) {
+    func update(size: CGSize, context: AccountContext, theme: PresentationTheme, strings: PresentationStrings, gifts: [QrStudioGift], fakeGiftsTitle: String? = nil, isLoaded: Bool, selectedId: Int64?, revealSelection: Bool, scrollsToSelection: Bool) {
         self.params = Params(size: size, context: context, theme: theme, strings: strings, gifts: gifts, selectedId: selectedId)
         self.scrollView.frame = CGRect(origin: CGPoint(), size: size)
 
@@ -149,7 +190,7 @@ final class QrStudioGiftsTabView: UIView, UIScrollViewDelegate {
         if isEmpty {
             self.vibrantHeaders.update(size: size, headers: [], isEnabled: false)
             if isLoaded {
-                self.updateEmptyState(size: size, theme: theme, strings: strings)
+                self.updateEmptyState(size: size, theme: theme, strings: strings, fakeGiftsTitle: fakeGiftsTitle)
             }
             return
         }
@@ -169,7 +210,9 @@ final class QrStudioGiftsTabView: UIView, UIScrollViewDelegate {
 
         let rows = (gifts.count + QrStudioGiftsTabView.columns - 1) / QrStudioGiftsTabView.columns
         let rowsHeight = gifts.count <= 2 ? QrStudioGiftsTabView.bannerHeight : CGFloat(rows) * itemSide + CGFloat(max(0, rows - 1)) * QrStudioGiftsTabView.spacing
-        let contentHeight = QrStudioGiftsTabView.top + rowsHeight + 12.0 + (gifts.count <= 3 ? 0.0 : 40.0)
+        self.layoutFakeButton(self.fakeButton, label: self.fakeLabel, title: fakeGiftsTitle, theme: theme, width: size.width, y: QrStudioGiftsTabView.top + rowsHeight + 12.0)
+        let fakeBlock: CGFloat = fakeGiftsTitle == nil ? 0.0 : QrStudioGiftsTabView.fakeButtonBlock
+        let contentHeight = QrStudioGiftsTabView.top + rowsHeight + 12.0 + fakeBlock + (gifts.count <= 3 ? 0.0 : 40.0)
         let contentSize = CGSize(width: size.width, height: contentHeight)
         if self.scrollView.contentSize != contentSize {
             self.scrollView.contentSize = contentSize
@@ -191,7 +234,7 @@ final class QrStudioGiftsTabView: UIView, UIScrollViewDelegate {
         self.updateVisibleItems()
     }
 
-    private func updateEmptyState(size: CGSize, theme: PresentationTheme, strings: PresentationStrings) {
+    private func updateEmptyState(size: CGSize, theme: PresentationTheme, strings: PresentationStrings, fakeGiftsTitle: String?) {
         self.emptyView.frame = CGRect(origin: CGPoint(), size: size)
         let stickerSide: CGFloat = 100.0
         let _ = self.emptySticker.update(
@@ -228,6 +271,7 @@ final class QrStudioGiftsTabView: UIView, UIScrollViewDelegate {
         self.browseButton.layer.cornerRadius = 20.0
         self.browseButton.frame = CGRect(x: floor((size.width - buttonWidth) * 0.5), y: y, width: buttonWidth, height: 40.0)
         self.browseLabel.frame = CGRect(x: 22.0, y: floor((40.0 - ceil(labelSize.height)) * 0.5), width: ceil(labelSize.width), height: ceil(labelSize.height))
+        self.layoutFakeButton(self.emptyFakeButton, label: self.emptyFakeLabel, title: fakeGiftsTitle, theme: theme, width: size.width, y: y + 40.0 + 12.0)
     }
 
     private func updateVisibleItems() {

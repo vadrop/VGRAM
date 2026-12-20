@@ -198,6 +198,8 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
     /// What the text node shows now; nil: the plain text.
     private var wordHighlightPosition: (current: Int?, spoken: Int)?
     private var wordHighlightTimer: SwiftSignalKit.Timer?
+    private let transcriptionReveal = AyuTranscriptionReveal()
+    private var revealedTranscriptionText: String?
     
     private var inputAudioLevel: CGFloat = 0.0
     private var currentAudioLevel: CGFloat = 0.0
@@ -871,6 +873,7 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
                 let descriptionMaxWidth = max(descriptionLayout.size.width, descriptionMeasuringLayout.size.width)
                 let textFont = arguments.presentationData.messageFont
                 var textString: NSAttributedString?
+                var revealText: String?
                 var updatedAudioTranscriptionState: AudioTranscriptionButtonComponent.TranscriptionState?
                 
                 var displayTranscribe = false
@@ -945,6 +948,7 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
                                 }
                             }
                         }
+                        revealText = isPending ? text : textString?.string
                     case let .error(error):
                         let errorTextFont = Font.regular(floor(arguments.presentationData.fontSize.baseDisplaySize * 15.0 / 17.0))
                         let errorText: String
@@ -1281,6 +1285,15 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
                             }
                             
                             let _ = textApply()
+                            let previousRevealText = strongSelf.revealedTranscriptionText
+                            strongSelf.revealedTranscriptionText = textString != nil ? revealText : nil
+                            var revealStart: Int?
+                            if animation.isAnimated, textString != nil, let revealText, !revealText.isEmpty, revealText != previousRevealText {
+                                revealStart = AyuTranscriptionReveal.commonPrefixLength(previousRevealText ?? "", revealText)
+                            }
+                            if revealStart == nil, textString == nil || revealText == nil || (strongSelf.transcriptionReveal.size.flatMap { $0 != textLayout.size } ?? false) {
+                                strongSelf.transcriptionReveal.cancel()
+                            }
                             let textFrame = CGRect(origin: CGPoint(x: arguments.layoutConstants.text.bubbleInsets.left - arguments.layoutConstants.file.bubbleInsets.left, y: statusReferenceFrame.maxY + 1.0), size: textLayout.size)
                             let textClippingFrame = CGRect(origin: textFrame.origin, size: CGSize(width: textFrame.width, height: textFrame.height + 8.0))
                             if textString != nil {
@@ -1290,7 +1303,9 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
                                     
                                     strongSelf.addSubnode(strongSelf.textClippingNode)
                                     if animation.isAnimated {
-                                        strongSelf.textNode.layer.animateAlpha(from: 0.0, to: 1.0, duration: 0.2)
+                                        if revealStart == nil {
+                                            strongSelf.textNode.layer.animateAlpha(from: 0.0, to: 1.0, duration: 0.2)
+                                        }
                                         
                                         strongSelf.textClippingNode.frame = CGRect(origin: textClippingFrame.origin, size: CGSize(width: textClippingFrame.width, height: 0.0))
                                         animation.animator.updateFrame(layer: strongSelf.textClippingNode.layer, frame: textClippingFrame, completion: nil)
@@ -1367,6 +1382,13 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
                                 }
                             }
                             
+                            if let revealStart, let revealText, textString != nil {
+                                strongSelf.textNode.recursivelyEnsureDisplaySynchronously(true)
+                                if !strongSelf.transcriptionReveal.run(textLayer: strongSelf.textNode.layer, in: strongSelf.textClippingNode.layer, layout: textLayout, string: revealText, from: revealStart), revealStart == 0 {
+                                    strongSelf.textNode.layer.animateAlpha(from: 0.0, to: 1.0, duration: 0.2)
+                                }
+                            }
+
                             if displayTrailingAnimatedDots {
                                 let transcriptionPendingIndicator: ComponentHostView<Empty>
                                 if let current = strongSelf.transcriptionPendingIndicator {

@@ -4117,10 +4117,21 @@ private final class VGSettingsSearchScreen: ViewController, UITableViewDataSourc
                 sections.append((vgT("Быстрый доступ", "Quick access").string(lang), rows))
             }
         } else {
+            let extraTitles = lang.hasPrefix("ru") ? ["Эффекты голоса", "Эквалайзер", "Уведомления", "Тихие часы", "Трек в био", "Плавающие окна", "Геопозиция", "Кристалл", "Неон", "Перевод", "Клавиатура", "Метаданные", "Подарки QR", "Профиль по ID"] : ["Voice effects", "Equalizer", "Notifications", "Quiet hours", "Now playing", "Floating windows", "Location", "Crystal", "Neon", "Translate", "Keyboard", "Metadata", "QR gifts", "Profile ID"]
+            let extras = AyuGramFuzzySearch.rank(extraTitles, query: self.query) { ($0, [], []) }
+            if let title = extras.first {
+                let crumb = lang.hasPrefix("ru") ? "Дополнительные функции" : "More features"
+                sections.append((crumb, [Row(title: title, crumb: crumb, open: { [weak self] in
+                    self?.openScreen(vgMoreFeatures(context: context))
+                })]))
+            }
             // Match the setting itself before expanding to section names.
             var matched = self.index.filter { vgSearchMatches($0.words, query: queryWords) || (queryWords.count > 1 && vgSearchMatches($0.words + $0.groupWords, query: queryWords)) }
             if matched.isEmpty {
                 matched = self.index.filter { vgSearchMatches($0.groupWords, query: queryWords) }
+            }
+            if matched.isEmpty {
+                matched = AyuGramFuzzySearch.rank(self.index, query: self.query) { ($0.title, $0.words, [$0.crumb]) }
             }
             for item in matched {
                 let pageTitle = i18n(item.page.titleKey, lang)

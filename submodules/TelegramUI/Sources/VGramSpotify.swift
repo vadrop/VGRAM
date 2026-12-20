@@ -1,3 +1,4 @@
+import SGSimpleSettings
 // MARK: VGRAM — item 270 (the Spotify feature of AyuGram build-223501, written anew with Spotify's Web API): shows what
 // the Spotify app plays, with cover, progress, controls, a heart for Liked Songs and synced lyrics from VGRAM's own
 // lyrics search. The user makes his own app on developer.spotify.com and pastes its Client ID; sign-in is Spotify's own
@@ -936,5 +937,37 @@ func vgRegisterSpotify() {
     VGUIHooks.openSpotify = { _, controller in
         let host = vgTopViewController() ?? controller
         host?.present(UINavigationController(rootViewController: VGSpotifySettingsController()), animated: true)
+    }
+}
+
+func vgBioSpotifySignal(accountId: Int64) -> Signal<AyuGramBioNowPlayingTrack?, NoError> {
+    return Signal { subscriber in
+        var live = true
+        var busy = false
+        func poll() {
+            guard live, !busy else { return }
+            guard AyuGramBioNowPlayingStore.shared.config(accountId: accountId).enabled, VGSpotify.shared.isConnected else {
+                subscriber.putNext(nil)
+                return
+            }
+            busy = true
+            VGSpotify.shared.request("GET", "/me/player/currently-playing") { _, json in
+                busy = false
+                guard live else { return }
+                if let now = vgParseNowPlaying(json), now.isPlaying, !now.title.isEmpty {
+                    subscriber.putNext(AyuGramBioNowPlayingTrack(title: now.title, artist: now.artist))
+                } else {
+                    subscriber.putNext(nil)
+                }
+            }
+        }
+        subscriber.putNext(nil)
+        poll()
+        let timer = SwiftSignalKit.Timer(timeout: 30, repeat: true, completion: poll, queue: .mainQueue())
+        timer.start()
+        return ActionDisposable {
+            timer.invalidate()
+            Queue.mainQueue().async { live = false }
+        }
     }
 }

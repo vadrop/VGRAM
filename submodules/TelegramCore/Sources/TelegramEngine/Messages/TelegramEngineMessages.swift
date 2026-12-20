@@ -1048,6 +1048,10 @@ public extension TelegramEngine {
             return _internal_translateMessages(account: self.account, messageIds: messageIds, fromLang: fromLang, toLang: toLang, enableLocalIfPossible: enableLocalIfPossible, tone: tone)
         }
         
+        public func translateMessagesOnDevice(groups: [String: [EngineMessage.Id: String]], toLang: String, generateEntitiesFunction: @escaping (String) -> [MessageTextEntity]) -> Signal<Never, TranslationError> {
+            return _internal_translateMessagesOnDevice(account: self.account, groups: groups, toLang: toLang, generateEntitiesFunction: generateEntitiesFunction)
+        }
+
         public func togglePeerMessagesTranslationHidden(peerId: EnginePeer.Id, hidden: Bool) -> Signal<Never, NoError> {
             return _internal_togglePeerMessagesTranslationHidden(account: self.account, peerId: peerId, hidden: hidden)
         }

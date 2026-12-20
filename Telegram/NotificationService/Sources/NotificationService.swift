@@ -1,4 +1,5 @@
 import SGAppGroupIdentifier // MARK: Swiftgram
+import SGSimpleSettings
 import Foundation
 import PasscodeCore
 import UserNotifications
@@ -541,6 +542,7 @@ private struct NotificationContent: CustomStringConvertible {
     var isEmpty: Bool
     var isMentionOrReply: Bool
     var isPinned: Bool = false
+    var ayuIsMessage = false
     let chatId: Int64?
     let sgStatus: SGStatus
     //
@@ -789,6 +791,15 @@ private struct NotificationContent: CustomStringConvertible {
         
         if self.forceIsSilent {
             content.sound = nil
+        }
+        let ayuVerdict = self.ayuKeywordVerdict
+        if ayuVerdict == .quiet || AyuGramNotificationRules.current.isQuiet() {
+            content.sound = nil
+        }
+        if ayuVerdict == .quiet {
+            if #available(iOSApplicationExtension 15.0, iOS 15.0, *) {
+                content.interruptionLevel = .passive
+            }
         }
         //
         return content
@@ -1429,6 +1440,7 @@ private final class NotificationServiceHandler {
                                 if let _ = aps["_ddie"] {
                                     enableInlineEmoji = false
                                 }
+                                content.ayuIsMessage = !isReaction
                                 action = .poll(peerId: peerId, content: content, messageId: messageIdValue, reportDelivery: reportDelivery, enableInlineEmoji: enableInlineEmoji)
 
                                 // Siri's announce flow asks the intents extension for the message
@@ -3357,7 +3369,18 @@ extension Customoji {
 
 // MARK: Swiftgram
 extension NotificationContent {
+    var ayuKeywordVerdict: AyuGramKeywordVerdict {
+        guard self.ayuIsMessage, !self.isEmpty else {
+            return .pass
+        }
+        let text = [self.subtitle, self.body].compactMap { $0 }.joined(separator: "\n")
+        return AyuGramNotificationRules.current.keywordVerdict(text: text, isMentionOrReply: self.isMentionOrReply)
+    }
+
     var forceIsEmpty: Bool {
+        if self.ayuKeywordVerdict == .hide {
+            return true
+        }
         if self.sgStatus.status > 1 && !self.isEmpty {
             if self.isPinned {
                 var desiredAction = sgPinnedMessageAction

@@ -391,6 +391,8 @@ public final class ChatControllerInteraction: ChatControllerInteractionProtocol 
     public var feedMentionTapped: ((EngineMessage.Id) -> Void)?
     /// This message's forward header opened its source (reads.md §5: `open_channel` of a source channel).
     public var feedForwardHeaderTapped: ((EngineMessage.Id) -> Void)?
+    public var ayuPeekMessage: ((EngineMessage.Id?, EngineMessage.Id, ChatControllerSubject.MessageHighlight.Quote?, ASDisplayNode) -> Void)?
+    public var ayuPeekPeer: ((EnginePeer.Id, ASDisplayNode) -> Void)?
     
     private var isOpeningMediaValue: Bool = false
     public var isOpeningMedia: Bool {

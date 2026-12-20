@@ -18,9 +18,10 @@ public func vadoGramMonochrome(_ presentationData: PresentationData) -> Presenta
     let accent = chosen ? theme.list.itemAccentColor : UIColor(white:dark ? 0.96 : 0.10,alpha:1)
     let surface = chosen ? theme.list.blocksBackgroundColor : UIColor(rgb: dark ? 0x090909 : 0xf1f1f1)
     let panel = chosen ? theme.list.itemBlocksBackgroundColor : UIColor(rgb: dark ? 0x171717 : 0xffffff)
-    let switchColors = theme.list.itemSwitchColors.withUpdated(handleColor:.white, contentColor:accent, positiveColor:accent)
+    let switchTint: UIColor = dark ? .white : .black
+    let switchColors = theme.list.itemSwitchColors.withUpdated(handleColor: dark ? .black : .white, contentColor:switchTint, positiveColor:switchTint)
     let list = theme.list.withUpdated(blocksBackgroundColor:surface, modalBlocksBackgroundColor:surface, itemAccentColor:accent,
-        itemBlocksBackgroundColor:panel, itemModalBlocksBackgroundColor:panel, itemBlocksSeparatorColor:.clear,
+        itemBlocksBackgroundColor:panel, itemModalBlocksBackgroundColor:panel, itemBlocksSeparatorColor:theme.list.itemBlocksSeparatorColor,
         disclosureArrowColor:accent, sectionHeaderTextColor:theme.list.itemSecondaryTextColor, itemSwitchColors:switchColors)
     let navigationBar = theme.rootController.navigationBar.withUpdated(buttonColor:accent, accentTextColor:accent,
         blurredBackgroundColor:surface.withAlphaComponent(0.82),opaqueBackgroundColor:surface,separatorColor:.clear)

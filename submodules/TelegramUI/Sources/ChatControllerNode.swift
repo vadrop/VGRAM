@@ -4282,12 +4282,25 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
     private let emptyInputView = EmptyKeyboardInputView()
     private func chatPresentationInterfaceStateInputView(_ state: ChatPresentationInterfaceState) -> UIView? {
         switch state.inputMode {
-        case .text:
+        case .text, .none:
+            if AyuVirtualKeyboard.isEnabled && !AyuVirtualKeyboard.isSuspended {
+                return AyuVirtualKeyboard.shared
+            }
             return nil
         case .media:
             return self.emptyInputView
         default:
             return nil
+        }
+    }
+
+    private func ayuUseSystemKeyboard() {
+        guard let richTextInputNode = self.textInputPanelNode?.richTextInputNode, richTextInputNode.keyboardInputView is AyuVirtualKeyboard else {
+            return
+        }
+        richTextInputNode.keyboardInputView = nil
+        if richTextInputNode.isInputFirstResponder {
+            richTextInputNode.reloadInputViews()
         }
     }
         
@@ -4551,6 +4564,12 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                         }
                     }
                 } else {
+                    if let virtualKeyboard = updatedInputView as? AyuVirtualKeyboard {
+                        virtualKeyboard.configure(dark: chatPresentationInterfaceState.theme.overallDarkAppearance, accent: chatPresentationInterfaceState.theme.list.itemAccentColor)
+                        virtualKeyboard.onSystemKeyboardRequest = { [weak self] in
+                            self?.ayuUseSystemKeyboard()
+                        }
+                    }
                     if richTextInputNode.keyboardInputView !== updatedInputView {
                         richTextInputNode.keyboardInputView = updatedInputView
                         if richTextInputNode.isInputFirstResponder {

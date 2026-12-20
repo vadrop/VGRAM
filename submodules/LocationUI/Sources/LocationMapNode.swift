@@ -4,6 +4,7 @@ import AsyncDisplayKit
 import Display
 import SwiftSignalKit
 import MapKit
+import SGSimpleSettings
 
 private let pinOffset = CGPoint(x: 0.0, y: 33.0)
 
@@ -97,6 +98,49 @@ private class LocationMapView: MKMapView, UIGestureRecognizerDelegate {
 }
 
 private let arrowImageSize = CGSize(width: 90.0, height: 90.0)
+
+private final class AyuFakeUserLocationAnnotation: NSObject, MKAnnotation {
+    @objc dynamic var coordinate: CLLocationCoordinate2D
+
+    init(coordinate: CLLocationCoordinate2D) {
+        self.coordinate = coordinate
+        super.init()
+    }
+}
+
+private let ayuFakeUserLocationReuseIdentifier = "ayuFakeUserLocation"
+
+private func generateAyuFakeUserDotImage() -> UIImage? {
+    return generateImage(CGSize(width: 24.0, height: 24.0), rotatedContext: { size, context in
+        context.clear(CGRect(origin: CGPoint(), size: size))
+        context.setShadow(offset: CGSize(), blur: 3.0, color: UIColor(white: 0.0, alpha: 0.25).cgColor)
+        context.setFillColor(UIColor.white.cgColor)
+        context.fillEllipse(in: CGRect(origin: CGPoint(x: 1.0, y: 1.0), size: CGSize(width: 22.0, height: 22.0)))
+        context.setShadow(offset: CGSize(), blur: 0.0, color: nil)
+        context.setFillColor(UIColor(rgb: 0x007aff).cgColor)
+        context.fillEllipse(in: CGRect(origin: CGPoint(x: 4.5, y: 4.5), size: CGSize(width: 15.0, height: 15.0)))
+    })
+}
+
+private final class AyuFakeUserLocationAnnotationView: MKAnnotationView {
+    private let dotView = UIImageView()
+
+    override init(annotation: MKAnnotation?, reuseIdentifier: String?) {
+        super.init(annotation: annotation, reuseIdentifier: reuseIdentifier)
+
+        self.frame = CGRect(origin: CGPoint(), size: CGSize(width: 42.0, height: 44.0))
+        self.canShowCallout = false
+        self.displayPriority = .required
+        self.dotView.image = generateAyuFakeUserDotImage()
+        self.dotView.frame = CGRect(origin: CGPoint(x: 9.0, y: 10.0), size: CGSize(width: 24.0, height: 24.0))
+        self.addSubview(self.dotView)
+    }
+
+    required init?(coder aDecoder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+}
+
 func generateHeadingArrowImage() -> UIImage? {
     return generateImage(arrowImageSize, contextGenerator: { size, context in
         let bounds = CGRect(origin: CGPoint(), size: size)
@@ -236,6 +280,10 @@ public final class LocationMapNode: ASDisplayNode, MKMapViewDelegateTarget {
     
     private weak var defaultUserLocationAnnotation: MKAnnotation?
     
+    private var ayuFakeUserAnnotation: AyuFakeUserLocationAnnotation?
+    private var ayuFakeReportedLocation: CLLocation?
+    private var ayuFakeObserver: NSObjectProtocol?
+
     private let pinDisposable = MetaDisposable()
     
     private var mapView: LocationMapView? {
@@ -376,7 +424,10 @@ public final class LocationMapNode: ASDisplayNode, MKMapViewDelegateTarget {
         mapView.delegate = delegateImpl
         mapView.mapType = self.mapMode.mapType
         mapView.isRotateEnabled = self.isRotateEnabled
-        mapView.showsUserLocation = true
+        self.ayuApplyFakeLocation()
+        self.ayuFakeObserver = NotificationCenter.default.addObserver(forName: AyuGramFakeLocation.didChange, object: nil, queue: .main, using: { [weak self] _ in
+            self?.ayuApplyFakeLocation()
+        })
         mapView.pointOfInterestFilter = .excludingAll
         mapView.showsCompass = false
         mapView.customHitTest = { [weak self] point in
@@ -406,6 +457,55 @@ public final class LocationMapNode: ASDisplayNode, MKMapViewDelegateTarget {
         self.updateHeadingTransforms()
     }
     
+    deinit {
+        if let ayuFakeObserver = self.ayuFakeObserver {
+            NotificationCenter.default.removeObserver(ayuFakeObserver)
+        }
+    }
+
+    private var ayuFakeCoordinate: CLLocationCoordinate2D? {
+        return AyuGramFakeLocation.activePoint.flatMap { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) }
+    }
+
+    private func ayuMakeReportedLocation() -> CLLocation? {
+        guard let point = AyuGramFakeLocation.activePoint else {
+            return nil
+        }
+        let jittered = AyuGramFakeLocation.jittered(point)
+        return CLLocation(coordinate: CLLocationCoordinate2D(latitude: jittered.latitude, longitude: jittered.longitude), altitude: 0.0, horizontalAccuracy: Double.random(in: 5.0 ... 12.0), verticalAccuracy: -1.0, timestamp: Date())
+    }
+
+    private func ayuApplyFakeLocation() {
+        guard let mapView = self.mapView else {
+            return
+        }
+        if let coordinate = self.ayuFakeCoordinate {
+            if mapView.userTrackingMode != .none {
+                mapView.userTrackingMode = .none
+            }
+            mapView.showsUserLocation = false
+            if let annotation = self.ayuFakeUserAnnotation {
+                annotation.coordinate = coordinate
+            } else {
+                let annotation = AyuFakeUserLocationAnnotation(coordinate: coordinate)
+                self.ayuFakeUserAnnotation = annotation
+                mapView.addAnnotation(annotation)
+            }
+            let reported = self.ayuMakeReportedLocation()
+            self.ayuFakeReportedLocation = reported
+            self.locationPromise.set(.single(reported))
+        } else {
+            mapView.showsUserLocation = true
+            if let annotation = self.ayuFakeUserAnnotation {
+                self.ayuFakeUserAnnotation = nil
+                self.ayuFakeReportedLocation = nil
+                mapView.removeAnnotation(annotation)
+                self.locationPromise.set(.single(mapView.userLocation.location))
+                mapView.userTrackingMode = self.trackingMode.userTrackingMode
+            }
+        }
+    }
+
     var isRotateEnabled: Bool = true {
         didSet {
             self.mapView?.isRotateEnabled = self.isRotateEnabled
@@ -426,7 +526,14 @@ public final class LocationMapNode: ASDisplayNode, MKMapViewDelegateTarget {
     
     public var trackingMode: LocationTrackingMode = .none {
         didSet {
-            self.mapView?.userTrackingMode = self.trackingMode.userTrackingMode
+            if let coordinate = self.ayuFakeCoordinate {
+                self.mapView?.userTrackingMode = .none
+                if self.trackingMode != .none {
+                    self.mapView?.setCenter(coordinate, animated: true)
+                }
+            } else {
+                self.mapView?.userTrackingMode = self.trackingMode.userTrackingMode
+            }
             if self.trackingMode == .followWithHeading && self.headingArrowView?.image != nil {
                 self.headingArrowView?.image = nil
             } else if self.trackingMode != .followWithHeading && self.headingArrowView?.image == nil {
@@ -563,7 +670,7 @@ public final class LocationMapNode: ASDisplayNode, MKMapViewDelegateTarget {
     }
     
     public func mapView(_ mapView: MKMapView, didUpdate userLocation: MKUserLocation) {
-        guard let location = userLocation.location else {
+        guard let location = userLocation.location, self.ayuFakeUserAnnotation == nil else {
             return
         }
         userLocation.title = ""
@@ -571,6 +678,9 @@ public final class LocationMapNode: ASDisplayNode, MKMapViewDelegateTarget {
     }
     
     public func mapView(_ mapView: MKMapView, didFailToLocateUserWithError error: Error) {
+        guard self.ayuFakeUserAnnotation == nil else {
+            return
+        }
         self.locationPromise.set(.single(nil))
     }
     
@@ -579,6 +689,14 @@ public final class LocationMapNode: ASDisplayNode, MKMapViewDelegateTarget {
             return nil
         }
         
+        if annotation is AyuFakeUserLocationAnnotation {
+            if let view = mapView.dequeueReusableAnnotationView(withIdentifier: ayuFakeUserLocationReuseIdentifier) {
+                view.annotation = annotation
+                return view
+            }
+            return AyuFakeUserLocationAnnotationView(annotation: annotation, reuseIdentifier: ayuFakeUserLocationReuseIdentifier)
+        }
+
         if let annotation = annotation as? LocationPinAnnotation {
             var view = mapView.dequeueReusableAnnotationView(withIdentifier: locationPinReuseIdentifier)
             if view == nil {
@@ -592,7 +710,7 @@ public final class LocationMapNode: ASDisplayNode, MKMapViewDelegateTarget {
     
     public func mapView(_ mapView: MKMapView, didAdd views: [MKAnnotationView]) {
         for view in views {
-            if view.annotation is MKUserLocation {
+            if view.annotation is MKUserLocation || view.annotation is AyuFakeUserLocationAnnotation {
                 self.defaultUserLocationAnnotation = view.annotation
                 view.canShowCallout = false
                 
@@ -689,6 +807,9 @@ public final class LocationMapNode: ASDisplayNode, MKMapViewDelegateTarget {
     }
     
     public var currentUserLocation: CLLocation? {
+        if self.ayuFakeUserAnnotation != nil, let reported = self.ayuFakeReportedLocation {
+            return reported
+        }
         return self.mapView?.userLocation.location
     }
     

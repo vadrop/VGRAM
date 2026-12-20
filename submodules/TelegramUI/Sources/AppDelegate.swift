@@ -248,6 +248,8 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     @objc var window: UIWindow?
     var nativeWindow: (UIWindow & WindowHost)?
     var mainWindow: Window1!
+    private let ayuSwitcherBlur = AyuGramSwitcherBlur()
+    private var ayuAccentPerAccount: AyuGramAccentPerAccount?
     private var statusBarHost: ApplicationStatusBarHost?
     private var dataImportSplash: LegacyDataImportSplash?
     private var memoryUsageOverlayView: UILabel?
@@ -356,6 +358,10 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     private var recaptchaClientsBySiteKey: [String: Promise<RecaptchaClient>] = [:]
         
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        AyuGramHaptics.install()
+        if let shortcut = launchOptions?[.shortcutItem] as? UIApplicationShortcutItem, shortcut.type == ApplicationShortcutItemType.ghost.rawValue {
+            SGSimpleSettings.shared.setGhostMode(true)
+        }
         // MARK: VGram — "Allow screenshots": drop Telegram's screenshot protection before anything is drawn
         setLayerScreenshotProtectionGloballyDisabled(VadoGramSettings.allowScreenshots)
         let _ = NotificationCenter.default.addObserver(forName: AyuGramSettings.didChange, object: nil, queue: .main, using: { _ in
@@ -1315,6 +1321,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
             }
             
             presentationDataPromise.set(sharedContext.presentationData)
+            self.ayuAccentPerAccount = AyuGramAccentPerAccount(sharedContext: sharedContext)
             #if targetEnvironment(simulator)
             if CommandLine.arguments.contains("--context-menu-morph-gallery") {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
@@ -2303,6 +2310,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     }
 
     func handleWillResignActive() {
+        self.ayuSwitcherBlur.show(in: self.window)
         self.isActiveValue = false
         self.isActivePromise.set(false)
         self.clearNotificationsManager?.commitNow()
@@ -2423,6 +2431,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     }
 
     func handleDidBecomeActive() {
+        self.ayuSwitcherBlur.hide()
         self.isInForegroundValue = true
         self.isInForegroundPromise.set(true)
         self.isActiveValue = true
@@ -3255,6 +3264,8 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                                     self.openChatWhenReady(accountId: nil, peerId: context.context.account.peerId, threadId: nil, storyId: nil)
                                 case .account:
                                     context.switchAccount()
+                                case .ghost:
+                                    SGSimpleSettings.shared.setGhostMode(true)
                                 case .appIcon:
                                     context.openAppIcon()
                             }

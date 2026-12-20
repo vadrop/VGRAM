@@ -209,7 +209,10 @@ extension ChatControllerImpl {
         self.navigationActionDisposable.set(disposable)
     }
 
-    func openLinkContextMenu(url: String, params: ChatControllerInteraction.LongTapParams) -> Void {
+    func openLinkContextMenu(url: String, params: ChatControllerInteraction.LongTapParams, ayuSkipPeek: Bool = false) -> Void {
+        if !ayuSkipPeek, params.message != nil, self.ayuPeekTelegramLink(url: url, params: params) {
+            return
+        }
         guard let message = params.message, let contentNode = params.contentNode else {
             var (cleanUrl, _) = parseUrl(url: url, wasConcealed: false)
             var canAddToReadingList = true

@@ -24,22 +24,32 @@ private func ayuGramAssistantKeyQuery(_ provider: String) -> [String: Any] {
     ]
 }
 
-private func ayuGramAssistantStoreKey(_ value: String, provider: String) {
+@discardableResult
+private func ayuGramAssistantStoreKey(_ value: String, provider: String) -> Bool {
     let query = ayuGramAssistantKeyQuery(provider)
-    SecItemDelete(query as CFDictionary)
-    UserDefaults.standard.removeObject(forKey: ayuGramAssistantKeyService + "." + provider)
-    guard !value.isEmpty else {
-        return
+    if value.isEmpty {
+        let status = SecItemDelete(query as CFDictionary)
+        guard status == errSecSuccess || status == errSecItemNotFound else { return false }
+    } else {
+        let attributes: [String: Any] = [
+            kSecValueData as String: Data(value.utf8),
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        ]
+        let status = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
+        if status == errSecItemNotFound {
+            let add = query.merging(attributes, uniquingKeysWith: { _, replacement in replacement })
+            guard SecItemAdd(add as CFDictionary, nil) == errSecSuccess else { return false }
+        } else if status != errSecSuccess {
+            return false
+        }
     }
-    var add = query
-    add[kSecValueData as String] = Data(value.utf8)
-    add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-    SecItemAdd(add as CFDictionary, nil)
+    UserDefaults.standard.removeObject(forKey: ayuGramAssistantKeyService + "." + provider)
+    return true
 }
 
 private func ayuGramAssistantStoredKey(_ provider: String) -> String {
     let legacyKey = ayuGramAssistantKeyService + "." + provider
-    if let legacy = UserDefaults.standard.string(forKey: legacyKey) {
+    if let legacy = UserDefaults.standard.string(forKey: legacyKey), !ayuGramAssistantClean(legacy).isEmpty {
         ayuGramAssistantStoreKey(legacy, provider: provider)
         return legacy
     }
@@ -94,10 +104,24 @@ struct AyuGramAssistantConfig {
         return AyuGramAssistantConfig(provider: provider, key: key, model: model.isEmpty ? provider.model : model)
     }
 
-    static func setKey(_ value: String) {
-        let provider = AyuGramAssistantProvider.all[providerIndex]
-        ayuGramAssistantStoreKey(ayuGramAssistantClean(value), provider: provider.id)
+    static func hasKey(for provider: AyuGramAssistantProvider) -> Bool {
+        if let legacy = UserDefaults.standard.string(forKey: ayuGramAssistantKeyService + "." + provider.id), !ayuGramAssistantClean(legacy).isEmpty {
+            return true
+        }
+        return SecItemCopyMatching(ayuGramAssistantKeyQuery(provider.id) as CFDictionary, nil) == errSecSuccess
+    }
+
+    static func setKey(_ value: String, for provider: AyuGramAssistantProvider) -> Bool {
+        let key = ayuGramAssistantClean(value)
+        guard !key.isEmpty, key.count <= 400, ayuGramAssistantStoreKey(key, provider: provider.id) else { return false }
         NotificationCenter.default.post(name: AyuGramSettings.didChange, object: nil)
+        return true
+    }
+
+    static func removeKey(for provider: AyuGramAssistantProvider) -> Bool {
+        guard ayuGramAssistantStoreKey("", provider: provider.id) else { return false }
+        NotificationCenter.default.post(name: AyuGramSettings.didChange, object: nil)
+        return true
     }
 
     static func setModel(_ value: String) {

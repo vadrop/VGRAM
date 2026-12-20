@@ -4921,6 +4921,9 @@ extension ChatControllerImpl {
             // own pieces from where everything is going, on the same transition.
             self.chatDisplayNode.view.layoutIfNeeded()
         }
+        interfaceInteraction.ayuTranslateInput = { [weak self] pickLanguage in
+            self?.ayuTranslateInput(pickLanguage: pickLanguage)
+        }
         self.interfaceInteraction = interfaceInteraction
         
         if let search = self.focusOnSearchAfterAppearance {

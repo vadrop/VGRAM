@@ -6143,6 +6143,12 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         controllerInteraction.feedForwardHeaderTapped = { [weak self] messageId in
             self?.chatDisplayNode.historyNode.reportFeedForwardHeaderTap(messageId: messageId)
         }
+        controllerInteraction.ayuPeekMessage = { [weak self] fromId, messageId, quote, sourceNode in
+            self?.ayuPeekMessage(fromId: fromId, messageId: messageId, quote: quote, sourceView: sourceNode.view)
+        }
+        controllerInteraction.ayuPeekPeer = { [weak self] peerId, sourceNode in
+            self?.ayuPeekPeer(peerId: peerId, sourceView: sourceNode.view)
+        }
         controllerInteraction.requestWalletTransferArrival = { [weak self] message in
             self?.walletTransferAnimationCoordinator().requestArrival(message)
         }

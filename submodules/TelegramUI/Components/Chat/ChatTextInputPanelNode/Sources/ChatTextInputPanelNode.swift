@@ -1,3 +1,4 @@
+import SGSimpleSettings
 import Foundation
 import UniformTypeIdentifiers
 import UIKit
@@ -212,6 +213,26 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
     let textInputContainerBackgroundView: GlassBackgroundView
     // Bubble-free mode only: the "next channel" island growing out of the text field, while a topic is pulled up.
     private var overscrollIsland: ChatOverscrollIslandHost?
+    private lazy var vgTranslateButton: UIButton = {
+        let button = UIButton(type: .system)
+        button.setImage(UIImage(systemName: "globe"), for: .normal)
+        button.addTarget(self, action: #selector(self.vgTranslateTapped), for: .touchUpInside)
+        button.addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(self.vgChooseLanguage(_:))))
+        return button
+    }()
+
+    @objc private func vgTranslateTapped() {
+        self.interfaceInteraction?.ayuTranslateInput?(false)
+    }
+
+    @objc private func vgChooseLanguage(_ gesture: UILongPressGestureRecognizer) {
+        if gesture.state == .began { self.interfaceInteraction?.ayuTranslateInput?(true) }
+    }
+
+    private var vgTranslateAvailable: Bool {
+        return !self.isAgentLayout && AyuGramSettings.shared.extra.translateInputButton && !(self.richTextInputNode?.inputContentIsEmptyWhitespaceTrimmed ?? true)
+    }
+
     private let accessoryPanelContainer: UIView
     public let textInputNodeClippingContainer: UIView
     public let textInputSeparator: GlassBackgroundView.ContentColorView
@@ -1492,7 +1513,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         richTextInputNode.mediaItemViewFactory = self.mediaItemViewFactory
         richTextInputNode.formulaRenderer = self.formulaRenderer
 
-        var accessoryButtonsWidth: CGFloat = 0.0
+        var accessoryButtonsWidth: CGFloat = self.vgTranslateAvailable ? 36.0 : 0.0
         var firstButton = true
         for (_, button) in self.accessoryItemButtons {
             if firstButton {
@@ -1671,7 +1692,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         let textFieldInsets = self.textFieldInsets(metrics: metrics, bottomInset: bottomInset)
         let fieldMaxHeight = self.textFieldMaxHeight(maxHeight, metrics: metrics, bottomInset: bottomInset)
         
-        var accessoryButtonsWidth: CGFloat = 0.0
+        var accessoryButtonsWidth: CGFloat = self.vgTranslateAvailable ? 36.0 : 0.0
         var firstButton = true
         for (item, button) in self.accessoryItemButtons {
             if firstButton {
@@ -3904,6 +3925,17 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
             }
         }
         
+        if self.vgTranslateAvailable && !isRecording && !hasMediaDraft && !self.extendedSearchLayout {
+            let button = self.vgTranslateButton
+            if button.superview == nil { self.textInputContainerBackgroundView.contentView.addSubview(button) }
+            button.accessibilityLabel = interfaceState.strings.baseLanguageCode.hasPrefix("ru") ? "Перевести текст" : "Translate draft"
+            button.tintColor = interfaceState.theme.list.itemAccentColor
+            nextButtonTopRight.x -= 36.0
+            button.frame = CGRect(x: nextButtonTopRight.x, y: nextButtonTopRight.y, width: 36.0, height: minimalInputHeight)
+            button.alpha = accessoryItemsAlpha
+        } else {
+            self.vgTranslateButton.removeFromSuperview()
+        }
         self.currentTextInputBackgroundWidthOffset = textInputBackgroundWidthOffset
         
         // The typed text in a clear colour, then the placeholder: one line that ends where the field's buttons begin (the
@@ -5755,7 +5787,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         case .media:
             break
         case .inputButtons, .none:
-            if self.richTextInputNode?.keyboardInputView == nil {
+            if self.richTextInputNode?.keyboardInputView == nil || self.richTextInputNode?.keyboardInputView is AyuVirtualKeyboard {
                 interfaceInteraction.updateInputModeAndDismissedButtonKeyboardMessageId({ state in
                     return (.text, state.keyboardButtonsMessage?.id)
                 })
@@ -5783,6 +5815,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         }
 
         self.storedInputLanguage = richTextInputNode.primaryLanguage
+        AyuVirtualKeyboard.isSuspended = false
         self.inputMenu.deactivate()
         self.dismissedEmojiSuggestionPosition = nil
         

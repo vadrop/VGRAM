@@ -2,6 +2,7 @@ import Foundation
 import UIKit
 import TelegramPresentationData
 import DeviceAccess
+import SGStrings
 
 enum ApplicationShortcutItemType: String {
     case search
@@ -10,6 +11,7 @@ enum ApplicationShortcutItemType: String {
     case savedMessages
     case account
     case appIcon
+    case ghost
 }
 
 struct ApplicationShortcutItem: Equatable {
@@ -33,6 +35,12 @@ extension ApplicationShortcutItem {
                 icon = UIApplicationShortcutIcon(templateImageName: "Shortcuts/SavedMessages")
             case .account:
                 icon = UIApplicationShortcutIcon(templateImageName: "Shortcuts/Account")
+            case .ghost:
+                if #available(iOS 13.0, *) {
+                    icon = UIApplicationShortcutIcon(systemImageName: "eye.slash")
+                } else {
+                    icon = UIApplicationShortcutIcon(type: .favorite)
+                }
             case .appIcon:
                 icon = UIApplicationShortcutIcon(templateImageName: "Shortcuts/AppIcon")
         }
@@ -40,11 +48,16 @@ extension ApplicationShortcutItem {
     }
 }
 
+func ghostApplicationShortcutItem(locale: String) -> ApplicationShortcutItem {
+    return ApplicationShortcutItem(type: .ghost, title: i18n("Ayu.OpenInGhostMode", locale), subtitle: nil)
+}
+
 func applicationShortcutItems(strings: PresentationStrings, otherAccountName: String?) -> [ApplicationShortcutItem] {
+    let ghost = ghostApplicationShortcutItem(locale: strings.baseLanguageCode)
     if let otherAccountName = otherAccountName {
         return [
             ApplicationShortcutItem(type: .search, title: strings.Common_Search, subtitle: nil),
-            ApplicationShortcutItem(type: .compose, title: strings.Compose_NewMessage, subtitle: nil),
+            ghost,
             ApplicationShortcutItem(type: .savedMessages, title: strings.Conversation_SavedMessages, subtitle: nil),
             ApplicationShortcutItem(type: .account, title: strings.Shortcut_SwitchAccount, subtitle: otherAccountName)
         ]
@@ -53,7 +66,7 @@ func applicationShortcutItems(strings: PresentationStrings, otherAccountName: St
             ApplicationShortcutItem(type: .search, title: strings.Common_Search, subtitle: nil),
             ApplicationShortcutItem(type: .compose, title: strings.Compose_NewMessage, subtitle: nil),
             ApplicationShortcutItem(type: .savedMessages, title: strings.Conversation_SavedMessages, subtitle: nil),
-            ApplicationShortcutItem(type: .appIcon, title: strings.Shortcut_AppIcon, subtitle: nil)
+            ghost
         ]
     }
 }

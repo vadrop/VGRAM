@@ -9,6 +9,8 @@ import TelegramCore
 import AccountContext
 import TelegramPresentationData
 import SGStrings
+import SGSimpleSettings
+import AvatarNode
 
 private func ayuFloatingContainsFirstResponder(_ view: UIView) -> Bool {
     if view.isFirstResponder {
@@ -22,6 +24,11 @@ private func ayuFloatingContainsFirstResponder(_ view: UIView) -> Bool {
     return false
 }
 
+private struct AyuGramFloatingIncoming: Equatable {
+    let id: EngineMessage.Id
+    let timestamp: Int32
+}
+
 private final class AyuGramFloatingHostNode: ASDisplayNode {
     var panels: [AyuGramFloatingPanel] = []
 
@@ -29,6 +36,16 @@ private final class AyuGramFloatingHostNode: ASDisplayNode {
         for panel in self.panels.reversed() where !panel.isHidden && panel.alpha > 0.01 {
             if let result = panel.hitTest(self.view.convert(point, to: panel), with: event) {
                 return result
+            }
+        }
+        if let event, event.type == .touches {
+            let editing = self.panels.filter { $0.isEditingInput }
+            if !editing.isEmpty {
+                DispatchQueue.main.async {
+                    for panel in editing {
+                        panel.dismissInput()
+                    }
+                }
             }
         }
         return nil
@@ -141,7 +158,14 @@ final class AyuGramFloatingPanel: UIView, UIGestureRecognizerDelegate {
     private let bubble = UIControl()
     private let bubbleBlur = UIVisualEffectView(effect: nil)
     private let bubbleLabel = UILabel()
+    private let avatarNode = AvatarNode(font: avatarPlaceholderFont(size: 22.0))
     private let badge = UIView()
+    private let badgeLabel = UILabel()
+    private var theme: PresentationTheme
+    private var peerDisposable: Disposable?
+    private var minimizedAt: Int32 = 0
+    private var incoming: [AyuGramFloatingIncoming] = []
+    private var badgeCount = 0
 
     private var hostLayout: ContainerViewLayout?
     private var cardFrame = CGRect()
@@ -156,12 +180,13 @@ final class AyuGramFloatingPanel: UIView, UIGestureRecognizerDelegate {
     private var lastSeenMessage: EngineMessage.Id?
     private var latestMessage: EngineMessage.Id?
 
-    init(context: AccountContext, key: String, title: String, root: ViewController, watchPeerId: EnginePeer.Id?, theme: PresentationTheme, openFull: (() -> Void)?, close: @escaping (AyuGramFloatingPanel) -> Void, focus: @escaping (AyuGramFloatingPanel) -> Void) {
+    init(context: AccountContext, key: String, title: String, root: ViewController, watchPeerId: EnginePeer.Id?, avatarPeerId: EnginePeer.Id?, theme: PresentationTheme, openFull: (() -> Void)?, close: @escaping (AyuGramFloatingPanel) -> Void, focus: @escaping (AyuGramFloatingPanel) -> Void) {
         self.context = context
         self.key = key
         self.openFull = openFull
         self.close = close
         self.focus = focus
+        self.theme = theme
         self.navigation = NavigationController(mode: .single, theme: NavigationControllerTheme(presentationTheme: theme))
         self.navigation.setViewControllers([root], animated: false)
         super.init(frame: CGRect())
@@ -236,8 +261,17 @@ final class AyuGramFloatingPanel: UIView, UIGestureRecognizerDelegate {
         self.bubbleLabel.textAlignment = .center
         self.bubbleLabel.text = String(title.trimmingCharacters(in: .whitespaces).prefix(1)).uppercased()
         self.bubble.addSubview(self.bubbleLabel)
-        self.badge.layer.cornerRadius = 7.0
+        self.avatarNode.view.isUserInteractionEnabled = false
+        self.avatarNode.view.isHidden = true
+        self.bubble.addSubview(self.avatarNode.view)
+        self.badge.layer.cornerRadius = 10.0
+        self.badge.layer.cornerCurve = .continuous
+        self.badge.isUserInteractionEnabled = false
         self.badge.isHidden = true
+        self.badgeLabel.font = ayuUIFont(12.0, .bold)
+        self.badgeLabel.textColor = .white
+        self.badgeLabel.textAlignment = .center
+        self.badge.addSubview(self.badgeLabel)
         self.bubble.addSubview(self.badge)
         self.bubble.layer.shadowColor = UIColor.black.cgColor
         self.bubble.layer.shadowOpacity = 0.3
@@ -249,19 +283,32 @@ final class AyuGramFloatingPanel: UIView, UIGestureRecognizerDelegate {
 
         self.apply(theme: theme)
 
+        if let avatarPeerId {
+            self.peerDisposable = (context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.Peer(id: avatarPeerId))
+            |> deliverOnMainQueue).startStrict(next: { [weak self] peer in
+                guard let self, let peer else {
+                    return
+                }
+                self.avatarNode.setPeer(context: self.context, theme: self.theme, peer: peer, synchronousLoad: false, displayDimensions: CGSize(width: self.bubbleSize, height: self.bubbleSize))
+                self.avatarNode.view.isHidden = false
+                self.bubbleLabel.isHidden = true
+            })
+        }
+
         if let watchPeerId {
-            self.messagesDisposable = (context.account.viewTracker.aroundMessageHistoryViewForLocation(.peer(peerId: watchPeerId, threadId: nil), index: .upperBound, anchorIndex: .upperBound, count: 3, fixedCombinedReadStates: nil)
-            |> map { view, _, _ -> EngineMessage.Id? in
-                return view.entries.last(where: { $0.message.flags.contains(.Incoming) })?.message.id
+            self.messagesDisposable = (context.account.viewTracker.aroundMessageHistoryViewForLocation(.peer(peerId: watchPeerId, threadId: nil), index: .upperBound, anchorIndex: .upperBound, count: 100, fixedCombinedReadStates: nil)
+            |> map { view, _, _ -> [AyuGramFloatingIncoming] in
+                return view.entries.filter { $0.message.flags.contains(.Incoming) }.map { AyuGramFloatingIncoming(id: $0.message.id, timestamp: $0.message.timestamp) }
             }
             |> distinctUntilChanged
-            |> deliverOnMainQueue).startStrict(next: { [weak self] id in
+            |> deliverOnMainQueue).startStrict(next: { [weak self] incoming in
                 guard let self else {
                     return
                 }
-                self.latestMessage = id
-                if self.minimized, let id, id != self.lastSeenMessage {
-                    self.showBadge()
+                self.incoming = incoming
+                self.latestMessage = incoming.last?.id
+                if self.minimized {
+                    self.updateBadge()
                 }
             })
         }
@@ -273,6 +320,15 @@ final class AyuGramFloatingPanel: UIView, UIGestureRecognizerDelegate {
 
     deinit {
         self.messagesDisposable?.dispose()
+        self.peerDisposable?.dispose()
+    }
+
+    var isEditingInput: Bool {
+        return !self.minimized && ayuFloatingContainsFirstResponder(self.contentHost)
+    }
+
+    func dismissInput() {
+        self.contentHost.endEditing(true)
     }
 
     private func apply(theme: PresentationTheme) {
@@ -347,6 +403,10 @@ final class AyuGramFloatingPanel: UIView, UIGestureRecognizerDelegate {
         }
         self.cardFrame = self.clamp(self.cardFrame, layout: layout)
         var lift: CGFloat = 0.0
+        if layout.inputHeightIsInteractivellyChanging, self.keyboardLift > 0.0, let inputHeight = layout.inputHeight, inputHeight > 0.0 {
+            self.layoutCard(transition: .immediate)
+            return
+        }
         if let inputHeight = layout.inputHeight, inputHeight > 0.0, !self.minimized, ayuFloatingContainsFirstResponder(self.contentHost) {
             let keyboardTop = layout.size.height - inputHeight - 8.0
             if self.cardFrame.maxY > keyboardTop {
@@ -404,7 +464,8 @@ final class AyuGramFloatingPanel: UIView, UIGestureRecognizerDelegate {
         self.bubble.bounds = CGRect(x: 0.0, y: 0.0, width: self.bubbleSize, height: self.bubbleSize)
         self.bubbleBlur.frame = self.bubble.bounds
         self.bubbleLabel.frame = self.bubble.bounds
-        self.badge.frame = CGRect(x: self.bubbleSize - 14.0, y: 0.0, width: 14.0, height: 14.0)
+        self.avatarNode.frame = self.bubble.bounds.insetBy(dx: 2.0, dy: 2.0)
+        self.layoutBadge()
         self.bubble.layer.shadowPath = UIBezierPath(ovalIn: self.bubble.bounds).cgPath
         if self.bubbleCenter == nil {
             self.bubble.center = CGPoint(x: frame.maxX - self.bubbleSize / 2.0, y: frame.minY + self.bubbleSize / 2.0)
@@ -422,15 +483,40 @@ final class AyuGramFloatingPanel: UIView, UIGestureRecognizerDelegate {
         })
     }
 
-    private func showBadge() {
-        guard self.badge.isHidden else {
+    private func layoutBadge() {
+        let height: CGFloat = 20.0
+        let textWidth = ceil(self.badgeLabel.sizeThatFits(CGSize(width: 100.0, height: height)).width)
+        let width = max(height, textWidth + 12.0)
+        self.badge.bounds = CGRect(x: 0.0, y: 0.0, width: width, height: height)
+        self.badge.center = CGPoint(x: self.bubbleSize - width / 2.0 + 4.0, y: height / 2.0 - 4.0)
+        self.badgeLabel.frame = self.badge.bounds
+    }
+
+    private func updateBadge() {
+        let count: Int
+        if let lastSeen = self.lastSeenMessage {
+            count = self.incoming.filter { $0.id.namespace == lastSeen.namespace && $0.id > lastSeen }.count
+        } else {
+            count = self.incoming.filter { $0.timestamp >= self.minimizedAt }.count
+        }
+        let previous = self.badgeCount
+        self.badgeCount = count
+        guard count > 0 else {
+            self.badge.isHidden = true
             return
         }
-        self.badge.isHidden = false
-        self.badge.transform = CGAffineTransform(scaleX: 0.2, y: 0.2)
-        UIView.animate(withDuration: 0.4, delay: 0.0, usingSpringWithDamping: 0.5, initialSpringVelocity: 0.0, options: [], animations: {
-            self.badge.transform = .identity
-        })
+        self.badgeLabel.text = count > 99 ? "99+" : "\(count)"
+        self.layoutBadge()
+        guard count > previous else {
+            return
+        }
+        if self.badge.isHidden {
+            self.badge.isHidden = false
+            self.badge.transform = CGAffineTransform(scaleX: 0.2, y: 0.2)
+            UIView.animate(withDuration: 0.4, delay: 0.0, usingSpringWithDamping: 0.5, initialSpringVelocity: 0.0, options: [], animations: {
+                self.badge.transform = .identity
+            })
+        }
         let jump = CAKeyframeAnimation(keyPath: "transform.translation.y")
         jump.values = [0.0, -8.0, 0.0, -4.0, 0.0]
         jump.duration = 0.6
@@ -451,13 +537,19 @@ final class AyuGramFloatingPanel: UIView, UIGestureRecognizerDelegate {
         self.endEditing(true)
         self.minimized = true
         self.lastSeenMessage = self.latestMessage
+        self.minimizedAt = Int32(Date().timeIntervalSince1970)
+        self.badgeCount = 0
         self.badge.isHidden = true
         self.bubble.isHidden = false
         self.bubble.alpha = 0.0
         self.bubble.transform = CGAffineTransform(scaleX: 0.4, y: 0.4)
         if self.bubbleCenter == nil, let layout = self.hostLayout {
             let margin = self.bubbleSize / 2.0 + 8.0
-            let center = CGPoint(x: layout.size.width - layout.safeInsets.right - margin, y: min(max(self.cardFrame.minY + margin, (layout.statusBarHeight ?? 20.0) + margin), layout.size.height - layout.intrinsicInsets.bottom - margin))
+            let corner = AyuGramFloatingCorner.current
+            let top = (layout.statusBarHeight ?? 20.0) + margin
+            let bottom = layout.size.height - max(layout.intrinsicInsets.bottom, layout.safeInsets.bottom) - 64.0 - margin
+            let x = corner.isLeft ? layout.safeInsets.left + margin : layout.size.width - layout.safeInsets.right - margin
+            let center = CGPoint(x: x, y: corner.isTop ? top + 44.0 : max(bottom, top))
             self.bubbleCenter = center
             self.bubble.center = center
         }
@@ -479,6 +571,7 @@ final class AyuGramFloatingPanel: UIView, UIGestureRecognizerDelegate {
 
     @objc private func restorePressed() {
         self.minimized = false
+        self.badgeCount = 0
         self.badge.isHidden = true
         self.card.isHidden = false
         self.shadowView.isHidden = false
@@ -640,7 +733,7 @@ public func ayuGramFloatingMove(to navigationController: NavigationController) {
     }
 }
 
-private func ayuGramFloatingPresent(context: AccountContext, key: String, title: String, watchPeerId: EnginePeer.Id?, makeRoot: () -> ViewController?, openFull: (() -> Void)?) {
+private func ayuGramFloatingPresent(context: AccountContext, key: String, title: String, watchPeerId: EnginePeer.Id?, avatarPeerId: EnginePeer.Id?, makeRoot: () -> ViewController?, openFull: (() -> Void)?) {
     guard let rootNavigation = context.sharedContext.mainWindow?.viewController as? NavigationController else {
         return
     }
@@ -662,7 +755,7 @@ private func ayuGramFloatingPresent(context: AccountContext, key: String, title:
         rootNavigation.presentOverlay(controller: host, inGlobal: false, blockInteraction: false)
     }
     let presentationData = context.sharedContext.currentPresentationData.with { $0 }
-    let panel = AyuGramFloatingPanel(context: context, key: key, title: title, root: root, watchPeerId: watchPeerId, theme: presentationData.theme, openFull: openFull, close: { panel in
+    let panel = AyuGramFloatingPanel(context: context, key: key, title: title, root: root, watchPeerId: watchPeerId, avatarPeerId: avatarPeerId, theme: presentationData.theme, openFull: openFull, close: { panel in
         guard let host = ayuGramFloatingHost else {
             return
         }
@@ -679,7 +772,7 @@ private func ayuGramFloatingPresent(context: AccountContext, key: String, title:
 }
 
 public func ayuGramOpenFloatingChat(context: AccountContext, peerId: EnginePeer.Id, title: String, isGroup: Bool, openChat: @escaping () -> Void) {
-    ayuGramFloatingPresent(context: context, key: "chat:\(peerId.toInt64())", title: title, watchPeerId: peerId, makeRoot: {
+    ayuGramFloatingPresent(context: context, key: "chat:\(peerId.toInt64())", title: title, watchPeerId: peerId, avatarPeerId: peerId, makeRoot: {
         return context.sharedContext.makeChatController(context: context, chatLocation: .peer(id: peerId), subject: nil, botStart: nil, mode: .standard(.default), params: nil)
     }, openFull: openChat)
 }
@@ -688,14 +781,14 @@ public func ayuGramOpenFloatingProfile(context: AccountContext, peer: EnginePeer
     // Telegram 13.5 builds the profile asynchronously
     Task { @MainActor in
         let controller = await context.sharedContext.makePeerInfoController(context: context, updatedPresentationData: nil, peer: peer, mode: .generic, avatarInitiallyExpanded: false, fromChat: false, requestsContext: nil)
-        ayuGramFloatingPresent(context: context, key: "profile:\(peer.id.toInt64())", title: peer.compactDisplayTitle, watchPeerId: nil, makeRoot: {
+        ayuGramFloatingPresent(context: context, key: "profile:\(peer.id.toInt64())", title: peer.compactDisplayTitle, watchPeerId: nil, avatarPeerId: peer.id, makeRoot: {
             return controller
         }, openFull: openFull)
     }
 }
 
 public func ayuGramOpenFloatingAccount(context: AccountContext, title: String, openFull: @escaping () -> Void) {
-    ayuGramFloatingPresent(context: context, key: "account:\(context.account.id.int64)", title: title, watchPeerId: nil, makeRoot: {
+    ayuGramFloatingPresent(context: context, key: "account:\(context.account.id.int64)", title: title, watchPeerId: nil, avatarPeerId: context.account.peerId, makeRoot: {
         return context.sharedContext.makeChatListController(context: context, location: .chatList(groupId: EngineChatList.Group(.root)), controlsHistoryPreload: false, hideNetworkActivityStatus: true, previewing: false, enableDebugActions: false, isSideList: false)
     }, openFull: openFull)
 }

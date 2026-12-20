@@ -120,6 +120,7 @@ import AudioWaveform
 import PeerNameColorScreen
 import ChatEmptyNode
 import ChatMediaInputStickerGridItem
+import AyuGramVoiceEffects
 
 extension ChatControllerImpl {
     func requestAudioRecorder(beginWithTone: Bool, existingDraft: ChatInterfaceMediaDraftState.Audio? = nil) {
@@ -130,7 +131,7 @@ extension ChatControllerImpl {
             }
             
             var resumeData: AudioRecorderResumeData?
-            if let existingDraft, let path = self.context.engine.resources.completedResourcePath(id: EngineMediaResource.Id(existingDraft.resource.id)), let compressedData = try? Data(contentsOf: URL(fileURLWithPath: path), options: [.mappedIfSafe]), let recorderResumeData = existingDraft.resumeData {
+            if let existingDraft, let path = self.ayuVoiceSourcePath(existingDraft.resource), let compressedData = try? Data(contentsOf: URL(fileURLWithPath: path), options: [.mappedIfSafe]), let recorderResumeData = existingDraft.resumeData {
                 resumeData = AudioRecorderResumeData(compressedData: compressedData, resumeData: recorderResumeData)
             }
             
@@ -323,6 +324,10 @@ extension ChatControllerImpl {
             sendImmediately = false
         }
         
+        if case .send = updatedAction, self.audioRecorderValue != nil, AyuGramVoiceEffects.previewsBeforeSending {
+            updatedAction = .preview
+        }
+
         if let audioRecorderValue = self.audioRecorderValue {
             switch action {
             case .pause:
@@ -347,7 +352,7 @@ extension ChatControllerImpl {
                 
                 var resource: LocalFileMediaResource?
                 self.recorderDataDisposable.set(
-                    (audioRecorderValue.takenRecordedData()
+                    (AyuGramVoiceEffects.apply(audioRecorderValue.takenRecordedData())
                      |> deliverOnMainQueue).startStrict(
                         next: { [weak self] data in
                             if let strongSelf = self, let data = data {
@@ -365,6 +370,8 @@ extension ChatControllerImpl {
                                     if resource == nil {
                                         resource = LocalFileMediaResource(fileId: Int64.random(in: Int64.min ... Int64.max), size: Int64(data.compressedData.count))
                                         strongSelf.context.engine.resources.storeResourceData(id: EngineMediaResource.Id(resource!.id), data: data.compressedData)
+                                        strongSelf.ayuVoiceStoreRaw(processed: data.compressedData, resource: resource!)
+                                        strongSelf.ayuPresentVoiceEffectsNotice(processed: data.compressedData)
                                     }
                                     
                                     let audioWaveform: AudioWaveform
@@ -402,7 +409,7 @@ extension ChatControllerImpl {
                 )
             case let .send(viewOnce):
                 self.chatDisplayNode.updateRecordedMediaDeleted(false)
-                self.recorderDataDisposable.set((audioRecorderValue.takenRecordedData()
+                self.recorderDataDisposable.set((AyuGramVoiceEffects.apply(audioRecorderValue.takenRecordedData())
                 |> deliverOnMainQueue).startStrict(next: { [weak self] data in
                     if let strongSelf = self, let data = data {
                         if data.duration < 0.5 {
@@ -415,6 +422,7 @@ extension ChatControllerImpl {
                             
                             let resource = LocalFileMediaResource(fileId: randomId)
                             strongSelf.context.engine.resources.storeResourceData(id: EngineMediaResource.Id(resource.id), data: data.compressedData)
+                            strongSelf.ayuPresentVoiceEffectsNotice(processed: data.compressedData)
                             
                             let waveformBuffer: Data? = data.waveform
                             
@@ -709,7 +717,7 @@ extension ChatControllerImpl {
                                             $0.withUpdatedMediaDraftState(.audio(
                                                 ChatInterfaceMediaDraftState.Audio(
                                                     resource: audio.resource,
-                                                    fileSize: Int32(data.compressedData.count),
+                                                    fileSize: strongSelf.ayuVoiceHasRaw(audio.resource) ? audio.fileSize : Int32(data.compressedData.count),
                                                     duration: data.duration,
                                                     waveform: audioWaveform,
                                                     trimRange: data.trimRange,

@@ -7,6 +7,7 @@ load(
 )
 
 sgdeps = [
+        "//submodules/TelegramUI/Components/Chat/AyuGramVoiceEffects",
     "//Swiftgram/SGSettingsUI:SGSettingsUI",
     "//Swiftgram/SGConfig:SGConfig",
     "//Swiftgram/SGAPIWebSettings:SGAPIWebSettings",

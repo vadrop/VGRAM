@@ -129,6 +129,11 @@ extension ChatControllerImpl {
                 )
             }
             
+            if let peer, self.ayuCanPeek {
+                self.ayuPresentPeek(source: self.ayuPeekSource(peerId: peer.id, messageId: nil, quote: nil, sourceView: params.messageNode?.view ?? contentNode.view), items: items)
+                return
+            }
+
             self.canReadHistory.set(false)
             
             let controller = makeContextController(presentationData: self.presentationData, source: source, items: .single(ContextController.Items(content: .list(items))), recognizer: recognizer, gesture: gesture, disableScreenshots: false)

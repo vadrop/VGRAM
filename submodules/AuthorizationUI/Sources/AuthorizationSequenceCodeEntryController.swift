@@ -261,6 +261,9 @@ public final class AuthorizationSequenceCodeEntryController: ViewController {
     }
     
     private func continueWithCode(_ code: String) {
+        guard !self.inProgress else {
+            return
+        }
         self.loginWithCode?(code)
     }
     
