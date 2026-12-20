@@ -62,27 +62,9 @@ public final class VGQuartz: NSObject {
     private let delay = Double.random(in: 0 ..< 1)
     private static let sweepDuration = 1.28
 
-    // The band moves at constant speed. Clipping each stop at the tile edges
-    // keeps locations ordered and in [0, 1], including at the loop boundary.
-    private static let sweep: CAKeyframeAnimation = {
-        let offsets: [Double] = [-0.32, -0.21, -0.155, -0.11, -0.045, 0, 0.055, 0.16]
-        var times: [Double] = [0, 1]
-        for offset in offsets {
-            times.append((0.16 - offset) / 1.48)
-            times.append((1.16 - offset) / 1.48)
-        }
-        times = Array(Set(times.map { min(1, max(0, $0)) })).sorted()
-        let animation = CAKeyframeAnimation(keyPath: "locations")
-        animation.keyTimes = times.map { NSNumber(value: $0) }
-        animation.values = times.map { t -> [NSNumber] in
-            let center = 1.48 * t - 0.16
-            return offsets.map { NSNumber(value: min(1, max(0, center + $0))) }
-        }
-        animation.duration = sweepDuration
-        animation.repeatCount = .infinity
-        animation.calculationMode = .linear
-        return animation
-    }()
+    // Translate a compact highlight underneath the fixed facet mask.
+    // Animating arrays of gradient locations can leave the stops stationary.
+    private let lightWindow = CALayer()
 
     private func updateRefraction(_ art: Artwork, tint: UIColor, quiet: Bool) {
         guard !reduceMotion, !UIAccessibility.isReduceTransparencyEnabled,
@@ -93,14 +75,15 @@ public final class VGQuartz: NSObject {
             return
         }
         let gradient = refraction ?? CAGradientLayer()
-        let mask = gradient.mask ?? CALayer()
+        let mask = lightWindow.mask ?? CALayer()
         if refraction == nil {
             refraction = gradient
-            gradient.mask = mask
-            layer.addSublayer(gradient)
+            lightWindow.mask = mask
+            lightWindow.addSublayer(gradient)
+            layer.addSublayer(lightWindow)
         }
-        gradient.frame = layer.bounds
-        mask.frame = gradient.bounds
+        lightWindow.frame = layer.bounds
+        mask.frame = lightWindow.bounds
         mask.contents = art.light.cgImage
         mask.contentsScale = art.light.scale
         mask.contentsCenter = layer.contentsCenter
@@ -112,14 +95,26 @@ public final class VGQuartz: NSObject {
         let neon = UIColor(hue: hue, saturation: min(1, sat * 1.35), brightness: dark ? 1 : 0.88, alpha: 1)
         let ice = UIColor(hue: hue, saturation: sat * 0.34, brightness: 1, alpha: 1)
         let clear = neon.withAlphaComponent(0).cgColor
-        gradient.colors = [clear, neon.cgColor, ice.cgColor, tint.withAlphaComponent(0.35).cgColor,
-                           neon.cgColor, UIColor.white.cgColor, neon.cgColor, clear]
+        gradient.colors = [clear, neon.cgColor, ice.cgColor, tint.withAlphaComponent(0.26).cgColor,
+                           neon.cgColor, UIColor.white.cgColor, ice.cgColor, neon.cgColor, clear]
+        gradient.locations = [0, 0.20, 0.33, 0.43, 0.53, 0.6667, 0.73, 0.82, 1]
         gradient.opacity = quiet ? 0.58 : 1
         let period = VGQuartz.sweepDuration
-        if gradient.animation(forKey: "vg.refraction") == nil {
-            guard let wave = VGQuartz.sweep.copy() as? CAKeyframeAnimation else { return }
+        let width = size.width
+        let band = CGSize(width: width * 0.48, height: size.height)
+        let start = -0.24 * width
+        let end = width - start
+        if gradient.bounds.size != band || gradient.position.x != (reverse ? end : start) || gradient.animation(forKey: "vg.refraction") == nil {
+            gradient.bounds = CGRect(origin: .zero, size: band)
+            gradient.position = CGPoint(x: reverse ? end : start, y: size.height * 0.5)
+            let wave = CABasicAnimation(keyPath: "position.x")
+            wave.fromValue = reverse ? end : start
+            wave.toValue = reverse ? start : end
+            wave.timingFunction = CAMediaTimingFunction(name: .linear)
             wave.beginTime = 1
             wave.timeOffset = period * delay
+            wave.duration = period
+            wave.repeatCount = .infinity
             gradient.add(wave, forKey: "vg.refraction")
         }
 
@@ -142,7 +137,7 @@ public final class VGQuartz: NSObject {
                 star.shadowPath = path.cgPath
                 star.shadowOpacity = 1
                 star.shadowOffset = .zero
-                star.shadowRadius = 3.2
+                star.shadowRadius = 4.3
                 star.opacity = 0
                 layer.addSublayer(star)
                 return star
@@ -161,7 +156,7 @@ public final class VGQuartz: NSObject {
             flash.keyTimes = [0, 0.41, 0.5, 0.64, 1]
             let scale = CAKeyframeAnimation(keyPath: "transform.scale")
             scale.keyTimes = flash.keyTimes
-            scale.values = [0.12, 0.12, index == 0 ? 1.15 : 0.86, 0.12, 0.12]
+            scale.values = [0.12, 0.12, index == 0 ? 1.52 : 1.23, 0.12, 0.12]
             flash.duration = period
             scale.duration = period
             let pulse = CAAnimationGroup()
@@ -175,6 +170,8 @@ public final class VGQuartz: NSObject {
     }
 
     private func clearRefraction() {
+        lightWindow.removeFromSuperlayer()
+        lightWindow.mask = nil
         refraction?.removeAllAnimations()
         refraction?.removeFromSuperlayer()
         refraction = nil
@@ -355,8 +352,8 @@ public final class VGQuartz: NSObject {
         let outline = polygon(outside)
         let cuts = !quiet && !photo && surface != .badge && radius >= 11 && short >= 30
         let mirror = surface == .outgoing
-        let scale = min(1.3, radius / 17)
-        let origin = radius * (1 - sqrt(CGFloat(0.5))) - 5 * scale
+        let scale = min(1.4, radius / 15.5)
+        let origin = max(0, radius * (1 - sqrt(CGFloat(0.5))) - 5 * scale)
         func corner(_ point: CGPoint, _ opposite: Bool) -> CGPoint {
             let x = origin + point.x * scale
             let y = origin + point.y * scale
@@ -416,8 +413,8 @@ public final class VGQuartz: NSObject {
                     if illumination {
                         // Alternate bright and dark faces so a moving highlight
                         // refracts at each junction instead of washing out the cut.
-                        fill([a,b,n,m], .white, 0.30 + l * 0.68)
-                        fill([m,n,v,u], .white, 0.14 + k * 0.66)
+                        fill([a,b,n,m], .white, 0.51 + l * 0.47)
+                        fill([m,n,v,u], .white, 0.25 + k * 0.68)
                         line([a,m,n,v], .white, 0.94, 0.78)
                         line([u,v], .white, 0.62, 0.60)
                     } else {
