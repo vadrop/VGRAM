@@ -445,11 +445,9 @@ private final class VGControlSurface: UIView {
     private let glyph = UIImageView()
     private let arrow = UIImageView()
     private let infoMark = UIImageView()
-    private let track = UIView()
-    private let thumb = UIImageView()
+    private let track = UISwitch()
     private let finish = VGQuartz()
     private let iconCrystal = VGQuartz()
-    private let switchFinish = VGQuartz()
     private var model:VGControlItem?
     private var th:CGFloat = 0
     private var dh:CGFloat = 0
@@ -465,12 +463,10 @@ private final class VGControlSurface: UIView {
         layer.cornerRadius = 15
         clipsToBounds = true
         for part in [caption,detail,glyph,arrow,infoMark,track] as [UIView] { addSubview(part) }
-        track.addSubview(thumb)
-        track.layer.cornerRadius = 13
-        track.clipsToBounds = true
-        thumb.contentMode = .center
-        thumb.clipsToBounds = true
-        thumb.layer.cornerRadius = 11
+        // ListView owns the gesture so a vertical drag over the switch still scrolls.
+        track.isUserInteractionEnabled = false
+        track.isAccessibilityElement = false
+        track.preferredStyle = .sliding
         glyph.contentMode = .center
         glyph.clipsToBounds = true
         glyph.layer.cornerCurve = .continuous
@@ -487,21 +483,15 @@ private final class VGControlSurface: UIView {
     private func setState(_ on:Bool,animated:Bool) {
         guard let item = model else { return }
         state = on
-        let palette = item.data.theme.list
         let dark = item.data.theme.overallDarkAppearance
-        let accent = palette.itemAccentColor
         let ru = item.data.strings.baseLanguageCode.hasPrefix("ru")
         accessibilityValue = on ? (ru ? "Вкл." : "On") : (ru ? "Выкл." : "Off")
-        thumb.image = UIImage(systemName:on ? "checkmark" : "minus",withConfiguration:UIImage.SymbolConfiguration(pointSize:11,weight:.bold))
-        thumb.tintColor = on ? accent : palette.itemSecondaryTextColor
-        let changes = {
-            self.thumb.frame = CGRect(x:on ? 21 : 2,y:2,width:22,height:22)
-            self.thumb.backgroundColor = on && dark ? UIColor(white:0.09,alpha:1) : palette.itemBlocksBackgroundColor
-            self.track.backgroundColor = on ? accent : palette.itemSecondaryTextColor.withAlphaComponent(0.34)
+        track.overrideUserInterfaceStyle = dark ? .dark : .light
+        track.onTintColor = dark ? .white : .black
+        track.thumbTintColor = dark && on ? .black : .white
+        if track.isOn != on {
+            track.setOn(on, animated: animated && !UIAccessibility.isReduceMotionEnabled)
         }
-        if animated && !UIAccessibility.isReduceMotionEnabled {
-            UIView.animate(withDuration:0.16,delay:0,options:[.beginFromCurrentState,.allowUserInteraction,.curveEaseOut],animations:changes)
-        } else { changes() }
     }
     func bind(_ item:VGControlItem,titleHeight:CGFloat,subtitleHeight:CGFloat) {
         self.model = item
@@ -566,7 +556,6 @@ private final class VGControlSurface: UIView {
         if item.showIcon {
             iconCrystal.attach(glyph.layer,size:CGSize(width:30,height:30),radius:15,dark:dark,weight:1.2)
         }
-        if item.value != nil { switchFinish.attach(track.layer,size:CGSize(width:45,height:26),radius:13,dark:dark,weight:1.35) }
         setNeedsLayout()
     }
     func highlight(_ active:Bool,point:CGPoint) {
@@ -598,10 +587,13 @@ private final class VGControlSurface: UIView {
         }
         let journal = model?.journal == true
         glyph.frame = CGRect(x:9,y:journal ? 11 : y-15,width:30,height:30)
-        track.frame = CGRect(x:bounds.width-56,y:y-13,width:45,height:26)
+        if !track.isHidden {
+            track.sizeToFit()
+            track.center = CGPoint(x: bounds.width - 11 - track.bounds.width / 2, y: y)
+        }
         arrow.frame = CGRect(x:bounds.width-27,y:y-12,width:20,height:24)
         let left:CGFloat = glyph.isHidden ? 13 : 49
-        let right:CGFloat = track.isHidden ? 32 : 65
+        let right:CGFloat = track.isHidden ? 32 : 82
         infoMark.frame = CGRect(x:bounds.width-right-44,y:y-22,width:44,height:44)
         let w = max(1,bounds.width-left-right-(infoMark.isHidden ? 0 : 44))
         caption.frame = CGRect(x:left,y:journal ? 11 : floor(y-(th+dh+(dh>0 ? 1 : 0))/2),width:w,height:th)
@@ -609,7 +601,8 @@ private final class VGControlSurface: UIView {
     }
 }
 
-private final class VGControlItemNode: ListViewItemNode, ItemListItemNode {
+final class VGControlItemNode: ListViewItemNode, ItemListItemNode {
+    var menuAnchor: UIView? { surface }
     private var surface:VGControlSurface?
     private var itemTag:ItemListItemTag?
     var tag:ItemListItemTag? { itemTag }
@@ -627,7 +620,7 @@ private final class VGControlItemNode: ListViewItemNode, ItemListItemNode {
             let left = max(12,params.leftInset)
             let width = max(1,params.width-left-max(12,params.rightInset))
             let inset:CGFloat = item.showIcon ? 49 : 13
-            let right:CGFloat = item.value == nil ? 32 : 65
+            let right:CGFloat = item.value == nil ? 32 : 82
             let textWidth = max(1,width-inset-right-(item.info == nil ? 0 : 44))
             let box = CGSize(width:textWidth,height:4096)
             let th = ceil((item.title as NSString).boundingRect(with:box,options:[.usesLineFragmentOrigin,.usesFontLeading],attributes:[.font:item.titleFont],context:nil).height)+1

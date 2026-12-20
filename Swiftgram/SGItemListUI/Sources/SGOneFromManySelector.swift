@@ -31,13 +31,17 @@ struct SGOneFromManyTag<Setting: Hashable>: ItemListItemTag {
 
 public func sgPresentOneFromManySelector<Setting: Hashable>(controller: ItemListController, setting: Setting, presentationData: PresentationData, options: [SGOneFromManyOption]) {
     let targetTag = SGOneFromManyTag(setting: setting)
+    var anchor: UIView?
     var sourceNode: ItemListDisclosureItemNode?
     controller.forEachItemNode { node in
-        if let node = node as? ItemListDisclosureItemNode, node.tag?.isEqual(to: targetTag) == true {
+        if let node = node as? VGControlItemNode, node.tag?.isEqual(to: targetTag) == true {
+            anchor = node.menuAnchor
+        } else if let node = node as? ItemListDisclosureItemNode, node.tag?.isEqual(to: targetTag) == true {
+            anchor = node.labelNode.view
             sourceNode = node
         }
     }
-    guard let sourceNode else {
+    guard let anchor, !options.isEmpty else {
         return
     }
 
@@ -55,10 +59,10 @@ public func sgPresentOneFromManySelector<Setting: Hashable>(controller: ItemList
     }
     let contextController = makeContextController(
         presentationData: presentationData,
-        source: .reference(SGOneFromManyReferenceContentSource(sourceView: sourceNode.labelNode.view)),
+        source: .reference(SGOneFromManyReferenceContentSource(sourceView: anchor)),
         items: .single(ContextController.Items(content: .list(items)))
     )
-    sourceNode.updateHasContextMenu(hasContextMenu: true)
+    sourceNode?.updateHasContextMenu(hasContextMenu: true)
     contextController.dismissed = { [weak sourceNode] in
         sourceNode?.updateHasContextMenu(hasContextMenu: false)
     }

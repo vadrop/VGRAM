@@ -1082,24 +1082,23 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
             do {
                 let lang = chatPresentationInterfaceState.strings.baseLanguageCode
                 let ru = lang.hasPrefix("ru")
-                if !vgAlbumIds.isEmpty {
-                    let albumIds = vgAlbumIds
-                    vgLocalItems.append(.action(ContextMenuActionItem(text: ru ? "Заменить весь альбом (\(albumIds.count))" : "Replace the whole album (\(albumIds.count))", icon: { theme in
-                        generateTintedImage(image: UIImage(systemName: "square.stack"), color: theme.actionSheet.primaryTextColor)
-                    }, action: { _, f in
-                        f(.default)
-                        Queue.mainQueue().after(0.3) {
-                            vgPresentAlbumReplace(context: context, messageIds: albumIds)
-                        }
+                let editIds = vgAlbumIds.isEmpty ? [message.id] : vgAlbumIds
+                if !messages.contains(where: { $0.flags.isSending || $0.flags.contains(.Unsent) }) {
+                    vgLocalItems.append(.action(ContextMenuActionItem(text: ru ? "Дата и время отправки" : "Sent date and time", icon: { theme in
+                        generateTintedImage(image: UIImage(systemName: "calendar.badge.clock"), color: theme.actionSheet.primaryTextColor)
+                    }, action: { controller, _ in
+                        controller?.dismiss(completion: {
+                            vgPresentLocalDatePicker(context: context, ids: editIds, timestamp: message.timestamp, ru: ru)
+                        })
                     })))
                 }
-                vgLocalItems.append(.action(ContextMenuActionItem(text: i18n("VGram.ReplaceMediaLocally", lang), icon: { theme in
+                let mediaTitle = vgAlbumIds.isEmpty ? i18n("VGram.ReplaceMediaLocally", lang) : (ru ? "Заменить фото и видео в альбоме" : "Replace album photos and videos")
+                vgLocalItems.append(.action(ContextMenuActionItem(text: mediaTitle, icon: { theme in
                     generateTintedImage(image: UIImage(systemName: "photo.on.rectangle.angled"), color: theme.actionSheet.primaryTextColor)
-                }, action: { _, f in
-                    f(.default)
-                    Queue.mainQueue().after(0.3) {
-                        vgPresentLocalMediaReplace(context: context, messageId: message.id, round: false, source: .library)
-                    }
+                }, action: { controller, _ in
+                    controller?.dismiss(completion: {
+                        vgPresentAlbumReplace(context: context, messageIds: editIds, selectedId: message.id, ru: ru)
+                    })
                 })))
                 vgLocalItems.append(.action(ContextMenuActionItem(text: i18n("VGram.ReplaceRoundLocally", lang), icon: { theme in
                     generateTintedImage(image: UIImage(systemName: "circle.dashed"), color: theme.actionSheet.primaryTextColor)
@@ -1201,15 +1200,13 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                     controllerInteraction.presentControllerInCurrent(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: ru ? "Скрыто только у тебя. Вернуть: ⋯ чата → «Показать скрытые»" : "Hidden on this device. Bring it back: chat ⋯ → Show hidden", timeout: 3.5, customUndoText: nil), elevatedLayout: false, animateInAsReplacement: false, action: { _ in return true }), nil)
                 })))
             }
-            let vgRestoreIds = (vgAlbumIds.isEmpty ? [message.id] : vgAlbumIds).filter { vgHasLocalEditOriginal(id: $0) }
+            let vgRestoreIds = (vgAlbumIds.isEmpty ? [message.id] : vgAlbumIds).filter { vgHasLocalEditOriginal(id: $0, accountId: context.account.peerId) }
             if !vgRestoreIds.isEmpty {
                 vgLocalItems.append(.action(ContextMenuActionItem(text: i18n("VGram.EditLocally.Restore", chatPresentationInterfaceState.strings.baseLanguageCode), icon: { theme in
                     generateTintedImage(image: UIImage(systemName: "arrow.uturn.backward"), color: theme.actionSheet.primaryTextColor)
                 }, action: { _, f in
                     f(.default)
-                    for id in vgRestoreIds {
-                        let _ = context.engine.messages.vgRestoreLocallyEditedMessage(id: id).startStandalone()
-                    }
+                    let _ = context.engine.messages.vgRestoreLocalEdits(ids: vgRestoreIds).startStandalone()
                 })))
             }
             let vgLocalSubItems = vgLocalItems
@@ -1890,7 +1887,22 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
             }
         }
         
-        if resourceAvailable, !message.isSaveRestricted() { // MARK: Swiftgram Mod
+        // A round can have an instant-video attribute without being classified as a regular video.
+        // Keep its explicit action in the main menu even if regular saves live in the More submenu.
+        let vgTimedMedia = message.containsSecretMedia || message.minAutoremoveOrClearTimeout == viewOnceTimeout
+        let vgRound = message.media.compactMap { $0 as? TelegramMediaFile }.first(where: { $0.isInstantVideo })
+        let vgSaveRound = VadoGramSettings.viewOnceActions && !VadoGramSettings.hideModButton && messages.count == 1 && vgRound != nil
+            && (vgTimedMedia || message.id.peerId.namespace == Namespaces.Peer.SecretChat)
+        if vgSaveRound, let round = vgRound {
+            let ru = chatPresentationInterfaceState.strings.baseLanguageCode.hasPrefix("ru")
+            actions.append(.action(ContextMenuActionItem(text: ru ? "Сохранить кружок" : "Save video message", icon: { theme in
+                generateTintedImage(image: UIImage(systemName: "square.and.arrow.down"), color: theme.actionSheet.primaryTextColor)
+            }, action: { _, dismiss in
+                dismiss(.default)
+                vgSaveRoundToPhotos(context: context, reference: .message(message: MessageReference(message), media: round), peerId: message.id.peerId, ru: ru)
+            })))
+        }
+        if !vgSaveRound, resourceAvailable, !message.isSaveRestricted() { // MARK: Swiftgram Mod
             var mediaReference: AnyMediaReference?
             var isVideo = false
             for media in message.effectiveMedia {
@@ -1922,7 +1934,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
         }
         
         // MARK: VGram — view-once and self-destructing photos and videos: save them, or mark them viewed so their timer starts
-        if VadoGramSettings.viewOnceActions, messages.count == 1, message.flags.contains(.Incoming), message.containsSecretMedia || message.minAutoremoveOrClearTimeout == viewOnceTimeout {
+        if VadoGramSettings.viewOnceActions, messages.count == 1, message.flags.contains(.Incoming), vgTimedMedia {
             let lang = chatPresentationInterfaceState.strings.baseLanguageCode
             var vgMediaReference: AnyMediaReference?
             var vgIsVideo = false
@@ -1936,7 +1948,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                     break
                 }
             }
-            if let vgMediaReference, !(resourceAvailable && !message.isSaveRestricted()) {
+            if !vgSaveRound, let vgMediaReference, !(resourceAvailable && !message.isSaveRestricted()) {
                 let isVideo = vgIsVideo
                 actions.append(.action(ContextMenuActionItem(text: i18n("VGram.ViewOnce.Save", lang), icon: { theme in
                     return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Save"), color: theme.actionSheet.primaryTextColor)

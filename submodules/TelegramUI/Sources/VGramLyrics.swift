@@ -2758,17 +2758,17 @@ final class VGPlayerViewController: UIViewController {
             self?.editOwnLyrics()
         })
         // MARK: VGRAM — item 264: the shift of the lyrics' times for this song
-        let earlier = UIAction(title: self.ru ? "Текст раньше на 0,1 с" : "Lyrics 0.1 s earlier", image: UIImage(systemName: "backward"), handler: { [weak self] _ in
+        let earlier = UIAction(title: self.ru ? "Текст раньше на 0,5 с" : "Lyrics 0.5 s earlier", image: UIImage(systemName: "backward"), handler: { [weak self] _ in
             guard let self else {
                 return
             }
-            self.adjustLyricsByHand(self.lyricsOffset - 0.1)
+            self.adjustLyricsByHand(self.lyricsOffset - 0.5)
         })
-        let later = UIAction(title: self.ru ? "Текст позже на 0,1 с" : "Lyrics 0.1 s later", image: UIImage(systemName: "forward"), handler: { [weak self] _ in
+        let later = UIAction(title: self.ru ? "Текст позже на 0,5 с" : "Lyrics 0.5 s later", image: UIImage(systemName: "forward"), handler: { [weak self] _ in
             guard let self else {
                 return
             }
-            self.adjustLyricsByHand(self.lyricsOffset + 0.1)
+            self.adjustLyricsByHand(self.lyricsOffset + 0.5)
         })
         let byEar = UIAction(title: self.ru ? "Подогнать под пение" : "Fit to the singing", image: UIImage(systemName: "waveform"), handler: { [weak self] _ in
             self?.alignLyricsByEar(manual: true)

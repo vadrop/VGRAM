@@ -757,12 +757,20 @@ private func vgLocalEditKey(_ id: MessageId) -> String {
     return "\(id.peerId.toInt64()):\(id.namespace):\(id.id)"
 }
 
-public func vgHasLocalEditOriginal(id: MessageId) -> Bool {
-    let originals = UserDefaults.standard.dictionary(forKey: vgLocalEditOriginalsKey) ?? [:]
-    return originals[vgLocalEditKey(id)] != nil
+private func vgOriginalKey(_ id: MessageId, accountId: PeerId?, originals: [String: Any]) -> String {
+    let legacy = vgLocalEditKey(id)
+    guard let accountId else { return legacy }
+    let scoped = "\(accountId.toInt64())|\(legacy)"
+    // Originals saved before account scoping remain restorable.
+    return originals[scoped] == nil && originals[legacy] != nil ? legacy : scoped
 }
 
-private func vgStoreUpdate(_ current: Message, text: String, entities: TextEntitiesMessageAttribute?, media: [Media]? = nil) -> StoreMessage {
+public func vgHasLocalEditOriginal(id: MessageId, accountId: PeerId? = nil) -> Bool {
+    let originals = UserDefaults.standard.dictionary(forKey: vgLocalEditOriginalsKey) ?? [:]
+    return originals[vgOriginalKey(id, accountId: accountId, originals: originals)] != nil
+}
+
+private func vgStoreUpdate(_ current: Message, text: String, entities: TextEntitiesMessageAttribute?, media: [Media]? = nil, timestamp: Int32? = nil, groupingKey: Int64? = nil, ungroup: Bool = false) -> StoreMessage {
     var storeForwardInfo: StoreMessageForwardInfo?
     if let forwardInfo = current.forwardInfo {
         storeForwardInfo = StoreMessageForwardInfo(authorId: forwardInfo.author?.id, sourceId: forwardInfo.source?.id, sourceMessageId: forwardInfo.sourceMessageId, date: forwardInfo.date, authorSignature: forwardInfo.authorSignature, psaType: forwardInfo.psaType, flags: forwardInfo.flags)
@@ -771,13 +779,13 @@ private func vgStoreUpdate(_ current: Message, text: String, entities: TextEntit
     if let entities {
         attributes.append(entities)
     }
-    return StoreMessage(id: current.id, customStableId: nil, globallyUniqueId: current.globallyUniqueId, groupingKey: current.groupingKey, threadId: current.threadId, timestamp: current.timestamp, flags: StoreMessageFlags(current.flags), tags: current.tags, globalTags: current.globalTags, localTags: current.localTags, forwardInfo: storeForwardInfo, authorId: current.author?.id, text: text, attributes: attributes, media: media ?? current.media)
+    return StoreMessage(id: current.id, customStableId: nil, globallyUniqueId: current.globallyUniqueId, groupingKey: ungroup ? nil : (groupingKey ?? current.groupingKey), threadId: current.threadId, timestamp: timestamp ?? current.timestamp, flags: StoreMessageFlags(current.flags), tags: current.tags, globalTags: current.globalTags, localTags: current.localTags, forwardInfo: storeForwardInfo, authorId: current.author?.id, text: text, attributes: attributes, media: media ?? current.media)
 }
 
 /// Keeps the original text, formatting and media of a message the first time it is changed on this device.
-private func vgRememberOriginal(_ current: Message, includeMedia: Bool) {
-    let key = vgLocalEditKey(current.id)
+private func vgRememberOriginal(_ current: Message, accountId: PeerId?, includeMedia: Bool, includeTimestamp: Bool = false, added: [String: Int64] = [:]) {
     var originals = UserDefaults.standard.dictionary(forKey: vgLocalEditOriginalsKey) ?? [:]
+    let key = vgOriginalKey(current.id, accountId: accountId, originals: originals)
     var entry = (originals[key] as? [String: Any]) ?? [:]
     if entry["text"] == nil {
         entry["text"] = current.text
@@ -796,15 +804,21 @@ private func vgRememberOriginal(_ current: Message, includeMedia: Bool) {
         }
         entry["media"] = encoded
     }
+    if includeTimestamp && entry["timestamp"] == nil {
+        entry["timestamp"] = current.timestamp
+    }
+    if !added.isEmpty {
+        entry["albumAdditions"] = added
+    }
     originals[key] = entry
     UserDefaults.standard.set(originals, forKey: vgLocalEditOriginalsKey)
 }
 
 // MARK: VGram — swap a message's photo, video or round video for another one on this device only. Nothing is sent.
-public func vgReplaceMediaLocally(postbox: Postbox, id: MessageId, media: Media) -> Signal<Void, NoError> {
+public func vgReplaceMediaLocally(postbox: Postbox, accountId: PeerId? = nil, id: MessageId, media: Media) -> Signal<Void, NoError> {
     return postbox.transaction { transaction -> Void in
         transaction.updateMessage(id, update: { current in
-            vgRememberOriginal(current, includeMedia: true)
+            vgRememberOriginal(current, accountId: accountId, includeMedia: true)
             // MARK: VGRAM — item 300: a round can't carry text; with the text left on it showed as a plain video
             if let file = media as? TelegramMediaFile, file.isInstantVideo {
                 return .update(vgStoreUpdate(current, text: "", entities: nil, media: [media]))
@@ -815,59 +829,136 @@ public func vgReplaceMediaLocally(postbox: Postbox, id: MessageId, media: Media)
 }
 
 // MARK: VGram — turn any message (sticker, photo, video, voice, file) into plain text on this device only
-public func vgReplaceWithTextLocally(postbox: Postbox, id: MessageId, text: String) -> Signal<Void, NoError> {
+public func vgReplaceWithTextLocally(postbox: Postbox, accountId: PeerId? = nil, id: MessageId, text: String) -> Signal<Void, NoError> {
     return postbox.transaction { transaction -> Void in
         transaction.updateMessage(id, update: { current in
-            vgRememberOriginal(current, includeMedia: true)
+            vgRememberOriginal(current, accountId: accountId, includeMedia: true)
             return .update(vgStoreUpdate(current, text: text, entities: nil, media: []))
         })
     }
 }
 
-public func vgEditMessageLocally(postbox: Postbox, id: MessageId, text: String) -> Signal<Void, NoError> {
+public func vgEditMessageLocally(postbox: Postbox, accountId: PeerId? = nil, id: MessageId, text: String) -> Signal<Void, NoError> {
     return postbox.transaction { transaction -> Void in
         transaction.updateMessage(id, update: { current in
-            vgRememberOriginal(current, includeMedia: false)
+            vgRememberOriginal(current, accountId: accountId, includeMedia: false)
             return .update(vgStoreUpdate(current, text: text, entities: nil))
         })
     }
 }
 
+// Local history changes only. Recheck before committing because a picker may stay open during sync.
+private func vgLocalEditTargets(_ transaction: Transaction, ids: [MessageId]) -> [Message]? {
+    guard let first = ids.first, Set(ids).count == ids.count else { return nil }
+    let messages = ids.compactMap { transaction.getMessage($0) }
+    guard messages.count == ids.count, let head = messages.first,
+          messages.allSatisfy({ $0.id.peerId == first.peerId && $0.groupingKey == head.groupingKey
+              && ($0.id.namespace == Namespaces.Message.Cloud || $0.id.namespace == Namespaces.Message.Local)
+              && $0.flags.intersection([.Unsent, .Sending]).isEmpty }),
+          ids.count == 1 || head.groupingKey != nil else { return nil }
+    return messages
+}
+
+func vgChangeLocalDate(postbox: Postbox, accountId: PeerId, ids: [MessageId], timestamp: Int32) -> Signal<Bool, NoError> {
+    return postbox.transaction { transaction -> Bool in
+        guard let messages = vgLocalEditTargets(transaction, ids: ids) else { return false }
+        for message in messages where message.timestamp != timestamp {
+            transaction.updateMessage(message.id, update: { current in
+                vgRememberOriginal(current, accountId: accountId, includeMedia: false, includeTimestamp: true)
+                return .update(vgStoreUpdate(current, text: current.text, entities: current.textEntitiesAttribute, timestamp: timestamp))
+            })
+        }
+        return true
+    }
+}
+
+// One item per message keeps Telegram's gallery, thumbnails and album layout in selection order.
+// Only a standalone message can grow new local siblings. Existing albums retain their untouched slots.
+func vgReplaceLocalAlbum(postbox: Postbox, accountId: PeerId, ids: [MessageId], media: [Media]) -> Signal<Bool, NoError> {
+    return postbox.transaction { transaction -> Bool in
+        guard !media.isEmpty, media.count <= 10,
+              let messages = vgLocalEditTargets(transaction, ids: ids), let first = messages.first else { return false }
+        var newGroup: Int64?
+        var added: [String: Int64] = [:]
+        if media.count > messages.count {
+            guard messages.count == 1, first.groupingKey == nil else { return false }
+            let group = Int64.random(in: 1 ... Int64.max)
+            newGroup = group
+            var siblings: [StoreMessage] = []
+            for item in media.dropFirst() {
+                let uniqueId = Int64.random(in: 1 ... Int64.max)
+                siblings.append(StoreMessage(peerId: first.id.peerId, namespace: Namespaces.Message.Local, customStableId: nil,
+                    globallyUniqueId: uniqueId, groupingKey: group, threadId: first.threadId, timestamp: first.timestamp,
+                    flags: first.flags.contains(.Incoming) ? [.Incoming] : [], tags: [], globalTags: [], localTags: [],
+                    forwardInfo: nil, authorId: first.author?.id, text: "", attributes: [], media: [item]))
+            }
+            for (uniqueId, id) in transaction.addMessages(siblings, location: .Random) {
+                added[String(id.id)] = uniqueId
+            }
+        }
+        for (message, item) in zip(messages, media) {
+            transaction.updateMessage(message.id, update: { current in
+                vgRememberOriginal(current, accountId: accountId, includeMedia: true, added: added)
+                return .update(vgStoreUpdate(current, text: current.text, entities: current.textEntitiesAttribute, media: [item], groupingKey: newGroup))
+            })
+        }
+        return true
+    }
+}
+
 public func vgRestoreLocallyEditedMessage(postbox: Postbox, id: MessageId) -> Signal<Void, NoError> {
+    return vgRestoreLocalEdits(postbox: postbox, accountId: nil, ids: [id])
+}
+
+func vgRestoreLocalEdits(postbox: Postbox, accountId: PeerId?, ids: [MessageId]) -> Signal<Void, NoError> {
     return postbox.transaction { transaction -> Void in
-        let key = vgLocalEditKey(id)
         var originals = UserDefaults.standard.dictionary(forKey: vgLocalEditOriginalsKey) ?? [:]
-        guard let entry = originals[key] as? [String: Any], let text = entry["text"] as? String else {
-            return
-        }
-        var entities: TextEntitiesMessageAttribute?
-        if let data = entry["entities"] as? Data {
-            entities = PostboxDecoder(buffer: MemoryBuffer(data: data)).decodeRootObject() as? TextEntitiesMessageAttribute
-        }
-        var originalMedia: [Media]?
-        if let encoded = entry["media"] as? [Data] {
-            var decoded: [Media] = []
-            for data in encoded {
-                if let media = PostboxDecoder(buffer: MemoryBuffer(data: data)).decodeRootObject() as? Media {
-                    decoded.append(media)
+        var remove = Set<MessageId>()
+        for id in ids {
+            let key = vgOriginalKey(id, accountId: accountId, originals: originals)
+            guard let entry = originals[key] as? [String: Any], let text = entry["text"] as? String,
+                  let message = transaction.getMessage(id) else { continue }
+            var entities: TextEntitiesMessageAttribute?
+            if let data = entry["entities"] as? Data {
+                entities = PostboxDecoder(buffer: MemoryBuffer(data: data)).decodeRootObject() as? TextEntitiesMessageAttribute
+            }
+            var originalMedia: [Media]?
+            if let encoded = entry["media"] as? [Data] {
+                let decoded = encoded.compactMap { PostboxDecoder(buffer: MemoryBuffer(data: $0)).decodeRootObject() as? Media }
+                guard decoded.count == encoded.count else { continue }
+                originalMedia = decoded
+            }
+            let added = entry["albumAdditions"] as? [String: Int64] ?? [:]
+            for (rawId, uniqueId) in added {
+                guard let value = Int32(rawId) else { continue }
+                let sibling = MessageId(peerId: id.peerId, namespace: Namespaces.Message.Local, id: value)
+                if let item = transaction.getMessage(sibling), item.globallyUniqueId == uniqueId,
+                   item.groupingKey != nil, item.groupingKey == message.groupingKey {
+                    remove.insert(sibling)
                 }
             }
-            originalMedia = decoded
+            let timestamp = (entry["timestamp"] as? NSNumber)?.int32Value
+            transaction.updateMessage(id, update: { current in
+                return .update(vgStoreUpdate(current, text: text, entities: entities, media: originalMedia, timestamp: timestamp, ungroup: !added.isEmpty))
+            })
+            originals.removeValue(forKey: key)
         }
-        transaction.updateMessage(id, update: { current in
-            return .update(vgStoreUpdate(current, text: text, entities: entities, media: originalMedia))
-        })
-        originals.removeValue(forKey: key)
+        if !remove.isEmpty {
+            transaction.deleteMessages(Array(remove), forEachMedia: nil)
+            for id in remove {
+                originals.removeValue(forKey: vgOriginalKey(id, accountId: accountId, originals: originals))
+            }
+        }
         UserDefaults.standard.set(originals, forKey: vgLocalEditOriginalsKey)
     }
 }
 
 // MARK: VGRAM — 321: any message becomes a call message (missed, cancelled, declined, with a length, video) on this
 // device only; "Restore" brings the original back
-public func vgReplaceWithCallLocally(postbox: Postbox, id: MessageId, discardReason: PhoneCallDiscardReason?, duration: Int32?, isVideo: Bool) -> Signal<Void, NoError> {
+public func vgReplaceWithCallLocally(postbox: Postbox, accountId: PeerId? = nil, id: MessageId, discardReason: PhoneCallDiscardReason?, duration: Int32?, isVideo: Bool) -> Signal<Void, NoError> {
     return postbox.transaction { transaction -> Void in
         transaction.updateMessage(id, update: { current in
-            vgRememberOriginal(current, includeMedia: true)
+            vgRememberOriginal(current, accountId: accountId, includeMedia: true)
             let action = TelegramMediaAction(action: .phoneCall(callId: 0, discardReason: discardReason, duration: duration, isVideo: isVideo))
             return .update(vgStoreUpdate(current, text: "", entities: nil, media: [action]))
         })
