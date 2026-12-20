@@ -15,6 +15,10 @@ NS_ASSUME_NONNULL_BEGIN
 
 - (int32_t)read:(void *)pcmData bufSize:(int)bufSize;
 
+/// Reads interleaved stereo PCM. bufSize counts Int16 values across both channels.
+/// Returns frames per channel, zero at EOF, or a negative Opus error code.
+- (int32_t)readStereo:(void *)pcmData bufSize:(int)bufSize;
+
 + (NSArray<OggOpusFrame *> * _Nullable)extractFrames:(NSData *)data;
 
 @end

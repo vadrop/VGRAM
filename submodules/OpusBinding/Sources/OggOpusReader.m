@@ -63,6 +63,10 @@ static int is_opus(ogg_page *og) {
     return op_read(_opusFile, pcmData, bufSize, NULL);
 }
 
+- (int32_t)readStereo:(void *)pcmData bufSize:(int)bufSize {
+    return op_read_stereo(_opusFile, pcmData, bufSize);
+}
+
 + (NSArray<OggOpusFrame *> * _Nullable)extractFrames:(NSData *)data {
     NSMutableArray *result = [[NSMutableArray alloc] init];
     
