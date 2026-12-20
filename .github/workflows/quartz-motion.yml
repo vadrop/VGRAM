@@ -1,0 +1,24 @@
+name: Quartz motion check
+on:
+  push:
+    branches: [vgram/quartz-motion-check]
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            submodules/Display/Source
+            quartz-tests
+      - name: Check the isolated UIKit overlay on iOS
+        run: bash quartz-tests/record.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: quartz-motion
+          path: quartz.mp4
+          retention-days: 1
