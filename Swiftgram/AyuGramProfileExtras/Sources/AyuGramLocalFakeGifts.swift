@@ -1,5 +1,4 @@
 import Foundation
-import Postbox
 import SwiftSignalKit
 import TelegramCore
 
@@ -48,7 +47,7 @@ public final class AyuGramLocalFakeGifts {
         var result: [StarGift.UniqueGift] = []
         if let list = self.defaults.array(forKey: self.itemsKey(accountPeerId)) as? [Data] {
             for data in list {
-                if let gift = PostboxDecoder(buffer: MemoryBuffer(data: data)).decodeObjectForKey("_", decoder: { StarGift.UniqueGift(decoder: $0) }) as? StarGift.UniqueGift {
+                if let gift = VGLocalGiftCodec.decode(data) {
                     result.append(gift)
                 }
             }
@@ -185,9 +184,7 @@ public final class AyuGramLocalFakeGifts {
         self.removedCache[rawId] = removed
         self.lock.unlock()
         let list: [Data] = items.map { item in
-            let encoder = PostboxEncoder()
-            encoder.encodeObject(item, forKey: "_")
-            return encoder.makeData()
+            return VGLocalGiftCodec.encode(item)
         }
         self.defaults.set(list, forKey: self.itemsKey(accountPeerId))
         self.defaults.set(removed.map { NSNumber(value: $0) }, forKey: self.removedKey(accountPeerId))

@@ -54,13 +54,16 @@ func vgMoreFeatures(context: AccountContext) -> ViewController {
         ])
         let look = VadoGramListSection([
             .header(ru ? "Интерфейс" : "Interface"),
+            .iconLink(id: "gradient", icon: "paintpalette", title: ru ? "Градиент списка чатов" : "Chat list gradient", label: ""),
+            toggle("profileBlur", "Размытый фон из аватара", "Blur avatar into header"),
             .toggle(id: "neon", title: ru ? "Неоновые переливы кристалла" : "Animated crystal glow", value: !settings.value("staticQuartz")),
             toggle("blurAppSwitcher", "Размытие в переключателе приложений", "Blur app switcher"),
             toggle("disableHaptics", "Выключить виброотклик", "Disable haptics"),
             toggle("accentPerAccount", "Свой акцент для каждого аккаунта", "Accent per account"),
             toggle("hidePaidReactionGlow", "Скрыть свечение платных реакций", "Hide paid reaction glow")
         ])
-        return [chat, privacy, player, look]
+        let bearing = UserDefaults.standard.object(forKey: "vadogram.particleBearing") as? NSNumber
+        return [chat, privacy, player, look, VadoGramListSection([.direction("vadogram.particleBearing", bearing?.doubleValue, nil, nil)])]
     }, tap: { id, controller in
         let push: (ViewController) -> Void = { [weak controller] next in
             (controller?.navigationController as? NavigationController)?.pushViewController(next)
@@ -71,6 +74,7 @@ func vgMoreFeatures(context: AccountContext) -> ViewController {
         case "bio": push(ayuGramBioNowPlayingController(context: context))
         case "float": push(ayuGramFloatingSettingsController(context: context))
         case "location": push(ayuGramFakeLocationController(context: context))
+        case "gradient": push(vgGradientSettings(context: context))
         case "gifts": push(ayuGramFakeGiftsController(context: context))
         case "profile": ayuGramOpenByIdPrompt(context: context, push: push, present: { [weak controller] next in
             controller?.present(next, in: .window(.root))

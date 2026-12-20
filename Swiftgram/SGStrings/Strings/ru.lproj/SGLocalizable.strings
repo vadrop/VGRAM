@@ -986,6 +986,14 @@
 
 // VGRAM additional features, build-229501
 "Ayu.OpenInGhostMode" = "Войти с Ghost Mode";
+"Ayu.ParticlesDirection" = "Направление частиц";
+"Ayu.ParticlesDirectionAuto" = "Авто";
+"Ayu.ParticlesDirectionHint" = "Перетащите точку или стрелку, чтобы выбрать, откуда и куда летят частицы.";
+"Ayu.ParticlesDirectionRoute" = "Откуда: %d°, куда: %d°";
+"Ayu.ParticlesDirectionNorth" = "С";
+"Ayu.ParticlesDirectionEast" = "В";
+"Ayu.ParticlesDirectionSouth" = "Ю";
+"Ayu.ParticlesDirectionWest" = "З";
 "Ayu.AIPlaceholder" = "Спросите что угодно";
 "Ayu.AIRecording" = "Запись… нажмите стоп, чтобы отправить";
 "Ayu.ProfileExtras.Error.Network" = "Не удалось связаться с сервером VGRAM. Попробуйте позже.";
@@ -1007,7 +1015,7 @@
 "Ayu.ProfileExtras.BioPlaceholder" = "Пара слов о себе";
 "Ayu.BioNowPlaying.Title" = "Трек в био";
 "Ayu.BioNowPlaying.Toggle" = "Показывать трек в био";
-"Ayu.BioNowPlaying.Info" = "Пока играет музыка в VGRAM или подключённом Spotify, ваше био меняется на трек, и это видят все в Telegram. На паузе или после остановки возвращается прежнее био. Если вы измените био, пока функция включена, этот текст станет новым прежним. Био обновляется не чаще раза в 45 секунд.";
+"Ayu.BioNowPlaying.Info" = "Пока играет музыка в VGRAM, Spotify или Apple Music, ваше био меняется на трек, и это видят все в Telegram. На паузе или после остановки возвращается прежнее био. Если вы измените био, пока функция включена, этот текст станет новым прежним. Био обновляется не чаще раза в 45 секунд.";
 "Ayu.BioNowPlaying.TemplateSection" = "Шаблон";
 "Ayu.BioNowPlaying.ResetTemplate" = "Сбросить шаблон";
 "Ayu.BioNowPlaying.TemplateInfo" = "{track} — название, {artist} — исполнитель. Лимит вашего био — %@ символов. Если не влезает, сначала убирается исполнитель, потом название обрезается «…».";

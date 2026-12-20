@@ -1,5 +1,6 @@
 import Foundation
 import UIKit
+import MediaPlayer
 import Display
 import SwiftSignalKit
 import AccountContext
@@ -20,6 +21,7 @@ private enum AyuBioNowPlayingSection: Int32 {
 
 private enum AyuBioNowPlayingEntry: ItemListNodeEntry, Equatable {
     case toggle(title: String, value: Bool)
+    case appleMusic(title: String)
     case mainInfo(text: String)
     case templateHeader(text: String)
     case template(text: String, placeholder: String)
@@ -36,7 +38,7 @@ private enum AyuBioNowPlayingEntry: ItemListNodeEntry, Equatable {
 
     var section: ItemListSectionId {
         switch self {
-        case .toggle, .mainInfo:
+        case .toggle, .appleMusic, .mainInfo:
             return AyuBioNowPlayingSection.main.rawValue
         case .templateHeader, .template, .resetTemplate, .templateInfo:
             return AyuBioNowPlayingSection.template.rawValue
@@ -51,8 +53,10 @@ private enum AyuBioNowPlayingEntry: ItemListNodeEntry, Equatable {
         switch self {
         case .toggle:
             return 0
-        case .mainInfo:
+        case .appleMusic:
             return 1
+        case .mainInfo:
+            return 2
         case .templateHeader:
             return 10
         case .template:
@@ -87,6 +91,8 @@ private enum AyuBioNowPlayingEntry: ItemListNodeEntry, Equatable {
     func item(presentationData: ItemListPresentationData, arguments: Any) -> ListViewItem {
         let arguments = arguments as! AyuBioNowPlayingArguments
         switch self {
+        case let .appleMusic(title):
+            return ItemListActionItem(presentationData: presentationData, systemStyle: .glass, title: title, kind: .generic, alignment: .natural, sectionId: self.section, style: .blocks, action: arguments.appleMusic)
         case let .toggle(title, value):
             return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: ayuGramRowIcon("music.note.list", color: AyuGramRowColor.pink), title: title, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { value in
                 arguments.toggle(value)
@@ -115,6 +121,7 @@ private enum AyuBioNowPlayingEntry: ItemListNodeEntry, Equatable {
 
 private final class AyuBioNowPlayingArguments {
     let toggle: (Bool) -> Void
+    var appleMusic: () -> Void = {}
     let updateTemplate: (String) -> Void
     let resetTemplate: () -> Void
     let chooseTimeout: () -> Void
@@ -188,6 +195,26 @@ public func ayuGramBioNowPlayingController(context: AccountContext) -> ViewContr
         presentControllerImpl?(sheet)
     })
 
+    arguments.appleMusic = {
+        if store.config(accountId: accountId).appleMusic {
+            store.update(accountId: accountId) { $0.appleMusic = false }
+            return
+        }
+        MPMediaLibrary.requestAuthorization { status in
+            DispatchQueue.main.async {
+                if status == .authorized {
+                    store.update(accountId: accountId) { $0.appleMusic = true }
+                } else {
+                    let strings = context.sharedContext.currentPresentationData.with { $0 }.strings
+                    let ru = strings.baseLanguageCode.hasPrefix("ru")
+                    presentControllerImpl?(textAlertController(context: context, title: "Apple Music", text: ru ? "Разреши VGRAM доступ к медиатеке в настройках iPhone." : "Allow media library access for VGRAM in Settings.", actions: [
+                        TextAlertAction(type: .defaultAction, title: strings.Common_OK, action: {})
+                    ]))
+                }
+            }
+        }
+    }
+
     let aboutSignal: Signal<String?, NoError> = context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.AboutText(id: peerId))
     |> map { value -> String? in
         switch value {
@@ -226,6 +253,10 @@ public func ayuGramBioNowPlayingController(context: AccountContext) -> ViewContr
 
         var entries: [AyuBioNowPlayingEntry] = []
         entries.append(.toggle(title: s("Ayu.BioNowPlaying.Toggle"), value: config.enabled))
+        if config.enabled {
+            let ru = locale.hasPrefix("ru")
+            entries.append(.appleMusic(title: config.appleMusic ? (ru ? "Отключить Apple Music" : "Disconnect Apple Music") : (ru ? "Подключить Apple Music" : "Connect Apple Music")))
+        }
         entries.append(.mainInfo(text: s("Ayu.BioNowPlaying.Info")))
         entries.append(.templateHeader(text: s("Ayu.BioNowPlaying.TemplateSection")))
         entries.append(.template(text: config.template, placeholder: AyuGramBioNowPlayingConfig.defaultTemplate))

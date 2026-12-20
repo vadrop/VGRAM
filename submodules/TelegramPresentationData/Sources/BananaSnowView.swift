@@ -51,6 +51,7 @@ public final class BananaSnowView: UIView {
         var density: Double
         var size: CGFloat
         var speed: Double
+        var direction: Double
         var color: String
     }
 
@@ -201,6 +202,7 @@ public final class BananaSnowView: UIView {
             density: number("vadogram.particlesDensity", 1.0),
             size: CGFloat(number("vadogram.particlesSize", 1.0)),
             speed: number("vadogram.particlesSpeed", 1.0),
+            direction: (defaults.object(forKey: "vadogram.particleBearing") as? NSNumber)?.doubleValue ?? 180,
             color: defaults.string(forKey: "vadogram.particlesColor") ?? "mono"
         )
     }
@@ -229,7 +231,7 @@ public final class BananaSnowView: UIView {
         default:
             kindFactor = 1.0
         }
-        return Double(self.bounds.width) * BananaSnowView.birthRatePerPoint * self.config.density * kindFactor
+        return self.axis.span * BananaSnowView.birthRatePerPoint * self.config.density * kindFactor
     }
 
     private var kindSpeed: Double {
@@ -326,6 +328,15 @@ public final class BananaSnowView: UIView {
         CATransaction.commit()
     }
 
+    private var axis: (x: Double, y: Double, span: Double, travel: Double) {
+        let angle = self.config.direction * .pi / 180
+        let x = sin(angle)
+        let y = -cos(angle)
+        let w = Double(self.bounds.width)
+        let h = Double(self.bounds.height)
+        return (x, y, w * abs(y) + h * abs(x), w * abs(x) + h * abs(y))
+    }
+
     private func refill() {
         let now = CACurrentMediaTime()
         self.removeFlakes(where: { _ in true })
@@ -335,7 +346,7 @@ public final class BananaSnowView: UIView {
 
         let maxSide = 26.0 * Double(self.config.size)
         let slowest = BananaSnowView.minSpeed * self.kindSpeed * self.config.speed
-        let longestFall = (Double(self.bounds.height) + 2.0 * maxSide) / max(1.0, slowest) + BananaSnowView.tickInterval
+        let longestFall = (self.axis.travel + 2.0 * maxSide) / max(1.0, slowest) + BananaSnowView.tickInterval
         let count = min(400, Int(self.birthRate * longestFall))
 
         CATransaction.begin()
@@ -373,7 +384,8 @@ public final class BananaSnowView: UIView {
         let speed = (BananaSnowView.minSpeed + (BananaSnowView.maxSpeed - BananaSnowView.minSpeed) * depth) * self.kindSpeed * self.config.speed
 
         let startY = -Double(side) - speed * BananaSnowView.tickInterval
-        let fallDistance = Double(size.height + side) - startY
+        let axis = self.axis
+        let fallDistance = axis.travel + Double(side) - startY
         let duration = fallDistance / speed
         if age >= duration {
             return
@@ -381,7 +393,7 @@ public final class BananaSnowView: UIView {
 
         let driftShare = self.config.kind == "leaves" ? 0.3 : 0.18
         let drift = Double.random(in: -driftShare ... driftShare) * fallDistance
-        let startX = Double.random(in: 0.0 ... Double(size.width)) - drift / 2.0
+        let startX = Double.random(in: 0.0 ... axis.span) - drift / 2.0
         let swayScale = (self.config.kind == "leaves" || self.config.kind == "sakura") ? 2.2 : 1.0
         let swayAmplitude = ((sprite.spins ? 5.0 : 3.0) + 8.0 * Double.random(in: 0.0 ... 1.0)) * swayScale
         let swayPeriod = Double.random(in: 3.0 ... 6.0)
@@ -396,7 +408,10 @@ public final class BananaSnowView: UIView {
             let time = duration * progress
             let x = startX + drift * progress + swayAmplitude * sin(2.0 * Double.pi * time / swayPeriod + swayPhase)
             let y = startY + fallDistance * progress
-            endPoint = CGPoint(x: x, y: y)
+            let cross = x - axis.span / 2
+            let along = y - axis.travel / 2
+            endPoint = CGPoint(x: Double(size.width) / 2 + axis.y * cross + axis.x * along,
+                               y: Double(size.height) / 2 - axis.x * cross + axis.y * along)
             points.append(NSValue(cgPoint: endPoint))
         }
 

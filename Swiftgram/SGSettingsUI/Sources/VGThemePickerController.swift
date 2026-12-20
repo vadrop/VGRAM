@@ -120,6 +120,7 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
     private weak var paletteGrid:VGPaletteGrid?
     private let quartzSwitch = UISwitch()
     private let quartzPower = UISlider()
+    private let glowSwitch = UISwitch()
     private let quartzPercent = UILabel()
     private let previewIncoming = VGQuartz()
     private let previewOutgoing = VGQuartz()
@@ -142,6 +143,18 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
         header.spacing = 8
         header.heightAnchor.constraint(greaterThanOrEqualToConstant:44).isActive = true
         stack.addArrangedSubview(header)
+        let glow = UILabel()
+        glow.text = t("Неоновые переливы","Animated glow")
+        glow.font = .preferredFont(forTextStyle: .body)
+        glow.numberOfLines = 0
+        glowSwitch.isOn = !AyuGramSettings.shared.value("staticQuartz")
+        glowSwitch.accessibilityLabel = glow.text
+        glowSwitch.addTarget(self, action: #selector(toggleGlow), for: .valueChanged)
+        let row = UIStackView(arrangedSubviews: [glow, glowSwitch])
+        row.alignment = .center
+        row.spacing = 8
+        row.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+        stack.addArrangedSubview(row)
         let label = UILabel()
         label.text = t("Интенсивность","Intensity")
         label.font = .systemFont(ofSize:14,weight:.medium)
@@ -161,9 +174,16 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
         updatePower()
     }
     private func updatePower() {
+        glowSwitch.isEnabled = quartzSwitch.isOn
         quartzPower.isEnabled = quartzSwitch.isOn
         quartzPercent.text = quartzSwitch.isOn ? String(Int((quartzPower.value*100).rounded()))+"%" : "—"
         quartzPower.accessibilityValue = quartzPercent.text
+    }
+    @objc private func toggleGlow() {
+        AyuGramSettings.shared.set("staticQuartz", !glowSwitch.isOn)
+        VGQuartz.refresh()
+        vadoGramNotifySettingsChanged()
+        refresh()
     }
     @objc private func toggleMaterial() {
         vgCheckpoint()
@@ -439,6 +459,29 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
             c.done()
         }
     }
+    @objc private func dragBubble(_ gesture: UIPanGestureRecognizer) {
+        guard let bubble = gesture.view else { return }
+        let stone = bubble === incoming ? previewIncoming : previewOutgoing
+        switch gesture.state {
+        case .began, .changed:
+            preview.bringSubviewToFront(bubble)
+            let delta = gesture.translation(in: preview)
+            let x = min(preview.bounds.width - bubble.center.x - bubble.bounds.width / 2 - 6, max(6 - bubble.center.x + bubble.bounds.width / 2, delta.x))
+            let y = min(preview.bounds.height - bubble.center.y - 24, max(29 - bubble.center.y, delta.y))
+            bubble.transform = CGAffineTransform(translationX: x, y: y)
+            stone.move((bubble.center.x + x) / max(1, preview.bounds.width))
+        case .ended, .cancelled, .failed:
+            stone.move(0.5)
+            if UIAccessibility.isReduceMotionEnabled {
+                bubble.transform = .identity
+            } else {
+                UIView.animate(withDuration: 0.47, delay: 0, usingSpringWithDamping: 0.72, initialSpringVelocity: 0.35, options: [.allowUserInteraction, .beginFromCurrentState], animations: {
+                    bubble.transform = .identity
+                }, completion: nil)
+            }
+        default: break
+        }
+    }
     private func themes() {
         preview.heightAnchor.constraint(equalToConstant:204).isActive = true
         preview.layer.cornerRadius = 26
@@ -456,10 +499,15 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
             l.clipsToBounds = false
             l.textAlignment = .center
             preview.addSubview(l)
+            l.isUserInteractionEnabled = true
+            let drag = UIPanGestureRecognizer(target: self, action: #selector(dragBubble(_:)))
+            l.addGestureRecognizer(drag)
+            (stack.superview as? UIScrollView)?.panGestureRecognizer.require(toFail: drag)
         }
         incoming.text = t("Вечером на связи?","Free tonight?")
         outgoing.text = t("Да, после семи","Yes, after seven")
         stack.addArrangedSubview(preview)
+        caption(t("Потяни сообщение, чтобы посмотреть, как меняется блик.", "Drag a message to see how its highlight moves."))
         materialControls()
         let modePicker = UISegmentedControl(items:ru ? ["Система","Светлая","Тёмная"] : ["System","Light","Dark"])
         modePicker.selectedSegmentIndex = appearance
@@ -549,7 +597,8 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
         glassTitle.text = vgPalette.first { $0.1 == color }?.0 ?? "VGRAM"
         let p = PresentationThemeSettings.vgSurfaceColors(color,dark:dark)
         let accent = vgColor(p.accent)
-        quartzSwitch.onTintColor = dark ? UIColor(white:0.62,alpha:1) : accent
+        quartzSwitch.onTintColor = dark ? UIColor(white:0.72,alpha:1) : .black
+        glowSwitch.onTintColor = quartzSwitch.onTintColor
         quartzPower.minimumTrackTintColor = accent
         backdrop?.dark = dark
         for material in [previewBar, previewIncoming, previewOutgoing] { material.previewColor = color }

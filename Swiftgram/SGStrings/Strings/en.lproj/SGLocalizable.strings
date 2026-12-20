@@ -992,6 +992,14 @@
 
 // VGRAM additional features, build-229501
 "Ayu.OpenInGhostMode" = "Open in Ghost Mode";
+"Ayu.ParticlesDirection" = "Particle direction";
+"Ayu.ParticlesDirectionAuto" = "Auto";
+"Ayu.ParticlesDirectionHint" = "Drag the dot to choose where particles start, or the arrow to aim them.";
+"Ayu.ParticlesDirectionRoute" = "From %d° to %d°";
+"Ayu.ParticlesDirectionNorth" = "N";
+"Ayu.ParticlesDirectionEast" = "E";
+"Ayu.ParticlesDirectionSouth" = "S";
+"Ayu.ParticlesDirectionWest" = "W";
 "Ayu.AIPlaceholder" = "Ask anything";
 "Ayu.AIRecording" = "Recording… tap stop to send";
 "Ayu.ProfileExtras.Error.Network" = "Could not reach the VGRAM server. Try again later.";
@@ -1013,7 +1021,7 @@
 "Ayu.ProfileExtras.BioPlaceholder" = "A few words about yourself";
 "Ayu.BioNowPlaying.Title" = "Now playing in bio";
 "Ayu.BioNowPlaying.Toggle" = "Show the song in my bio";
-"Ayu.BioNowPlaying.Info" = "While music plays in VGRAM or a linked Spotify account, your bio changes to the song, and everyone on Telegram sees it. When you pause or stop, your previous bio comes back. If you edit your bio while this is on, that text becomes the bio to restore. The bio updates at most once every 45 seconds.";
+"Ayu.BioNowPlaying.Info" = "While music plays in VGRAM, Spotify or Apple Music, your bio changes to the song, and everyone on Telegram sees it. When you pause or stop, your previous bio comes back. If you edit your bio while this is on, that text becomes the bio to restore. The bio updates at most once every 45 seconds.";
 "Ayu.BioNowPlaying.TemplateSection" = "Template";
 "Ayu.BioNowPlaying.ResetTemplate" = "Reset template";
 "Ayu.BioNowPlaying.TemplateInfo" = "{track} is the title, {artist} is the artist. Your bio limit is %@ characters. If it doesn't fit, the artist is dropped first, then the title is shortened with «…».";

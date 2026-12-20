@@ -19,6 +19,11 @@ private final class VGHiddenChatsArguments {
     let context: AccountContext
     let open: (EnginePeer) -> Void
     let unhide: (EnginePeer) -> Void
+    var backgroundObserver: NSObjectProtocol?
+
+    deinit {
+        if let backgroundObserver { NotificationCenter.default.removeObserver(backgroundObserver) }
+    }
 
     init(context: AccountContext, open: @escaping (EnginePeer) -> Void, unhide: @escaping (EnginePeer) -> Void) {
         self.context = context
@@ -169,14 +174,49 @@ private func vgHiddenChatsList(context: AccountContext) -> ViewController {
             }
             entries.append(.peer(index: index, peer: peer, text: kind))
         }
-        let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(ru ? "Скрытые чаты" : "Hidden chats"), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
+        let add = ItemListNavigationButton(content: .text(ru ? "Добавить" : "Add"), style: .regular, enabled: true, action: {
+            guard let navigation = navigationControllerImpl?() else { return }
+            let picker = context.sharedContext.makePeerSelectionController(PeerSelectionControllerParams(context: context, filter: [.excludeDisabled]))
+            picker.peerSelected = { [weak picker] peer, _ in
+                picker?.dismiss()
+                let id = peer.id
+                guard id != context.account.peerId else { return }
+                let _ = (context.engine.data.get(TelegramEngine.EngineData.Item.Peer.NotificationSettings(id: id))
+                    |> deliverOnMainQueue).startStandalone(next: { settings in
+                    guard !VadoGramSettings.hiddenChats(accountPeerId: accountPeerId).contains(id.toInt64()) else { return }
+                    VadoGramSettings.setChatHidden(accountPeerId: accountPeerId, peerId: id.toInt64(), hidden: true)
+                    let alreadyMuted: Bool
+                    if case let .muted(until) = settings.muteState {
+                        alreadyMuted = Double(until) > Date().timeIntervalSince1970
+                    } else {
+                        alreadyMuted = false
+                    }
+                    if !alreadyMuted {
+                        let key = "vadogram.hiddenChatsMuted.\(accountPeerId)"
+                        var muted = (UserDefaults.standard.array(forKey: key) as? [NSNumber]) ?? []
+                        muted.append(NSNumber(value: id.toInt64()))
+                        UserDefaults.standard.set(muted, forKey: key)
+                        let _ = context.engine.peers.updatePeerMuteSetting(peerId: id, threadId: nil, muteInterval: Int32.max).startStandalone()
+                    }
+                    reloadCount += 1
+                    reload.set(reloadCount)
+                })
+            }
+            navigation.pushViewController(picker)
+        })
+        let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(ru ? "Скрытые чаты" : "Hidden chats"), leftNavigationButton: nil, rightNavigationButton: add, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
         let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks)
         return (controllerState, (listState, arguments))
     }
 
     let controller = ItemListController(context: context, state: signal)
     navigationControllerImpl = { [weak controller] in
-        return controller?.navigationController as? NavigationController
+        arguments.backgroundObserver = NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak controller] _ in
+        guard let controller, let navigation = controller.navigationController as? NavigationController,
+              let index = navigation.viewControllers.firstIndex(where: { $0 === controller }), index > 0 else { return }
+        navigation.setViewControllers(Array(navigation.viewControllers.prefix(index)), animated: false)
+    }
+    return controller?.navigationController as? NavigationController
     }
     presentControllerImpl = { [weak controller] c in
         controller?.present(c, in: .window(.root), with: nil)

@@ -48,6 +48,49 @@ final class ChatListContainerItemNode: ASDisplayNode {
     private var floatingHeaderOffset: CGFloat?
     
     private let edgeEffectView: EdgeEffectView
+    private let vgTint = CAGradientLayer()
+    private var vgObservers: [NSObjectProtocol] = []
+
+    private func updateGradient() {
+        let defaults = UserDefaults.standard
+        self.vgTint.removeAllAnimations()
+        self.vgTint.removeFromSuperlayer()
+        guard defaults.bool(forKey: "vadogram.gradient.enabled") else { return }
+        let colors = defaults.stringArray(forKey: "vadogram.gradient.colors") ?? ["705FFF", "11C9D0", "347CFF"]
+        let stops = colors.prefix(6).compactMap { UInt32($0, radix: 16) }.map { UIColor(rgb: $0).cgColor }
+        guard stops.count >= 2 else { return }
+        let angle = (defaults.object(forKey: "vadogram.gradient.angle") as? NSNumber)?.doubleValue ?? 135
+        let rad = CGFloat(angle) * .pi / 180
+        let offset = CGPoint(x: sin(rad) * 0.5, y: -cos(rad) * 0.5)
+        let tint = self.vgTint
+        tint.colors = stops
+        tint.type = .axial
+        tint.startPoint = CGPoint(x: 0.5 - offset.x, y: 0.5 - offset.y)
+        tint.endPoint = CGPoint(x: 0.5 + offset.x, y: 0.5 + offset.y)
+        switch defaults.integer(forKey: "vadogram.gradient.style") {
+        case 1:
+            tint.type = .radial
+            tint.startPoint = CGPoint(x: 0.5, y: 0.5)
+            tint.endPoint = CGPoint(x: 1.18, y: 1.18)
+        case 2:
+            tint.type = .conic
+            tint.startPoint = CGPoint(x: 0.5, y: 0.5)
+            tint.colors = stops + [stops[0]]
+        default: break
+        }
+        tint.opacity = self.presentationData.theme.overallDarkAppearance ? 0.17 : 0.11
+        self.layer.insertSublayer(tint, above: self.listNode.layer)
+        if defaults.bool(forKey: "vadogram.gradient.animation"), !UIAccessibility.isReduceMotionEnabled, !ProcessInfo.processInfo.isLowPowerModeEnabled {
+            let flow = CABasicAnimation(keyPath: "colors")
+            flow.fromValue = tint.colors
+            flow.toValue = Array((tint.colors ?? []).reversed())
+            flow.duration = [12.0, 7.0, 3.5][min(2, max(0, defaults.integer(forKey: "vadogram.gradient.speed")))]
+            flow.autoreverses = true
+            flow.repeatCount = .infinity
+            flow.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            tint.add(flow, forKey: "vg.flow")
+        }
+    }
     
     private(set) var emptyNode: ChatListEmptyNode?
     var emptyShimmerEffectNode: ChatListShimmerNode?
@@ -98,6 +141,12 @@ final class ChatListContainerItemNode: ASDisplayNode {
         
         self.addSubnode(self.listNode)
         self.view.addSubview(self.edgeEffectView)
+        for name in [Notification.Name("VGRAM.listGradient"), UIAccessibility.reduceMotionStatusDidChangeNotification, Notification.Name.NSProcessInfoPowerStateDidChange] {
+            self.vgObservers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                self?.updateGradient()
+            })
+        }
+        self.updateGradient()
         
         self.listNode.isEmptyUpdated = { [weak self] isEmptyState, _, transition in
             guard let strongSelf = self else {
@@ -274,6 +323,7 @@ final class ChatListContainerItemNode: ASDisplayNode {
     }
     
     deinit {
+        for observer in self.vgObservers { NotificationCenter.default.removeObserver(observer) }
         self.pollFilterUpdatesDisposable?.dispose()
         self.chatFilterUpdatesDisposable?.dispose()
         self.peerDataDisposable?.dispose()
@@ -332,6 +382,7 @@ final class ChatListContainerItemNode: ASDisplayNode {
             return presentationData.strings.VoiceOver_ScrollStatus(row, count).string
         }
         
+        self.updateGradient()
         self.listNode.updateThemeAndStrings(theme: presentationData.theme, fontSize: presentationData.listsFontSize, strings: presentationData.strings, dateTimeFormat: presentationData.dateTimeFormat, nameSortOrder: presentationData.nameSortOrder, nameDisplayOrder: presentationData.nameDisplayOrder, disableAnimations: true)
         
         self.emptyNode?.updateThemeAndStrings(theme: presentationData.theme, strings: presentationData.strings)
@@ -340,6 +391,10 @@ final class ChatListContainerItemNode: ASDisplayNode {
     func updateLayout(size: CGSize, insets: UIEdgeInsets, visualNavigationHeight: CGFloat, originalNavigationHeight: CGFloat, inlineNavigationLocation: ChatListControllerLocation?, inlineNavigationTransitionFraction: CGFloat, storiesInset: CGFloat, transition: ContainedViewLayoutTransition) {
         self.validLayout = (size, insets, visualNavigationHeight, originalNavigationHeight, inlineNavigationLocation, inlineNavigationTransitionFraction, storiesInset)
         
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        self.vgTint.frame = CGRect(origin: .zero, size: size)
+        CATransaction.commit()
         var listInsets = insets
         var additionalTopInset: CGFloat = 0.0
         // The top panel's capsule keeps to the safe insets, as the navigation bar's folder tabs above it do (and so to the

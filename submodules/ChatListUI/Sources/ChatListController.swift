@@ -98,6 +98,7 @@ private final class ContextControllerContentSourceImpl: ContextControllerContent
 }
 
 public class ChatListControllerImpl: TelegramBaseController, ChatListController, ChatListMenuHost {
+    private var vgChatListHiddenNow = Set<EnginePeer.Id>()
     // MARK: VGram — BananaGram's snow over the chat list
     private var bananaSnowView: BananaSnowView?
 
@@ -8804,7 +8805,6 @@ extension ChatListControllerImpl {
 
 // MARK: VGRAM — hidden chats (item 168): a chat hidden from its menu leaves the list at once; one brought back from
 // "Hidden chats" returns when the list shows again.
-private var vgChatListHiddenNow = Set<EnginePeer.Id>()
 
 extension ChatListControllerImpl {
     func vgHideChatNow(peerId: EnginePeer.Id) {
@@ -8818,6 +8818,10 @@ extension ChatListControllerImpl {
 
     func vgSyncHiddenChats() {
         let hidden = VadoGramSettings.hiddenChats(accountPeerId: self.context.account.peerId.toInt64())
+        for value in hidden {
+            let id = EnginePeer.Id(value)
+            if !vgChatListHiddenNow.contains(id) { self.vgHideChatNow(peerId: id) }
+        }
         let returned = vgChatListHiddenNow.filter { !hidden.contains($0.toInt64()) }
         if returned.isEmpty {
             return

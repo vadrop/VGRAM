@@ -2094,6 +2094,8 @@ plist_fragment(
     <string>When you send your location to your friends, Swiftgram needs access to show them a map. You also need this to send locations from an Apple Watch.</string>
     <key>NSLocationWhenInUseUsageDescription</key>
     <string>When you send your location to your friends, Swiftgram needs access to show them a map.</string>
+    <key>NSAppleMusicUsageDescription</key>
+    <string>VGRAM uses the song playing in Music for your Telegram bio only when you enable that option.</string>
     <key>NSMicrophoneUsageDescription</key>
     <string>We need this so that you can record and share voice messages and videos with sound.</string>
     <key>NSMotionUsageDescription</key>

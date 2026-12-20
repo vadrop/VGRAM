@@ -66,6 +66,41 @@ final class ProfileHeaderView: UIView {
     /// The avatar's soft copy (blurred 12 pt, 45 % black; F §3.7's `Art.avatarSoft`), crossfaded in as it is drawn into
     /// the island. Rendered once per avatar, when the suction first needs it.
     private let softCopyView = UIImageView()
+    private var vgAvatarBackdrop: UIImageView?
+    private var vgBackdropPeer: EnginePeer?
+
+    private func updateAvatarBackdrop(peer: EnginePeer?, frame: CGRect) {
+        guard UserDefaults.standard.bool(forKey: "vadogram.extra.profileBlur"), let peer, let avatar = self.avatar.view else {
+            self.vgBackdropPeer = nil
+            self.vgAvatarBackdrop?.removeFromSuperview()
+            self.vgAvatarBackdrop = nil
+            return
+        }
+        let image = self.vgAvatarBackdrop ?? UIImageView()
+        image.frame = frame
+        if let mask = image.layer.mask { mask.frame = image.bounds }
+        guard self.vgBackdropPeer != peer || self.vgAvatarBackdrop == nil else { return }
+        self.vgBackdropPeer = peer
+        self.vgAvatarBackdrop = image
+        image.image = nil
+        image.clipsToBounds = true
+        image.isUserInteractionEnabled = false
+        image.contentMode = .scaleAspectFill
+        image.alpha = 0.31
+        let fade = CAGradientLayer()
+        fade.colors = [UIColor.black.cgColor, UIColor.black.cgColor, UIColor.clear.cgColor]
+        fade.frame = image.bounds
+        image.layer.mask = fade
+        self.insertSubview(image, at: 0)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self, weak image, weak avatar] in
+            guard let self, self.vgBackdropPeer == peer, let avatar, let image, avatar.bounds.width > 0 else { return }
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            format.preferredRange = .standard
+            let snapshot = UIGraphicsImageRenderer(size: avatar.bounds.size, format: format).image { avatar.layer.render(in: $0.cgContext) }
+            image.image = blurredImage(snapshot, radius: 16)
+        }
+    }
     /// The soft copy's fade-in when the round avatar takes over from the closing photo; its own alpha follows the scroll.
     private let softCopyRevealView = UIView()
     private var softCopyPeer: EnginePeer?
@@ -541,6 +576,7 @@ final class ProfileHeaderView: UIView {
         }
         self.softCopyView.transform = .identity
         self.softCopyView.alpha = 0.0
+        self.updateAvatarBackdrop(peer: peer, frame: CGRect(x: bandMinX, y: 0, width: bandWidth, height: layout.nameCenterY + 105))
         self.softCopyView.bounds = CGRect(origin: CGPoint(), size: layout.avatarFrame.size)
         self.softCopyView.center = CGPoint(x: layout.avatarFrame.width / 2.0, y: layout.avatarFrame.height / 2.0)
         self.suctionView.isHidden = true

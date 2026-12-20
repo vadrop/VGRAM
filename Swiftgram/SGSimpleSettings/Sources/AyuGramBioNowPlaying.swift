@@ -5,6 +5,7 @@ public struct AyuGramBioNowPlayingConfig: Codable, Equatable {
     public static let timeoutChoices: [Int32] = [0, 5, 10, 15, 30, 60]
 
     public var enabled = false
+    public var appleMusic = false
     public var template = AyuGramBioNowPlayingConfig.defaultTemplate
     public var timeoutMinutes: Int32 = 0
     public var originalBio: String?
@@ -16,6 +17,7 @@ public struct AyuGramBioNowPlayingConfig: Codable, Equatable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let defaults = AyuGramBioNowPlayingConfig()
         self.enabled = try container.decodeIfPresent(Bool.self, forKey: .enabled) ?? defaults.enabled
+        self.appleMusic = try container.decodeIfPresent(Bool.self, forKey: .appleMusic) ?? false
         self.template = try container.decodeIfPresent(String.self, forKey: .template) ?? defaults.template
         self.timeoutMinutes = try container.decodeIfPresent(Int32.self, forKey: .timeoutMinutes) ?? defaults.timeoutMinutes
         self.originalBio = try container.decodeIfPresent(String.self, forKey: .originalBio)

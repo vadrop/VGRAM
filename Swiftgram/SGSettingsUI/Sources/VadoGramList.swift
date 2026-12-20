@@ -13,6 +13,7 @@ import SGItemListUI
 
 public enum VadoGramListRow {
     case header(String)
+    case direction(String, Double?, String?, String?)
     case link(id: String, title: String, label: String)
     case iconLink(id: String, icon: String, title: String, label: String)
     case toggle(id: String, title: String, value: Bool)
@@ -63,6 +64,8 @@ private struct VadoGramListEntry: ItemListNodeEntry {
             return false
         }
         switch (lhs.row, rhs.row) {
+        case let (.direction(k, v, t, h), .direction(r, w, u, i)):
+            return k == r && v == w && t == u && h == i
         case let (.header(l), .header(r)):
             return l == r
         case let (.link(lId, lTitle, lLabel), .link(rId, rTitle, rLabel)):
@@ -85,6 +88,13 @@ private struct VadoGramListEntry: ItemListNodeEntry {
     func item(presentationData: ItemListPresentationData, arguments: Any) -> ListViewItem {
         let args = arguments as! VadoGramListArguments
         switch self.row {
+        case let .direction(key, value, title, hint):
+            return AyuGramParticleDirectionItem(data: presentationData, direction: value, sectionId: self.section, title: title, hint: hint, allowsAuto: title == nil, updated: { direction in
+                UserDefaults.standard.set(direction, forKey: key)
+                let name = title == nil ? BananaSnowSettings.didChangeNotification : Notification.Name("VGRAM.listGradient")
+                NotificationCenter.default.post(name: name, object: nil)
+                vadoGramNotifySettingsChanged()
+            })
         case let .header(text):
             if let expanded = self.expanded {
                 return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: text, label: expanded ? "−" : "+", sectionId: self.section, style: .blocks, disclosureStyle: .none, action: { args.fold(text) })

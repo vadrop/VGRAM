@@ -1,9 +1,48 @@
 import Foundation
+import MediaPlayer
 import SwiftSignalKit
 import TelegramCore
 import AccountContext
 import UniversalMediaPlayer
 import SGSimpleSettings
+
+private func vgSystemMusicSignal(accountId: Int64) -> Signal<AyuGramBioNowPlayingTrack?, NoError> {
+    return Signal { subscriber in
+        let store = AyuGramBioNowPlayingStore.shared
+        var timer: SwiftSignalKit.Timer?
+        func readTrack() {
+            let config = store.config(accountId: accountId)
+            guard config.enabled, config.appleMusic, MPMediaLibrary.authorizationStatus() == .authorized else {
+                subscriber.putNext(nil)
+                return
+            }
+            let player = MPMusicPlayerController.systemMusicPlayer
+            guard player.playbackState == .playing, let item = player.nowPlayingItem, let title = item.title, !title.isEmpty else {
+                subscriber.putNext(nil)
+                return
+            }
+            subscriber.putNext(AyuGramBioNowPlayingTrack(title: title, artist: item.artist ?? ""))
+        }
+        func refresh() {
+            timer?.invalidate()
+            timer = nil
+            let config = store.config(accountId: accountId)
+            if config.enabled && config.appleMusic {
+                timer = SwiftSignalKit.Timer(timeout: 10, repeat: true, completion: readTrack, queue: .mainQueue())
+                timer?.start()
+            }
+            readTrack()
+        }
+        let observer = NotificationCenter.default.addObserver(forName: AyuGramBioNowPlayingStore.didChange, object: nil, queue: .main) { _ in
+            refresh()
+        }
+        refresh()
+        return ActionDisposable {
+            NotificationCenter.default.removeObserver(observer)
+            timer?.invalidate()
+        }
+    }
+}
 
 final class AyuGramBioNowPlayingService {
     static let shared = AyuGramBioNowPlayingService()
@@ -74,9 +113,10 @@ final class AyuGramBioNowPlayingService {
             return AyuGramBioNowPlayingTrack(title: cleanTitle, artist: (performer ?? "").trimmingCharacters(in: .whitespacesAndNewlines))
         }
         let external = vgBioSpotifySignal(accountId: accountId)
-        self.trackDisposable = (combineLatest(telegram, external)
-        |> map { telegram, external -> AyuGramBioNowPlayingTrack? in
-            return telegram ?? external
+        let music = vgSystemMusicSignal(accountId: accountId)
+        self.trackDisposable = (combineLatest(telegram, music, external)
+        |> map { telegram, music, external -> AyuGramBioNowPlayingTrack? in
+            return telegram ?? music ?? external
         }
         |> distinctUntilChanged
         |> deliverOnMainQueue).start(next: { [weak self] track in
