@@ -97,7 +97,7 @@ private struct VadoGramListEntry: ItemListNodeEntry {
             })
         case let .header(text):
             if let expanded = self.expanded {
-                return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: text, label: expanded ? "−" : "+", sectionId: self.section, style: .blocks, disclosureStyle: .none, action: { args.fold(text) })
+                return VGControlItem(data: presentationData, sectionId: self.section, title: text, showIcon: true, open: { args.fold(text) }, foldExpanded: expanded)
             }
             return ItemListSectionHeaderItem(presentationData: presentationData, text: text, sectionId: self.section)
         case let .link(id, title, label):

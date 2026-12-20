@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 import AccountContext
 import Display
 import TelegramPresentationData
@@ -19,6 +20,13 @@ private enum VGGradient {
         NotificationCenter.default.post(name: Notification.Name("VGRAM.listGradient"), object: nil)
         vadoGramNotifySettingsChanged()
     }
+    static func names(_ ru: Bool) -> [String] {
+        ru ? ["Северное сияние", "Аметист", "Серебро"] : ["Aurora", "Amethyst", "Silver"]
+    }
+    static func options(_ id: String, _ ru: Bool) -> [String] {
+        if id == "style" { return ru ? ["Линейный", "Радиальный", "Круговой"] : ["Linear", "Radial", "Conic"] }
+        return ru ? ["Медленно", "Обычно", "Быстро"] : ["Slow", "Medium", "Fast"]
+    }
     static func choice(_ name: String) -> Int {
         min(2, max(0, defaults.integer(forKey: key + name)))
     }
@@ -28,8 +36,8 @@ func vgGradientSettings(context: AccountContext, favoriteFocus: String? = nil) -
     typealias G = VGGradient
     return vadoGramListController(context: context, title: { $0.hasPrefix("ru") ? "Градиент списка чатов" : "Chat list gradient" }, favoriteScope: "gradient", favoriteFocus: favoriteFocus, sections: { language in
         let ru = language.hasPrefix("ru")
-        let styles = ru ? ["Линейный","Радиальный","Круговой"] : ["Linear","Radial","Conic"]
-        let speeds = ru ? ["Медленно","Обычно","Быстро"] : ["Slow","Medium","Fast"]
+        let styles = G.options("style", ru)
+        let speeds = G.options("speed", ru)
         let angle = (G.defaults.object(forKey: G.key + "angle") as? NSNumber)?.doubleValue ?? 135
         let controls = VadoGramListSection([
             .toggle(id: "enabled", title: ru ? "Включить градиент" : "Enable gradient", value: G.defaults.bool(forKey: G.key + "enabled")),
@@ -47,16 +55,17 @@ func vgGradientSettings(context: AccountContext, favoriteFocus: String? = nil) -
         if G.choice("style") != 1 {
             result.append(VadoGramListSection([.direction(G.key + "angle", angle, ru ? "Угол градиента" : "Gradient angle", ru ? "Поверни стрелку" : "Drag the arrow")]))
         }
-        let names = ru ? ["Северное сияние", "Аметист", "Серебро"] : ["Aurora", "Amethyst", "Silver"]
+        let names = G.names(ru)
         var saved: [VadoGramListRow] = [.header(ru ? "Наборы" : "Presets")]
-        for (i, title) in names.enumerated() { saved.append(.link(id: "apply/\(i)", title: title, label: "")) }
+        for (i, title) in names.enumerated() { saved.append(.link(id: "apply/\(i)", title: title, label: G.colors == G.presets[i] ? (ru ? "Выбран" : "Selected") : "")) }
         for i in G.custom.indices {
             saved.append(.link(id: "saved/\(i)", title: (ru ? "Мой градиент " : "My gradient ") + String(i + 1), label: ""))
         }
         saved.append(.link(id: "save", title: ru ? "Сохранить градиент" : "Save gradient", label: ""))
         result.append(VadoGramListSection(saved))
         return result
-    }, tap: { id, _ in
+    }, tap: { id, controller in
+        let ru = context.sharedContext.currentPresentationData.with { $0.strings.baseLanguageCode.hasPrefix("ru") }
         let parts = id.split(separator: "/")
         let index = parts.count == 2 ? Int(parts[1]) ?? -1 : -1
         switch String(parts[0]) {
@@ -68,22 +77,116 @@ func vgGradientSettings(context: AccountContext, favoriteFocus: String? = nil) -
                 G.change("colors", changed)
             }
         case "remove": G.change("colors", Array(G.colors.dropLast()))
-        case "style", "speed": G.change(id, (G.choice(id) + 1) % 3)
+        case "style", "speed":
+            let speed = id == "speed"
+            let title = speed ? (ru ? "Скорость" : "Speed") : (ru ? "Стиль" : "Style")
+            let note = speed ? (ru ? "Выбор скорости включит градиент и переливы." : "Choosing a speed turns on the gradient and animation.") : (ru ? "Выбор стиля включит градиент." : "Choosing a style turns on the gradient.")
+            VGGradientChoices(title: title, choices: G.options(id, ru), selected: G.choice(id), note: note) { choice in
+                G.defaults.set(true, forKey: G.key + "enabled")
+                if speed { G.defaults.set(true, forKey: G.key + "animation") }
+                G.change(id, choice)
+            }.show(from: controller)
         case "save":
             var saved = G.custom
             let angle = G.defaults.object(forKey: G.key + "angle") as? NSNumber ?? 135
             saved.append(["colors": G.colors, "angle": angle, "speed": G.choice("speed"), "style": G.choice("style"), "animation": G.defaults.bool(forKey: G.key + "animation")])
             G.change("custom", saved)
-        case "apply":
-            guard G.presets.indices.contains(index) else { return }
-            G.defaults.set(G.presets[index], forKey: G.key + "colors")
-            G.change("enabled", true)
-        case "saved":
-            guard G.custom.indices.contains(index) else { return }
-            let values = G.custom[index]
-            for name in ["colors", "angle", "speed", "style", "animation"] { G.defaults.set(values[name], forKey: G.key + name) }
-            G.change("enabled", true)
+        case "apply", "saved":
+            let builtin = parts[0] == "apply"
+            let saved = G.custom
+            guard (builtin ? G.presets.indices.contains(index) : saved.indices.contains(index)) else { return }
+            let values: [String: Any] = builtin ? ["colors": G.presets[index]] : saved[index]
+            guard let palette = values["colors"] as? [String], (2...6).contains(palette.count) else { return }
+            let title = builtin ? G.names(ru)[index] : (ru ? "Мой градиент " : "My gradient ") + String(index + 1)
+            let variants = [palette, Array(palette.reversed())]
+            let current = variants.firstIndex(of: G.colors)
+            VGGradientChoices(title: title, choices: ru ? ["Применить", "Обратный порядок"] : ["Apply", "Reverse colors"], selected: current, palettes: variants, note: ru ? "Выбери порядок цветов для списка чатов." : "Choose a color order for the chat list.") { choice in
+                if !builtin {
+                    for name in ["angle", "speed", "style", "animation"] { G.defaults.set(values[name], forKey: G.key + name) }
+                }
+                G.defaults.set(variants[choice], forKey: G.key + "colors")
+                G.change("enabled", true)
+            }.show(from: controller)
         default: break
         }
     }, toggle: { id, on in G.change(id, on) })
+}
+
+// Keep options visible until an explicit choice. A tap on a preset only
+// previews its colors. Dismissing the sheet does not write any preferences.
+private final class VGGradientChoices: UITableViewController {
+    private let choices: [String]
+    private let selected: Int?
+    private let palettes: [[String]]
+    private let note: String
+    private let pick: (Int) -> Void
+
+    init(title: String, choices: [String], selected: Int? = nil, palettes: [[String]] = [], note: String, pick: @escaping (Int) -> Void) {
+        self.choices = choices
+        self.selected = selected
+        self.palettes = palettes
+        self.note = note
+        self.pick = pick
+        super.init(style: .insetGrouped)
+        self.title = title
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    func show(from source: ViewController?) {
+        guard let window = source?.view.window, var host = window.rootViewController else { return }
+        while let presented = host.presentedViewController { host = presented }
+        let nav = UINavigationController(rootViewController: self)
+        nav.overrideUserInterfaceStyle = source?.view.traitCollection.userInterfaceStyle ?? .unspecified
+        nav.view.tintColor = VGQuartz.tint(VGQuartz.color, dark: nav.traitCollection.userInterfaceStyle == .dark)
+        nav.modalPresentationStyle = .pageSheet
+        if #available(iOS 15.0, *) {
+            nav.sheetPresentationController?.detents = [.medium(), .large()]
+            nav.sheetPresentationController?.prefersGrabberVisible = true
+        }
+        host.present(nav, animated: true)
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        navigationItem.leftBarButtonItem = UIBarButtonItem(barButtonSystemItem: .cancel, target: self, action: #selector(cancel))
+        tableView.rowHeight = UITableView.automaticDimension
+        tableView.estimatedRowHeight = 54
+    }
+
+    @objc private func cancel() {
+        dismiss(animated: true)
+    }
+
+    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { choices.count }
+
+    override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? { note }
+
+    override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
+        let i = indexPath.row
+        var content = cell.defaultContentConfiguration()
+        content.text = choices[i]
+        content.textProperties.numberOfLines = 0
+        if palettes.indices.contains(i) {
+            let colors: [CGColor] = palettes[i].compactMap { UInt32($0, radix: 16) }.map { rgb -> CGColor in
+                UIColor(red: CGFloat(rgb >> 16 & 255) / 255, green: CGFloat(rgb >> 8 & 255) / 255, blue: CGFloat(rgb & 255) / 255, alpha: 1).cgColor
+            }
+            let size = CGSize(width: 88, height: 32)
+            content.image = UIGraphicsImageRenderer(size: size).image { renderer in
+                UIBezierPath(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: 10).addClip()
+                if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors as CFArray, locations: nil) {
+                    renderer.cgContext.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: size.width, y: 0), options: [])
+                }
+            }.withRenderingMode(.alwaysOriginal)
+        }
+        cell.contentConfiguration = content
+        cell.accessoryType = i == selected ? .checkmark : .none
+        return cell
+    }
+
+    override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        let apply = pick
+        dismiss(animated: true) { apply(indexPath.row) }
+    }
 }

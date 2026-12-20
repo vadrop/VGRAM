@@ -199,7 +199,7 @@ public enum SGItemListUIEntry<Section: SGItemListSection, BoolSetting: Hashable,
             if let toggle = arguments.toggleSection, let badge, badge == "vg.open" || badge == "vg.closed" {
                 let expanded = badge == "vg.open"
                 let section = self.section
-                return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: string, label: expanded ? "−" : "+", sectionId: section, style: .blocks, disclosureStyle: .none, action: { toggle(section) })
+                return VGControlItem(data: presentationData, sectionId: section, title: string, showIcon: true, open: { toggle(section) }, foldExpanded: expanded)
             }
             return ItemListSectionHeaderItem(presentationData: presentationData, text: string, badge: badge, sectionId: self.section)
             
@@ -418,7 +418,7 @@ public final class VGControlItem: ListViewItem, ItemListItem {
         self.open = open
         self.update = update
         let size = data.fontSize.itemListBaseFontSize
-        self.titleFont = journal ? .systemFont(ofSize:max(12,size-5),weight:.semibold) : .systemFont(ofSize:max(15,size-2),weight:.medium)
+        self.titleFont = foldExpanded != nil ? .systemFont(ofSize: 16, weight: .semibold) : journal ? .systemFont(ofSize:max(12,size-5),weight:.semibold) : .systemFont(ofSize:max(15,size-2),weight:.medium)
         self.detailFont = .systemFont(ofSize:journal ? max(15,size-1) : max(12,size-5),weight:.regular)
     }
     public func nodeConfiguredForParams(async: @escaping (@escaping () -> Void) -> Void, params: ListViewItemLayoutParams, synchronousLoads: Bool, neighbors: ListViewItemNeighbors, completion: @escaping (ListViewItemNode, @escaping () -> (Signal<Void, NoError>?, (ListViewItemApply) -> Void)) -> Void) {
@@ -513,7 +513,7 @@ private final class VGControlSurface: UIView {
         self.dh = subtitleHeight
         let palette = item.data.theme.list
         let dark = item.data.theme.overallDarkAppearance
-        let accent = item.destructive ? palette.itemDestructiveColor : palette.itemAccentColor
+        let accent = item.foldExpanded != nil ? VGQuartz.tint(VGQuartz.color, dark: dark) : (item.destructive ? palette.itemDestructiveColor : palette.itemAccentColor)
         backgroundColor = palette.itemBlocksBackgroundColor.withAlphaComponent(0.94)
         alpha = item.enabled ? 1 : 0.5
         layer.cornerRadius = item.journalHeader ? 9 : 15
@@ -539,13 +539,26 @@ private final class VGControlSurface: UIView {
         glyph.isHidden = !item.showIcon
         glyph.tintColor = accent
         glyph.backgroundColor = accent.withAlphaComponent(dark ? 0.13 : 0.08)
-        let symbol = item.symbol ?? vgRowIconStyle(for:item.title).symbol
+        let symbol: String
+        if item.foldExpanded != nil {
+            switch item.title.lowercased() {
+            case "цвета", "colors": symbol = "paintpalette.fill"
+            case "наборы", "presets": symbol = "square.stack.3d.up.fill"
+            case "интерфейс", "interface": symbol = "rectangle.3.group"
+            case "чаты и профиль", "chats and profile": symbol = "bubble.left.and.bubble.right.fill"
+            case "отправка", "sending": symbol = "paperplane.fill"
+            case "воспроизведение", "playback": symbol = "play.circle.fill"
+            default: symbol = item.symbol ?? vgRowIconStyle(for: item.title).symbol
+            }
+        } else {
+            symbol = item.symbol ?? vgRowIconStyle(for: item.title).symbol
+        }
         let config = UIImage.SymbolConfiguration(pointSize:15,weight:.medium)
         glyph.image = symbol == "vg.ghost" ? vgGhostGlyph(side:19,color:accent,filled:true) : (UIImage(systemName:symbol,withConfiguration:config) ?? UIImage(systemName:"slider.horizontal.3",withConfiguration:config))
         let disclosure = item.foldExpanded.map { $0 ? "chevron.down" : "chevron.right" }
         arrow.image = UIImage(systemName:disclosure ?? (item.selectedValue ? "chevron.up.chevron.down" : "chevron.right"),withConfiguration:UIImage.SymbolConfiguration(pointSize:11,weight:.semibold))
         arrow.tintColor = item.foldExpanded == nil ? palette.itemSecondaryTextColor : accent
-        arrow.isHidden = !item.selectable || item.value != nil || symbol == "magnifyingglass"
+        arrow.isHidden = !item.selectable || item.value != nil || (symbol == "magnifyingglass" && item.foldExpanded == nil)
         infoMark.isHidden = item.info == nil
         infoMark.tintColor = palette.itemSecondaryTextColor
         track.isHidden = item.value == nil
@@ -557,7 +570,8 @@ private final class VGControlSurface: UIView {
             accessibilityValue = expanded ? (ru ? "Развёрнуто" : "Expanded") : (ru ? "Свёрнуто" : "Collapsed")
             caption.font = .systemFont(ofSize:16,weight:.semibold)
             layer.cornerRadius = 19
-            backgroundColor = accent.withAlphaComponent(dark ? 0.12 : 0.08)
+            backgroundColor = accent.withAlphaComponent(dark ? (expanded ? 0.21 : 0.14) : (expanded ? 0.14 : 0.09))
+            glyph.backgroundColor = accent.withAlphaComponent(dark ? 0.20 : 0.12)
         }
         accessibilityTraits = !item.enabled ? [.button,.notEnabled] : (item.selectable ? [.button] : [.staticText])
         if let value = item.value { setState(value,animated:false) }
