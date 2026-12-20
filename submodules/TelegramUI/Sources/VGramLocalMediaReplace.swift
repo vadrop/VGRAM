@@ -13,7 +13,6 @@ import Photos
 import PhotosUI
 import Display
 import SGSettingsUI
-import Postbox
 import SaveToCameraRoll
 import UndoUI
 
@@ -391,7 +390,7 @@ private final class VGAlbumPickerDelegate: NSObject, PHPickerViewControllerDeleg
         self.load(results, ready: [])
     }
 
-    private func load(_ results: [PHPickerResult], ready: [Media]) {
+    private func load(_ results: [PHPickerResult], ready: [EngineRawMedia]) {
         if ready.count == results.count {
             let ids = ready.count == 1 ? [selectedId] : messageIds
             let _ = context.engine.messages.vgReplaceLocalAlbum(ids: ids, media: ready).startStandalone(next: { [self] changed in
@@ -400,7 +399,7 @@ private final class VGAlbumPickerDelegate: NSObject, PHPickerViewControllerDeleg
             return
         }
         let provider = results[ready.count].itemProvider
-        let accept: (Media?) -> Void = { [self] media in
+        let accept: (EngineRawMedia?) -> Void = { [self] media in
             guard let media else {
                 self.failed()
                 return
