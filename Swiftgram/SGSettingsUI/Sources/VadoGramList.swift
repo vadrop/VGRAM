@@ -129,7 +129,8 @@ private struct VadoGramListEntry: ItemListNodeEntry {
 
 /// A settings screen built from `sections`, rebuilt whenever a VadoGram setting changes.
 /// `tap` gets the id of a link row and the screen itself (to push or present from it).
-public func vadoGramListController(context: AccountContext, title: @escaping (String) -> String, sections: @escaping (String) -> [VadoGramListSection], tap: @escaping (String, ViewController?) -> Void, toggle: @escaping (String, Bool) -> Void, search: ((ViewController?) -> Void)? = nil) -> ViewController {
+public func vadoGramListController(context: AccountContext, title: @escaping (String) -> String, favoriteScope: String? = nil, favoriteFocus: String? = nil, sections: @escaping (String) -> [VadoGramListSection], tap: @escaping (String, ViewController?) -> Void, toggle: @escaping (String, Bool) -> Void, search: ((ViewController?) -> Void)? = nil) -> ViewController {
+    let favorites = VGFavoriteList(favoriteFocus)
     var controllerRef: (() -> ViewController?)?
     let arguments = VadoGramListArguments(tap: { id in
         tap(id, controllerRef?())
@@ -187,10 +188,14 @@ public func vadoGramListController(context: AccountContext, title: @escaping (St
                 search(controllerRef?())
             })
         }
+        let scroll = favorites.update(entries.map {
+            $0.row.favorite(scope: favoriteScope, section: title(locale), locale: locale)
+        })
         let state = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(title(locale)), leftNavigationButton: nil, rightNavigationButton: rightNavigationButton, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
-        return (state, (ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks), arguments))
+        return (state, (ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks, initialScrollToItem: scroll), arguments))
     }
     let controller = ItemListController(context: context, state: signal)
+    if favoriteScope != nil { favorites.install(on: controller, context: context) }
     controllerRef = { [weak controller] in
         return controller
     }
@@ -199,4 +204,20 @@ public func vadoGramListController(context: AccountContext, title: @escaping (St
 
 public func vadoGramNotifySettingsChanged() {
     NotificationCenter.default.post(name: AyuGramSettings.didChange, object: nil)
+}
+
+extension VadoGramListRow {
+    func favorite(scope: String?, section: String, locale: String) -> VGFavorite? {
+        guard let scope else { return nil }
+        let prefix = "list/" + scope + "/"
+        switch self {
+        case let .link(id, title, _), let .iconLink(id, _, title, _), let .richLink(id, _, title, _), let .toggle(id, title, _):
+            guard id != "favorites" else { return nil }
+            return VGFavorite(prefix + id, title, section)
+        case let .direction(key, _, title, _):
+            return VGFavorite(prefix + key, title ?? (locale.hasPrefix("ru") ? "Направление частиц" : "Particle direction"), section)
+        case .header, .logo, .footer:
+            return nil
+        }
+    }
 }

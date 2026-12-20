@@ -50,26 +50,29 @@ func vgStoryViewTitle(_ locale: String) -> String {
     return locale.hasPrefix("ru") ? "Скрывать просмотр историй" : "Hide story views"
 }
 
-private func vadoGramHubListController(context: AccountContext) -> ViewController {
+private func vadoGramHubListController(context: AccountContext, favoriteFocus: String? = nil) -> ViewController {
     return vadoGramListController(context: context, title: { _ in
         return "VGRAM"
-    }, sections: { locale in
+    }, favoriteScope: "hub", favoriteFocus: favoriteFocus, sections: vgHubSections, tap: { id, controller in
+        vgHubTap(id, context: context, controller: controller)
+    }, toggle: { _, _ in
+    })
+}
+
+func vgHubSections(_ locale: String) -> [VadoGramListSection] {
         let ru = locale.hasPrefix("ru")
         let row: (String, String, String) -> VadoGramListRow = { id, icon, titleKey in
             return .richLink(id: id, icon: icon, title: i18n(titleKey, locale), subtitle: "")
         }
         var result = [VadoGramListSection([.logo]), VadoGramListSection([
-            .richLink(id:"search",icon:"magnifyingglass",title:ru ? "Поиск настроек" : "Find a setting",subtitle:"")
+            .richLink(id:"search",icon:"magnifyingglass",title:ru ? "Поиск настроек" : "Find a setting",subtitle:""),
+            .richLink(id:"favorites",icon:"star.fill",title:ru ? "Избранное" : "Favorites",subtitle:"")
         ])]
         result.append(VadoGramListSection([
             .richLink(id:"ghost",icon:"vg.ghost",title:i18n("VGram.P.Ghost",locale),subtitle:ru ? "Просмотры историй и отметки прочтения" : "Story views and read receipts"),
             .richLink(id:"themes",icon:"swatchpalette",title:ru ? "Темы и стекло" : "Themes & glass",subtitle:ru ? "Чёрно-белая · Аметист · Свой цвет" : "Mono · Amethyst · Custom color"),
             .richLink(id:"icons",icon:"app.dashed",title:ru ? "Иконка приложения" : "App icon",subtitle:ru ? "Кварцевый самолётик и 7 призраков" : "Quartz plane and 7 ghosts")
         ]))
-        let pinned = vgPinnedRows(context: context, lang: locale)
-        if !pinned.isEmpty {
-            result.append(VadoGramListSection([.header(ru ? "Избранное" : "Favorites")] + pinned))
-        }
         result += [
             VadoGramListSection([
                 .header(locale.hasPrefix("ru") ? "Чаты" : "Chats"),
@@ -121,13 +124,15 @@ private func vadoGramHubListController(context: AccountContext) -> ViewControlle
             ])
         ]
         return result
-    }, tap: { id, controller in
+}
+
+func vgHubTap(_ id: String, context: AccountContext, controller: ViewController?) {
         let navigationController = controller?.navigationController as? NavigationController
         let openTelegram: (String) -> Void = { url in
             context.sharedContext.openExternalUrl(context: context, urlContext: .generic, url: url, forceExternal: false, presentationData: context.sharedContext.currentPresentationData.with { $0 }, navigationController: navigationController, dismissInput: {})
         }
-        if id.hasPrefix("pin/") {
-            vgOpenPin(id, context: context, navigation: navigationController)
+        if id == "favorites" {
+            navigationController?.pushViewController(vgSettingsSearchController(context: context, favorites: true))
             return
         }
         if id == "search" {
@@ -195,6 +200,4 @@ private func vadoGramHubListController(context: AccountContext) -> ViewControlle
         default:
             break
         }
-    }, toggle: { _, _ in
-    })
 }

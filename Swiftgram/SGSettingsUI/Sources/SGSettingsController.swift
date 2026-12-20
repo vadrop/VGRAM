@@ -1120,6 +1120,7 @@ public func sgSettingsController(context: AccountContext) -> ViewController {
 }
 
 public func sgSettingsPageController(context: AccountContext, page: VadoGramSettingsPage, subBlock: Int? = nil, focus: AnyHashable? = nil) -> ViewController {
+    let favorites = VGFavoriteList()
     var vgDidScrollToFocus = false
     var vgFocusIndex: Int?
     var presentControllerImpl: ((ViewController, ViewControllerPresentationArguments?) -> Void)?
@@ -2470,6 +2471,9 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
                 return folded ? nil : entry
             }
         }
+        if page != .search {
+            _ = favorites.update(entries.map { vgFavoriteForEntry($0, page: page, lang: presentationData.strings.baseLanguageCode) })
+        }
         let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(subBlock.flatMap { vgSubpageTitle(page: page, index: $0, lang: presentationData.strings.baseLanguageCode) } ?? i18n(page.titleKey, presentationData.strings.baseLanguageCode)), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
         
         // TODO(swiftgram): focusOnItemTag support
@@ -2533,6 +2537,7 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
             }
         }
     }
+    if page != .search { favorites.install(on: controller, context: context) }
     presentOneFromManyImpl = { [weak controller] setting, options in
         guard let controller else {
             return
@@ -3888,23 +3893,39 @@ private func vgApplySliderPercent(_ setting: SGSliderSetting, _ percent: Int32) 
 // (from the field's callback and, as a backup, from the system's "text changed" notice), every VGRAM setting is
 // indexed once with its name, explanation, group and section, Telegram's own settings come from Telegram's search,
 // and a tap opens the screen where the setting lives and makes it flash.
-private let vgPinKey = "vadogram.quickPins"
-private var vgPins: [String] { UserDefaults.standard.stringArray(forKey: vgPinKey) ?? [] }
-
-func vgPinnedRows(context: AccountContext, lang: String) -> [VadoGramListRow] {
-    let ids = vgPins
-    guard !ids.isEmpty else { return [] }
-    let index = vgBuildSearchIndex(context: context, lang: lang)
-    return ids.compactMap { id -> VadoGramListRow? in
-        guard let item = index.first(where: { $0.pin == id }) else { return nil }
-        return .richLink(id: id, icon: "star.fill", title: item.title, subtitle: item.crumb)
+private func vgFavoriteTitle(_ entry: SGControllerEntry, lang: String) -> String {
+    switch entry {
+    case let .percentageSlider(_, _, setting, _):
+        switch setting {
+        case .stickerSize: return vgT("Размер стикеров", "Sticker size").string(lang)
+        case .outgoingPhotoQuality: return vgT("Качество исходящих фото", "Outgoing photo quality").string(lang)
+        case .accountColorsSaturation: return vgT("Насыщенность цветов профиля", "Profile color saturation").string(lang)
+        case .vgParticlesDensitySlider: return vgT("Количество частиц", "Particle density").string(lang)
+        case .vgParticlesSizeSlider: return vgT("Размер частиц", "Particle size").string(lang)
+        case .vgParticlesSpeedSlider: return vgT("Скорость частиц", "Particle speed").string(lang)
+        case .vgBubbleOpacitySlider: return vgT("Прозрачность пузырей", "Bubble opacity").string(lang)
+        case .vgGlassOpacitySlider: return vgT("Плотность стекла", "Glass opacity").string(lang)
+        }
+    case .peerColorDisclosurePreview:
+        return vgT("Цвет профиля", "Profile color").string(lang)
+    case let .oneFromManySelector(_, _, _, text, _, _):
+        return sgSplitRowTitle(text)
+    default:
+        return sgSplitRowTitle(vgRowTitle(entry))
     }
 }
 
-func vgOpenPin(_ id: String, context: AccountContext, navigation: NavigationController?) {
-    let lang = context.sharedContext.currentPresentationData.with { $0.strings.baseLanguageCode }
-    guard let item = vgBuildSearchIndex(context: context, lang: lang).first(where: { $0.pin == id }) else { return }
-    navigation?.pushViewController(sgSettingsPageController(context: context, page: item.page, subBlock: item.blockSize > 1 ? item.blockIndex : nil, focus: AnyHashable(item.key)))
+private func vgFavoriteForEntry(_ entry: SGControllerEntry, page: VadoGramSettingsPage, lang: String) -> VGFavorite? {
+    guard let key = vgRowKey(entry) else { return nil }
+    let title = vgFavoriteTitle(entry, lang: lang)
+    guard !title.isEmpty else { return nil }
+    let section = i18n(page.titleKey, lang)
+    if case let .link(link) = key, link.rawValue.hasPrefix("vgSub"), let i = Int(link.rawValue.dropFirst(5)) {
+        let blocks = vgLayout(page)
+        let anchor = blocks.indices.contains(i) ? blocks[i].rows.first : nil
+        if let anchor { return VGFavorite("group/\(page)/\(anchor)", title, section) }
+    }
+    return VGFavorite("pin/\(page)/\(key)", title, section)
 }
 
 private struct VGSearchIndexItem {
@@ -3928,7 +3949,7 @@ private func vgBuildSearchIndex(context: AccountContext, lang: String) -> [VGSea
     for entry in entries {
         if let key = vgRowKey(entry) {
             if titles[key] == nil {
-                titles[key] = sgSplitRowTitle(vgRowTitle(entry))
+                titles[key] = vgFavoriteTitle(entry, lang: lang)
             }
             lastRow = key
         } else if case let .notice(_, _, text) = entry {
@@ -3968,13 +3989,13 @@ private func vgBuildSearchIndex(context: AccountContext, lang: String) -> [VGSea
     return result
 }
 
-public func vgSettingsSearchController(context: AccountContext) -> ViewController {
+public func vgSettingsSearchController(context: AccountContext, favorites: Bool = false) -> ViewController {
     // MARK: VGRAM — the settings search is its own screen with a system search field (item 209): the field typed into
     // updates the results itself, nothing depends on the list's input row (the old screen didn't react on phones)
     let lang = context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode
     let index = vgBuildSearchIndex(context: context, lang: lang)
     let telegramItems: Signal<[VGTelegramSearchItem], NoError> = vgTelegramSettingsSearchProvider?(context) ?? .single([])
-    return VGSettingsSearchScreen(context: context, index: index, telegramItems: telegramItems, lang: lang)
+    return VGSettingsSearchScreen(context: context, index: index, telegramItems: telegramItems, lang: lang, favorites: favorites)
 }
 
 private final class VGSettingsSearchScreen: ViewController, UITableViewDataSource, UITableViewDelegate, UITextFieldDelegate {
@@ -3986,6 +4007,9 @@ private final class VGSettingsSearchScreen: ViewController, UITableViewDataSourc
     }
 
     private let context: AccountContext
+    private let favorites: Bool
+    private var choosing = false
+    private let manage = UIButton(type: .system)
     private let index: [VGSearchIndexItem]
     private let lang: String
     private var presentationData: PresentationData
@@ -3997,13 +4021,14 @@ private final class VGSettingsSearchScreen: ViewController, UITableViewDataSourc
     private var sections: [(title: String, rows: [Row])] = []
     private var query = ""
 
-    init(context: AccountContext, index: [VGSearchIndexItem], telegramItems: Signal<[VGTelegramSearchItem], NoError>, lang: String) {
+    init(context: AccountContext, index: [VGSearchIndexItem], telegramItems: Signal<[VGTelegramSearchItem], NoError>, lang: String, favorites: Bool) {
+        self.favorites = favorites
         self.context = context
         self.index = index
         self.lang = lang
         self.presentationData = vadoGramMonochrome(context.sharedContext.currentPresentationData.with { $0 })
         super.init(navigationBarPresentationData: NavigationBarPresentationData(presentationData: self.presentationData))
-        self.title = i18n("VGram.P.Search", lang)
+        self.title = favorites ? vgT("Избранное", "Favorites").string(lang) : i18n("VGram.P.Search", lang)
         self.statusBar.statusBarStyle = self.presentationData.theme.rootController.statusBarStyle.style
         self.navigationItem.backBarButtonItem = UIBarButtonItem(title: self.presentationData.strings.Common_Back, style: .plain, target: nil, action: nil)
         self.telegramDisposable = (telegramItems |> deliverOnMainQueue).start(next: { [weak self] items in
@@ -4045,6 +4070,11 @@ private final class VGSettingsSearchScreen: ViewController, UITableViewDataSourc
         self.field.delegate = self
         self.field.addTarget(self, action: #selector(self.textChanged), for: .editingChanged)
         self.displayNode.view.addSubview(self.field)
+        if favorites {
+            manage.tintColor = theme.list.itemAccentColor
+            manage.addTarget(self, action: #selector(toggleCatalog), for: .touchUpInside)
+            self.displayNode.view.addSubview(manage)
+        }
         self.tableView.backgroundColor = .clear
         self.tableView.dataSource = self
         self.tableView.delegate = self
@@ -4061,7 +4091,8 @@ private final class VGSettingsSearchScreen: ViewController, UITableViewDataSourc
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        if (self.field.text ?? "").isEmpty {
+        self.update()
+        if !favorites && (self.field.text ?? "").isEmpty {
             self.field.becomeFirstResponder()
         }
     }
@@ -4071,7 +4102,8 @@ private final class VGSettingsSearchScreen: ViewController, UITableViewDataSourc
         let top = self.navigationLayout(layout: layout).navigationFrame.maxY
         let side = 16.0 + layout.safeInsets.left
         let width = max(1.0, layout.size.width - side - layout.safeInsets.right - 16.0)
-        self.field.frame = CGRect(x: side, y: top + 8.0, width: width, height: 44.0)
+        self.field.frame = CGRect(x: side, y: top + 8.0, width: max(1, width - (favorites ? 50 : 0)), height: 44.0)
+        manage.frame = CGRect(x: side + width - 44, y: top + 8.0, width: 44, height: 44)
         let listTop = self.field.frame.maxY + 4.0
         self.tableView.frame = CGRect(x: 0.0, y: listTop, width: layout.size.width, height: max(0.0, layout.size.height - listTop))
         let bottom = max(layout.intrinsicInsets.bottom, layout.safeInsets.bottom, layout.inputHeight ?? 0.0)
@@ -4097,18 +4129,128 @@ private final class VGSettingsSearchScreen: ViewController, UITableViewDataSourc
         return true
     }
 
+    @objc private func toggleCatalog() {
+        choosing.toggle()
+        field.resignFirstResponder()
+        field.text = ""
+        textChanged()
+    }
+
+    private func openFavorite(_ id: String) {
+        field.resignFirstResponder()
+        let parts = id.split(separator: "/", maxSplits: 2).map(String.init)
+        guard parts.count == 3 else { return }
+        switch parts[0] {
+        case "group":
+            guard let page = VadoGramSettingsPage.allCases.first(where: { String(describing: $0) == parts[1] }) else { return }
+            let block = vgLayout(page).firstIndex { $0.rows.first.map { String(describing: $0) } == parts[2] }
+            openScreen(sgSettingsPageController(context: context, page: page, subBlock: block))
+        case "list":
+            switch parts[1] {
+            case "hub": vgHubTap(parts[2], context: context, controller: self)
+            case "extras":
+                if ["voice", "rules", "bio", "float", "location", "gradient", "gifts", "profile"].contains(parts[2]) {
+                    vgExtrasTap(parts[2], context: context, controller: self)
+                } else {
+                    openScreen(vgMoreFeatures(context: context, favoriteFocus: id))
+                }
+            case "gradient": openScreen(vgGradientSettings(context: context, favoriteFocus: id))
+            default: break
+            }
+        case "detail":
+            switch parts[1] {
+            case "voice": openScreen(ayuGramVoiceEffectsController(context: context, favoriteFocus: id))
+            case "rules": openScreen(ayuGramNotificationRulesController(context: context, favoriteFocus: id))
+            case "location": openScreen(ayuGramFakeLocationController(context: context, favoriteFocus: id))
+            case "float": openScreen(ayuGramFloatingSettingsController(context: context, favoriteFocus: id))
+            case "bio": openScreen(ayuGramBioNowPlayingController(context: context, favoriteFocus: id))
+            case "gifts": openScreen(ayuGramFakeGiftsController(context: context, favoriteFocus: id))
+            default: break
+            }
+        case "theme":
+            if let mode = Int(parts[1]), (0...2).contains(mode) {
+                vgOpenFavoriteTheme(context: context, mode: mode, id: id)
+            }
+        default: break
+        }
+    }
+
     private func update() {
         let lang = self.lang
         let context = self.context
         let queryWords = vgSearchWords(self.query, lang: lang)
+        let all = queryWords.isEmpty
+        let browsing = favorites && !choosing
+        if favorites {
+            manage.setImage(UIImage(systemName: choosing ? "checkmark" : "plus"), for: .normal)
+            manage.accessibilityLabel = choosing ? vgT("Готово", "Done").string(lang) : vgT("Добавить в избранное", "Add to favorites").string(lang)
+            field.placeholder = choosing ? vgT("Найти настройку", "Find a setting").string(lang) : vgT("Поиск в избранном", "Search favorites").string(lang)
+        }
         var sections: [(title: String, rows: [Row])] = []
+        func matches(_ title: String, _ crumb: String) -> Bool {
+            return all || vgSearchMatches(vgSearchWords(title + " " + crumb, lang: lang), query: queryWords)
+        }
         func settingRow(_ item: VGSearchIndexItem) -> Row {
             return Row(pin: item.pin, title: item.title, crumb: item.crumb, open: { [weak self] in
                 let subBlock = item.blockSize > 1 ? item.blockIndex : nil
                 self?.openScreen(sgSettingsPageController(context: context, page: item.page, subBlock: subBlock, focus: AnyHashable(item.key)))
             })
         }
-        if queryWords.isEmpty {
+        func shortcut(_ item: VGFavorite) -> Row {
+            return Row(pin: item.id, title: item.title, crumb: item.section, open: { [weak self] in self?.openFavorite(item.id) })
+        }
+        let extra = vgT("Дополнительные функции", "More features").string(lang)
+        let menus = [("hub", "VGRAM", vgHubSections(lang)), ("extras", extra, vgExtrasSections(lang))]
+        var links: [Row] = []
+        for (scope, name, groups) in menus {
+            for group in groups {
+                for item in group.rows {
+                    if let target = item.favorite(scope: scope, section: name, locale: lang) {
+                        links.append(shortcut(target))
+                    }
+                }
+            }
+        }
+        var telegramRows: [Row] = []
+        if favorites || !all {
+            for item in self.telegram {
+                let crumb = (["Telegram"] + item.breadcrumbs).joined(separator: " › ")
+                if !browsing && !matches(item.title, crumb + " " + item.alternate.joined(separator: " ")) { continue }
+                let pin = "telegram/" + crumb + "/" + item.title
+                telegramRows.append(Row(pin: pin, title: item.title, crumb: crumb, open: { [weak self] in
+                    guard let self else { return }
+                    self.field.resignFirstResponder()
+                    item.open(context, self.navigationController as? NavigationController, { [weak self] controller in
+                        self?.openScreen(controller)
+                    }, { [weak self] controller in
+                        self?.present(controller, in: .window(.root))
+                    })
+                }))
+            }
+        }
+        if browsing {
+            let available = self.index.map(settingRow) + links + telegramRows
+            var routes: [String: Row] = [:]
+            for row in available {
+                if let pin = row.pin { routes[pin] = row }
+            }
+            var selected: [Row] = []
+            for id in VGFavorite.ids {
+                var row = routes[id]
+                if row == nil, let saved = VGFavorite.saved(id), !id.hasPrefix("telegram/"), !id.hasPrefix("pin/") {
+                    row = shortcut(saved)
+                }
+                if let row {
+                    if matches(row.title, row.crumb) { selected.append(row) }
+                } else {
+                    let title = VGFavorite.saved(id)?.title ?? vgT("Недоступная настройка", "Unavailable setting").string(lang)
+                    if matches(title, "") {
+                        selected.append(Row(pin: id, title: title, crumb: vgT("Сейчас недоступно", "Currently unavailable").string(lang), open: {}))
+                    }
+                }
+            }
+            if !selected.isEmpty { sections.append((vgT("Избранное", "Favorites").string(lang), selected)) }
+        } else if all && !choosing {
             let shortcuts: [VGRow] = [.bool(.storyStealthMode), .link(.vgThemePicker), .many(.vgAppFont), .many(.vgBubbleRadius), .bool(.vgMusicTab)]
             let rows = shortcuts.compactMap { key in
                 self.index.first(where: { $0.key == key }).map(settingRow)
@@ -4117,20 +4259,13 @@ private final class VGSettingsSearchScreen: ViewController, UITableViewDataSourc
                 sections.append((vgT("Быстрый доступ", "Quick access").string(lang), rows))
             }
         } else {
-            let extraTitles = lang.hasPrefix("ru") ? ["Эффекты голоса", "Эквалайзер", "Уведомления", "Тихие часы", "Трек в био", "Плавающие окна", "Геопозиция", "Кристалл", "Неон", "Перевод", "Клавиатура", "Метаданные", "Подарки QR", "Профиль по ID"] : ["Voice effects", "Equalizer", "Notifications", "Quiet hours", "Now playing", "Floating windows", "Location", "Crystal", "Neon", "Translate", "Keyboard", "Metadata", "QR gifts", "Profile ID"]
-            let extras = AyuGramFuzzySearch.rank(extraTitles, query: self.query) { ($0, [], []) }
-            if let title = extras.first {
-                let crumb = lang.hasPrefix("ru") ? "Дополнительные функции" : "More features"
-                sections.append((crumb, [Row(title: title, crumb: crumb, open: { [weak self] in
-                    self?.openScreen(vgMoreFeatures(context: context))
-                })]))
-            }
-            // Match the setting itself before expanding to section names.
-            var matched = self.index.filter { vgSearchMatches($0.words, query: queryWords) || (queryWords.count > 1 && vgSearchMatches($0.words + $0.groupWords, query: queryWords)) }
+            let menuRows = links.filter { matches($0.title, $0.crumb) }
+            if !menuRows.isEmpty { sections.append(("VGRAM", menuRows)) }
+            var matched = all ? self.index : self.index.filter { vgSearchMatches($0.words, query: queryWords) || (queryWords.count > 1 && vgSearchMatches($0.words + $0.groupWords, query: queryWords)) }
             if matched.isEmpty {
                 matched = self.index.filter { vgSearchMatches($0.groupWords, query: queryWords) }
             }
-            if matched.isEmpty {
+            if matched.isEmpty && menuRows.isEmpty {
                 matched = AyuGramFuzzySearch.rank(self.index, query: self.query) { ($0.title, $0.words, [$0.crumb]) }
             }
             for item in matched {
@@ -4142,33 +4277,14 @@ private final class VGSettingsSearchScreen: ViewController, UITableViewDataSourc
                     sections.append((pageTitle, [row]))
                 }
             }
-            var telegramRows: [Row] = []
-            for item in self.telegram {
-                guard vgSearchMatches(vgSearchWords(([item.title] + item.alternate + item.breadcrumbs).joined(separator: " "), lang: lang), query: queryWords) else {
-                    continue
-                }
-                telegramRows.append(Row(title: item.title, crumb: item.breadcrumbs.joined(separator: " › "), open: { [weak self] in
-                    guard let self else {
-                        return
-                    }
-                    item.open(context, self.navigationController as? NavigationController, { [weak self] controller in
-                        self?.openScreen(controller)
-                    }, { [weak self] controller in
-                        self?.present(controller, in: .window(.root))
-                    })
-                }))
-                if telegramRows.count >= 30 {
-                    break
-                }
-            }
-            if !telegramRows.isEmpty {
-                sections.append(("Telegram", telegramRows))
-            }
+            if !telegramRows.isEmpty { sections.append(("Telegram", telegramRows)) }
         }
         self.sections = sections
-        self.hintLabel.text = sections.isEmpty && !queryWords.isEmpty
-            ? vgT("Ничего не найдено. Попробуй сократить запрос.", "No results. Try a shorter search.").string(lang)
-            : nil
+        if browsing && all && sections.isEmpty {
+            self.hintLabel.text = vgT("Нажми «+» и выбери настройки звёздочкой. Можно также удержать нужный пункт в меню VGRAM.", "Tap + and star a setting, or hold a row in VGRAM settings.").string(lang)
+        } else {
+            self.hintLabel.text = sections.isEmpty && !all ? vgT("Ничего не найдено. Попробуй сократить запрос.", "No results. Try a shorter search.").string(lang) : nil
+        }
         self.hintLabel.isHidden = self.hintLabel.text == nil
         if self.isViewLoaded {
             self.tableView.reloadData()
@@ -4215,19 +4331,16 @@ private final class VGSettingsSearchScreen: ViewController, UITableViewDataSourc
         cell.accessoryView = nil
         cell.accessoryType = .disclosureIndicator
         if let pin = row.pin {
-            let active = vgPins.contains(pin)
+            let active = VGFavorite.ids.contains(pin)
             let star = UIButton(type: .system)
             star.frame = CGRect(x: 0, y: 0, width: 44, height: 44)
             star.setImage(UIImage(systemName: active ? "star.fill" : "star"), for: .normal)
             star.tintColor = active ? theme.list.itemAccentColor : theme.list.itemSecondaryTextColor
             star.accessibilityLabel = self.lang.hasPrefix("ru") ? (active ? "Убрать из избранного" : "В избранное") : (active ? "Unpin" : "Pin")
             star.addAction(UIAction { [weak self] _ in
-                var pins = vgPins.filter { $0 != pin }
-                if !active { pins.insert(pin, at: 0) }
-                vgCheckpoint()
-                UserDefaults.standard.set(pins, forKey: vgPinKey)
-                self?.tableView.reloadData()
-                vadoGramNotifySettingsChanged()
+                VGFavorite(pin, row.title, row.crumb).toggle()
+                UISelectionFeedbackGenerator().selectionChanged()
+                self?.update()
             }, for: .touchUpInside)
             cell.accessoryView = star
         }

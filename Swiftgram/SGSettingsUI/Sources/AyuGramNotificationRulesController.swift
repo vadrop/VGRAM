@@ -170,7 +170,8 @@ private func ayuNotifyRulesEntries(data: PresentationData, rules: AyuGramNotific
     return entries
 }
 
-public func ayuGramNotificationRulesController(context: AccountContext) -> ViewController {
+public func ayuGramNotificationRulesController(context: AccountContext, favoriteFocus: String? = nil) -> ViewController {
+    let favorites = VGFavoriteList(favoriteFocus)
     let changes = Signal<Int, NoError> { subscriber in
         subscriber.putNext(0)
         let observer = NotificationCenter.default.addObserver(forName: AyuGramNotificationRules.didChange, object: nil, queue: .main) { _ in
@@ -223,12 +224,31 @@ public func ayuGramNotificationRulesController(context: AccountContext) -> ViewC
     let signal = combineLatest(context.sharedContext.presentationData, changes)
     |> deliverOnMainQueue
     |> map { data, _ -> (ItemListControllerState, (ItemListNodeState, Any)) in
+        let entries = ayuNotifyRulesEntries(data: data, rules: AyuGramNotificationRules.current)
+        let favoriteLocale = data.strings.baseLanguageCode
+        let favoriteSection = i18n("Ayu.NotifyRules.Title", favoriteLocale)
+        let scroll = favorites.update(entries.map { entry -> VGFavorite? in
+            guard let title = entry.favoriteTitle(favoriteLocale) else { return nil }
+            return VGFavorite("detail/rules/" + String(entry.stableId), title, favoriteSection)
+        })
         let state = ItemListControllerState(presentationData: ItemListPresentationData(data), title: .text(i18n("Ayu.NotifyRules.Title", data.strings.baseLanguageCode)), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: data.strings.Common_Back))
-        return (state, (ItemListNodeState(presentationData: ItemListPresentationData(data), entries: ayuNotifyRulesEntries(data: data, rules: AyuGramNotificationRules.current), style: .blocks), arguments))
+        return (state, (ItemListNodeState(presentationData: ItemListPresentationData(data), entries: entries, style: .blocks, initialScrollToItem: scroll), arguments))
     }
     let controller = ItemListController(context: context, state: signal)
+    favorites.install(on: controller, context: context)
     presentImpl = { [weak controller] next in
         controller?.present(next, in: .window(.root))
     }
     return controller
+}
+
+private extension AyuNotifyRulesEntry {
+    func favoriteTitle(_ locale: String) -> String? {
+        switch self {
+        case let .quietToggle(t, _), let .quietStart(t, _), let .quietEnd(t, _), let .keywordsToggle(t, _),
+             let .keywordsList(t, _), let .keywordsHide(t, _), let .keywordsQuiet(t, _), let .keywordsMentions(t, _),
+             let .alertsDeleted(t, _), let .alertsEdited(t, _), let .alertsChats(t, _), let .alertsGroups(t, _): return t
+        default: return nil
+        }
+    }
 }

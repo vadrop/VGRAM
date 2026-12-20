@@ -83,7 +83,8 @@ private func ayuFloatingSettingsEntries(data: PresentationData) -> [AyuFloatingS
     return entries
 }
 
-public func ayuGramFloatingSettingsController(context: AccountContext) -> ViewController {
+public func ayuGramFloatingSettingsController(context: AccountContext, favoriteFocus: String? = nil) -> ViewController {
+    let favorites = VGFavoriteList(favoriteFocus)
     let changes = Signal<Int, NoError> { subscriber in
         subscriber.putNext(0)
         let observer = NotificationCenter.default.addObserver(forName: AyuGramFloatingCorner.didChange, object: nil, queue: .main) { _ in
@@ -99,8 +100,26 @@ public func ayuGramFloatingSettingsController(context: AccountContext) -> ViewCo
     let signal = combineLatest(context.sharedContext.presentationData, changes)
     |> deliverOnMainQueue
     |> map { data, _ -> (ItemListControllerState, (ItemListNodeState, Any)) in
+        let entries = ayuFloatingSettingsEntries(data: data)
+        let favoriteLocale = data.strings.baseLanguageCode
+        let favoriteSection = i18n("Ayu.Floating.Title", favoriteLocale)
+        let scroll = favorites.update(entries.map { entry -> VGFavorite? in
+            guard let title = entry.favoriteTitle(favoriteLocale) else { return nil }
+            return VGFavorite("detail/float/" + String(entry.stableId), title, favoriteSection)
+        })
         let state = ItemListControllerState(presentationData: ItemListPresentationData(data), title: .text(i18n("Ayu.Floating.Title", data.strings.baseLanguageCode)), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: data.strings.Common_Back))
-        return (state, (ItemListNodeState(presentationData: ItemListPresentationData(data), entries: ayuFloatingSettingsEntries(data: data), style: .blocks), arguments))
+        return (state, (ItemListNodeState(presentationData: ItemListPresentationData(data), entries: entries, style: .blocks, initialScrollToItem: scroll), arguments))
     }
-    return ItemListController(context: context, state: signal)
+    let controller = ItemListController(context: context, state: signal)
+    favorites.install(on: controller, context: context)
+    return controller
+}
+
+private extension AyuFloatingSettingsEntry {
+    func favoriteTitle(_ locale: String) -> String? {
+        switch self {
+        case let .corner(_, title, _): return title
+        default: return nil
+        }
+    }
 }
