@@ -475,24 +475,36 @@ public extension TelegramEngine {
 
         // MARK: VGram — change a message's text on this device only
         public func vgEditMessageLocally(id: MessageId, text: String) -> Signal<Void, NoError> {
-            return TelegramCore.vgEditMessageLocally(postbox: self.account.postbox, id: id, text: text)
+            return TelegramCore.vgEditMessageLocally(postbox: self.account.postbox, accountId: self.account.peerId, id: id, text: text)
         }
 
         public func vgReplaceWithTextLocally(id: MessageId, text: String) -> Signal<Void, NoError> {
-            return TelegramCore.vgReplaceWithTextLocally(postbox: self.account.postbox, id: id, text: text)
+            return TelegramCore.vgReplaceWithTextLocally(postbox: self.account.postbox, accountId: self.account.peerId, id: id, text: text)
         }
 
         public func vgReplaceMediaLocally(id: MessageId, media: Media) -> Signal<Void, NoError> {
-            return TelegramCore.vgReplaceMediaLocally(postbox: self.account.postbox, id: id, media: media)
+            return TelegramCore.vgReplaceMediaLocally(postbox: self.account.postbox, accountId: self.account.peerId, id: id, media: media)
         }
 
         public func vgRestoreLocallyEditedMessage(id: MessageId) -> Signal<Void, NoError> {
-            return TelegramCore.vgRestoreLocallyEditedMessage(postbox: self.account.postbox, id: id)
+            return self.vgRestoreLocalEdits(ids: [id])
+        }
+
+        public func vgRestoreLocalEdits(ids: [MessageId]) -> Signal<Void, NoError> {
+            return TelegramCore.vgRestoreLocalEdits(postbox: self.account.postbox, accountId: self.account.peerId, ids: ids)
+        }
+
+        public func vgChangeLocalDate(ids: [MessageId], timestamp: Int32) -> Signal<Bool, NoError> {
+            return TelegramCore.vgChangeLocalDate(postbox: self.account.postbox, accountId: self.account.peerId, ids: ids, timestamp: timestamp)
+        }
+
+        public func vgReplaceLocalAlbum(ids: [MessageId], media: [Media]) -> Signal<Bool, NoError> {
+            return TelegramCore.vgReplaceLocalAlbum(postbox: self.account.postbox, accountId: self.account.peerId, ids: ids, media: media)
         }
 
         // MARK: VGRAM — 321 / 301: a call message, hiding and adding messages on this device only
         public func vgReplaceWithCallLocally(id: MessageId, discardReason: PhoneCallDiscardReason?, duration: Int32?, isVideo: Bool) -> Signal<Void, NoError> {
-            return TelegramCore.vgReplaceWithCallLocally(postbox: self.account.postbox, id: id, discardReason: discardReason, duration: duration, isVideo: isVideo)
+            return TelegramCore.vgReplaceWithCallLocally(postbox: self.account.postbox, accountId: self.account.peerId, id: id, discardReason: discardReason, duration: duration, isVideo: isVideo)
         }
 
         public func vgSetMessagesHiddenLocally(ids: [MessageId], hidden: Bool) -> Signal<Void, NoError> {

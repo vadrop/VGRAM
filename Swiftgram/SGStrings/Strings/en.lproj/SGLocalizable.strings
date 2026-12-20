@@ -638,8 +638,8 @@
 "VGram.Round60FPS.Notice" = "60 FPS works where the camera supports it, otherwise 30. High quality records 640×640 at a higher bitrate, so files are bigger. Dual camera stays at 30 FPS.";
 "VGram.FloatChat" = "Open in floating window";
 "VGram.FloatProfile" = "Open profile in floating window";
-"VGram.ViewOnce" = "Save and mark view-once media";
-"VGram.ViewOnce.Notice" = "Hold a view-once or self-destructing photo or video for Save and Mark as viewed. Mark as viewed starts its timer; with Stealth View-Once on, opening it does not.";
+"VGram.ViewOnce" = "Save view-once photos, videos and video messages";
+"VGram.ViewOnce.Notice" = "Hold a sent or received video message and choose Save video message. This also works in secret chats while the video is available. Mark as viewed starts the incoming message timer.";
 "VGram.ViewOnce.Save" = "Save";
 "VGram.ViewOnce.MarkViewed" = "Mark as viewed";
 "VGram.HideViaBot" = "Hide “via @bot”";
@@ -678,7 +678,7 @@
 "VGram.HashtagInChat" = "Hashtags search this chat";
 "VGram.HashtagInChat.Notice" = "Tapping a hashtag searches the current chat instead of public posts.";
 "VGram.LocalEditMenu" = "“Edit locally” in the message menu";
-"VGram.LocalEditMenu.Notice" = "Changes a message's text on this device only. Nobody else sees it.";
+"VGram.LocalEditMenu.Notice" = "Change text, media, date and time on this device only. A date change applies to the entire album. Restore original undoes local changes.";
 "VGram.EditLocally" = "Edit locally";
 "VGram.EditLocally.Prompt" = "New text. Only you see it, on this device.";
 "VGram.SquareAvatars" = "Square avatars";
@@ -835,7 +835,7 @@
 "VGram.Particles.Size" = "Size";
 "VGram.Particles.Speed" = "Speed";
 "VGram.Particles.Color" = "Colour";
-"VGram.ReplaceMediaLocally" = "Replace with a photo or video (only here)";
+"VGram.ReplaceMediaLocally" = "Replace with photos and videos";
 "VGram.ReplaceRoundLocally" = "Replace with a round from the gallery";
 "VGram.RecordRoundLocally" = "Record a replacement round video";
 "VGram.ActivityButton" = "Deleted and edited button";

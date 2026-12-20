@@ -13,6 +13,9 @@ import Photos
 import PhotosUI
 import Display
 import SGSettingsUI
+import Postbox
+import SaveToCameraRoll
+import UndoUI
 
 enum VGLocalMediaSource {
     case library
@@ -60,30 +63,29 @@ func vgCanRecordRound() -> Bool {
 func vgPresentLocalMediaReplace(context: AccountContext, messageId: EngineMessage.Id, round: Bool, source: VGLocalMediaSource) {
     // MARK: VGRAM — a round from the gallery: pick the video, then move it inside the circle (and pick the part in
     // time) with the same round editor as «Send as round video»
-    if round && source == .library {
+    if !round {
+        vgPresentAlbumReplace(context: context, messageIds: [messageId], selectedId: messageId, ru: vgTelegramLanguageRu())
+        return
+    }
+    if source == .library {
         vgPresentRoundPicker(context: context, messageId: messageId)
         return
     }
+    guard vgCanRecordRound() else { return }
     let picker = UIImagePickerController()
-    if source == .camera && UIImagePickerController.isSourceTypeAvailable(.camera) {
-        picker.sourceType = .camera
-        picker.mediaTypes = [UTType.movie.identifier]
-        picker.cameraCaptureMode = .video
-        if UIImagePickerController.isCameraDeviceAvailable(.front) {
-            picker.cameraDevice = .front
-        }
-        picker.videoMaximumDuration = 60.0
-        picker.videoQuality = .typeHigh
-    } else {
-        picker.sourceType = .photoLibrary
-        picker.mediaTypes = round ? [UTType.movie.identifier] : [UTType.image.identifier, UTType.movie.identifier]
-        picker.videoExportPreset = AVAssetExportPresetHighestQuality
+    picker.sourceType = .camera
+    picker.mediaTypes = [UTType.movie.identifier]
+    picker.cameraCaptureMode = .video
+    if UIImagePickerController.isCameraDeviceAvailable(.front) {
+        picker.cameraDevice = .front
     }
+    picker.videoMaximumDuration = 60.0
+    picker.videoQuality = .typeHigh
     let delegate = VGLocalMediaPickerDelegate(completion: { info in
         if let url = info[.mediaURL] as? URL {
-            vgReplaceWithVideo(context: context, messageId: messageId, url: url, round: round)
-        } else if let image = (info[.editedImage] as? UIImage) ?? (info[.originalImage] as? UIImage) {
-            vgReplaceWithImage(context: context, messageId: messageId, image: image)
+            vgSquareVideo(url: url, completion: { squareUrl in
+                vgReplaceWithRoundFile(context: context, messageId: messageId, url: squareUrl ?? url)
+            })
         }
     })
     vgLocalMediaPickerDelegate = delegate
@@ -91,24 +93,24 @@ func vgPresentLocalMediaReplace(context: AccountContext, messageId: EngineMessag
     vgTopViewController()?.present(picker, animated: true)
 }
 
-private func vgReplaceWithImage(context: AccountContext, messageId: EngineMessage.Id, image: UIImage) {
+private func vgLocalPhoto(context: AccountContext, image: UIImage) -> TelegramMediaImage? {
     let pixelSize = CGSize(width: image.size.width * image.scale, height: image.size.height * image.scale)
     // Redraw so the orientation is baked in and the file stays a plain JPEG.
     let format = UIGraphicsImageRendererFormat()
     format.scale = 1.0
     let maxSide: CGFloat = 2560.0
     let scale = min(1.0, maxSide / max(pixelSize.width, pixelSize.height))
-    let targetSize = CGSize(width: floor(pixelSize.width * scale), height: floor(pixelSize.height * scale))
+    let targetSize = CGSize(width: max(1, floor(pixelSize.width * scale)), height: max(1, floor(pixelSize.height * scale)))
     let rendered = UIGraphicsImageRenderer(size: targetSize, format: format).image { _ in
         image.draw(in: CGRect(origin: .zero, size: targetSize))
     }
     guard let data = rendered.jpegData(compressionQuality: 0.9) else {
-        return
+        return nil
     }
     let resource = LocalFileMediaResource(fileId: Int64.random(in: Int64.min ... Int64.max))
     context.engine.resources.storeResourceData(id: EngineMediaResource.Id(resource.id), data: data)
     let media = TelegramMediaImage(imageId: EngineMedia.Id(namespace: Namespaces.Media.LocalImage, id: Int64.random(in: Int64.min ... Int64.max)), representations: [TelegramMediaImageRepresentation(dimensions: PixelDimensions(targetSize), resource: resource, progressiveSizes: [], immediateThumbnailData: nil, hasVideo: false, isPersonal: false)], immediateThumbnailData: nil, reference: nil, partialReference: nil, flags: [])
-    let _ = context.engine.messages.vgReplaceMediaLocally(id: messageId, media: media).startStandalone()
+    return media
 }
 
 // MARK: VGRAM — a round video has to be square: the middle square of the picked or recorded video is cut out (the
@@ -172,27 +174,18 @@ private func vgSquareVideo(asset: AVAsset, crop: CGRect?, timeRange: CMTimeRange
     }
 }
 
-private func vgReplaceWithVideo(context: AccountContext, messageId: EngineMessage.Id, url: URL, round: Bool) {
-    if round {
-        vgSquareVideo(url: url, completion: { squareUrl in
-            vgReplaceWithVideoFile(context: context, messageId: messageId, url: squareUrl ?? url, round: true)
-        })
-    } else {
-        vgReplaceWithVideoFile(context: context, messageId: messageId, url: url, round: false)
-    }
+private func vgReplaceWithRoundFile(context: AccountContext, messageId: EngineMessage.Id, url: URL) {
+    guard let media = vgLocalVideo(context: context, url: url, round: true) else { return }
+    let _ = context.engine.messages.vgReplaceMediaLocally(id: messageId, media: media).startStandalone()
 }
 
-private func vgReplaceWithVideoFile(context: AccountContext, messageId: EngineMessage.Id, url: URL, round: Bool) {
-    guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else {
-        return
-    }
+private func vgLocalVideo(context: AccountContext, url: URL, round: Bool) -> TelegramMediaFile? {
     let asset = AVURLAsset(url: url)
-    let duration = max(1.0, CMTimeGetSeconds(asset.duration))
-    var size = CGSize(width: 640.0, height: 640.0)
-    if let track = asset.tracks(withMediaType: .video).first {
-        let transformed = track.naturalSize.applying(track.preferredTransform)
-        size = CGSize(width: abs(transformed.width), height: abs(transformed.height))
-    }
+    let duration = CMTimeGetSeconds(asset.duration)
+    guard duration.isFinite, duration > 0, let track = asset.tracks(withMediaType: .video).first,
+          let data = try? Data(contentsOf: url, options: .mappedIfSafe), !data.isEmpty else { return nil }
+    let transformed = track.naturalSize.applying(track.preferredTransform)
+    var size = CGSize(width: abs(transformed.width), height: abs(transformed.height))
     if round {
         let side = min(size.width, size.height)
         size = CGSize(width: side, height: side)
@@ -211,8 +204,9 @@ private func vgReplaceWithVideoFile(context: AccountContext, messageId: EngineMe
     let resource = LocalFileMediaResource(fileId: Int64.random(in: Int64.min ... Int64.max), size: Int64(data.count))
     context.engine.resources.storeResourceData(id: EngineMediaResource.Id(resource.id), data: data)
     let flags: TelegramMediaVideoFlags = round ? [.instantRoundVideo] : [.supportsStreaming]
-    let media = TelegramMediaFile(fileId: EngineMedia.Id(namespace: Namespaces.Media.LocalFile, id: Int64.random(in: Int64.min ... Int64.max)), partialReference: nil, resource: resource, previewRepresentations: previewRepresentations, videoThumbnails: [], immediateThumbnailData: nil, mimeType: "video/mp4", size: Int64(data.count), attributes: [.FileName(fileName: "video.mp4"), .Video(duration: duration, size: PixelDimensions(size), flags: flags, preloadSize: nil, coverTime: nil, videoCodec: nil)], alternativeRepresentations: [])
-    let _ = context.engine.messages.vgReplaceMediaLocally(id: messageId, media: media).startStandalone()
+    let isQuickTime = url.pathExtension.lowercased() == "mov"
+    let media = TelegramMediaFile(fileId: EngineMedia.Id(namespace: Namespaces.Media.LocalFile, id: Int64.random(in: Int64.min ... Int64.max)), partialReference: nil, resource: resource, previewRepresentations: previewRepresentations, videoThumbnails: [], immediateThumbnailData: nil, mimeType: isQuickTime ? "video/quicktime" : "video/mp4", size: Int64(data.count), attributes: [.FileName(fileName: isQuickTime ? "video.mov" : "video.mp4"), .Video(duration: duration, size: PixelDimensions(size), flags: flags, preloadSize: nil, coverTime: nil, videoCodec: nil)], alternativeRepresentations: [])
+    return media
 }
 
 private final class VGRoundPickerDelegate: NSObject, PHPickerViewControllerDelegate {
@@ -266,72 +260,184 @@ private func vgReplaceWithRoundSelection(context: AccountContext, messageId: Eng
         DispatchQueue.main.async {
             vgSquareVideo(asset: avAsset, crop: crop, timeRange: timeRange, completion: { url in
                 if let url {
-                    vgReplaceWithVideoFile(context: context, messageId: messageId, url: url, round: true)
+                    vgReplaceWithRoundFile(context: context, messageId: messageId, url: url)
                 }
             })
         }
     })
 }
 
-// MARK: VGRAM — item 294: an album gets several new photos and videos at once, on this device only: the picks
-// replace the album's items in order (the first pick the first item, and so on)
+private func vgLocalFeedback(_ context: AccountContext, _ text: String) {
+    DispatchQueue.main.async {
+        let presentation = context.sharedContext.currentPresentationData.with { $0 }
+        let overlay = UndoOverlayController(presentationData: presentation, content: .info(title: nil, text: text, timeout: 3, customUndoText: nil), elevatedLayout: false, action: { _ in true })
+        context.sharedContext.presentGlobalController(overlay, nil)
+    }
+}
+
+// The regular save signal also completes on denied access. Confirm the actual Photos write
+// before reporting success. Fetch only in response to the explicit long-press menu action.
+func vgSaveRoundToPhotos(context: AccountContext, reference: AnyMediaReference, peerId: EnginePeer.Id, ru: Bool) {
+    let failure = ru ? "Не удалось сохранить кружок. Проверь доступ к фото и наличие видео." : "Could not save the video message. Check Photos access and video availability."
+    let path: Signal<String?, NoError> = fetchMediaData(context: context, userLocation: .peer(peerId), mediaReference: reference)
+    |> map { state, _ -> String? in
+        if case let .data(data) = state, data.isComplete { return data.path }
+        return nil
+    }
+    |> filter { $0 != nil }
+    |> take(1)
+    |> timeout(90.0, queue: Queue.concurrentDefaultQueue(), alternate: .single(nil))
+    |> deliverOnMainQueue
+    var received = false
+    let _ = path.startStandalone(next: { source in
+        guard let source else { return }
+        received = true
+        let copy = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mp4")
+        DispatchQueue.global(qos: .userInitiated).async {
+            do {
+                try FileManager.default.copyItem(at: URL(fileURLWithPath: source), to: copy)
+            } catch {
+                vgLocalFeedback(context, failure)
+                return
+            }
+            DispatchQueue.main.async {
+                PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
+                    guard status == .authorized || status == .limited else {
+                        try? FileManager.default.removeItem(at: copy)
+                        vgLocalFeedback(context, failure)
+                        return
+                    }
+                    PHPhotoLibrary.shared().performChanges({
+                        PHAssetCreationRequest.forAsset().addResource(with: .video, fileURL: copy, options: nil)
+                    }, completionHandler: { success, _ in
+                        try? FileManager.default.removeItem(at: copy)
+                        vgLocalFeedback(context, success ? (ru ? "Кружок сохранён в «Фото»" : "Video message saved to Photos") : failure)
+                    })
+                }
+            }
+        }
+    }, completed: {
+        if !received { vgLocalFeedback(context, failure) }
+    })
+}
+
+private final class VGLocalDateController: UIViewController {
+    let picker = UIDatePicker()
+    var apply: ((Int32) -> Void)?
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .systemBackground
+        navigationItem.leftBarButtonItem = UIBarButtonItem(barButtonSystemItem: .cancel, target: self, action: #selector(cancel))
+        navigationItem.rightBarButtonItem = UIBarButtonItem(barButtonSystemItem: .done, target: self, action: #selector(done))
+        picker.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(picker)
+        let guide = view.safeAreaLayoutGuide
+        NSLayoutConstraint.activate([
+            picker.centerXAnchor.constraint(equalTo: guide.centerXAnchor),
+            picker.centerYAnchor.constraint(equalTo: guide.centerYAnchor),
+            picker.widthAnchor.constraint(lessThanOrEqualTo: guide.widthAnchor),
+            picker.heightAnchor.constraint(lessThanOrEqualTo: guide.heightAnchor)
+        ])
+    }
+
+    @objc private func cancel() { dismiss(animated: true) }
+
+    @objc private func done() {
+        let timestamp = Int32(clamping: Int64(picker.date.timeIntervalSince1970))
+        let apply = self.apply
+        dismiss(animated: true) { apply?(timestamp) }
+    }
+}
+
+func vgPresentLocalDatePicker(context: AccountContext, ids: [EngineMessage.Id], timestamp: Int32, ru: Bool) {
+    let controller = VGLocalDateController()
+    controller.title = ru ? "Дата и время отправки" : "Sent date and time"
+    controller.picker.datePickerMode = .dateAndTime
+    controller.picker.preferredDatePickerStyle = .inline
+    controller.picker.locale = ru ? Locale(identifier: "ru_RU") : .current
+    controller.picker.minimumDate = Date(timeIntervalSince1970: 1)
+    controller.picker.maximumDate = Date()
+    controller.picker.date = Date(timeIntervalSince1970: TimeInterval(timestamp))
+    controller.apply = { value in
+        let _ = context.engine.messages.vgChangeLocalDate(ids: ids, timestamp: value).startStandalone(next: { changed in
+            if !changed { vgLocalFeedback(context, ru ? "Сообщение больше недоступно" : "Message no longer available") }
+        })
+    }
+    let navigation = UINavigationController(rootViewController: controller)
+    navigation.modalPresentationStyle = .pageSheet
+    vgTopViewController()?.present(navigation, animated: true)
+}
+
+// Decode one item at a time. A provider URL is valid only until its callback returns.
+// Don't change history until every item (including any iCloud download) is ready.
 private final class VGAlbumPickerDelegate: NSObject, PHPickerViewControllerDelegate {
     let context: AccountContext
     let messageIds: [EngineMessage.Id]
+    let selectedId: EngineMessage.Id
+    let ru: Bool
 
-    init(context: AccountContext, messageIds: [EngineMessage.Id]) {
+    init(context: AccountContext, messageIds: [EngineMessage.Id], selectedId: EngineMessage.Id, ru: Bool) {
         self.context = context
         self.messageIds = messageIds
+        self.selectedId = selectedId
+        self.ru = ru
     }
 
     func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
-        picker.dismiss(animated: true, completion: nil)
-        let context = self.context
-        for (index, result) in results.enumerated() where index < self.messageIds.count {
-            let messageId = self.messageIds[index]
-            let provider = result.itemProvider
-            if provider.hasItemConformingToTypeIdentifier(UTType.movie.identifier) {
-                provider.loadFileRepresentation(forTypeIdentifier: UTType.movie.identifier, completionHandler: { url, _ in
-                    guard let url else {
-                        return
-                    }
-                    // The picker's file goes away when this returns: keep a copy
-                    let copy = FileManager.default.temporaryDirectory.appendingPathComponent("vg-album-\(Int64.random(in: 1 ... Int64.max)).\(url.pathExtension.isEmpty ? "mov" : url.pathExtension)")
-                    guard (try? FileManager.default.copyItem(at: url, to: copy)) != nil else {
-                        return
-                    }
-                    DispatchQueue.main.async {
-                        vgReplaceWithVideo(context: context, messageId: messageId, url: copy, round: false)
-                    }
-                })
-            } else if provider.canLoadObject(ofClass: UIImage.self) {
-                provider.loadObject(ofClass: UIImage.self, completionHandler: { object, _ in
-                    guard let image = object as? UIImage else {
-                        return
-                    }
-                    DispatchQueue.main.async {
-                        vgReplaceWithImage(context: context, messageId: messageId, image: image)
-                    }
-                })
-            }
-        }
+        picker.dismiss(animated: true)
         vgAlbumPickerDelegate = nil
+        guard !results.isEmpty else { return }
+        self.load(results, ready: [])
+    }
+
+    private func load(_ results: [PHPickerResult], ready: [Media]) {
+        if ready.count == results.count {
+            let ids = ready.count == 1 ? [selectedId] : messageIds
+            let _ = context.engine.messages.vgReplaceLocalAlbum(ids: ids, media: ready).startStandalone(next: { [self] changed in
+                if !changed { self.failed() }
+            })
+            return
+        }
+        let provider = results[ready.count].itemProvider
+        let accept: (Media?) -> Void = { [self] media in
+            guard let media else {
+                self.failed()
+                return
+            }
+            DispatchQueue.main.async { self.load(results, ready: ready + [media]) }
+        }
+        if provider.hasItemConformingToTypeIdentifier(UTType.movie.identifier) {
+            provider.loadFileRepresentation(forTypeIdentifier: UTType.movie.identifier) { [self] url, _ in
+                guard let url else { accept(nil); return }
+                accept(vgLocalVideo(context: self.context, url: url, round: false))
+            }
+        } else if provider.canLoadObject(ofClass: UIImage.self) {
+            provider.loadObject(ofClass: UIImage.self) { [self] object, _ in
+                guard let image = object as? UIImage else { accept(nil); return }
+                accept(vgLocalPhoto(context: self.context, image: image))
+            }
+        } else {
+            accept(nil)
+        }
+    }
+
+    private func failed() {
+        vgLocalFeedback(context, ru ? "Не удалось заменить вложения. Сообщение не изменено." : "Could not replace attachments. The message was left unchanged.")
     }
 }
 
 private var vgAlbumPickerDelegate: VGAlbumPickerDelegate?
 
-func vgPresentAlbumReplace(context: AccountContext, messageIds: [EngineMessage.Id]) {
-    guard !messageIds.isEmpty else {
-        return
-    }
+func vgPresentAlbumReplace(context: AccountContext, messageIds: [EngineMessage.Id], selectedId: EngineMessage.Id, ru: Bool) {
+    guard let host = vgTopViewController(), !messageIds.isEmpty else { return }
     var configuration = PHPickerConfiguration()
-    configuration.selectionLimit = messageIds.count
+    configuration.selectionLimit = messageIds.count == 1 ? 10 : min(10, messageIds.count)
     configuration.filter = .any(of: [.images, .videos])
     configuration.selection = .ordered
     let picker = PHPickerViewController(configuration: configuration)
-    let delegate = VGAlbumPickerDelegate(context: context, messageIds: messageIds)
+    let delegate = VGAlbumPickerDelegate(context: context, messageIds: messageIds, selectedId: selectedId, ru: ru)
     vgAlbumPickerDelegate = delegate
     picker.delegate = delegate
-    vgTopViewController()?.present(picker, animated: true)
+    host.present(picker, animated: true)
 }
