@@ -19,14 +19,13 @@ cat > Quartz.app/Info.plist <<'PLIST'
 </dict></plist>
 PLIST
 codesign --force -s - Quartz.app
-device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys;print([d["udid"] for k,ds in json.load(sys.stdin)["devices"].items() if "iOS" in k for d in ds if d["name"].startswith("iPhone")][-1])')
+device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys;print([d["udid"] for k,ds in json.load(sys.stdin)["devices"].items() if "iOS" in k for d in ds if d["name"].startswith("iPhone")][0])')
 xcrun simctl bootstatus "$device" -b
 xcrun simctl install "$device" Quartz.app
-xcrun simctl launch --stdout=/tmp/qout --stderr=/tmp/qerr "$device" com.vgram.QuartzPreview
-sleep 4
 xcrun simctl io "$device" recordVideo --codec=h264 --force quartz.mp4 >capture.log 2>&1 &
 rec=$!
 for i in {1..50}; do grep -q 'Recording started' capture.log && break; sleep 0.1; done
+xcrun simctl launch --stdout=/tmp/qout --stderr=/tmp/qerr "$device" com.vgram.QuartzPreview
 sleep 18
 kill -INT "$rec"
 wait "$rec" || test -s quartz.mp4

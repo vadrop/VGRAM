@@ -64,7 +64,7 @@ public final class VGWorldView: UIView {
         guard material == .aurora else { return }
         for (i, curtain) in curtains.enumerated() {
             curtain.contents = Self.bands[i].cgImage
-            let strength: Float = UIAccessibility.isReduceTransparencyEnabled ? 0.37 : 0.86
+            let strength: Float = UIAccessibility.isReduceTransparencyEnabled ? 0.37 : 0.97
             curtain.opacity = strength
             guard VGMaterial.motion, !UIAccessibility.isReduceTransparencyEnabled else { continue }
             let direction: CGFloat = i == 0 ? 1 : -1
@@ -83,7 +83,7 @@ public final class VGWorldView: UIView {
             drift.beginTime = 1
             curtain.add(drift, forKey: "vg.drift")
             let breath = CABasicAnimation(keyPath: "opacity")
-            breath.fromValue = strength * 0.62
+            breath.fromValue = strength * 0.72
             breath.toValue = strength
             breath.duration = i == 0 ? 5 : 8
             breath.autoreverses = true
@@ -152,7 +152,7 @@ public final class VGWorldView: UIView {
         paint { c in
             let space = CGColorSpaceCreateDeviceRGB()
             let stops: [CGFloat] = [0,0.28,0.52,0.66,0.76,1]
-            let hues = index == 0 ? [0x7b5cff,0x38d9f5,0x34f5c5,0x2ee59d] : [0x9b5de5,0x7b5cff,0x38d9f5,0x34f5c5]
+            let hues = index == 0 ? [0x7b5cff,0x38d9f5,0x34f5c5,0x2ee59d] : [0x7b5cff,0x9b5de5,0x7b5cff,0x38d9f5]
             var ramps: [CGGradient] = []
             for color in hues {
                 let colors = [0.0,0.16,0.53,0.98,0.32,0].map { VGMaterial.color(color, CGFloat($0)).cgColor }
@@ -164,12 +164,12 @@ public final class VGWorldView: UIView {
                 let u = x / 540
                 let t = u * 7.6
                 let ripple = 15 * sin(2.4 * t) + 8 * sin(4.5 * t + 0.4) + 3 * cos(9 * t)
-                let height: CGFloat = index == 0 ? 265 - u * 97 + 38 * sin(t - 1) + ripple : 187 + 158 * u + 50 * cos(1.15 * t) + ripple * 0.67
+                let height: CGFloat = index == 0 ? 320 - u * 134 + 51 * sin(t - 1) + ripple : 192 + 182 * u + 69 * cos(1.15 * t) + ripple * 0.67
                 let rays = 0.85 + 0.08 * sin(x * 0.32) + 0.04 * sin(x * 0.89) + 0.03 * sin(x * 1.43)
-                let gain: CGFloat = index == 0 ? 0.52 : 0.26
-                let alpha = gain * rays * (0.68 + 0.32 * sin(t * 2.4 + 0.22))
-                let span = 350 + 76 * cos(t * 1.7)
-                let position = max(0, min(2.99, u * 3.8 - 0.24 + 0.32 * sin(t * 1.9)))
+                let gain: CGFloat = index == 0 ? 0.69 : 0.41
+                let alpha = gain * rays * (0.76 + 0.24 * sin(t * 2.4 + 0.22))
+                let span = 430 + 76 * cos(t * 1.7)
+                let position = max(0, min(2.99, u * 3.8 - 0.59 + 0.32 * sin(t * 1.9)))
                 let low = Int(position)
                 let mix = position - CGFloat(low)
                 c.saveGState()
