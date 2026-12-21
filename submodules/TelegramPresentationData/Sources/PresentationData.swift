@@ -764,9 +764,9 @@ public func chatServiceBackgroundColor(wallpaper: TelegramWallpaper, mediaBox: M
 }
 
 public func updatedPresentationData(accountManager: AccountManager<TelegramAccountManagerTypes>, applicationInForeground: Signal<Bool, NoError>, systemUserInterfaceStyle: Signal<WindowUserInterfaceStyle, NoError>) -> Signal<PresentationData, NoError> {
-    let material = Signal<Int,NoError> { subscriber in
+    let material = Signal<String,NoError> { subscriber in
         let publish = {
-            subscriber.putNext(VGQuartz.enabled ? Int(VGQuartz.color) : 0)
+            subscriber.putNext((VGMaterial.current?.rawValue ?? "off") + "/" + String(VGQuartz.color))
         }
         let observer = NotificationCenter.default.addObserver(forName:VGQuartz.changed,object:nil,queue:.main) { _ in publish() }
         publish()
@@ -1016,7 +1016,7 @@ private func vgAppPalette(_ original: PresentationTheme, _ selected: Presentatio
         color = 0xff000000 | (index & 0x00ffffff)
     }
     let dark = original.overallDarkAppearance
-    let material = dark && VGQuartz.enabled ? VGMaterial(rawValue: color) : nil
+    let material = VGMaterial.current
     let badgeGlass = UIColor(rgb: material == .aurora ? 0x254967 : 0x2d3038)
     let palette = PresentationThemeSettings.vgSurfaceColors(color, dark:dark)
     let accent = UIColor(rgb:palette.accent)
@@ -1027,7 +1027,7 @@ private func vgAppPalette(_ original: PresentationTheme, _ selected: Presentatio
     let separator = ink.withAlphaComponent(material != nil ? 0.14 : (dark ? 0.17 : 0.14))
     let highlight = UIColor(rgb:PresentationThemeSettings.vgMix(palette.panel,palette.accent,0.16))
     let pinned = UIColor(rgb:PresentationThemeSettings.vgMix(palette.panel,palette.accent,0.078))
-    let badgeInk: UIColor = dark ? .black : .white
+    let badgeInk: UIColor = dark || material != nil ? .black : .white
     let switches = original.list.itemSwitchColors.withUpdated(handleColor:.white, contentColor:accent, positiveColor:accent)
     let list = original.list.withUpdated(blocksBackgroundColor:surface, modalBlocksBackgroundColor:surface,
         plainBackgroundColor:panel, modalPlainBackgroundColor:panel, itemPrimaryTextColor:ink, itemSecondaryTextColor:muted,

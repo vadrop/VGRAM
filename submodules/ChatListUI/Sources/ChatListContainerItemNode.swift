@@ -56,12 +56,13 @@ final class ChatListContainerItemNode: ASDisplayNode {
         let defaults = UserDefaults.standard
         self.vgTint.removeAllAnimations()
         self.vgTint.removeFromSuperlayer()
-        if self.isUnderChatListNavigationBar, self.presentationData.theme.overallDarkAppearance, let material = VGMaterial.current {
+        if self.isUnderChatListNavigationBar, let material = VGMaterial.current {
             let sky = self.vgSky ?? VGWorldView(frame: self.bounds)
             if self.vgSky == nil {
                 self.vgSky = sky
                 self.view.insertSubview(sky, belowSubview: self.listNode.view)
             }
+            sky.dark = self.presentationData.theme.overallDarkAppearance
             sky.material = material
         } else {
             self.vgSky?.removeFromSuperview()

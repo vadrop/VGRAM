@@ -214,7 +214,7 @@ jobs:
               if sys.argv[2] not in version.split("."):
                   sys.exit("Unexpected CFBundleVersion " + version)
               root = info_path[:-len("Info.plist")]
-              markers = {b"vgram.material.crystal", b"vgram.material.aurora", b"VGRAM.Together.Panel.v1"}
+              markers = {b"vgram.material.crystal", b"vgram.material.aurora", b"VGRAM.Together.Panel.v1", b"VGRAM.InterfaceStylePicker.v2"}
               for path in ipa.namelist():
                   if path != root + info["CFBundleExecutable"] and not re.fullmatch(re.escape(root) + r"Frameworks/[^/]+[.]framework/[^/.]+", path):
                       continue
@@ -243,7 +243,7 @@ jobs:
           body: |
             **VGRAM ${{ env.APP_VERSION }} (${{ env.BUILD_NUMBER }})** — Telegram for iPhone with ghost mode, saved deleted messages, hidden chats and an Apple Music style player.
 
-            **Темы** — «Кристалл» и «Северное сияние» на первом экране VGRAM. Номер сборки виден в заголовке.
+            **Оформление интерфейса** — «Кристалл» и «Северное сияние» на первом экране VGRAM. Оформление можно менять с любой цветовой палитрой. Убрали украшения на углах сообщений и карточек, добавили отражения при наклоне и три подвижных слоя полярного сияния.
             **Вместе** — зажмите песню или видео в личном чате или обычной группе. Второй участник зажимает приглашение и выбирает «Присоединиться». Всем участникам нужна эта версия VGRAM. Команды обновляют видимое сообщение каждого участника. Музыка скачивается на устройство.
 
             **Install:** download `VGRAM-${{ env.APP_VERSION }}-${{ env.BUILD_NUMBER }}.ipa` below and install it with Sideloadly, AltStore, SideStore, ESign or Feather using your own Apple ID or certificate. It sits next to the official Telegram app.

@@ -44,14 +44,14 @@ extension VGMaterial {
     }
 
     func outline(_ rect: CGRect, radius: CGFloat, surface: VGQuartz.Surface) -> UIBezierPath {
-        if self == .aurora || surface == .selection || surface == .incoming {
+        if self == .aurora || surface == .selection || surface == .incoming || surface == .outgoing || surface == .row {
             return UIBezierPath(roundedRect: rect, cornerRadius: radius)
         }
         return polygon(ring(rect, radius: radius, twist: 0, flat: surface == .badge && rect.width > 2 * rect.height))
     }
 
-    func texture(_ size: CGSize, radius: CGFloat, surface: VGQuartz.Surface, dark: Bool) -> UIImage {
-        let key = "\(rawValue)/\(surface.rawValue)/\(size)/\(radius)/\(dark)" as NSString
+    func texture(_ size: CGSize, radius: CGFloat, surface: VGQuartz.Surface, dark: Bool, tint: UInt32) -> UIImage {
+        let key = "\(tint)/\(rawValue)/\(surface.rawValue)/\(size)/\(radius)/\(dark)" as NSString
         if let found = Self.tiles.object(forKey: key) { return found }
         let avatar = surface == .avatar
         let badge = surface == .badge
@@ -80,7 +80,6 @@ extension VGMaterial {
             }
             let start = CGPoint(x: 0, y: 0)
             let end = CGPoint(x: size.width, y: size.height)
-            let top = CGPoint(x: 0, y: size.height)
             let silver = Self.color(0xe4eeff)
             c.saveGState()
             outside.addClip()
@@ -114,47 +113,94 @@ extension VGMaterial {
                 c.restoreGState()
                 return
             }
+            // A neutral core with a trace of the user's palette in the reflected light.
+            let accent = VGQuartz.tint(tint, dark: dark)
+            let white = UIColor.white
+            let charcoal = Self.color(0x080b13)
+            let center = CGPoint(x: rect.midX, y: rect.midY)
+            let upper = CGPoint(x: rect.midX, y: rect.minY)
+            let lower = CGPoint(x: rect.midX, y: rect.maxY)
             if !avatar && surface != .media && surface != .row {
-                let a: CGFloat = lens ? 0.35 : (message ? 0.065 : 0.15)
-                gradient([silver.withAlphaComponent(a), UIColor.white.withAlphaComponent(a * 0.25),
-                          UIColor(white: dark ? 0.07 : 0.82, alpha: a * 0.63), silver.withAlphaComponent(a * 0.67)], start, top)
+                let a: CGFloat = lens ? 0.32 : (message ? 0.058 : 0.115)
+                gradient([white.withAlphaComponent(a), silver.withAlphaComponent(a * 0.28),
+                          charcoal.withAlphaComponent(a * 0.5), accent.withAlphaComponent(a * 0.46)], upper, lower)
+                if !message {
+                    let reach = CGPoint(x: s * 0.78, y: 0)
+                    gradient([white.withAlphaComponent(0.25),white.withAlphaComponent(0)],
+                             CGPoint(x: r * 0.62, y: -s*0.22), reach, radial: true)
+                }
             }
-            if lens || surface == .incoming || surface == .row {
-                stroke(outside, silver.withAlphaComponent(lens ? 0.61 : 0.28), lens ? 1.8 : 1)
+
+            // Messages follow the original rounded bubble. No ornaments, pins or rays outside its body.
+            if message || lens || surface == .row {
+                let alpha: CGFloat = surface == .row ? 0.16 : (surface == .incoming ? 0.36 : 0.70)
+                c.saveGState()
+                c.addPath(outside.cgPath)
+                c.setLineWidth(lens ? 2.8 : (surface == .outgoing ? 2.25 : 1.35))
+                c.replacePathWithStrokedPath()
+                c.clip()
+                gradient([white.withAlphaComponent(alpha),silver.withAlphaComponent(alpha*0.42),
+                          accent.withAlphaComponent(alpha*0.23),white.withAlphaComponent(alpha*0.78)],start,end)
+                for point in [CGPoint(x:r*0.6,y:1),CGPoint(x:rect.maxX-r*0.6,y:rect.maxY)] {
+                    gradient([white.withAlphaComponent(alpha),white.withAlphaComponent(0)],point,
+                             CGPoint(x:max(16,r*1.75),y:0),radial:true)
+                }
+                c.restoreGState()
                 if lens {
-                    gradient([UIColor.white.withAlphaComponent(0.52), UIColor.white.withAlphaComponent(0)], CGPoint(x: r, y: 2), CGPoint(x: s * 0.37, y: 0), radial: true)
+                    gradient([white.withAlphaComponent(0.38),white.withAlphaComponent(0)], CGPoint(x:r*0.7,y:1), CGPoint(x:s*0.42,y:0), radial:true)
                 }
                 c.restoreGState()
                 return
             }
-            let depth: CGFloat = avatar ? min(s * 0.085, 3.65) : min(plate ? 9 : 5, s * (badge ? 0.14 : 0.155))
+
+            // Three continuous cuts. Each facet reflects a strip light according to its own normal.
+            let depth: CGFloat = avatar ? min(s * 0.055, 2.55) : min(plate ? 5.5 : 3.2, s * (badge ? 0.11 : 0.087))
             let flat = badge && rect.width > rect.height * 2
             let a = ring(rect, radius: r, twist: 0, flat: flat)
-            let b = ring(rect.insetBy(dx: depth * 0.43, dy: depth * 0.43), radius: max(0,r-depth*0.43), twist: flat ? 0.06 : 0.25, flat: flat)
-            let d = ring(rect.insetBy(dx: depth, dy: depth), radius: max(0,r-depth), twist: flat ? 0 : -0.07, flat: flat)
+            let b = ring(rect.insetBy(dx: depth * 0.46, dy: depth * 0.46), radius: max(0,r-depth*0.46), twist: flat ? 0.035 : 0.095, flat: flat)
+            let d = ring(rect.insetBy(dx: depth, dy: depth), radius: max(0,r-depth), twist: flat ? 0 : -0.04, flat: flat)
+            let inside = polygon(d)
+            stroke(inside, charcoal.withAlphaComponent(0.38), 1.65)
             for i in a.indices {
-                let j = (i + 1) % a.count
-                let light = CGFloat([0.85,0.22,0.06,0.44,0.16,0.78,0.21,0.35,0.08,0.62,0.13,0.37,0.75,0.12,0.42,0.92][i % 16])
-                let gain: CGFloat = (avatar ? 0.91 : (message ? 0.53 : 0.73)) * (abs(a[i].x - a[j].x) > s ? 0.56 : 1)
-                let peak = UIColor.white.withAlphaComponent(light * gain)
-                let shade = Self.color(0x151825, gain * 0.48)
-                let ice = silver.withAlphaComponent(0.11 + 0.24 * light)
-                for (points, first, last) in [([a[i],a[j],b[i]],peak,ice), ([a[j],b[j],b[i]],shade,peak),
-                                              ([b[i],b[j],d[j]],ice,shade), ([b[i],d[i],d[j]],peak,shade)] {
+                let j = (i+1) % a.count
+                let dx = a[j].x-a[i].x, dy = a[j].y-a[i].y
+                let distance = hypot(dx,dy)
+                guard distance > 0.08 else { continue }
+                let nx = dy/distance, ny = -dx/distance
+                let dot = min(1,abs(nx * 0.54 + ny * 0.842))
+                let glint = pow(dot, 9)
+                let light = min(1, 0.12 + 0.81 * glint + 0.13 * abs(sin(CGFloat(i)*1.71)))
+                let first = white.withAlphaComponent(light)
+                let last = silver.withAlphaComponent(0.055 + 0.27 * light)
+                let shade = charcoal.withAlphaComponent(0.46)
+                let refraction = accent.withAlphaComponent(0.10 + 0.21 * light)
+                func face(_ points: [CGPoint], _ colors: [UIColor], _ p: CGPoint, _ q: CGPoint) {
                     c.saveGState()
                     polygon(points).addClip()
-                    gradient([first,last],points[0],points[2])
+                    gradient(colors,p,q)
                     c.restoreGState()
                 }
-                let line = UIBezierPath()
-                line.move(to: a[i])
-                line.addLine(to: a[j])
-                stroke(line, silver.withAlphaComponent(0.18 + light * 0.80), 1.1)
+                face([a[i],a[j],b[j],b[i]], [first,last,refraction], a[i],a[j])
+                face([b[i],b[j],d[j],d[i]], [shade,last,first], b[i],b[j])
+                face([a[i],b[i],d[j]], [last,white.withAlphaComponent(glint*0.38)], a[i],d[j])
+                let edge = UIBezierPath()
+                edge.move(to: a[i])
+                edge.addLine(to: a[j])
+                stroke(edge, white.withAlphaComponent(0.29 + light*0.66), 0.78)
             }
-            stroke(polygon(d), silver.withAlphaComponent(avatar ? 0.68 : 0.31), 0.47)
+            stroke(inside, silver.withAlphaComponent(avatar ? 0.58 : 0.27), 0.52)
             if avatar {
                 c.setBlendMode(.clear)
-                UIBezierPath(ovalIn: rect.insetBy(dx: depth, dy: depth)).fill()
+                UIBezierPath(ovalIn: rect.insetBy(dx: depth,dy: depth)).fill()
+            } else if plate {
+                // Low-contrast reflection confined to the upper lip, leaving the label clear.
+                let lip = UIBezierPath()
+                lip.move(to: CGPoint(x:0,y:0))
+                lip.addLine(to: CGPoint(x:size.width,y:0))
+                lip.addQuadCurve(to: CGPoint(x:0,y:s*0.48),controlPoint:CGPoint(x:center.x*0.95,y:s*0.10))
+                lip.close()
+                lip.addClip()
+                gradient([white.withAlphaComponent(0.11),white.withAlphaComponent(0)], start,center)
             }
             c.restoreGState()
         }

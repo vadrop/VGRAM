@@ -2,14 +2,26 @@ import Foundation
 import UIKit
 import CoreMotion
 
-/// Preset identifiers use the existing ARGB theme format, including saved themes and links.
-public enum VGMaterial: UInt32 {
-    case crystal = 0xffdce2ed
-    case aurora = 0xff34f5c5
+/// The glass finish is independent of the palette and light/dark appearance.
+public enum VGMaterial: String {
+    case crystal = "vgram.material.crystal"
+    case aurora = "vgram.material.aurora"
 
+    public static let preference = "vg.material"
     public static var current: VGMaterial? {
         guard VGQuartz.enabled else { return nil }
-        return VGMaterial(rawValue: VGQuartz.color)
+        let prefs = UserDefaults.standard
+        if let key = prefs.string(forKey: preference), let material = VGMaterial(rawValue: key) { return material }
+        // Only old profiles have no separate finish. Remember the interpretation before editing colors.
+        return VGQuartz.color == 0xff34f5c5 ? .aurora : .crystal
+    }
+
+    public static func select(_ material: VGMaterial?) {
+        let prefs = UserDefaults.standard
+        prefs.set(material?.rawValue ?? "off", forKey: preference)
+        prefs.set(material != nil, forKey: "vg.quartz")
+        if material != nil && VGQuartz.strength < 0.15 { prefs.set(0.96, forKey: "vg.quartz.power") }
+        VGQuartz.refresh()
     }
 
     static var motion: Bool {
