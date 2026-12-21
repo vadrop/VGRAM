@@ -149,7 +149,7 @@ final class VGRoom: NSObject {
         panel.videoLayer.player = player
         panel.play.addTarget(self, action: #selector(toggle), for: .touchUpInside)
         panel.close.addTarget(self, action: #selector(leave), for: .touchUpInside)
-        panel.next.addTarget(self, action: #selector(nextTrack), for: .touchUpInside)
+        panel.nextButton.addTarget(self, action: #selector(nextTrack), for: .touchUpInside)
         panel.progress.addTarget(self, action: #selector(seek), for: [.touchUpInside, .touchUpOutside])
         panel.add.addTarget(self, action: #selector(choose), for: .touchUpInside)
         panel.title.text = state.video ? (ru ? "Смотрим вместе" : "Watch together") : (ru ? "Слушаем вместе" : "Listen together")
@@ -292,7 +292,7 @@ final class VGRoom: NSObject {
 
     private func prepare() {
         guard let id = state.files.first else { return }
-        panel.next.isEnabled = state.files.count > 1
+        panel.nextButton.isEnabled = state.files.count > 1
         if prepared == id { return }
         download.set(nil)
         releaseItem()
@@ -489,7 +489,7 @@ final class VGRoom: NSObject {
         }
         library[file.fileId.id] = message
         publish()
-        panel.next.isEnabled = true
+        panel.nextButton.isEnabled = true
         prefetch()
         displayTime()
         UISelectionFeedbackGenerator().selectionChanged()

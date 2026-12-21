@@ -7,7 +7,7 @@ final class VGRoomPanel: UIView {
     let title = UILabel()
     let detail = UILabel()
     let play = UIButton(type: .system)
-    let next = UIButton(type: .system)
+    let nextButton = UIButton(type: .system)
     let add = UIButton(type: .system)
     let close = UIButton(type: .system)
     let fold = UIButton(type: .system)
@@ -41,7 +41,7 @@ final class VGRoomPanel: UIView {
         addSubview(title)
         addSubview(detail)
         for (button, symbol, name) in [(play,"play.fill",ru ? "Пуск или пауза" : "Play or pause"),
-                                       (next,"forward.end.fill",ru ? "Дальше" : "Next"),
+                                       (nextButton,"forward.end.fill",ru ? "Дальше" : "Next"),
                                        (add,"text.badge.plus",ru ? "Играть следующую" : "Play next"),
                                        (fold,"chevron.up",ru ? "Свернуть или развернуть" : "Collapse or expand"),
                                        (close,"xmark",ru ? "Выйти" : "Leave")] {
@@ -55,7 +55,7 @@ final class VGRoomPanel: UIView {
         progress.accessibilityLabel = ru ? "Перемотка" : "Seek"
         addSubview(progress)
         fold.addTarget(self, action: #selector(toggle), for: .touchUpInside)
-        let pan = UIPanGestureRecognizer(target: self, action: #selector(move(_:)))
+        let pan = UIPanGestureRecognizer(target: self, action: #selector(dragPanel(_:)))
         pan.delegate = self
         addGestureRecognizer(pan)
     }
@@ -71,7 +71,7 @@ final class VGRoomPanel: UIView {
         fold.setImage(UIImage(systemName: compact ? "chevron.down" : "chevron.up"), for: .normal)
         position()
     }
-    @objc private func move(_ pan: UIPanGestureRecognizer) {
+    @objc private func dragPanel(_ pan: UIPanGestureRecognizer) {
         shift += pan.translation(in: superview).y
         pan.setTranslation(.zero, in: superview)
         position()
@@ -102,9 +102,9 @@ final class VGRoomPanel: UIView {
         fold.frame = CGRect(x: w-88, y: y+3, width: 44, height: 44)
         close.frame = CGRect(x: w-44, y: y+3, width: 44, height: 44)
         progress.frame = CGRect(x: 15, y: y+49, width: max(0,w-112), height: 40)
-        next.frame = CGRect(x: w-92, y: y+47, width: 44, height: 44)
+        nextButton.frame = CGRect(x: w-92, y: y+47, width: 44, height: 44)
         add.frame = CGRect(x: w-48, y: y+47, width: 44, height: 44)
-        for view in [progress as UIView,next,add] { view.isHidden = compact }
+        for view in [progress as UIView,nextButton,add] { view.isHidden = compact }
     }
 }
 
