@@ -1,26 +1,31 @@
-name: VGRAM materials check
+name: VGRAM integration check
 on:
   push:
     branches: [vgram/quartz-motion-check]
 permissions:
   contents: read
 jobs:
-  preview:
-    runs-on: macos-15
-    timeout-minutes: 15
+  integration:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: a60388df9b959f490b49b2b68ef7d6141b8fadcc
           persist-credentials: false
           sparse-checkout: |
-            Swiftgram/SGSettingsUI/Sources
-            submodules/Display/Source
-            quartz-tests
-      - name: Compile and record both materials
-        run: bash quartz-tests/record.sh
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: materials
-          path: quartz.mp4
-          retention-days: 1
+            .github/workflows
+            Swiftgram
+            submodules/TelegramCore/Sources
+            submodules/TelegramUI/Sources
+            submodules/AccountContext
+            submodules/TelegramPresentationData
+            submodules/Display
+      - name: Check integration paths
+        run: |
+          set +e
+          ls .github/workflows
+          git grep -nE 'vadoGramHubController\(|vadoGramHubListController\(|vgPresentThemePicker\(|sgSettingsController\(' -- '*.swift' |cut -c1-200 |head -45
+          git grep -nE 'func (editMessage\(|.*[hH]istoryView\(|.*[tT]ail.*[vV]iew\(|resourceData\(|fetchResource\()' -- 'submodules/TelegramCore/Sources/TelegramEngine/*.swift' |cut -c1-250|head -55
+          git ls-files |grep -Ei 'VGram.*(music|song|download)|ChatController.*(contextmenu|interaction)|ChatHistoryViewForLocation|Engine.*Messages.swift|ViewTracker.swift|/VadoGram|/VG(Music|Local|Song|Download)' |head -80
+          git grep -nE 'func (vgPlayTrack|vg.*Peer|vg.*Chat)|enum VGDownloads' -- 'submodules/TelegramUI/Sources/V*.swift'|head -40
+          true
