@@ -332,7 +332,7 @@ final class VGRoom: NSObject {
             guard let self, self.mediaGeneration == token else { return }
             if !self.state.video { self.save(message, file.fileId.id) }
             let path = data.path
-            DispatchQueue.global(qos: .userInitiated).async {
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
                 let target = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathExtension(ext)
                 do {
                     do { try FileManager.default.linkItem(atPath: path, toPath: target.path) }
