@@ -580,7 +580,7 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
         self.paletteGrid = control
         allowFavorite(control, "palette", t("Цвет темы", "Theme color"))
         control.selectedSegmentIndex = vgPalette.firstIndex { $0.1 == self.color } ?? UISegmentedControl.noSegment
-        control.addAction(UIAction { [weak self,weak control,weak modePicker] _ in
+        control.addAction(UIAction { [weak self, weak control] _ in
             guard let i = control?.selectedSegmentIndex, vgPalette.indices.contains(i) else { return }
             self?.color = vgPalette[i].1
             self?.refresh()
