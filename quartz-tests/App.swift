@@ -33,18 +33,23 @@ class App: UIResponder, UIApplicationDelegate {
         label.textColor = .white
         label.text = "Градиент списка чатов"
         host.view.addSubview(label)
+        UIView.setAnimationsEnabled(false)
+        func log(_ text: String) { FileHandle.standardError.write(Data((text+"\n").utf8)) }
+        log("Initialized")
         let actions = ["speed","style","apply/0","apply/1","apply/2"]
         for (i, name) in actions.enumerated() {
-            let start = Double(i) * 2.7 + 5.2
-            DispatchQueue.main.asyncAfter(deadline:.now()+start) { performTap?(name,host) }
+            let start = Double(i) * 3.5 + 5.5
+            DispatchQueue.main.asyncAfter(deadline:.now()+start) { log("Tapping "+name); performTap?(name,host) }
             DispatchQueue.main.asyncAfter(deadline:.now()+start+1.6) {
+                log("Checking "+name)
                 guard let nav = host.presentedViewController as? UINavigationController, let picker = nav.topViewController as? UITableViewController else { fatalError("Missing picker") }
                 let expected = i < 2 ? 3 : 2
                 precondition(picker.tableView.numberOfRows(inSection: 0) == expected)
                 let row = [2,1,0,1,0][i]
                 picker.tableView(picker.tableView, didSelectRowAt: IndexPath(row: row,section: 0))
             }
-            DispatchQueue.main.asyncAfter(deadline:.now()+start+2.58) {
+            DispatchQueue.main.asyncAfter(deadline:.now()+start+3.13) {
+                log("Applied "+name)
                 let defaults = UserDefaults.standard
                 let k = "vadogram.gradient."
                 precondition(defaults.bool(forKey: k+"enabled"))

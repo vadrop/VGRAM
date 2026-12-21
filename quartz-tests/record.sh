@@ -23,16 +23,18 @@ codesign --force -s - Quartz.app
 device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys;print([d["udid"] for k,ds in json.load(sys.stdin)["devices"].items() if "iOS" in k for d in ds if d["name"].startswith("iPhone")][-1])')
 xcrun simctl bootstatus "$device" -b
 xcrun simctl install "$device" Quartz.app
-xcrun simctl launch "$device" com.vgram.QuartzPreview
+xcrun simctl launch --stdout=/tmp/qout --stderr=/tmp/qerr "$device" com.vgram.QuartzPreview
 sleep 4
 xcrun simctl io "$device" recordVideo --codec=h264 --force quartz.mp4 >capture.log 2>&1 &
 rec=$!
 for i in {1..50}; do grep -q 'Recording started' capture.log && break; sleep 0.1; done
-sleep 17
+sleep 24
 kill -INT "$rec"
 wait "$rec" || test -s quartz.mp4
 cat capture.log
 
 root=$(xcrun simctl get_app_container "$device" com.vgram.QuartzPreview data)
+tail -60 /tmp/qerr || true
+tail -10 /tmp/qout || true
 grep -q PASS "$root/Documents/result.txt"
 echo "Applied speed, style and all three presets"
