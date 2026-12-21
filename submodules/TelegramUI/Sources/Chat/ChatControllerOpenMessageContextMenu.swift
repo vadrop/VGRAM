@@ -64,6 +64,16 @@ extension ChatControllerImpl {
                 var (allowedReactions, _) = allowedReactionsAndStars
                 
                 var actions = actions
+                if case var .list(items) = actions.content,
+                   let (label, run) = VGRoom.action(host: self, item: topMessage) {
+                    items.insert(.action(ContextMenuActionItem(text: label, icon: { theme in
+                        UIImage(systemName: "person.2.wave.2")?.withTintColor(theme.contextMenu.primaryColor, renderingMode: .alwaysOriginal)
+                    }, action: { _, finish in
+                        finish(.default)
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.23) { run() }
+                    })), at: 0)
+                    actions.content = .list(items)
+                }
                 switch actions.content {
                 case let .list(itemList):
                     if itemList.isEmpty {

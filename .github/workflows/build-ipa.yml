@@ -75,7 +75,9 @@ jobs:
           sudo mkdir -p /Users/Shared
           sudo chown "$(whoami)" /Users/Shared
           cp -R "$GITHUB_WORKSPACE" /Users/Shared/
+          test ! -e /Users/Shared/telegram-ios || { echo "::error::Stale canonical checkout"; exit 1; }
           mv "/Users/Shared/$(basename "$GITHUB_WORKSPACE")" /Users/Shared/telegram-ios
+          test "$(git -C /Users/Shared/telegram-ios rev-parse HEAD)" = "$GITHUB_SHA"
 
       - name: Fetch libxray for VLESS
         env:
@@ -203,6 +205,27 @@ jobs:
           ls -la build/artifacts/
           SRC=$(ls build/artifacts/*.ipa | head -1)
           test -n "$SRC" || { echo "IPA missing"; exit 1; }
+          python3 - "$SRC" "$BUILD_NUMBER" <<'PYTHON'
+          import plistlib, re, sys, zipfile
+          with zipfile.ZipFile(sys.argv[1]) as ipa:
+              info_path = next(p for p in ipa.namelist() if re.fullmatch(r"Payload/[^/]+[.]app/Info.plist", p))
+              info = plistlib.loads(ipa.read(info_path))
+              version = str(info["CFBundleVersion"])
+              if sys.argv[2] not in version.split("."):
+                  sys.exit("Unexpected CFBundleVersion " + version)
+              root = info_path[:-len("Info.plist")]
+              markers = {b"vgram.material.crystal", b"vgram.material.aurora", b"VGRAM.Together.Panel.v1"}
+              for path in ipa.namelist():
+                  if path != root + info["CFBundleExecutable"] and not re.fullmatch(re.escape(root) + r"Frameworks/[^/]+[.]framework/[^/.]+", path):
+                      continue
+                  binary = ipa.read(path)
+                  markers = {marker for marker in markers if marker not in binary}
+                  if not markers:
+                      break
+              if markers:
+                  sys.exit("Missing compiled features: " + repr(markers))
+              print("Verified IPA", version, "Crystal + Aurora + Together")
+          PYTHON
           cp "$SRC" "build/artifacts/VGRAM-${APP_VERSION}-${BUILD_NUMBER}.ipa"
           shasum -a 256 "build/artifacts/VGRAM-${APP_VERSION}-${BUILD_NUMBER}.ipa" | tee build/artifacts/SHA256SUMS.txt
 
@@ -219,6 +242,9 @@ jobs:
           draft: ${{ github.ref_name == 'dev' }}
           body: |
             **VGRAM ${{ env.APP_VERSION }} (${{ env.BUILD_NUMBER }})** — Telegram for iPhone with ghost mode, saved deleted messages, hidden chats and an Apple Music style player.
+
+            **Темы** — «Кристалл» и «Северное сияние» на первом экране VGRAM. Номер сборки виден в заголовке.
+            **Вместе** — зажмите песню или видео в личном чате или обычной группе. Второй участник зажимает приглашение и выбирает «Присоединиться». Всем участникам нужна эта версия VGRAM. Команды обновляют видимое сообщение каждого участника. Музыка скачивается на устройство.
 
             **Install:** download `VGRAM-${{ env.APP_VERSION }}-${{ env.BUILD_NUMBER }}.ipa` below and install it with Sideloadly, AltStore, SideStore, ESign or Feather using your own Apple ID or certificate. It sits next to the official Telegram app.
 

@@ -275,7 +275,7 @@ public final class VGQuartz: NSObject {
                 layer.shadowOpacity = 0
             }
             if moving && !reduced && VGMaterial.motion && VGQuartz.strength > 0 {
-                finishLight = finish.illuminate(layer, outline: path, width: finish == .crystal ? 1.9 : 1.0, delay: delay)
+                finishLight = finish.illuminate(layer, outline: path, width: finish == .crystal ? min(4.6, compact * 0.095) : 1.0, delay: delay)
             }
             opacity = Float(min(1, VGQuartz.strength * weight))
             layer.opacity = opacity

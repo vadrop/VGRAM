@@ -83,6 +83,12 @@ enum VGDownloads {
         return inProgressIds.contains(id)
     }
 
+    static func localURL(_ id: Int64, _ accountId: Int64) -> URL? {
+        guard let saved = entry(fileId: id, accountId) else { return nil }
+        let url = songUrl(saved, accountId)
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
     private static func songUrl(_ entry: Entry, _ accountId: Int64) -> URL {
         return folder(accountId).appendingPathComponent("\(entry.fileId).\(entry.ext)")
     }

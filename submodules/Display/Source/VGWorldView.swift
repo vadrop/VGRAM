@@ -35,6 +35,7 @@ public final class VGWorldView: UIView {
     }
 
     private func sync() {
+        VGMaterial.observeTilt(in: self, visible: active && window != nil && material == .crystal)
         for curtain in curtains { VGMaterial.pause(curtain, !active || window == nil) }
     }
 
@@ -54,6 +55,7 @@ public final class VGWorldView: UIView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
+        defer { sync() }
         isHidden = material == nil
         for curtain in curtains {
             curtain.removeAllAnimations()

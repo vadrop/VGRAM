@@ -20,6 +20,17 @@ private struct VGWhatsNewEntry {
 }
 
 private let vgWhatsNewEntries: [VGWhatsNewEntry] = [
+    VGWhatsNewEntry(sinceBuild: 4090, ru: """
+• На первом экране VGRAM нажми «Кристалл» или «Северное сияние». Отражения на гранях реагируют на поворот телефона и прокрутку.
+• «Музыка» → меню песни → «Играть следующую» или «Слушать вместе».
+• Зажми песню или видео в личке или группе и отправь приглашение. Другие участники зажимают его и выбирают «Присоединиться». Пауза и перемотка общие.
+• Избранные настройки доступны под поиском. Скорость и наборы цветов открываются на отдельном экране.
+""", en: """
+• Tap Crystal or Aurora Borealis at the top of VGRAM settings. Crystal reflections follow tilt and scrolling.
+• Choose Play next or Listen together from the song menu.
+• Hold a track or video in a chat to send an invite. Others can hold the invitation and choose Join. Pause and seek together.
+• Find favorite settings below search. Speed and color presets open on their own screen.
+"""),
     VGWhatsNewEntry(sinceBuild: 4005, ru: """
 • «Спам»: удержи кнопку отправки или стикер — отправка много раз, можно остановить, продолжает в фоне
 • Обои темы VGRAM: крупнее шрифт без засечек, фон приглушённее

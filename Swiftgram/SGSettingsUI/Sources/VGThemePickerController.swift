@@ -14,7 +14,7 @@ private func vgColor(_ value: UInt32) -> UIColor {
     return UIColor(red: CGFloat((value >> 16) & 0xff) / 255.0, green: CGFloat((value >> 8) & 0xff) / 255.0, blue: CGFloat(value & 0xff) / 255.0, alpha: 1.0)
 }
 
-private let vgPalette: [(String, UInt32)] = [("Mono",0xff808080),("Amethyst",0xffad70f5),("Rose",0xfff579a5),("AMOLED",0xffbabaff),("Graphite",0xff939eae),("Frost",0xff59b7ff),("Aurora",0xff48d4af),("Crystal",VGMaterial.crystal.rawValue),("Aurora Borealis",VGMaterial.aurora.rawValue)]
+private let vgPalette: [(String, UInt32)] = [("Mono",0xff808080),("Crystal",VGMaterial.crystal.rawValue),("Aurora Borealis",VGMaterial.aurora.rawValue),("Amethyst",0xffad70f5),("Rose",0xfff579a5),("AMOLED",0xffbabaff),("Graphite",0xff939eae),("Frost",0xff59b7ff),("Aurora",0xff48d4af)]
 private let vgPrefs = UserDefaults.standard
 private let vgStyleKeys = ["vg.quartz","vg.quartz.power","vg.quartz.custom","vadogram.gradientTheme","vg.glass","vg.blur","vg.tabs","vg.ring","vg.swipe","vg.appear","vadogram.sendAnimation","vg.appearance","vg.schedule","vg.start","vg.end","vg.player","vg.spectrum","vg.fade","vadogram.quickPins","vadogram.quickPinLabels"]
 private func vgSnapshot() -> [String:Any] {
@@ -35,6 +35,23 @@ private func vgRestore(_ snapshot: [String:Any], context: AccountContext) {
     let _ = updatePresentationThemeSettingsInteractively(accountManager: context.sharedContext.accountManager, { $0.withVGramGradientTheme(color:value) }).start()
     VGQuartz.refresh()
     vadoGramNotifySettingsChanged()
+}
+
+// A preset is a complete night appearance. Keep the old settings in the studio undo stack.
+func vgApplyMaterial(_ material: VGMaterial, context: AccountContext) {
+    vgCheckpoint()
+    vgPrefs.set(2, forKey: "vg.appearance")
+    vgPrefs.set(true, forKey: "vg.quartz")
+    vgPrefs.set(true, forKey: "vg.quartz.custom")
+    if VGQuartz.strength < 0.15 { vgPrefs.set(0.96, forKey: "vg.quartz.power") }
+    vgPrefs.set(material == .crystal ? "crystal" : "on", forKey: "vg.ring")
+    vgPrefs.set(String(format: "%08x", material.rawValue), forKey: vgThemeKey)
+    let _ = (updatePresentationThemeSettingsInteractively(accountManager: context.sharedContext.accountManager, {
+        $0.withVGramGradientTheme(color: material.rawValue)
+    }) |> deliverOnMainQueue).startStandalone(completed: {
+        VGQuartz.refresh()
+        vadoGramNotifySettingsChanged()
+    })
 }
 
 private final class VGStoneButton: UIButton {
@@ -566,6 +583,7 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
             self?.color = vgPalette[i].1
             if VGMaterial(rawValue: vgPalette[i].1) != nil {
                 self?.appearance = 2
+                if let self, self.quartzPower.value < 0.15 { self.quartzPower.value = 0.96 }
                 modePicker?.selectedSegmentIndex = 2
                 self?.quartzSwitch.isOn = true
                 self?.updatePower()
@@ -599,6 +617,10 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
             vgPrefs.set(c.alphaSlider.value,forKey:"vg.glass")
             vgPrefs.set(c.blurSlider.value,forKey:"vg.blur")
             vgPrefs.set(c.quartzSwitch.isOn, forKey: "vg.quartz")
+            if VGMaterial(rawValue: c.color) != nil && c.quartzSwitch.isOn {
+                c.appearance = 2
+                vgPrefs.set(max(0.15, c.quartzPower.value), forKey: "vg.quartz.power")
+            }
             c.apply(c.color)
         }
         choose(t("Нижняя панель","Tab bar"),"vg.tabs",ru ? ["iOS","Парит","Мини","Стекло"] : ["iOS","Float","Mini","Glass"],["default","float","mini","glass"])
@@ -700,8 +722,8 @@ func vgPresentStudio(context:AccountContext, icons:Bool) {
     host.present(UINavigationController(rootViewController:VGThemePickerController(context:context,mode:icons ? 1 : 2)),animated:true)
 }
 
-public func vgPresentThemePicker(context: AccountContext, link: URL? = nil) {
-    let keyWindow = UIApplication.shared.connectedScenes
+public func vgPresentThemePicker(context: AccountContext, link: URL? = nil, source: ViewController? = nil) {
+    let keyWindow = source?.view.window ?? UIApplication.shared.connectedScenes
         .compactMap { $0 as? UIWindowScene }
         .flatMap { $0.windows }
         .first(where: { $0.isKeyWindow })
