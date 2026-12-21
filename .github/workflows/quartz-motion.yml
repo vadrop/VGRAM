@@ -23,9 +23,8 @@ jobs:
       - name: Check integration paths
         run: |
           set +e
-          ls .github/workflows
-          git grep -nE 'vadoGramHubController\(|vadoGramHubListController\(|vgPresentThemePicker\(|sgSettingsController\(' -- '*.swift' |cut -c1-200 |head -45
-          git grep -nE 'func (editMessage\(|.*[hH]istoryView\(|.*[tT]ail.*[vV]iew\(|resourceData\(|fetchResource\()' -- 'submodules/TelegramCore/Sources/TelegramEngine/*.swift' |cut -c1-250|head -55
-          git ls-files |grep -Ei 'VGram.*(music|song|download)|ChatController.*(contextmenu|interaction)|ChatHistoryViewForLocation|Engine.*Messages.swift|ViewTracker.swift|/VadoGram|/VG(Music|Local|Song|Download)' |head -80
-          git grep -nE 'func (vgPlayTrack|vg.*Peer|vg.*Chat)|enum VGDownloads' -- 'submodules/TelegramUI/Sources/V*.swift'|head -40
+          git grep -nE '(public func (requestEditMessage|editMessage|.*MessageEdit)|\.tailMessageHistoryView\(|\.aroundMessageHistoryView\(|\.messageHistoryViewForPeer\(|func vgSongFilePath|func navigateToChatController\()' -- 'submodules/TelegramCore/Sources/**/*.swift' 'submodules/TelegramUI/Sources/*.swift' |cut -c1-400 |head -52
+          git grep -n -E 'actions.content = .list|\.requestEditMessage\(|requestEditMessage\(account:|\.editMessage\(messageId:' -- 'submodules/TelegramUI/Sources/*.swift' |cut -c1-320 |head -24
+          git ls-files '*ContextController.swift' '*Playlist*.swift' '*NavigateToChat*.swift' '*ChatControllerImpl.swift' '*VGWhatsNew*'|grep -v Test |head -52
+          git grep -n 'vg.quartz\|vadogram.gradientTheme' -- '*.swift' |grep -E 'removeObject|\.set\(' |head -40
           true
