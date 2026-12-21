@@ -14,6 +14,16 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             Swiftgram/SGSettingsUI/Sources
+            submodules/Display/Source
             quartz-tests
       - name: Check Swift syntax, gestures and saved settings
         run: bash quartz-tests/favorites.sh
+
+      - name: Check gradient sheets and applied settings
+        run: bash quartz-tests/record.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gradient-choices
+          path: quartz.mp4
+          retention-days: 1

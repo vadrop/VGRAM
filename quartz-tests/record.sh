@@ -3,7 +3,9 @@ mkdir -p Quartz.app
 # Only the shared overlay is needed, without ASDisplayNode's list adapter.
 echo 'let vgIslandLabelChangedNotification = Notification.Name("test.island")' > Overlay.swift
 sed '/^import AsyncDisplayKit/d; /^\/\/ Used by conventional/,$d' submodules/Display/Source/VGQuartz.swift >> Overlay.swift
-xcrun -sdk iphonesimulator swiftc -target "$(uname -m)-apple-ios17.0-simulator" -swift-version 5 -parse-as-library Overlay.swift quartz-tests/App.swift -o Quartz.app/Quartz
+sed -n '/^public enum VadoGramListRow/,/^private final class VadoGramListArguments/{ /^private final class VadoGramListArguments/!p; }' Swiftgram/SGSettingsUI/Sources/VadoGramList.swift >> Overlay.swift
+sed '/^import AccountContext/d; /^import Display/d; /^import TelegramPresentationData/d' Swiftgram/SGSettingsUI/Sources/VGGradientSettings.swift >> Overlay.swift
+xcrun -sdk iphonesimulator swiftc -warnings-as-errors -target "$(uname -m)-apple-ios17.0-simulator" -swift-version 5 -parse-as-library Overlay.swift quartz-tests/App.swift -o Quartz.app/Quartz
 cat > Quartz.app/Info.plist <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
@@ -26,7 +28,11 @@ sleep 4
 xcrun simctl io "$device" recordVideo --codec=h264 --force quartz.mp4 >capture.log 2>&1 &
 rec=$!
 for i in {1..50}; do grep -q 'Recording started' capture.log && break; sleep 0.1; done
-sleep 3
+sleep 17
 kill -INT "$rec"
 wait "$rec" || test -s quartz.mp4
 cat capture.log
+
+root=$(xcrun simctl get_app_container "$device" com.vgram.QuartzPreview data)
+grep -q PASS "$root/Documents/result.txt"
+echo "Applied speed, style and all three presets"

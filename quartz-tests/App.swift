@@ -1,36 +1,60 @@
 import UIKit
+typealias ViewController = UIViewController
+struct AccountContext {
+    var sharedContext: Self { self }
+    var currentPresentationData: Self { self }
+    var strings: Self { self }
+    var baseLanguageCode: String { "ru" }
+    func with<T>(_ f: (Self) -> T) -> T { f(self) }
+}
+func vadoGramNotifySettingsChanged() {}
+enum VGColorPickerHelper { static func present(initialHex: String?, completion: @escaping (String) -> Void) {} }
+var performTap: ((String,ViewController?) -> Void)?
+func vadoGramListController(context: AccountContext, title: (String) -> String, favoriteScope: String?, favoriteFocus: String?, sections: (String) -> [VadoGramListSection], tap: @escaping (String, ViewController?) -> Void, toggle: (String, Bool) -> Void) -> UIViewController {
+    performTap = tap
+    let groups = sections("ru")
+    assert(groups.count >= 3)
+    return UIViewController()
+}
 
 @main
 class App: UIResponder, UIApplicationDelegate {
     var window: UIWindow?
-    var finishes: [VGQuartz] = []
     func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         let window = UIWindow(frame: UIScreen.main.bounds)
         self.window = window
-        let vc = UIViewController()
-        window.rootViewController = vc
-        let width = window.bounds.width
-        vc.view.backgroundColor = .black
-        for i in 0..<6 {
-            let dark = i < 3
-            let outgoing = i % 3 == 1
-            let panel = UIView(frame: CGRect(x: 0, y: 100 + CGFloat(i) * 74, width: width, height: 74))
-            panel.backgroundColor = UIColor(white: dark ? 0.06 : 0.95, alpha: 1)
-            vc.view.addSubview(panel)
-            let length: CGFloat = i % 3 == 2 ? 158 : min(285, width - 50)
-            let label = UILabel(frame: CGRect(x: outgoing ? width - length - 20 : 20, y: 15, width: length, height: 44))
-            label.text = i % 3 == 2 ? "Моно" : (outgoing ? "Да, после семи" : "Вечером на связи?")
-            label.textAlignment = .center
-            label.layer.cornerRadius = 17
-            label.layer.backgroundColor = UIColor(white: dark ? 0.15 : 1, alpha: 1).cgColor
-            label.textColor = dark ? .white : .black
-            panel.addSubview(label)
-            let q = VGQuartz()
-            q.previewColor = [UInt32(0xffad70f5), 0xff48d4af, 0xff808080][i % 3]
-            q.attach(label.layer, size: label.bounds.size, radius: 17, dark: dark, weight: 1.09, surface: outgoing ? .outgoing : .incoming)
-            finishes.append(q)
-        }
+        let host = vgGradientSettings(context: AccountContext())
+        host.view.backgroundColor = UIColor(white: 0.09, alpha: 1)
+        host.overrideUserInterfaceStyle = .dark
+        window.rootViewController = host
         window.makeKeyAndVisible()
+        let label = UILabel(frame: CGRect(x: 0,y: 112,width: window.bounds.width,height: 56))
+        label.textAlignment = .center
+        label.textColor = .white
+        label.text = "Градиент списка чатов"
+        host.view.addSubview(label)
+        let actions = ["speed","style","apply/0","apply/1","apply/2"]
+        for (i, name) in actions.enumerated() {
+            let start = Double(i) * 2.7 + 5.2
+            DispatchQueue.main.asyncAfter(deadline:.now()+start) { performTap?(name,host) }
+            DispatchQueue.main.asyncAfter(deadline:.now()+start+1.6) {
+                guard let nav = host.presentedViewController as? UINavigationController, let picker = nav.topViewController as? UITableViewController else { fatalError("Missing picker") }
+                let expected = i < 2 ? 3 : 2
+                precondition(picker.tableView.numberOfRows(inSection: 0) == expected)
+                let row = [2,1,0,1,0][i]
+                picker.tableView(picker.tableView, didSelectRowAt: IndexPath(row: row,section: 0))
+            }
+            DispatchQueue.main.asyncAfter(deadline:.now()+start+2.58) {
+                let defaults = UserDefaults.standard
+                let k = "vadogram.gradient."
+                precondition(defaults.bool(forKey: k+"enabled"))
+                precondition(defaults.integer(forKey: k+"speed") == 2)
+                precondition(defaults.bool(forKey:k+"animation"))
+                if i > 0 { precondition(defaults.integer(forKey: k+"style") == 1) }
+                if i >= 2 { precondition(defaults.stringArray(forKey:k+"colors")?.first == ["705fff","5c3cb6","343434"][i-2]) }
+                if i == 4 { try! "PASS".write(to: FileManager.default.urls(for:.documentDirectory,in:.userDomainMask)[0].appendingPathComponent("result.txt"), atomically:true, encoding:.utf8) }
+            }
+        }
         return true
     }
 }
