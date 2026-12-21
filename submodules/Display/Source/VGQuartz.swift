@@ -178,6 +178,7 @@ public final class VGQuartz: NSObject {
         for star in stars { star.removeFromSuperlayer() }
         stars.removeAll()
     }
+    private var finishLight: CALayer?
     private var dark = false
     private var wallpaper = false
     private var weight: CGFloat = 1
@@ -237,11 +238,49 @@ public final class VGQuartz: NSObject {
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
         reduceMotion = UIAccessibility.isReduceMotionEnabled
+        finishLight?.removeFromSuperlayer()
+        finishLight = nil
+        layer.frame = CGRect(origin: layer.frame.origin, size: size)
+        if surface == .avatar { layer.frame = CGRect(origin: .zero, size: size) }
         // Leave wallpapers, flat table rows and full-width navigation backdrops alone.
         layer.isHidden = !VGQuartz.enabled || !active || wallpaper || size.width < 9 || size.height < 9 || (radius <= 0 && layer.mask == nil)
         guard !layer.isHidden else { clearRefraction(); layer.contents = nil; return }
         let compact = min(size.width, size.height)
         let r = min(48, min(compact * 0.5, radius > 0 ? radius : 16))
+        if let finish = VGMaterial(rawValue: previewColor ?? VGQuartz.color) {
+            clearRefraction()
+            let margin: CGFloat = surface == .avatar ? (finish == .crystal ? min(3.55, compact * 0.075) : 1.8) : 0
+            if margin > 0 { layer.frame = layer.bounds.insetBy(dx: -margin, dy: -margin) }
+            let bounds = layer.bounds
+            let cap = ceil(r) + 2
+            let tile = CGSize(width: min(ceil(bounds.width), cap * 2 + 196), height: min(ceil(bounds.height), cap * 2 + 70))
+            let edge = finish == .aurora && surface == .badge ? min(tile.width, tile.height) / 2 : r + margin
+            let image = finish.texture(tile, radius: edge, surface: surface, dark: dark)
+            layer.contents = image.cgImage
+            layer.contentsScale = image.scale
+            let x = bounds.width > tile.width ? cap / tile.width : 0
+            let y = bounds.height > tile.height ? cap / tile.height : 0
+            layer.contentsCenter = CGRect(x: x, y: y, width: 1 - x * 2, height: 1 - y * 2)
+            let path = finish.outline(bounds.insetBy(dx: 0.85, dy: 0.85), radius: max(0, edge - 0.85), surface: surface).cgPath
+            let reduced = UIAccessibility.isReduceTransparencyEnabled
+            let moving = surface == .control || surface == .selection || (surface == .badge && bounds.width > bounds.height * 2.4)
+            let glow = !reduced && (moving || (surface == .avatar && finish == .aurora))
+            if glow {
+                layer.shadowPath = path.copy(strokingWithWidth: 1.3, lineCap: .round, lineJoin: .round, miterLimit: 2)
+                layer.shadowColor = (finish == .aurora ? VGMaterial.color(0x54f8d6) : UIColor.white).cgColor
+                layer.shadowOpacity = finish == .aurora ? 0.43 : 0.21
+                layer.shadowRadius = surface == .avatar ? 2 : 4
+            } else {
+                layer.shadowPath = nil
+                layer.shadowOpacity = 0
+            }
+            if moving && !reduced && VGMaterial.motion && VGQuartz.strength > 0 {
+                finishLight = finish.illuminate(layer, outline: path, width: finish == .crystal ? 1.9 : 1.0, delay: delay)
+            }
+            opacity = Float(min(1, VGQuartz.strength * weight))
+            layer.opacity = opacity
+            return
+        }
         let cap = ceil(r) + 2
         let tile = CGSize(width: min(ceil(size.width), cap * 2 + 88), height: min(ceil(size.height), cap * 2 + 54))
         let color = previewColor ?? VGQuartz.color
@@ -287,6 +326,11 @@ public final class VGQuartz: NSObject {
         CATransaction.setDisableActions(true)
         layer.opacity = opacity * Float(0.93 + 0.07 * sin(next * .pi))
         CATransaction.commit()
+    }
+
+    // The Dynamic Island label needs only the static badge artwork, not the animation layers.
+    static func badgeImage(size: CGSize, radius: CGFloat, dark: Bool, color: UInt32) -> UIImage {
+        return cut(size: size, radius: radius, surface: .badge, dark: dark, color: color).base
     }
 
     private static func cut(size: CGSize, radius: CGFloat, surface: Surface, dark: Bool, color: UInt32) -> Artwork {

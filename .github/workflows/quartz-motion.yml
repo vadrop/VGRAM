@@ -1,27 +1,26 @@
-name: VGRAM material integration check
+name: VGRAM materials check
 on:
   push:
     branches: [vgram/quartz-motion-check]
 permissions:
   contents: read
 jobs:
-  inspect:
-    runs-on: ubuntu-latest
+  preview:
+    runs-on: macos-15
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: 76fd6c6a644e80faec420655fd50964454af6ed4
           sparse-checkout: |
-            submodules/Display/Source
-            submodules/ChatListUI/Sources
-            submodules/TelegramUI/Components
-            submodules/TelegramPresentationData
-            submodules/TabBarUI/Sources
-            submodules/TelegramUI/Sources
-            submodules/ChatPresentationInterfaceState
             Swiftgram/SGSettingsUI/Sources
-      - name: Check material owners
-        run: |
-          git grep -lE 'VGQuartz|vgIslandLabelImage|class LiquidLensView|class ChatListNavigationBar|vgGradientTheme|vgSetQuartz|vadogram.gradientTheme' -- '*.swift'
-          git ls-files '*ChatList*Navigation*swift' '*ChatList*Header*swift' '*WallpaperBackground*swift' '*MessageBackground*swift'
+            submodules/Display/Source
+            quartz-tests
+      - name: Compile and record both materials
+        run: bash quartz-tests/record.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: materials
+          path: quartz.mp4
+          retention-days: 1

@@ -1,63 +1,86 @@
 import UIKit
-typealias ViewController = UIViewController
-struct AccountContext {
-    var sharedContext: Self { self }
-    var currentPresentationData: Self { self }
-    var strings: Self { self }
-    var baseLanguageCode: String { "ru" }
-    func with<T>(_ f: (Self) -> T) -> T { f(self) }
-}
-func vadoGramNotifySettingsChanged() {}
-enum VGColorPickerHelper { static func present(initialHex: String?, completion: @escaping (String) -> Void) {} }
-var performTap: ((String,ViewController?) -> Void)?
-func vadoGramListController(context: AccountContext, title: (String) -> String, favoriteScope: String?, favoriteFocus: String?, sections: (String) -> [VadoGramListSection], tap: @escaping (String, ViewController?) -> Void, toggle: (String, Bool) -> Void) -> UIViewController {
-    performTap = tap
-    let groups = sections("ru")
-    assert(groups.count >= 3)
-    return UIViewController()
-}
 
 @main
 class App: UIResponder, UIApplicationDelegate {
     var window: UIWindow?
-    func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+    let world = VGWorldView(frame: .zero)
+    var edges: [VGQuartz] = []
+    let host = UIViewController()
+    var lens = UIView()
+    func tile(_ frame: CGRect, _ style: VGQuartz.Surface, _ radius: CGFloat, _ title: String, _ parent: UIView) -> UIView {
+        let v = UIView(frame: frame)
+        parent.addSubview(v)
+        let stone = VGQuartz()
+        edges.append(stone)
+        stone.attach(v.layer, size: frame.size, radius: radius, dark: true, surface: style)
+        if style == .avatar { v.layer.cornerRadius = radius; v.backgroundColor = UIColor(white: 0.13, alpha: 0.9) }
+        let label = UILabel(frame: v.bounds)
+        label.textColor = .white
+        label.text = title
+        label.textAlignment = .center
+        label.font = .systemFont(ofSize: frame.height < 30 ? 11 : 15, weight: .semibold)
+        v.addSubview(label)
+        return v
+    }
+
+    func scene(_ material: VGMaterial) {
+        UserDefaults.standard.set(String(format: "%08x", material.rawValue),forKey: "vadogram.gradientTheme")
+        edges.removeAll()
+        for v in host.view.subviews where v !== world { v.removeFromSuperview() }
+        world.material = material
+        let w = host.view.bounds.width, h = host.view.bounds.height
+        _ = tile(CGRect(x:w/2-34,y:46,width:68,height:21),.badge,6,"VGRAM",host.view)
+        _ = tile(CGRect(x:15,y:84,width:66,height:42),.control,21,"Изм.",host.view)
+        for i in 0..<4 {
+            _ = tile(CGRect(x:w-61-CGFloat(i)*48,y:84,width:42,height:42),.control,21,["↗","≡","◉","+"][i],host.view)
+        }
+        let rows = ["Избранное","Дизайн","Заметки","Музыка","vPROJECT","Канал","Альбом","Новости","Арт","VGRAM","Чаты","Друзья","Звук"]
+        for (i,s) in rows.enumerated() {
+            let y = CGFloat(i)*63+143
+            _ = tile(CGRect(x:19,y:y,width:46,height:46),.avatar,23,String(s.prefix(1)),host.view)
+            let label = UILabel(frame:CGRect(x:84,y:y,width:w-128,height:22))
+            label.text = s
+            label.textColor = .white
+            label.font = .systemFont(ofSize:16, weight:.semibold)
+            host.view.addSubview(label)
+            let sub = UILabel(frame:label.frame.offsetBy(dx:0,dy:22))
+            sub.text = "Обновление оформления"
+            sub.font = .systemFont(ofSize:14)
+            sub.textColor = UIColor(white:0.76,alpha:1)
+            host.view.addSubview(sub)
+            let line = UIView(frame:CGRect(x:84,y:y+54,width:w-100,height:0.5))
+            line.backgroundColor = UIColor.white.withAlphaComponent(0.14)
+            host.view.addSubview(line)
+            if i == 4 { _ = tile(CGRect(x:w-46,y:y+12,width:22,height:22),.badge,11,"9",host.view) }
+        }
+        if material == .crystal { _ = tile(CGRect(x:14,y:h-153,width:w-28,height:40),.control,20,"",host.view) }
+        for i in 0..<4 {
+            let width = (w-28)/4
+            let frame = CGRect(x:16+CGFloat(i)*width,y:h-151,width:width-4,height:36)
+            if material == .aurora { VGFolderGlass().place(in: host.view,frame:frame);host.view.bringSubviewToFront(host.view.subviews[0]) }
+            _ = tile(frame, i == 0 ? .selection : .row, 18, ["Все","college","Личные","work"][i],host.view)
+        }
+        _ = tile(CGRect(x:23,y:h-98,width:w-118,height:60),.control,30,"",host.view)
+        _ = tile(CGRect(x:w-83,y:h-98,width:60,height:60),.control,30,"⌕",host.view)
+        lens = tile(CGRect(x:27,y:h-95,width:(w-125)/3,height:54),.selection,27,"Чаты",host.view)
+        VGQuartz.refresh()
+    }
+    func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey:Any]?) -> Bool {
         let window = UIWindow(frame: UIScreen.main.bounds)
         self.window = window
-        let host = vgGradientSettings(context: AccountContext())
-        host.view.backgroundColor = UIColor(white: 0.09, alpha: 1)
-        host.overrideUserInterfaceStyle = .dark
+        host.view.backgroundColor = .black
         window.rootViewController = host
         window.makeKeyAndVisible()
-        let label = UILabel(frame: CGRect(x: 0,y: 112,width: window.bounds.width,height: 56))
-        label.textAlignment = .center
-        label.textColor = .white
-        label.text = "Градиент списка чатов"
-        host.view.addSubview(label)
-        UIView.setAnimationsEnabled(false)
-        func log(_ text: String) { FileHandle.standardError.write(Data((text+"\n").utf8)) }
-        log("Initialized")
-        let actions = ["speed","style","apply/0","apply/1","apply/2"]
-        for (i, name) in actions.enumerated() {
-            let start = Double(i) * 3.5 + 5.5
-            DispatchQueue.main.asyncAfter(deadline:.now()+start) { log("Tapping "+name); performTap?(name,host) }
-            DispatchQueue.main.asyncAfter(deadline:.now()+start+1.6) {
-                log("Checking "+name)
-                guard let nav = host.presentedViewController as? UINavigationController, let picker = nav.topViewController as? UITableViewController else { fatalError("Missing picker") }
-                let expected = i < 2 ? 3 : 2
-                precondition(picker.tableView.numberOfRows(inSection: 0) == expected)
-                let row = [2,1,0,1,0][i]
-                picker.tableView(picker.tableView, didSelectRowAt: IndexPath(row: row,section: 0))
-            }
-            DispatchQueue.main.asyncAfter(deadline:.now()+start+3.13) {
-                log("Applied "+name)
-                let defaults = UserDefaults.standard
-                let k = "vadogram.gradient."
-                precondition(defaults.bool(forKey: k+"enabled"))
-                precondition(defaults.integer(forKey: k+"speed") == 2)
-                precondition(defaults.bool(forKey:k+"animation"))
-                if i > 0 { precondition(defaults.integer(forKey: k+"style") == 1) }
-                if i >= 2 { precondition(defaults.stringArray(forKey:k+"colors")?.first == ["705fff","5c3cb6","343434"][i-2]) }
-                if i == 4 { try! "PASS".write(to: FileManager.default.urls(for:.documentDirectory,in:.userDomainMask)[0].appendingPathComponent("result.txt"), atomically:true, encoding:.utf8) }
+        world.frame = host.view.bounds
+        host.view.addSubview(world)
+        scene(.crystal)
+        for (delay,index) in [(7.0,1),(9.0,2),(11.0,0),(15.0,1),(17.0,2),(19.0,1)] {
+            DispatchQueue.main.asyncAfter(deadline: .now()+delay) {
+                if delay == 11 { self.scene(.aurora); return }
+                VGMaterial.pulse(self.lens.layer, at: CGPoint(x:self.lens.bounds.midX,y:27),lens:true)
+                UIView.animate(withDuration:0.5,delay:0,usingSpringWithDamping:0.83,initialSpringVelocity:0,options:[],animations:{
+                    self.lens.frame.origin.x = 27 + CGFloat(index)*self.lens.bounds.width
+                })
             }
         }
         return true
