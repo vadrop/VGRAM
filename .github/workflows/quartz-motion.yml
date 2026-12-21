@@ -1,23 +1,37 @@
-name: Aurora projection check
+name: VGRAM materials check
 on:
   push:
     branches: [vgram/quartz-motion-check]
 permissions:
   contents: read
 jobs:
-  render:
+  model:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          sparse-checkout: quartz-tests
-      - name: Render rays from production Swift
-        run: |
-          swiftc -swift-version 5 -O -warnings-as-errors quartz-tests/VGAurora.swift quartz-tests/Show.swift -o /tmp/sky
-          time /tmp/sky
-      - uses: actions/upload-artifact@v4
+          sparse-checkout: |
+            quartz-tests
+            Swiftgram/SGSettingsUI/Sources
+      - run: swiftc -frontend -parse Swiftgram/SGSettingsUI/Sources/VGThemePickerController.swift
+      - run: swiftc -swift-version 5 -warnings-as-errors quartz-tests/VGRoomState.swift quartz-tests/RoomTests.swift -o /tmp/room && /tmp/room
+  preview:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
         with:
-          name: sky
-          path: sky.rgba
+          persist-credentials: false
+          sparse-checkout: |
+            Swiftgram/SGSettingsUI/Sources
+            submodules/Display/Source
+            quartz-tests
+      - name: Compile and record both materials
+        run: bash quartz-tests/record.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: materials
+          path: quartz.mp4
           retention-days: 1

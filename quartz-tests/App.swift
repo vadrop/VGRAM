@@ -32,7 +32,8 @@ class App: UIResponder, UIApplicationDelegate {
     }
 
     func scene(_ material: VGMaterial) {
-        UserDefaults.standard.set(String(format: "%08x", material.rawValue),forKey: "vadogram.gradientTheme")
+        VGMaterial.select(material)
+        precondition(VGQuartz.color == 0xff939eae && VGMaterial.current == material)
         edges.removeAll()
         for v in host.view.subviews where v !== world { v.removeFromSuperview() }
         world.material = material
@@ -82,7 +83,25 @@ class App: UIResponder, UIApplicationDelegate {
         window.makeKeyAndVisible()
         world.frame = host.view.bounds
         host.view.addSubview(world)
+        UserDefaults.standard.set("ff939eae",forKey: "vadogram.gradientTheme")
+        VGMaterial.select(nil)
+        precondition(VGMaterial.current == nil)
         scene(.crystal)
+        DispatchQueue.main.asyncAfter(deadline: .now()+5.4) {
+            UserDefaults.standard.set("fff579a5",forKey: "vadogram.gradientTheme")
+            VGQuartz.refresh()
+            precondition(VGMaterial.current == .crystal)
+            let card = UIView(frame:CGRect(x:8,y:216,width:self.host.view.bounds.width-16,height:228))
+            card.layer.cornerRadius = 18
+            card.backgroundColor = .black
+            self.host.view.addSubview(card)
+            let first = self.tile(CGRect(x:16,y:36,width:220,height:60),.incoming,17,"Вечером на связи?",card)
+            let second = self.tile(CGRect(x:card.bounds.width-232,y:116,width:216,height:60),.outgoing,17,"Да, после семи",card)
+            for v in [first,second] {
+                v.layer.cornerRadius = 17
+                v.backgroundColor = v === first ? UIColor(white:0.15,alpha:1) : UIColor(red:0.42,green:0.16,blue:0.33,alpha:1)
+            }
+        }
         for frame in 0...150 {
             DispatchQueue.main.asyncAfter(deadline: .now()+1.0+Double(frame)/30) {
                 VGMaterial.scroll(CGFloat(frame) * 4)
@@ -90,7 +109,7 @@ class App: UIResponder, UIApplicationDelegate {
         }
         for (delay,index) in [(3.0,1),(5.0,2),(8.0,0),(11.0,1),(13.0,2),(15.0,1)] {
             DispatchQueue.main.asyncAfter(deadline: .now()+delay) {
-                if delay == 8 { self.scene(.aurora); return }
+                if delay == 8 { UserDefaults.standard.set("ff939eae",forKey:"vadogram.gradientTheme"); self.scene(.aurora); return }
                 VGMaterial.pulse(self.lens.layer, at: CGPoint(x:self.lens.bounds.midX,y:27),lens:true)
                 UIView.animate(withDuration:0.5,delay:0,usingSpringWithDamping:0.83,initialSpringVelocity:0,options:[],animations:{
                     self.lens.frame.origin.x = 27 + CGFloat(index)*self.lens.bounds.width
