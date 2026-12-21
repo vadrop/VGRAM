@@ -354,6 +354,7 @@ class TabBarNode: ASDisplayNode, ASGestureRecognizerDelegate {
     private var badgeImage: UIImage
 
     private lazy var quartz = VGQuartz()
+    private let vgSelectedFinish = VGQuartz()
     private var vgMaterial: UIVisualEffectView?
     let backgroundNode: NavigationBackgroundNode
     private var tabBarNodeContainers: [TabBarNodeContainer] = []
@@ -696,6 +697,7 @@ class TabBarNode: ASDisplayNode, ASGestureRecognizerDelegate {
             self.vgMaterial?.removeFromSuperview()
             self.vgMaterial = nil
         }
+        self.vgSelectedFinish.layer.isHidden = true
         let horizontal = !leftInset.isZero
         if self.horizontal != horizontal {
             self.horizontal = horizontal
@@ -742,6 +744,33 @@ class TabBarNode: ASDisplayNode, ASGestureRecognizerDelegate {
                 let horizontalHitTestInset = distanceBetweenNodes / 2.0 - nodeSize.width / 2.0
                 let nodeFrame = CGRect(origin: CGPoint(x: originX, y: 3.0), size: nodeSize)
                 transition.updateFrame(node: node, frame: nodeFrame)
+                if VGMaterial.current != nil {
+                    VGMaterial.trackPress(on: node.view)
+                    if let index = self.selectedIndex, self.tabBarNodeContainers.indices.contains(index),
+                       self.tabBarNodeContainers[index].imageNode === node, let material = self.vgMaterial {
+                        let width = min(distanceBetweenNodes - 4, bar.width / CGFloat(tabBarNodeContainers.count) - 2)
+                        let x = max(3, min(bar.width - width - 3, nodeFrame.midX - bar.minX - width / 2))
+                        let frame = CGRect(x: x, y: 3, width: max(1, width), height: max(1, bar.height - 6))
+                        let lens = self.vgSelectedFinish
+                        let old = lens.layer.frame
+                        lens.attach(material.contentView.layer, size: frame.size, radius: frame.height / 2, dark: self.theme.overallDarkAppearance, surface: .selection)
+                        lens.layer.isHidden = false
+                        CATransaction.begin()
+                        CATransaction.setDisableActions(true)
+                        lens.layer.frame = frame
+                        CATransaction.commit()
+                        if old.width > 0 && old.midX != frame.midX && !UIAccessibility.isReduceMotionEnabled {
+                            let glide = CASpringAnimation(keyPath: "position.x")
+                            glide.fromValue = old.midX
+                            glide.toValue = frame.midX
+                            glide.damping = 24
+                            glide.stiffness = 240
+                            glide.duration = 0.5
+                            lens.layer.add(glide, forKey: "vg.glide")
+                            VGMaterial.pulse(lens.layer, at: CGPoint(x: frame.width/2, y: frame.height/2), lens: true)
+                        }
+                    }
+                }
                 node.extractedContainerNode.frame = CGRect(origin: CGPoint(), size: nodeFrame.size)
                 node.extractedContainerNode.contentNode.frame = node.extractedContainerNode.bounds
                 node.extractedContainerNode.contentRect = node.extractedContainerNode.bounds

@@ -180,6 +180,7 @@ public final class NavigationSearchView: UIView {
         }
         
         let previousBackgroundFrame = self.backgroundView.frame
+        self.backgroundView.nativeBlurRadius = VGMaterial.current == nil ? nil : 26
         
         transition.setFrame(view: self.backgroundView, frame: CGRect(origin: CGPoint(), size: backgroundSize))
         let alphaTransition: ComponentTransition = transition.animation.isImmediate ? .immediate : .easeInOut(duration: 0.25)
@@ -361,9 +362,9 @@ private final class TabBarBadgeView: UIView {
         self.layer.cornerRadius = size.height * 0.5
         self.label.textColor = VGQuartz.enabled ? .black : .white
         if VGQuartz.enabled {
-            self.backgroundColor = VGQuartz.color == 0xff808080 ? .white : UIColor(rgb: VGQuartz.color).mixedWith(.white, alpha: 0.40)
+            self.backgroundColor = VGMaterial.current != nil || VGQuartz.color == 0xff808080 ? .white : UIColor(rgb: VGQuartz.color).mixedWith(.white, alpha: 0.40)
         }
-        self.crystal.attach(self.layer, size: size, radius: size.height * 0.5, dark: isDark, surface: .badge)
+        self.crystal.attach(self.layer, size: size, radius: size.height * 0.5, dark: isDark, visible: VGMaterial.current == nil, surface: .badge)
         return size
     }
 }
@@ -730,6 +731,12 @@ public final class TabBarComponent: Component {
                     case .vertical:
                         start = itemView.frame.minY - 4.0
                         itemLength = itemView.bounds.height
+                    }
+                    if VGMaterial.current != nil {
+                        VGMaterial.pulse(itemView.layer, at: itemView.convert(location, from: self))
+                        if let selected = self.selectedItemViews[itemId]?.view {
+                            VGMaterial.pulse(selected.layer, at: selected.convert(location, from: self))
+                        }
                     }
                     self.selectionGestureState = (start, start, itemLength, itemId)
                     self.state?.updated(transition: .spring(duration: 0.4), isLocal: true)

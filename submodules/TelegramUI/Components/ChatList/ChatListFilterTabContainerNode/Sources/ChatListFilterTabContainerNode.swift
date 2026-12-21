@@ -76,6 +76,7 @@ private final class ItemNode: ASDisplayNode {
     private let shortTitleNode: ImmediateTextNodeWithEntities
     private let shortTitleActiveNode: ImmediateTextNodeWithEntities
     private let badgeContainerNode: ASDisplayNode
+    private var vgFolderGlass: VGFolderGlass?
     private lazy var badgeCrystal = VGQuartz()
     private let badgeTextNode: ImmediateTextNode
     private let badgeBackgroundActiveNode: ASImageNode
@@ -215,7 +216,7 @@ private final class ItemNode: ASDisplayNode {
         if self.theme !== presentationData.theme {
             self.theme = presentationData.theme
             
-            self.badgeBackgroundActiveNode.image = generateStretchableFilledCircleImage(diameter: 18.0, color: presentationData.theme.list.itemCheckColors.fillColor)
+            self.badgeBackgroundActiveNode.image = generateStretchableFilledCircleImage(diameter: 18.0, color: VGMaterial.current == nil ? presentationData.theme.list.itemCheckColors.fillColor : presentationData.theme.chatList.unreadBadgeActiveBackgroundColor)
             self.badgeBackgroundInactiveNode.image = generateStretchableFilledCircleImage(diameter: 18.0, color: presentationData.theme.chatList.unreadBadgeInactiveBackgroundColor)
             
             themeUpdated = true
@@ -312,7 +313,7 @@ private final class ItemNode: ASDisplayNode {
         
         if unreadCount != 0 {
             if themeUpdated || unreadCountUpdated || self.badgeTextNode.attributedText == nil {
-                self.badgeTextNode.attributedText = NSAttributedString(string: "\(unreadCount)", font: Font.regular(14.0), textColor: presentationData.theme.list.itemCheckColors.foregroundColor)
+                self.badgeTextNode.attributedText = NSAttributedString(string: "\(unreadCount)", font: Font.regular(14.0), textColor: VGMaterial.current == nil ? presentationData.theme.list.itemCheckColors.foregroundColor : presentationData.theme.chatList.unreadBadgeActiveTextColor)
             }
             
             let badgeSelectionFraction: CGFloat = unreadHasUnmuted ? 1.0 : selectionFraction
@@ -398,6 +399,15 @@ private final class ItemNode: ASDisplayNode {
         transition.updateAlpha(node: self.shortTitleContainer, alpha: useShortTitle ? 1.0 : 0.0)
         
         self.buttonNode.frame = CGRect(origin: CGPoint(x: -sideInset, y: 0.0), size: CGSize(width: size.width + sideInset * 2.0, height: size.height))
+        if VGMaterial.current != nil { VGMaterial.trackPress(on: self.view) }
+        if VGMaterial.current == .aurora {
+            let pill = self.vgFolderGlass ?? VGFolderGlass(style: .systemThinMaterialDark)
+            self.vgFolderGlass = pill
+            pill.place(in: self.view, frame: self.buttonNode.frame.insetBy(dx: 2.5, dy: 3))
+        } else {
+            self.vgFolderGlass?.removeFromSuperview()
+            self.vgFolderGlass = nil
+        }
                 
         self.extractedContainerNode.frame = CGRect(origin: CGPoint(), size: size)
         self.extractedContainerNode.contentNode.frame = CGRect(origin: CGPoint(), size: size)
@@ -730,7 +740,7 @@ public final class ChatListFilterTabContainerNode: ASDisplayNode {
         self.backgroundContainerView.update(size: backgroundSize, isDark: presentationData.theme.overallDarkAppearance, transition: ComponentTransition(transition))
         
         transition.updateFrame(view: self.backgroundView, frame: CGRect(origin: CGPoint(), size: backgroundSize))
-        self.backgroundView.update(size: backgroundSize, cornerRadius: backgroundSize.height * 0.5, isDark: presentationData.theme.overallDarkAppearance, tintColor: .init(kind: .panel), isInteractive: true, transition: ComponentTransition(transition))
+        self.backgroundView.update(size: backgroundSize, cornerRadius: backgroundSize.height * 0.5, isDark: presentationData.theme.overallDarkAppearance, tintColor: .init(kind: .panel), isInteractive: true, isVisible: VGMaterial.current != .aurora, transition: ComponentTransition(transition))
         
         var isEditing = isEditing
         if isReordering {
@@ -980,7 +990,10 @@ public final class ChatListFilterTabContainerNode: ASDisplayNode {
             let wasAdded = self.selectedBackgroundNode.isHidden
             self.selectedBackgroundNode.isHidden = false
             let selectedBackgroundFrame = CGRect(origin: CGPoint(x: selectedFrame.minX - 10.0, y: selectedFrame.minY - floor((36.0 - selectedFrame.height) * 0.5)), size: CGSize(width: selectedFrame.width + 10.0 * 2.0, height: 36.0))
-            self.selectedCrystal.attach(self.selectedBackgroundNode.layer, size: selectedBackgroundFrame.size, radius: selectedBackgroundFrame.height * 0.5, dark: presentationData.theme.overallDarkAppearance, weight: 1.2)
+            self.selectedCrystal.attach(self.selectedBackgroundNode.layer, size: selectedBackgroundFrame.size, radius: selectedBackgroundFrame.height * 0.5, dark: presentationData.theme.overallDarkAppearance, weight: 1.2, surface: .selection)
+            if !wasAdded && focusOnSelectedFilter && transitionFraction == 0 && !isFirstTime {
+                VGMaterial.pulse(self.selectedCrystal.layer, at: CGPoint(x: selectedBackgroundFrame.width / 2, y: 18), lens: true)
+            }
             if wasAdded {
                 self.selectedBackgroundNode.frame = selectedBackgroundFrame
             } else {

@@ -1157,6 +1157,7 @@ public final class WallpaperBackgroundNodeImpl: ASDisplayNode, WallpaperBackgrou
     private var bubbleTheme: PresentationTheme?
     // MARK: VGRAM — the word VGRAM laid over the theme's gradient wallpaper (item 150)
     private let vgLabelLayer = SimpleLayer()
+    private var vgWorld: VGWorldView?
     private var vgLabelDark: Bool?
     private var vgLabelSize: CGSize?
     private var bubbleCorners: PresentationChatBubbleCorners?
@@ -1301,7 +1302,22 @@ public final class WallpaperBackgroundNodeImpl: ASDisplayNode, WallpaperBackgrou
                 fits = false
             }
         }
-        let show = enabled && fits
+        // Preserve user photos and per-peer wallpapers. Only replace our two built-in gradients.
+        if case let .gradient(gradient)? = self.wallpaper, let material = VGMaterial.current,
+           gradient.colors == PresentationThemeSettings.vgThemePreviewColors(material.rawValue, dark: true) {
+            let world = vgWorld ?? VGWorldView(frame: self.bounds)
+            if vgWorld == nil {
+                vgWorld = world
+                self.view.addSubview(world)
+            }
+            world.material = material
+            if let (size, _) = self.validLayout { world.frame = CGRect(origin: .zero, size: size) }
+            self.layer.insertSublayer(world.layer, below: self.dimLayer)
+        } else if let world = vgWorld {
+            world.removeFromSuperview()
+            vgWorld = nil
+        }
+        let show = enabled && fits && vgWorld == nil
         if self.vgLabelLayer.isHidden == show {
             self.vgLabelLayer.isHidden = !show
         }

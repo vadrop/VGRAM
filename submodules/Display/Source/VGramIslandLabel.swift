@@ -34,6 +34,11 @@ func vgIslandLabelImage(darkText: Bool = false) -> UIImage? {
         color = VGQuartz.tint(VGQuartz.color, dark: !darkText)
         if VGQuartz.color == 0xff808080 { color = darkText ? .black : .white }
     }
+    let material = VGMaterial.current
+    if material != nil && UserDefaults.standard.string(forKey: "vadogram.islandLabelColor")?.count != 6 {
+        plate = VGMaterial.color(material == .aurora ? 0x203858 : 0x22232a, 0.9)
+        color = UIColor.white
+    }
     let font = UIFont.systemFont(ofSize: 11.0, weight: .bold)
     let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color, .kern: 0.6]
     let string = NSAttributedString(string: text, attributes: attributes)
@@ -44,6 +49,14 @@ func vgIslandLabelImage(darkText: Bool = false) -> UIImage? {
     let size = CGSize(width: textSize.width + horizontalPadding * 2.0, height: textSize.height + verticalPadding * 2.0)
     let renderer = UIGraphicsImageRenderer(size: size)
     return renderer.image { canvas in
+        if let material, crystal {
+            let frame = CGRect(origin: .zero, size: size).insetBy(dx: 0.6, dy: 0.6)
+            let shape = material.outline(frame, radius: material == .aurora ? frame.height / 2 : 5, surface: .badge)
+            plate.setFill()
+            shape.fill()
+            string.draw(at: CGPoint(x: horizontalPadding, y: verticalPadding))
+            return
+        }
         if crystal {
             let rim = VGQuartz.badgeImage(size: size, radius: 5, dark: !darkText, color: VGQuartz.color)
             let rect = CGRect(origin: .zero, size: size)

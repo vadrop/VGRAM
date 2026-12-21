@@ -1032,6 +1032,15 @@ public final class NavigationBarComponent: Component {
             }
 
             self.updateSideColumn(component: component, transition: transition)
+            if VGMaterial.current != nil, let content = self.effectiveContentView {
+                for item in content.leftButtonViews.values {
+                    if let button = item.view { VGMaterial.trackPress(on: button) }
+                }
+                for item in content.rightButtonViews.values {
+                    if let button = item.view { VGMaterial.trackPress(on: button) }
+                }
+                if let back = content.backButtonView { VGMaterial.trackPress(on: back) }
+            }
             if self.plattersDetached || self.isLeftCapsuleLent {
                 // Capsules this layout created stay out too.
                 self.applyPlattersDetached()

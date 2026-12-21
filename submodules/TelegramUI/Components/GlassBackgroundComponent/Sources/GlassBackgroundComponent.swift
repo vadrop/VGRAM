@@ -1066,6 +1066,9 @@ public class GlassBackgroundView: UIView {
             clipping = GlassBackgroundView.generateRoundedRectPath(size:size,cornerRadii:shape.cornerRadii(for:size))
         }
         let isButton = max(size.width, size.height) <= 72
+        if isInteractive && isButton && VGMaterial.current != nil {
+            VGMaterial.trackPress(on: self)
+        }
         quartz.layer.zPosition = 1
         quartz.attach(self.layer, size: size, radius: radius, dark: isDark,
                       weight: isButton ? 1.17 : 1.04, visible: isVisible && size.height > 1, shape: clipping)

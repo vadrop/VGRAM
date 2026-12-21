@@ -1016,13 +1016,15 @@ private func vgAppPalette(_ original: PresentationTheme, _ selected: Presentatio
         color = 0xff000000 | (index & 0x00ffffff)
     }
     let dark = original.overallDarkAppearance
+    let material = dark && VGQuartz.enabled ? VGMaterial(rawValue: color) : nil
+    let badgeGlass = UIColor(rgb: material == .aurora ? 0x254967 : 0x2d3038)
     let palette = PresentationThemeSettings.vgSurfaceColors(color, dark:dark)
     let accent = UIColor(rgb:palette.accent)
     let surface = UIColor(rgb:palette.canvas)
     let panel = UIColor(rgb:palette.panel)
     let ink = UIColor(rgb:palette.ink)
     let muted = UIColor(rgb:palette.muted)
-    let separator = ink.withAlphaComponent(dark ? 0.17 : 0.14)
+    let separator = ink.withAlphaComponent(material != nil ? 0.14 : (dark ? 0.17 : 0.14))
     let highlight = UIColor(rgb:PresentationThemeSettings.vgMix(palette.panel,palette.accent,0.16))
     let pinned = UIColor(rgb:PresentationThemeSettings.vgMix(palette.panel,palette.accent,0.078))
     let badgeInk: UIColor = dark ? .black : .white
@@ -1038,14 +1040,14 @@ private func vgAppPalette(_ original: PresentationTheme, _ selected: Presentatio
         badgeBackgroundColor:accent)
     let tabs = original.rootController.tabBar.withUpdated(backgroundColor:panel.withAlphaComponent(0.88),
         separatorColor:separator,iconColor:muted,selectedIconColor:accent,textColor:muted,selectedTextColor:accent,
-        badgeBackgroundColor:accent,badgeStrokeColor:panel,badgeTextColor:badgeInk)
+        badgeBackgroundColor:material == nil ? accent : .white,badgeStrokeColor:panel,badgeTextColor:badgeInk)
     let root = original.rootController.withUpdated(tabBar:tabs,navigationBar:bar)
     let old = original.chatList
     let chats = PresentationThemeChatList(
         backgroundColor: surface,
         itemSeparatorColor: separator,
         itemBackgroundColor: panel,
-        pinnedItemBackgroundColor: pinned,
+        pinnedItemBackgroundColor: material == nil ? pinned : surface.withAlphaComponent(0.10),
         itemHighlightedBackgroundColor: highlight,
         pinnedItemHighlightedBackgroundColor: highlight,
         itemSelectedBackgroundColor: highlight,
@@ -1061,10 +1063,10 @@ private func vgAppPalette(_ original: PresentationTheme, _ selected: Presentatio
         failedFillColor: old.failedFillColor,
         failedForegroundColor: old.failedForegroundColor,
         muteIconColor: old.muteIconColor,
-        unreadBadgeActiveBackgroundColor: accent,
-        unreadBadgeActiveTextColor: badgeInk,
-        unreadBadgeInactiveBackgroundColor: old.unreadBadgeInactiveBackgroundColor,
-        unreadBadgeInactiveTextColor: old.unreadBadgeInactiveTextColor,
+        unreadBadgeActiveBackgroundColor: material == nil ? accent : badgeGlass,
+        unreadBadgeActiveTextColor: material == nil ? badgeInk : .white,
+        unreadBadgeInactiveBackgroundColor: material == nil ? old.unreadBadgeInactiveBackgroundColor : badgeGlass.withAlphaComponent(0.75),
+        unreadBadgeInactiveTextColor: material == nil ? old.unreadBadgeInactiveTextColor : .white,
         reactionBadgeActiveBackgroundColor: accent,
         pinnedBadgeColor: VGQuartz.enabled ? accent : old.pinnedBadgeColor,
         pinnedSearchBarColor: pinned,

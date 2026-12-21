@@ -14,7 +14,7 @@ private func vgColor(_ value: UInt32) -> UIColor {
     return UIColor(red: CGFloat((value >> 16) & 0xff) / 255.0, green: CGFloat((value >> 8) & 0xff) / 255.0, blue: CGFloat(value & 0xff) / 255.0, alpha: 1.0)
 }
 
-private let vgPalette: [(String, UInt32)] = [("Mono",0xff808080),("Amethyst",0xffad70f5),("Rose",0xfff579a5),("AMOLED",0xffbabaff),("Graphite",0xff939eae),("Frost",0xff59b7ff),("Aurora",0xff48d4af)]
+private let vgPalette: [(String, UInt32)] = [("Mono",0xff808080),("Amethyst",0xffad70f5),("Rose",0xfff579a5),("AMOLED",0xffbabaff),("Graphite",0xff939eae),("Frost",0xff59b7ff),("Aurora",0xff48d4af),("Crystal",VGMaterial.crystal.rawValue),("Aurora Borealis",VGMaterial.aurora.rawValue)]
 private let vgPrefs = UserDefaults.standard
 private let vgStyleKeys = ["vg.quartz","vg.quartz.power","vg.quartz.custom","vadogram.gradientTheme","vg.glass","vg.blur","vg.tabs","vg.ring","vg.swipe","vg.appear","vadogram.sendAnimation","vg.appearance","vg.schedule","vg.start","vg.end","vg.player","vg.spectrum","vg.fade","vadogram.quickPins","vadogram.quickPinLabels"]
 private func vgSnapshot() -> [String:Any] {
@@ -57,11 +57,13 @@ private final class VGPaletteGrid: UIControl {
             }
         }
     }
-    init(night:Bool) {
+    init(night:Bool, ru:Bool) {
         super.init(frame:.zero)
-        heightAnchor.constraint(equalToConstant:343).isActive = true
+        heightAnchor.constraint(equalToConstant:91 + CGFloat(vgPalette.count / 2) * 84).isActive = true
         for (i,pair) in vgPalette.enumerated() {
-            let dark = night
+            let finish = VGMaterial(rawValue: pair.1)
+            let dark = finish == nil ? night : true
+            let name = ru && finish != nil ? (finish == .crystal ? "Кристалл" : "Северное сияние") : pair.0
             let p = PresentationThemeSettings.vgSurfaceColors(pair.1,dark:dark)
             let card = VGStoneButton(frame:.zero)
             card.stone.previewColor = pair.1
@@ -69,9 +71,11 @@ private final class VGPaletteGrid: UIControl {
             card.layer.cornerCurve = .continuous
             card.backgroundColor = vgColor(p.panel)
             card.layer.borderColor = vgColor(p.accent).cgColor
-            card.accessibilityLabel = pair.0
+            card.accessibilityLabel = name
             let title = UILabel()
-            title.text = pair.0
+            title.text = name
+            title.adjustsFontSizeToFitWidth = true
+            title.minimumScaleFactor = 0.72
             title.textColor = vgColor(p.ink)
             title.font = .systemFont(ofSize:15,weight:.semibold)
             title.tag = 10
@@ -235,6 +239,7 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
     var incomingLink: (UInt32,Float,Float)?
     private let preview = UIView()
     private let mesh = CAGradientLayer()
+    private let materialPreview = VGWorldView(frame: .zero)
     private let glass = UIVisualEffectView()
     private let outgoing = UILabel()
     private let incoming = UILabel()
@@ -521,6 +526,7 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
         preview.layer.cornerRadius = 26
         preview.clipsToBounds = true
         preview.layer.addSublayer(mesh)
+        preview.addSubview(materialPreview)
         mesh.startPoint = CGPoint(x:0,y:0)
         mesh.endPoint = CGPoint(x:1,y:1)
         preview.addSubview(glass)
@@ -551,13 +557,19 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
         }, for:.valueChanged)
         stack.addArrangedSubview(modePicker)
         allowFavorite(modePicker, "vg.appearance", t("Светлая и тёмная тема", "Light and dark mode"))
-        let control = VGPaletteGrid(night:self.overrideUserInterfaceStyle == .dark)
+        let control = VGPaletteGrid(night:self.overrideUserInterfaceStyle == .dark, ru:ru)
         self.paletteGrid = control
         allowFavorite(control, "palette", t("Цвет темы", "Theme color"))
         control.selectedSegmentIndex = vgPalette.firstIndex { $0.1 == self.color } ?? UISegmentedControl.noSegment
-        control.addAction(UIAction { [weak self,weak control] _ in
+        control.addAction(UIAction { [weak self,weak control,weak modePicker] _ in
             guard let i = control?.selectedSegmentIndex, vgPalette.indices.contains(i) else { return }
             self?.color = vgPalette[i].1
+            if VGMaterial(rawValue: vgPalette[i].1) != nil {
+                self?.appearance = 2
+                modePicker?.selectedSegmentIndex = 2
+                self?.quartzSwitch.isOn = true
+                self?.updatePower()
+            }
             self?.refresh()
         },for:.valueChanged)
         stack.addArrangedSubview(control)
@@ -586,6 +598,7 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
             vgCheckpoint()
             vgPrefs.set(c.alphaSlider.value,forKey:"vg.glass")
             vgPrefs.set(c.blurSlider.value,forKey:"vg.blur")
+            vgPrefs.set(c.quartzSwitch.isOn, forKey: "vg.quartz")
             c.apply(c.color)
         }
         choose(t("Нижняя панель","Tab bar"),"vg.tabs",ru ? ["iOS","Парит","Мини","Стекло"] : ["iOS","Float","Mini","Glass"],["default","float","mini","glass"])
@@ -628,10 +641,14 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
     private func refresh() {
         let dark = appearance == 2 || (appearance == 0 && (view.window?.windowScene?.traitCollection.userInterfaceStyle ?? self.traitCollection.userInterfaceStyle) == .dark)
         self.overrideUserInterfaceStyle = dark ? .dark : .light
+        materialPreview.material = dark && quartzSwitch.isOn ? VGMaterial(rawValue: color) : nil
         mesh.colors = PresentationThemeSettings.vgThemePreviewColors(color,dark:dark).map { vgColor($0).cgColor }
         glass.effect = UIBlurEffect(style:blurSlider.value > 0.66 ? .systemThickMaterial : (blurSlider.value > 0.33 ? .systemMaterial : .systemUltraThinMaterial))
         glass.contentView.backgroundColor = (dark ? UIColor.black : UIColor.white).withAlphaComponent(0.8*(1-CGFloat(alphaSlider.value)))
         glassTitle.text = vgPalette.first { $0.1 == color }?.0 ?? "VGRAM"
+        if ru, let material = VGMaterial(rawValue: color) {
+            glassTitle.text = material == .crystal ? "Кристалл" : "Северное сияние"
+        }
         let p = PresentationThemeSettings.vgSurfaceColors(color,dark:dark)
         let accent = vgColor(p.accent)
         quartzSwitch.onTintColor = dark ? UIColor(white:0.72,alpha:1) : .black
@@ -664,6 +681,7 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
         let dark = self.overrideUserInterfaceStyle == .dark
         previewBar.attach(glass.contentView.layer,size:CGSize(width:w-20,height:42),radius:21,dark:dark)
         mesh.frame = preview.bounds
+        materialPreview.frame = preview.bounds
         glass.frame = CGRect(x:10,y:9,width:w-20,height:42)
         glass.layer.cornerRadius = 21
         glass.clipsToBounds = true

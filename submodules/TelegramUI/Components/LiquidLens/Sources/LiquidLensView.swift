@@ -741,6 +741,11 @@ public final class LiquidLensView: UIView {
         let isFirstTime = self.params == nil
         let transition: ComponentTransition = isFirstTime ? .immediate : transition
 
+        let moved = self.params.map { old in
+            let dx = old.selectionOrigin.x - params.selectionOrigin.x
+            let dy = old.selectionOrigin.y - params.selectionOrigin.y
+            return !params.isCollapsed && old.size == params.size && hypot(dx, dy) > 12
+        } ?? false
         self.params = params
 
         transition.setFrame(view: self.containerView, frame: CGRect(origin: CGPoint(), size: params.size))
@@ -754,6 +759,7 @@ public final class LiquidLensView: UIView {
         
         if let backgroundView = self.backgroundView {
             transition.setFrame(view: backgroundView, frame: CGRect(origin: CGPoint(), size: params.size))
+            backgroundView.nativeBlurRadius = VGMaterial.current == nil ? nil : 26
             backgroundView.update(size: params.size, cornerRadius: params.cornerRadius ?? (params.size.height * 0.5), isDark: params.isDark, tintColor: self.backgroundTintColor, isInteractive: true, transition: transition)
         }
         
@@ -804,6 +810,10 @@ public final class LiquidLensView: UIView {
         }
 
         transition.setFrame(view: self.restingBackgroundView, frame: CGRect(origin: CGPoint(), size: params.size))
+        if moved && !transition.animation.isImmediate && VGMaterial.current != nil {
+            let rim = self.vgSelection.layer
+            VGMaterial.pulse(rim, at: CGPoint(x: rim.bounds.midX, y: rim.bounds.midY), lens: true)
+        }
         self.restingBackgroundView.update(isDark: params.isDark)
         self.updateRestingBackgroundAlpha(transition: transition)
     }

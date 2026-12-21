@@ -49,12 +49,24 @@ final class ChatListContainerItemNode: ASDisplayNode {
     
     private let edgeEffectView: EdgeEffectView
     private let vgTint = CAGradientLayer()
+    private var vgSky: VGWorldView?
     private var vgObservers: [NSObjectProtocol] = []
 
     private func updateGradient() {
         let defaults = UserDefaults.standard
         self.vgTint.removeAllAnimations()
         self.vgTint.removeFromSuperlayer()
+        if self.isUnderChatListNavigationBar, self.presentationData.theme.overallDarkAppearance, let material = VGMaterial.current {
+            let sky = self.vgSky ?? VGWorldView(frame: self.bounds)
+            if self.vgSky == nil {
+                self.vgSky = sky
+                self.view.insertSubview(sky, belowSubview: self.listNode.view)
+            }
+            sky.material = material
+        } else {
+            self.vgSky?.removeFromSuperview()
+            self.vgSky = nil
+        }
         guard defaults.bool(forKey: "vadogram.gradient.enabled") else { return }
         let colors = defaults.stringArray(forKey: "vadogram.gradient.colors") ?? ["705FFF", "11C9D0", "347CFF"]
         let stops = colors.prefix(6).compactMap { UInt32($0, radix: 16) }.map { UIColor(rgb: $0).cgColor }
@@ -79,7 +91,12 @@ final class ChatListContainerItemNode: ASDisplayNode {
         default: break
         }
         tint.opacity = self.presentationData.theme.overallDarkAppearance ? 0.17 : 0.11
-        self.layer.insertSublayer(tint, above: self.listNode.layer)
+        if self.vgSky != nil {
+            tint.opacity = 0.08
+            self.layer.insertSublayer(tint, below: self.listNode.layer)
+        } else {
+            self.layer.insertSublayer(tint, above: self.listNode.layer)
+        }
         if defaults.bool(forKey: "vadogram.gradient.animation"), !UIAccessibility.isReduceMotionEnabled, !ProcessInfo.processInfo.isLowPowerModeEnabled {
             let flow = CABasicAnimation(keyPath: "colors")
             flow.fromValue = tint.colors
@@ -141,7 +158,7 @@ final class ChatListContainerItemNode: ASDisplayNode {
         
         self.addSubnode(self.listNode)
         self.view.addSubview(self.edgeEffectView)
-        for name in [Notification.Name("VGRAM.listGradient"), UIAccessibility.reduceMotionStatusDidChangeNotification, Notification.Name.NSProcessInfoPowerStateDidChange] {
+        for name in [VGQuartz.changed, Notification.Name("VGRAM.listGradient"), UIAccessibility.reduceMotionStatusDidChangeNotification, Notification.Name.NSProcessInfoPowerStateDidChange] {
             self.vgObservers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 self?.updateGradient()
             })
@@ -394,6 +411,7 @@ final class ChatListContainerItemNode: ASDisplayNode {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         self.vgTint.frame = CGRect(origin: .zero, size: size)
+        self.vgSky?.frame = self.vgTint.frame
         CATransaction.commit()
         var listInsets = insets
         var additionalTopInset: CGFloat = 0.0
@@ -549,6 +567,7 @@ final class ChatListContainerItemNode: ASDisplayNode {
     
     func updateScrollingOffset(navigationHeight: CGFloat, offset: CGFloat, transition: ContainedViewLayoutTransition) {
         self.scrollingOffset = (navigationHeight, offset)
+        if self.vgSky?.material == .crystal && self.vgSky?.window != nil { VGMaterial.scroll(offset) }
         
         if let emptyNode = self.emptyNode {
             emptyNode.updateScrollingOffset(navigationHeight: navigationHeight, offset: offset, transition: transition)

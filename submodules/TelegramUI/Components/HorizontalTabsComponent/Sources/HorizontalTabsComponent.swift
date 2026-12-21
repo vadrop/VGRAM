@@ -386,6 +386,7 @@ public final class HorizontalTabsComponent: Component {
     private final class ItemView {
         var frame: CGRect = CGRect()
         var selectionFrame: CGRect = CGRect()
+        var folderGlass: VGFolderGlass?
         let regularView = ComponentView<Empty>()
         let selectedView = ComponentView<Empty>()
         
@@ -1005,6 +1006,18 @@ public final class HorizontalTabsComponent: Component {
                     }
                     itemTransition.setFrame(view: itemRegularView, frame: itemFrame)
                     itemTransition.setFrame(view: itemSelectedView, frame: itemFrame)
+                    if VGMaterial.current != nil {
+                        VGMaterial.trackPress(on: itemRegularView)
+                    }
+                    if VGMaterial.current == .aurora {
+                        let pill = itemView.folderGlass ?? VGFolderGlass(style: .systemThinMaterialDark)
+                        itemView.folderGlass = pill
+                        let slot = itemView.selectionFrame.offsetBy(dx: -itemFrame.minX, dy: -itemFrame.minY)
+                        pill.place(in: itemRegularView, frame: slot.insetBy(dx: 2.5, dy: 0.5))
+                    } else {
+                        itemView.folderGlass?.removeFromSuperview()
+                        itemView.folderGlass = nil
+                    }
                     
                     if tabId == self.reorderingItem {
                         itemTransition.setSublayerTransform(view: itemRegularView, transform: CATransform3DMakeScale(1.2, 1.2, 1.0))
