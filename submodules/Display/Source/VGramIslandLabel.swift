@@ -45,7 +45,7 @@ func vgIslandLabelImage(darkText: Bool = false) -> UIImage? {
     let renderer = UIGraphicsImageRenderer(size: size)
     return renderer.image { canvas in
         if crystal {
-            let rim = VGQuartz.cut(size: size, radius: 5, surface: .badge, dark: !darkText, color: VGQuartz.color)
+            let rim = VGQuartz.badgeImage(size: size, radius: 5, dark: !darkText, color: VGQuartz.color)
             let rect = CGRect(origin: .zero, size: size)
             let c = canvas.cgContext
             c.saveGState()

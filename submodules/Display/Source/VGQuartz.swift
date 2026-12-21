@@ -289,6 +289,11 @@ public final class VGQuartz: NSObject {
         CATransaction.commit()
     }
 
+    // The Dynamic Island label needs only the static badge artwork, not the animation layers.
+    static func badgeImage(size: CGSize, radius: CGFloat, dark: Bool, color: UInt32) -> UIImage {
+        return cut(size: size, radius: radius, surface: .badge, dark: dark, color: color).base
+    }
+
     private static func cut(size: CGSize, radius: CGFloat, surface: Surface, dark: Bool, color: UInt32) -> Artwork {
         let w = size.width, h = size.height
         let short = min(w, h)
