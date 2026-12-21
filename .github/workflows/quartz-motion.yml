@@ -1,29 +1,44 @@
-name: Inspect published VGRAM build 4089
+name: VGRAM materials check
 on:
   push:
     branches: [vgram/quartz-motion-check]
 permissions:
   contents: read
 jobs:
-  inspect:
+  model:
     runs-on: ubuntu-latest
     steps:
-      - name: Check the published archive against the release digest
-        run: |
-          curl -fLsS --retry 2 https://github.com/vadrop/VGRAM/releases/download/vgram-13.5-4089/VGRAM-13.5-4089.ipa -o /tmp/4089.ipa
-          echo 'dab8f37b9015ef28d211871178d42537bec4806acec7cf20ca65a69203201581  /tmp/4089.ipa' | sha256sum --check
-          python3 - <<'PY'
-          import zipfile, plistlib, re
-          with zipfile.ZipFile('/tmp/4089.ipa') as ipa:
-              info_path = next(p for p in ipa.namelist() if re.fullmatch(r"Payload/[^/]+[.]app/Info.plist", p))
-              info = plistlib.loads(ipa.read(info_path))
-              print('version', info['CFBundleVersion'], info['CFBundleShortVersionString'])
-              root = info_path[:-len("Info.plist")]
-              for path in ipa.namelist():
-                  if path != root + info["CFBundleExecutable"] and not re.fullmatch(re.escape(root) + r"Frameworks/[^/]+[.]framework/[^/.]+", path):
-                      continue
-                  binary = ipa.read(path)
-                  markers = ["Aurora Borealis", "VGWorldView", "VGMaterial", "VGGradientChoices", "VGPaletteGrid", "VGFavoriteList", "Северное сияние", "Применить тему", "vadogram.gradientTheme", "VGThemePickerController"]
-                  found = [m for m in markers if m.encode() in binary]
-                  if found: print(path, found)
-          PY
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            quartz-tests
+            submodules/ChatPresentationInterfaceState
+            submodules/TelegramUI/Components
+            submodules/TelegramCore/Sources
+            submodules/AccountContext
+            submodules/ChatControllerInteraction
+            submodules/TelegramPresentationData
+      - run: |
+          git grep -nE 'func canSendMessagesToChat|isForumOrMonoForum: Bool|func _asMessage[(]|func _parse[(]|var isDeleted: Bool' -- '*.swift' |grep -v '_parse' |head -35
+          git grep -n 'func canSendMessagesToChat' -- '*.swift' || true
+      - run: swiftc -swift-version 5 -warnings-as-errors quartz-tests/VGRoomState.swift quartz-tests/RoomTests.swift -o /tmp/room && /tmp/room
+  preview:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            Swiftgram/SGSettingsUI/Sources
+            submodules/Display/Source
+            quartz-tests
+      - name: Compile and record both materials
+        run: bash quartz-tests/record.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: materials
+          path: quartz.mp4
+          retention-days: 1
