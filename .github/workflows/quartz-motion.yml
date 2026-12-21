@@ -1,33 +1,29 @@
-name: Sync integration checks
+name: Inspect published VGRAM build 4089
 on:
   push:
     branches: [vgram/quartz-motion-check]
 permissions:
   contents: read
 jobs:
-  verify:
+  inspect:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          sparse-checkout: |
-            submodules/TelegramCore
-            submodules/TelegramUI
-            submodules/AccountContext
-            submodules/Display
-            Swiftgram/SGSettingsUI
-            quartz-tests
-      - name: Verify native integration
+      - name: Check the published archive against the release digest
         run: |
-          set +e
-          git grep -nE 'enum PeerMessagesPlaylistLocation|case custom\(messages: Signal|func canSendMessagesToChat|class TelegramUser:|func freeMediaFileInteractiveFetched|enum SearchMessagesLocation|var minAutoremoveOrClearTimeout|func vgPresentWhatsNew' -- '*.swift'|cut -c1-400|head -20
-          git grep -nE 'tags: (\.photoOrVideo|\.video)|\.photoOrVideo\b|\.isDeleted\b' -- 'submodules/TelegramUI/Sources/*.swift' |cut -c1-200|head -14
-          git grep -nE 'func vgShowWhatsNew|func vgPresentWhatsNew|func vgGradientSettings|vgGradientSettings\(context' -- '*.swift'|head -16
-          git grep -n 'EngineData.Item.Messages.Message(id:' -- 'submodules/TelegramUI/Sources/V*.swift' |head -6
-          git grep -nE 'func _asMessage|\.minAutoremoveOrClearTimeout == nil|\.isForumOrMonoForum|[.]photoOrVideo' -- 'submodules/TelegramCore/Sources/**/*.swift'|head -20
-          git grep -nE 'func (canSendMessagesToChat|freeMediaFileInteractiveFetched)|case custom[(]messages|case custom[(]signal|enum PeerMessagesPlaylistLocation' -- '*.swift' |cut -c1-330|head -12
-          set -e
-          swiftc -frontend -parse Swiftgram/SGSettingsUI/Sources/VadoGramHub.swift Swiftgram/SGSettingsUI/Sources/VGThemePickerController.swift Swiftgram/SGSettingsUI/Sources/VGGradientSettings.swift submodules/Display/Source/VGMaterial.swift submodules/Display/Source/VGQuartz.swift submodules/Display/Source/VGWorldView.swift submodules/TelegramUI/Sources/Chat/ChatControllerOpenMessageContextMenu.swift submodules/TelegramUI/Components/MediaManager/PeerMessagesMediaPlaylist/Sources/PeerMessagesMediaPlaylist.swift submodules/TelegramUI/Sources/VGramMusic.swift submodules/TelegramUI/Sources/VGramDownloads.swift submodules/TelegramUI/Sources/VGRoom.swift submodules/TelegramUI/Sources/VGRoomPanel.swift submodules/TelegramUI/Sources/VGRoomState.swift
-          swiftc -swift-version 5 -warnings-as-errors submodules/TelegramUI/Sources/VGRoomState.swift quartz-tests/RoomTests.swift -o /tmp/check
-          /tmp/check
+          curl -fLsS --retry 2 https://github.com/vadrop/VGRAM/releases/download/vgram-13.5-4089/VGRAM-13.5-4089.ipa -o /tmp/4089.ipa
+          echo 'dab8f37b9015ef28d211871178d42537bec4806acec7cf20ca65a69203201581  /tmp/4089.ipa' | sha256sum --check
+          python3 - <<'PY'
+          import zipfile, plistlib, re
+          with zipfile.ZipFile('/tmp/4089.ipa') as ipa:
+              info_path = next(p for p in ipa.namelist() if re.fullmatch(r"Payload/[^/]+[.]app/Info.plist", p))
+              info = plistlib.loads(ipa.read(info_path))
+              print('version', info['CFBundleVersion'], info['CFBundleShortVersionString'])
+              root = info_path[:-len("Info.plist")]
+              for path in ipa.namelist():
+                  if path != root + info["CFBundleExecutable"] and not re.fullmatch(re.escape(root) + r"Frameworks/[^/]+[.]framework/[^/.]+", path):
+                      continue
+                  binary = ipa.read(path)
+                  markers = ["Aurora Borealis", "VGWorldView", "VGMaterial", "VGGradientChoices", "VGPaletteGrid", "VGFavoriteList", "Северное сияние", "Применить тему", "vadogram.gradientTheme", "VGThemePickerController"]
+                  found = [m for m in markers if m.encode() in binary]
+                  if found: print(path, found)
+          PY
