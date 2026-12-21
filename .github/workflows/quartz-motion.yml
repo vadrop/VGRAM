@@ -1,44 +1,23 @@
-name: VGRAM materials check
+name: Aurora projection check
 on:
   push:
     branches: [vgram/quartz-motion-check]
 permissions:
   contents: read
 jobs:
-  model:
+  render:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          sparse-checkout: |
-            quartz-tests
-            submodules/ChatPresentationInterfaceState
-            submodules/TelegramUI/Components
-            submodules/TelegramCore/Sources
-            submodules/AccountContext
-            submodules/ChatControllerInteraction
-            submodules/TelegramPresentationData
-      - run: |
-          git grep -nE 'func canSendMessagesToChat|isForumOrMonoForum: Bool|func _asMessage[(]|func _parse[(]|var isDeleted: Bool' -- '*.swift' |grep -v '_parse' |head -35
-          git grep -n 'func canSendMessagesToChat' -- '*.swift' || true
-      - run: swiftc -swift-version 5 -warnings-as-errors quartz-tests/VGRoomState.swift quartz-tests/RoomTests.swift -o /tmp/room && /tmp/room
-  preview:
-    runs-on: macos-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          sparse-checkout: |
-            Swiftgram/SGSettingsUI/Sources
-            submodules/Display/Source
-            quartz-tests
-      - name: Compile and record both materials
-        run: bash quartz-tests/record.sh
+          sparse-checkout: quartz-tests
+      - name: Render rays from production Swift
+        run: |
+          swiftc -swift-version 5 -O -warnings-as-errors quartz-tests/VGAurora.swift quartz-tests/Show.swift -o /tmp/sky
+          time /tmp/sky
       - uses: actions/upload-artifact@v4
-        if: always()
         with:
-          name: materials
-          path: quartz.mp4
+          name: sky
+          path: sky.rgba
           retention-days: 1
