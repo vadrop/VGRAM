@@ -146,10 +146,13 @@ public func vadoGramListController(context: AccountContext, title: @escaping (St
             NotificationCenter.default.removeObserver(observer)
         }
     }
-    let folds = ValuePromise<Set<String>>([], ignoreRepeated:true)
-    var hidden = Set<String>()
+    let scope = favoriteScope ?? title("en")
+    let foldKey = "vg.folds.list.v1.\(context.account.peerId.toInt64()).\(scope)"
+    var hidden = Set(UserDefaults.standard.stringArray(forKey: foldKey) ?? [])
+    let folds = ValuePromise<Set<String>>(hidden, ignoreRepeated:true)
     arguments.fold = { title in
         hidden.formSymmetricDifference([title])
+        UserDefaults.standard.set(hidden.sorted(), forKey: foldKey)
         folds.set(hidden)
     }
     let signal = combineLatest(context.sharedContext.presentationData, changes, folds.get())
@@ -172,7 +175,13 @@ public func vadoGramListController(context: AccountContext, title: @escaping (St
                 if case let .header(text) = row {
                     visible = true
                     if counts[text] == 1 && !text.isEmpty && position + 1 < section.rows.count {
-                        expanded = !folded.contains(text)
+                        let focused = favoriteFocus.map { key in
+                            section.rows.dropFirst(position + 1).prefix { candidate in
+                                if case .header = candidate { return false }
+                                return true
+                            }.contains { $0.favorite(scope: favoriteScope, section: title(locale), locale: locale)?.id == key }
+                        } ?? false
+                        expanded = focused || !folded.contains(text)
                     }
                 }
                 if visible {

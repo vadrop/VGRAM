@@ -480,7 +480,7 @@ public final class MediaManagerImpl: NSObject, MediaManager {
             guard let strongSelf = self else {
                 return
             }
-            if strongSelf.isCurrent && value {
+            if strongSelf.isCurrent && value && VGDuet.active?.state.playing != true {
                 strongSelf.audioSession.dropAll()
             }
         }))
@@ -522,6 +522,10 @@ public final class MediaManagerImpl: NSObject, MediaManager {
     
     public func setPlaylist(_ playlist: (AccountContext, SharedMediaPlaylist)?, type: MediaManagerPlayerType, control: SharedMediaPlayerControlAction) {
         assert(Queue.mainQueue().isCurrent())
+        if type == .music || type == .file, let room = VGDuet.active, room.playlist != nil,
+           playlist.map({ room.owns($0.1) }) != true {
+            room.leave(stopPlayer:false)
+        }
         let inputData: Signal<(AccountContext, SharedMediaPlaylist, MusicPlaybackSettings, MediaPlaybackStoredState?)?, NoError>
         if let (context, playlist) = playlist {
             inputData = self.accountManager.sharedData(keys: [ApplicationSpecificSharedDataKeys.musicPlaybackSettings])
@@ -592,11 +596,12 @@ public final class MediaManagerImpl: NSObject, MediaManager {
                     case .music, .file:
                         strongSelf.voiceMediaPlayer?.control(.playback(.pause))
                         if let (context, playlist, settings, storedState) = inputData {
-                            if areSharedMediaPlaylistsEqual(playlist, strongSelf.musicMediaPlayer?.playlist), case .seek = control {
+                            if VGDuet.active?.owns(playlist) != true, areSharedMediaPlaylistsEqual(playlist, strongSelf.musicMediaPlayer?.playlist), case .seek = control {
                                 strongSelf.musicMediaPlayer?.control(control)
                             } else {
                                 strongSelf.musicMediaPlayer?.stop()
-                                let musicMediaPlayer = SharedMediaPlayer(context: context, mediaManager: strongSelf, inForeground: strongSelf.inForeground, engine: context.engine, audioSession: strongSelf.audioSession, overlayMediaManager: strongSelf.overlayMediaManager, playlist: playlist, initialOrder: settings.order, initialLooping: settings.looping, initialPlaybackRate: storedState?.playbackRate ?? .x1, playerIndex: nextPlayerIndex, controlPlaybackWithProximity: false, type: type, continueInstantVideoLoopAfterFinish: true)
+                                let sharedSession = VGDuet.active?.owns(playlist) == true
+                                let musicMediaPlayer = SharedMediaPlayer(context: context, mediaManager: strongSelf, inForeground: strongSelf.inForeground, engine: context.engine, audioSession: strongSelf.audioSession, overlayMediaManager: strongSelf.overlayMediaManager, playlist: playlist, initialOrder: settings.order, initialLooping: settings.looping, initialPlaybackRate: sharedSession ? .x1 : (storedState?.playbackRate ?? .x1), playerIndex: nextPlayerIndex, controlPlaybackWithProximity: false, type: type, continueInstantVideoLoopAfterFinish: true)
                                 strongSelf.musicMediaPlayer = musicMediaPlayer
                                 strongSelf.musicListenTracker = MusicListenTracker(engine: context.engine)
                                 musicMediaPlayer.cancelled = { [weak musicMediaPlayer] in
@@ -637,6 +642,8 @@ public final class MediaManagerImpl: NSObject, MediaManager {
             case .voice:
                 self.voiceMediaPlayer?.control(control)
             case .music, .file:
+                if selectedType == .music, let music = self.musicMediaPlayer,
+                   VGDuet.active?.control(control,list:music.playlist) == true { return }
                 if self.voiceMediaPlayer != nil {
                     switch control {
                         case .playback(.play), .playback(.togglePlayPause):

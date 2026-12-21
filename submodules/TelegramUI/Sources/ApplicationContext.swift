@@ -437,10 +437,6 @@ final class AuthorizedApplicationContext {
                                 }
                             }
                             
-                            if chatIsVisible {
-                                return
-                            }
-                            
                             if firstMessage.restrictionReason(platform: "ios", contentSettings: strongSelf.context.currentContentSettings.with { $0 }) != nil {
                                 return
                             }
@@ -450,6 +446,12 @@ final class AuthorizedApplicationContext {
                                 }
                             }
                             
+                            if notify && !isMuted && inAppNotificationSettings.displayPreviews,
+                               let invite = messages.first(where: { VGDuet.inviteCode($0) != nil }),
+                               let window = strongSelf.mainWindow.hostView.containerView.window {
+                                VGDuet.offer(invite,context:strongSelf.context,window:window)
+                            }
+                            if chatIsVisible { return }
                             if inAppNotificationSettings.displayPreviews {
                                 let presentationData = strongSelf.context.sharedContext.currentPresentationData.with { $0 }
                                 strongSelf.notificationController.enqueue(ChatMessageNotificationItem(context: strongSelf.context, strings: presentationData.strings, dateTimeFormat: presentationData.dateTimeFormat, nameDisplayOrder: presentationData.nameDisplayOrder, messages: messages, threadData: threadData, tapAction: {

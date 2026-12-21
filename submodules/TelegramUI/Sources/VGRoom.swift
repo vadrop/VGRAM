@@ -83,6 +83,12 @@ final class VGRoom: NSObject {
               let raw = host.presentationInterfaceState.renderedPeer?.peer, allowed(EnginePeer(raw), context: host.context),
               canSendMessagesToChat(host.presentationInterfaceState) else { return nil }
         let ru = host.presentationData.strings.baseLanguageCode.hasPrefix("ru")
+        if VGDuet.inviteCode(item) != nil {
+            return (ru ? "Присоединиться" : "Join", { [weak host] in
+                guard let host, let window = host.view.window else { return }
+                VGDuet.offer(item,context:host.context,window:window,manual:true)
+            })
+        }
         if let invite = snapshot(item) {
             return (ru ? "Присоединиться" : "Join", { [weak host] in
                 guard let host else { return }
@@ -94,6 +100,13 @@ final class VGRoom: NSObject {
             guard media.fileId.id != active.state.files.first else { return nil }
             return (ru ? (media.isVideo ? "Смотреть следующим" : "Играть следующую") : "Play next", { [weak active] in
                 active?.queue(item)
+            })
+        }
+        if !media.isVideo, case .user = EnginePeer(raw) {
+            return (ru ? "Слушать вместе" : "Listen together", { [weak host] in
+                guard let host, let window = host.view.window else { return }
+                if let active = VGDuet.session(host.context) { active.presentPanel(); return }
+                VGDuet.start(context:host.context,peer:EnginePeer(raw),songs:[item],title:vgTrackTitle(item).0,window:window)
             })
         }
         let title = media.isVideo ? (ru ? "Смотреть вместе" : "Watch together") : (ru ? "Слушать вместе" : "Listen together")

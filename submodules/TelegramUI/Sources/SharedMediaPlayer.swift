@@ -338,6 +338,7 @@ final class SharedMediaPlayer {
                                 if let strongSelf = self {
                                     // MARK: VGRAM — item 292: a voice message or round never repeats by the music player's
                                     // «repeat one»; only the «Повторять кружок» switch repeats a round
+                                    if strongSelf.type == .music, VGDuet.active?.finished(strongSelf.playlist) == true { return }
                                     var vgLooping = strongSelf.playlist.looping
                                     if case .voice = strongSelf.type {
                                         vgLooping = .none

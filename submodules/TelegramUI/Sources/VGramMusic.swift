@@ -379,6 +379,11 @@ private enum VGMusicEntry: ItemListNodeEntry {
 
 /// Plays `message` in Telegram's music player with `queue` as the playlist.
 private func vgPlayTrack(context: AccountContext, message: EngineRawMessage, queue: [EngineRawMessage], navigationController: NavigationController?, present: @escaping (ViewController) -> Void) {
+    if let room = VGDuet.session(context), room.accepted {
+        guard VGDuet.track(message) != nil else { vgDuetNotice(context,"Вместе можно слушать только доступные музыкальные треки"); return }
+        vgDuetOptions(room,[message],title:vgTrackTitle(message).0,playlist:false,present:present,done:{ [weak room] in room?.presentPanel() })
+        return
+    }
     // Downloaded songs come back into Telegram's cache from the saved copy if it was cleaned
     VGDownloads.restoreIfNeeded(context: context, messageIds: queue.map { VGPlaylistStore.idString($0.id) })
     let _ = context.sharedContext.openChatMessage(OpenChatMessageParams(context: context, chatLocation: .peer(id: message.id.peerId), chatFilterTag: nil, chatLocationContextHolder: nil, message: message, standalone: false, reverseMessageGalleryOrder: false, navigationController: navigationController, dismissInput: {}, present: { c, _, _ in
@@ -2581,6 +2586,23 @@ private final class VGSongsScreen: VGLibraryListScreen, UITextFieldDelegate {
                 self.buttons.setNeedsLayout()
             }
             y += 60.0
+            if self.playlistIndex != nil {
+                let together = UIButton(type:.system)
+                together.accessibilityIdentifier = "VGRAM.Music.Together"
+                together.setTitle(self.ru ? "  Слушать вместе" : "  Listen together",for:.normal)
+                together.setImage(UIImage(systemName:"person.2.fill"),for:.normal)
+                together.titleLabel?.font = .systemFont(ofSize:16,weight:.semibold)
+                together.tintColor = theme.list.itemAccentColor
+                together.backgroundColor = theme.list.itemAccentColor.withAlphaComponent(0.12)
+                together.layer.cornerRadius = 14
+                together.addTarget(self,action:#selector(duetPressed),for:.touchUpInside)
+                header.addSubview(together)
+                let duetY = y
+                layoutSteps.append { width in
+                    together.frame = CGRect(x:16,y:duetY,width:max(0,width-32),height:46)
+                }
+                y += 58
+            }
         }
         header.onLayout = { width in
             for step in layoutSteps {
@@ -2911,7 +2933,7 @@ private final class VGSongsScreen: VGLibraryListScreen, UITextFieldDelegate {
         return vgMusicSearchBot() == nil || self.botStatus != nil
     }
 
-    private func play(from index: Int, shuffled: Bool) {
+    private func play(from index: Int, shuffled: Bool, wholePlaylist: Bool = false) {
         var queue = self.songs.map { $0.message }
         guard !queue.isEmpty else {
             return
@@ -2921,17 +2943,29 @@ private final class VGSongsScreen: VGLibraryListScreen, UITextFieldDelegate {
             queue.shuffle()
             first = queue[0]
         }
+        if let room = VGDuet.session(context), room.accepted, self.playlistIndex != nil, wholePlaylist {
+            vgDuetOptions(room,queue,title:largeTitle,playlist:true,present:{ [weak self] c in self?.presentController(c) },done:{ [weak room] in room?.presentPanel() })
+            return
+        }
         vgPlayTrack(context: self.context, message: first, queue: queue, navigationController: self.navigationController as? NavigationController, present: { [weak self] c in
             self?.presentController(c)
         })
     }
 
     @objc private func playPressed() {
-        self.play(from: 0, shuffled: false)
+        self.play(from: 0, shuffled: false, wholePlaylist:true)
     }
 
     @objc private func shufflePressed() {
-        self.play(from: 0, shuffled: true)
+        self.play(from: 0, shuffled: true, wholePlaylist:true)
+    }
+
+    @objc private func duetPressed() {
+        let tracks = songs.map { $0.message }
+        if let room = VGDuet.session(context) {
+            guard room.accepted else { room.presentPanel(); return }
+            vgDuetOptions(room,tracks,title:largeTitle,playlist:true,present:{ [weak self] c in self?.presentController(c) },done:{ [weak room] in room?.presentPanel() })
+        } else { vgDuetInvite(context,songs:tracks,title:largeTitle) }
     }
 
     @objc private func playlistMorePressed() {
@@ -3549,11 +3583,16 @@ private final class VGLibraryMist: UIView {
     }
 }
 
-// The picker navigates first. Sending a file and invitation requires confirmation in the destination.
+// While sharing, edits target the live order rather than the local music playlist.
 private func vgRoomMusicActions(context: AccountContext, message: EngineRawMessage, sheet: ActionSheetController, navigation: NavigationController?, ru: Bool, present: @escaping (ViewController) -> Void) -> [ActionSheetItem] {
     var items: [ActionSheetItem] = []
     items.append(ActionSheetButtonItem(title: ru ? "Играть следующую" : "Play next", action: { [weak sheet, weak navigation] in
         sheet?.dismissAnimated()
+        if let room = VGDuet.session(context), room.accepted {
+            if !room.add([message],title:vgTrackTitle(message).0,place:.next) { vgDuetNotice(context,"Нельзя добавить этот трек в общую очередь") }
+            else { room.presentPanel() }
+            return
+        }
         if PeerMessagesMediaPlaylist.vgPlayNext(context: context, song: message) {
             if VGRoom.file(message) != nil { VGDownloads.download(context: context, message: message, completion: { _ in }) }
             UINotificationFeedbackGenerator().notificationOccurred(.success)
@@ -3561,25 +3600,228 @@ private func vgRoomMusicActions(context: AccountContext, message: EngineRawMessa
             vgPlayTrack(context: context, message: message, queue: [message], navigationController: navigation, present: present)
         }
     }))
-    if VGRoom.file(message) != nil, let navigation {
-        items.append(ActionSheetButtonItem(title: ru ? "Слушать вместе" : "Listen together", action: { [weak sheet, weak navigation] in
+    if VGDuet.track(message) != nil {
+        let action = VGDuet.session(context) == nil ? (ru ? "Слушать вместе" : "Listen together") : (ru ? "В общую очередь" : "Add to shared queue")
+        items.append(ActionSheetButtonItem(title:action,action:{ [weak sheet] in
             sheet?.dismissAnimated()
-            let picker = context.sharedContext.makePeerSelectionController(PeerSelectionControllerParams(context: context, filter: [.onlyWriteable, .excludeDisabled]))
-            picker.peerSelected = { [weak picker, weak navigation] peer, _ in
-                picker?.dismiss()
-                guard let navigation else { return }
-                guard VGRoom.allowed(peer, context: context) else {
-                    let data = context.sharedContext.currentPresentationData.with { $0 }
-                    present(textAlertController(context: context, title: nil, text: ru ? "Выбери личный чат или обычную группу без тем." : "Choose a private chat or a group without topics.", actions: [TextAlertAction(type: .defaultAction, title: data.strings.Common_OK, action: {})]))
-                    return
-                }
-                context.sharedContext.navigateToChatController(NavigateToChatControllerParams(navigationController: navigation, context: context, chatLocation: .peer(peer), keepStack: .always, completion: { chat in
-                    guard let host = chat as? ChatControllerImpl else { return }
-                    VGRoom.invite(host: host, source: message)
-                }))
-            }
-            navigation?.pushViewController(picker)
+            if let room = VGDuet.session(context) {
+                if room.accepted {
+                    vgDuetOptions(room,[message],title:vgTrackTitle(message).0,playlist:false,present:present,done:{ [weak room] in room?.presentPanel() })
+                } else { room.presentPanel() }
+            } else { vgDuetInvite(context,songs:[message],title:vgTrackTitle(message).0) }
         }))
     }
     return items
+}
+
+// Reuse the music library's table and theme. A session is never stored as a playlist.
+private final class VGDuetPicker: VGLibraryListScreen, UISearchBarDelegate {
+    enum Source {
+        case contacts([EngineRawMessage],String)
+        case tracks
+        case lists
+    }
+    private let source: Source
+    private weak var session: VGDuet?
+    private var people: [EnginePeer] = []
+    private var lists: [VGPlaylist] = []
+    private var tracks: [VGSong] = []
+    private var rows: [Int] = []
+    private let data = MetaDisposable()
+    private let load = MetaDisposable()
+    private let bar = UISearchBar()
+    private let note = UILabel()
+    private var busy = false
+
+    init(_ context: AccountContext, _ source: Source, room: VGDuet? = nil) {
+        self.source = source
+        self.session = room
+        super.init(context:context)
+        switch source {
+        case .contacts: largeTitle = "Слушать вместе"
+        case .tracks: largeTitle = "Добавить песню"
+        case .lists: largeTitle = "Добавить плейлист"
+        }
+    }
+    required init(coder: NSCoder) { fatalError() }
+    deinit { data.dispose(); load.dispose() }
+    override func buildHeader() {
+        let host = VGHeaderLayoutView()
+        let closeButton = UIButton(type:.system)
+        closeButton.setImage(UIImage(systemName:"xmark.circle.fill"),for:.normal)
+        closeButton.tintColor = presentationData.theme.list.itemSecondaryTextColor
+        closeButton.addTarget(self,action:#selector(cancelPicker),for:.touchUpInside)
+        closeButton.accessibilityLabel = "Закрыть"
+        titleLabel.font = .systemFont(ofSize:23,weight:.bold)
+        titleLabel.adjustsFontSizeToFitWidth = true
+        note.font = .systemFont(ofSize:13)
+        note.textColor = presentationData.theme.list.itemSecondaryTextColor
+        note.numberOfLines = 0
+        if case let .contacts(songs, title) = source {
+            note.text = "«\(VGDuetOrder.clean(title,24))» · \(songs.count) треков. Нажми на контакт для приглашения. После согласия в чат отправятся очередь и аудио по мере проигрывания."
+        } else {
+            note.text = "Трек станет доступен собеседнику в чате, когда начнёт играть."
+        }
+        bar.searchBarStyle = .minimal
+        bar.delegate = self
+        bar.placeholder = "Поиск"
+        bar.autocorrectionType = .no
+        for v in [titleLabel,closeButton,note,bar] as [UIView] { host.addSubview(v) }
+        host.onLayout = { [weak self] w in
+            guard let self else { return }
+            self.titleLabel.frame = CGRect(x:18,y:4,width:max(0,w-76),height:44)
+            closeButton.frame = CGRect(x:w-56,y:4,width:44,height:44)
+            self.note.frame = CGRect(x:18,y:48,width:max(0,w-36),height:94)
+            self.bar.frame = CGRect(x:8,y:145,width:max(0,w-16),height:52)
+        }
+        host.frame = CGRect(x:0,y:0,width:UIScreen.main.bounds.width,height:203)
+        host.onLayout?(host.bounds.width)
+        tableView.tableHeaderView = host
+    }
+    override func loadDisplayNode() {
+        super.loadDisplayNode()
+        tableView.register(VGDuetCell.self,forCellReuseIdentifier:"person")
+        switch source {
+        case .contacts:
+            let signal = context.engine.data.get(TelegramEngine.EngineData.Item.Contacts.List(includePresences:false))
+            data.set((signal |> deliverOnMainQueue).start(next:{ [weak self] result in
+                guard let self else { return }
+                self.people = result.peers.filter { p in
+                    if case .user = p { return VGRoom.allowed(p,context:self.context) }
+                    return false
+                }.sorted { a,b in
+                    let lhs = VGDuet.known(self.context,a.id)
+                    let rhs = VGDuet.known(self.context,b.id)
+                    if lhs != rhs { return lhs }
+                    return VGDuet.name(a).localizedCaseInsensitiveCompare(VGDuet.name(b)) == .orderedAscending
+                }
+                self.filterRows()
+            }))
+        case .tracks:
+            data.set((vgLibrarySongs(context:context,ru:ru) |> take(1) |> deliverOnMainQueue).start(next:{ [weak self] value in
+                self?.tracks = value.filter { VGDuet.track($0.message) != nil }
+                self?.filterRows()
+            }))
+        case .lists:
+            lists = VGPlaylistStore.load(accountId).filter { !$0.ids.isEmpty || $0.chatPeerId != nil }
+            filterRows()
+        }
+    }
+    func searchBar(_ searchBar: UISearchBar, textDidChange searchText: String) { filterRows() }
+    func searchBarSearchButtonClicked(_ searchBar: UISearchBar) { searchBar.resignFirstResponder() }
+    private func filterRows() {
+        let query = bar.text ?? ""
+        let titles: [String]
+        switch source {
+        case .contacts: titles = people.map { VGDuet.name($0) }
+        case .tracks: titles = tracks.map { $0.title+" "+$0.artist }
+        case .lists: titles = lists.map { $0.displayName(ru:ru) }
+        }
+        rows = titles.indices.filter { query.isEmpty || titles[$0].localizedCaseInsensitiveContains(query) }
+        tableView.backgroundView = rows.isEmpty ? vgEmptyStateView(icon:"magnifyingglass",title:"Ничего не найдено",theme:presentationData.theme) : nil
+        tableView.reloadData()
+    }
+    @objc private func cancelPicker() {
+        load.set(nil)
+        dismiss()
+        session?.presentPanel()
+    }
+    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { rows.count }
+    override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let i = rows[indexPath.row]
+        if case .contacts = source {
+            let cell = tableView.dequeueReusableCell(withIdentifier:"person",for:indexPath) as! VGDuetCell
+            let peer = people[i]
+            cell.bind(peer,context:context)
+            cell.options.isHidden = true
+            cell.headline.text = VGDuet.name(peer)
+            if VGDuet.known(context,peer.id) {
+                cell.detail.text = "VGRAM · уже подключался"
+                cell.detail.textColor = presentationData.theme.list.itemAccentColor
+            } else { cell.detail.text = "Пригласить · версия неизвестна" }
+            return cell
+        }
+        let cell = tableView.dequeueReusableCell(withIdentifier:"song",for:indexPath) as! VGSongCell
+        styleCell(cell)
+        cell.showsMore = false
+        if case .lists = source {
+            cell.titleLabel.text = lists[i].displayName(ru:ru)
+            cell.artistLabel.text = "Плейлист"
+            cell.glyph.image = UIImage(systemName:"music.note.list")
+        } else {
+            cell.titleLabel.text = tracks[i].title
+            cell.artistLabel.text = tracks[i].artist
+            loadCover(cell,message:tracks[i].message)
+        }
+        cell.setNeedsLayout()
+        return cell
+    }
+    override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        tableView.deselectRow(at:indexPath,animated:true)
+        guard !busy, rows.indices.contains(indexPath.row) else { return }
+        bar.resignFirstResponder()
+        let i = rows[indexPath.row]
+        switch source {
+        case let .contacts(songs,title):
+            guard let window = view.window, VGDuet.active == nil else { cancelPicker(); return }
+            busy = true
+            VGDuet.start(context:context,peer:people[i],songs:songs,title:title,window:window)
+            dismiss()
+        case .tracks: offer([tracks[i].message],title:tracks[i].title,playlist:false)
+        case .lists:
+            let list = lists[i]
+            busy = true
+            let own = vgMessagesByIds(context:context,ids:list.ids.compactMap(VGPlaylistStore.messageId),localOnly:false)
+            var signal = own
+            if let peer = list.chatPeerId, peer != accountId {
+                let chat = context.engine.messages.searchMessages(location:.peer(peerId:EnginePeer.Id(peer),fromId:nil,tags:.music,reactions:nil,threadId:nil,minDate:nil,maxDate:nil),query:"",state:nil,limit:400)
+                signal = combineLatest(own,chat) |> map { local,result -> [EngineRawMessage] in
+                    let remote = result.0.messages
+                    let seen = Set(remote.map { $0.id })
+                    return remote + local.filter { !seen.contains($0.id) }
+                }
+            }
+            load.set((signal |> take(1) |> deliverOnMainQueue).start(next:{ [weak self] messages in
+                guard let self else { return }
+                self.busy = false
+                self.offer(messages,title:list.displayName(ru:self.ru),playlist:true)
+            }))
+        }
+    }
+    private func offer(_ songs: [EngineRawMessage], title: String, playlist: Bool) {
+        guard let room = session, room === VGDuet.active else { cancelPicker(); return }
+        vgDuetOptions(room,songs,title:title,playlist:playlist,present:{ [weak self] c in self?.presentController(c) },done:{ [weak self] in self?.cancelPicker() })
+    }
+}
+
+func vgDuetPick(_ room: VGDuet, playlists: Bool) {
+    room.context.sharedContext.presentGlobalController(VGDuetPicker(room.context,playlists ? .lists : .tracks,room:room),nil)
+}
+private func vgDuetOptions(_ room: VGDuet, _ songs: [EngineRawMessage], title: String, playlist: Bool, present: @escaping (ViewController)->Void, done: @escaping ()->Void) {
+    let data = room.context.sharedContext.currentPresentationData.with { $0 }
+    let sheet = ActionSheetController(presentationData:data)
+    var items: [ActionSheetItem] = [ActionSheetTextItem(title:title)]
+    let choices: [(String,VGDuetOrder.Placement)] = [
+        ("Играть сейчас",.now),
+        (playlist ? "После текущей песни" : "Играть следующей",.next),
+        (playlist ? "Следующий плейлист" : "В конец очереди",playlist ? .afterPlaylist : .end)
+    ]
+    for (name,place) in choices {
+        items.append(ActionSheetButtonItem(title:name,action:{ [weak sheet,weak room] in
+            sheet?.dismissAnimated()
+            guard let room, room === VGDuet.active else { return }
+            if room.add(songs,title:title,place:place) { done() }
+            else { vgDuetNotice(room.context,"Нет доступных песен или очередь заполнена") }
+        }))
+    }
+    sheet.setItemGroups([ActionSheetItemGroup(items:items),ActionSheetItemGroup(items:[ActionSheetButtonItem(title:data.strings.Common_Cancel,action:{ [weak sheet] in sheet?.dismissAnimated() })])])
+    present(sheet)
+}
+private func vgDuetNotice(_ context: AccountContext, _ title: String) {
+    context.sharedContext.presentGlobalController(textAlertController(context:context,title:nil,text:title,actions:[TextAlertAction(type:.defaultAction,title:"OK",action:{})]),nil)
+}
+private func vgDuetInvite(_ context: AccountContext, songs: [EngineRawMessage], title: String) {
+    let tracks = songs.filter { VGDuet.track($0) != nil }
+    guard !tracks.isEmpty, tracks.count <= 5000 else { vgDuetNotice(context,"Выбери от 1 до 5000 доступных песен. Голосовые и защищённые файлы исключены."); return }
+    context.sharedContext.presentGlobalController(VGDuetPicker(context,.contacts(tracks,title)),nil)
 }

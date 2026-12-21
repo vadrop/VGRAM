@@ -192,7 +192,7 @@ enum VGLocalMusic {
         let file: TelegramMediaFile
         switch result {
         case let .internalReference(reference):
-            guard let audio = reference.file else { return nil }
+            guard let audio = reference.file, !audio.isVoice, !audio.isInstantVideo else { return nil }
             if audio.isMusic {
                 file = audio
             } else {
@@ -208,7 +208,7 @@ enum VGLocalMusic {
                 file = audio.withUpdatedAttributes(attributes)
             }
         case let .externalReference(reference):
-            guard let content = reference.content else { return nil }
+            guard reference.type != "voice", let content = reference.content else { return nil }
             let id = Int64.random(in: 1 ... Int64.max)
             let ext = content.mimeType.contains("mpeg") ? "mp3" : "m4a"
             file = TelegramMediaFile(fileId: EngineMedia.Id(namespace: Namespaces.Media.LocalFile, id: id),
@@ -408,10 +408,10 @@ func vgBotSearch(context: AccountContext, bot: String, query: String, ru: Bool) 
         |> map { value -> VGBotSearchResult in
             let results = (value?.results.results ?? []).filter { result in
                 if case let .internalReference(reference) = result, let file = reference.file {
-                    return file.isMusic || file.isVoice || file.mimeType.hasPrefix("audio/")
+                    return !file.isVoice && !file.isInstantVideo && (file.isMusic || file.mimeType.hasPrefix("audio/"))
                 }
                 if case let .externalReference(reference) = result {
-                    return reference.content != nil && (reference.type == "audio" || reference.type == "voice")
+                    return reference.content != nil && reference.type == "audio"
                 }
                 return false
             }

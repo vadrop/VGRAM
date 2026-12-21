@@ -63,6 +63,11 @@ jobs:
           fi
           xcodebuild -version
 
+      - name: Test shared music queue
+        run: |
+          swiftc -swift-version 5 submodules/TelegramUI/Sources/VGDuetOrder.swift build-system/tests/VGDuetTests.swift -o "$RUNNER_TEMP/vgram-duet-tests"
+          "$RUNNER_TEMP/vgram-duet-tests"
+
       - name: Free disk space
         run: |
           df -h /
@@ -214,7 +219,7 @@ jobs:
               if sys.argv[2] not in version.split("."):
                   sys.exit("Unexpected CFBundleVersion " + version)
               root = info_path[:-len("Info.plist")]
-              markers = {b"vgram.material.crystal", b"vgram.material.aurora", b"VGRAM.Together.Panel.v1", b"VGRAM.InterfaceStylePicker.v2"}
+              markers = {b"vgram.material.crystal", b"vgram.material.aurora", b"VGRAM.Together.Panel.v1", b"VGRAM.InterfaceStylePicker.v2", b"VGRAM.Music.Together"}
               for path in ipa.namelist():
                   if path != root + info["CFBundleExecutable"] and not re.fullmatch(re.escape(root) + r"Frameworks/[^/]+[.]framework/[^/.]+", path):
                       continue
@@ -243,8 +248,10 @@ jobs:
           body: |
             **VGRAM ${{ env.APP_VERSION }} (${{ env.BUILD_NUMBER }})** — Telegram for iPhone with ghost mode, saved deleted messages, hidden chats and an Apple Music style player.
 
-            **Оформление интерфейса** — «Кристалл» и «Северное сияние» на первом экране VGRAM. Оформление можно менять с любой цветовой палитрой. Убрали украшения на углах сообщений и карточек, добавили отражения при наклоне и три подвижных слоя полярного сияния.
-            **Вместе** — зажмите песню или видео в личном чате или обычной группе. Второй участник зажимает приглашение и выбирает «Присоединиться». Всем участникам нужна эта версия VGRAM. Команды обновляют видимое сообщение каждого участника. Музыка скачивается на устройство.
+            **Слушать вместе** — открой плейлист в «Музыке» и выбери контакт. Обоим нужна обновлённая версия VGRAM. Знакомые по прошлым сеансам отмечены в списке. Приглашение без ссылки можно принять во всплывающем окне или зажать в личном чате.
+            В плавающем окне можно менять общую очередь, ставить трек следующим и добавлять плейлисты. После подключения в чате обновляются статус и аудио проигрываемых песен. Голосовые не передаются. Управление доступно из системного плеера.
+            **Настройки** запоминают свёрнутые группы для каждого аккаунта.
+            Чтобы смотреть видео вместе, зажми видео в чате.
 
             **Install:** download `VGRAM-${{ env.APP_VERSION }}-${{ env.BUILD_NUMBER }}.ipa` below and install it with Sideloadly, AltStore, SideStore, ESign or Feather using your own Apple ID or certificate. It sits next to the official Telegram app.
 

@@ -2438,9 +2438,12 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
     contentSettingsConfiguration.set(.single(nil)
     |> then(updatedContentSettingsConfiguration))
     
-    let folds = Atomic<Set<ItemListSectionId>>(value: [])
+    let foldKey = "vg.folds.page.v1.\(context.account.peerId.toInt64()).\(page.titleKey).\(subBlock ?? -1)"
+    let savedFolds = (UserDefaults.standard.stringArray(forKey: foldKey) ?? []).compactMap { ItemListSectionId($0) }
+    let folds = Atomic<Set<ItemListSectionId>>(value: Set(savedFolds))
     arguments.toggleSection = { section in
-        _ = folds.modify { current in current.symmetricDifference([section]) }
+        let closed = folds.modify { current in current.symmetricDifference([section]) }
+        UserDefaults.standard.set(closed.sorted().map { String($0) }, forKey: foldKey)
         simplePromise.set(true)
     }
     let signal = combineLatest(simplePromise.get(), /*sliderPromise.get(),*/ statePromise.get(), context.sharedContext.presentationData, sharedData, preferences, contentSettingsConfiguration.get(),

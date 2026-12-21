@@ -20,6 +20,15 @@ private struct VGWhatsNewEntry {
 }
 
 private let vgWhatsNewEntries: [VGWhatsNewEntry] = [
+    VGWhatsNewEntry(sinceBuild: 4095, ru: """
+• Открой плейлист и нажми «Слушать вместе». Выбери контакт, чтобы пригласить его без ссылки. Обоим нужна обновлённая версия VGRAM.
+• Плавающий плеер остаётся поверх чатов. В очереди видны аватарки тех, кто добавил песни. Можно поставить трек следующим, добавить плейлист или убрать песню из очереди.
+• Состояние свёрнутых групп в настройках сохраняется.
+""", en: """
+• Choose Listen together inside a playlist and invite a contact. Both listeners need the updated VGRAM.
+• Keep the floating player over chats, see who added each song, play next, add playlists or remove songs.
+• Settings remember collapsed groups.
+"""),
     VGWhatsNewEntry(sinceBuild: 4092, ru: """
 • В разделе «Оформление интерфейса» выбирай «Кристалл» или «Северное сияние» с любой палитрой. У сообщений теперь тонкая кромка без украшений на углах.
 • «Музыка» → меню песни → «Играть следующую» или «Слушать вместе».
