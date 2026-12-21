@@ -97,6 +97,15 @@ class App: UIResponder, UIApplicationDelegate {
                 })
             }
         }
+        DispatchQueue.main.asyncAfter(deadline: .now()+14) {
+            let p = VGRoomPanel(video:true,ru:true)
+            self.host.view.addSubview(p)
+            p.position()
+            p.title.text = "Смотрим вместе"
+            p.detail.text = "0:15 / 1:00"
+            p.progress.value = 0.25
+            DispatchQueue.main.asyncAfter(deadline: .now()+1.5) { p.fold.sendActions(for: .touchUpInside) }
+        }
         return true
     }
 }

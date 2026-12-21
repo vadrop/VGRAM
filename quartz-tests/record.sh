@@ -4,7 +4,7 @@ mkdir -p Quartz.app
 echo 'let vgIslandLabelChangedNotification = Notification.Name("test.island")' > Overlay.swift
 sed '/^import AsyncDisplayKit/d; /^\/\/ Used by conventional/,$d' submodules/Display/Source/VGQuartz.swift >> Overlay.swift
 cat submodules/Display/Source/VG{Material,Facets,WorldView}.swift >> Overlay.swift
-xcrun -sdk iphonesimulator swiftc -warnings-as-errors -target "$(uname -m)-apple-ios17.0-simulator" -swift-version 5 -parse-as-library Overlay.swift quartz-tests/App.swift -o Quartz.app/Quartz
+xcrun -sdk iphonesimulator swiftc -warnings-as-errors -target "$(uname -m)-apple-ios17.0-simulator" -swift-version 5 -parse-as-library Overlay.swift quartz-tests/VGRoomPanel.swift quartz-tests/App.swift -o Quartz.app/Quartz
 cat > Quartz.app/Info.plist <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>

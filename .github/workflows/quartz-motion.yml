@@ -5,8 +5,16 @@ on:
 permissions:
   contents: read
 jobs:
+  model:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: quartz-tests
+      - run: swiftc -swift-version 5 -warnings-as-errors quartz-tests/VGRoomState.swift quartz-tests/RoomTests.swift -o /tmp/room && /tmp/room
   preview:
-    runs-on: macos-15
+    runs-on: macos-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
