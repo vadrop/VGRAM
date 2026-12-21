@@ -83,6 +83,11 @@ class App: UIResponder, UIApplicationDelegate {
         world.frame = host.view.bounds
         host.view.addSubview(world)
         scene(.crystal)
+        for frame in 0...150 {
+            DispatchQueue.main.asyncAfter(deadline: .now()+1.0+Double(frame)/30) {
+                VGMaterial.scroll(CGFloat(frame) * 4)
+            }
+        }
         for (delay,index) in [(3.0,1),(5.0,2),(8.0,0),(11.0,1),(13.0,2),(15.0,1)] {
             DispatchQueue.main.asyncAfter(deadline: .now()+delay) {
                 if delay == 8 { self.scene(.aurora); return }

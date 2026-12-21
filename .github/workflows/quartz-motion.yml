@@ -1,30 +1,26 @@
-name: VGRAM integration check
+name: VGRAM materials check
 on:
   push:
     branches: [vgram/quartz-motion-check]
 permissions:
   contents: read
 jobs:
-  integration:
-    runs-on: ubuntu-latest
+  preview:
+    runs-on: macos-15
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: a60388df9b959f490b49b2b68ef7d6141b8fadcc
           persist-credentials: false
           sparse-checkout: |
-            .github/workflows
-            Swiftgram
-            submodules/TelegramCore/Sources
-            submodules/TelegramUI/Sources
-            submodules/AccountContext
-            submodules/TelegramPresentationData
-            submodules/Display
-      - name: Check integration paths
-        run: |
-          set +e
-          git grep -nE '(public func (requestEditMessage|editMessage|.*MessageEdit)|\.tailMessageHistoryView\(|\.aroundMessageHistoryView\(|\.messageHistoryViewForPeer\(|func vgSongFilePath|func navigateToChatController\()' -- 'submodules/TelegramCore/Sources/**/*.swift' 'submodules/TelegramUI/Sources/*.swift' |cut -c1-400 |head -52
-          git grep -n -E 'actions.content = .list|\.requestEditMessage\(|requestEditMessage\(account:|\.editMessage\(messageId:' -- 'submodules/TelegramUI/Sources/*.swift' |cut -c1-320 |head -24
-          git ls-files '*ContextController.swift' '*Playlist*.swift' '*NavigateToChat*.swift' '*ChatControllerImpl.swift' '*VGWhatsNew*'|grep -v Test |head -52
-          git grep -n 'vg.quartz\|vadogram.gradientTheme' -- '*.swift' |grep -E 'removeObject|\.set\(' |head -40
-          true
+            Swiftgram/SGSettingsUI/Sources
+            submodules/Display/Source
+            quartz-tests
+      - name: Compile and record both materials
+        run: bash quartz-tests/record.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: materials
+          path: quartz.mp4
+          retention-days: 1

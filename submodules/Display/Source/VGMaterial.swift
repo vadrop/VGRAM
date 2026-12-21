@@ -1,5 +1,6 @@
 import Foundation
 import UIKit
+import CoreMotion
 
 /// Preset identifiers use the existing ARGB theme format, including saved themes and links.
 public enum VGMaterial: UInt32 {
@@ -25,6 +26,55 @@ public enum VGMaterial: UInt32 {
     private final class Lighting: NSObject {
         let lights = NSHashTable<CALayer>.weakObjects()
         var paused = false
+        let worlds = NSHashTable<UIView>.weakObjects()
+        private let sensor = CMMotionManager()
+        private var neutral: CMQuaternion?
+        private var lean = CGPoint.zero
+        var phase: CGFloat = 0
+        func updateSensor() {
+            guard !paused, VGMaterial.motion, !UIAccessibility.isReduceTransparencyEnabled,
+                  VGMaterial.current == .crystal, worlds.allObjects.contains(where: { $0.window != nil }),
+                  sensor.isDeviceMotionAvailable else {
+                sensor.stopDeviceMotionUpdates()
+                neutral = nil
+                lean = .zero
+                return
+            }
+            if sensor.isDeviceMotionActive { return }
+            sensor.deviceMotionUpdateInterval = 1.0 / 30
+            sensor.startDeviceMotionUpdates(to: .main) { [weak self] sample, _ in
+                guard let self, let q = sample?.attitude.quaternion, !self.paused else { return }
+                guard let n = self.neutral else { self.neutral = q; return }
+                // Relative attitude in the phone's local coordinates. q and -q describe the same rotation.
+                let sign = q.w*n.w + q.x*n.x + q.y*n.y + q.z*n.z < 0 ? -1.0 : 1.0
+                let x = sign * (n.w*q.x - n.x*q.w - n.y*q.z + n.z*q.y)
+                let y = sign * (n.w*q.y + n.x*q.z - n.y*q.w - n.z*q.x)
+                let z = sign * (n.w*q.z - n.x*q.y + n.y*q.x - n.z*q.w)
+                let dx = CGFloat(atan(6*y) + atan(3*z))
+                let dy = CGFloat(atan(6*x))
+                if abs(self.lean.x - dx) + abs(self.lean.y - dy) < 0.007 { return }
+                self.lean.x += 0.32 * (dx - self.lean.x)
+                self.lean.y += 0.32 * (dy - self.lean.y)
+                self.reflect()
+            }
+        }
+
+        func reflect() {
+            guard !paused else { return }
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            defer { CATransaction.commit() }
+            let turn = lean.x - 0.77 * lean.y + phase
+            for light in lights.allObjects where light.superlayer != nil {
+                guard let facets = light.sublayers?.first, facets.name == "VG.specular" else { continue }
+                let shift = min(32, light.bounds.width * 0.2) * sin(turn)
+                facets.setAffineTransform(CGAffineTransform(rotationAngle: turn))
+                facets.opacity = 0.76 + Float(0.22 * sin(2.3 * turn))
+                if let beam = light.sublayers?.last {
+                    beam.setAffineTransform(CGAffineTransform(translationX: shift, y: 0))
+                }
+            }
+        }
         override init() {
             super.init()
             let center = NotificationCenter.default
@@ -33,10 +83,12 @@ public enum VGMaterial: UInt32 {
         }
         @objc private func stop() {
             paused = true
+            updateSensor()
             for light in lights.allObjects { VGMaterial.pause(light, true) }
         }
         @objc private func start() {
             paused = false
+            updateSensor()
             for light in lights.allObjects { VGMaterial.pause(light, false) }
         }
     }
@@ -61,16 +113,16 @@ public enum VGMaterial: UInt32 {
     /// Driven by the visible list only. Offset the light, never the controls or hit rectangles.
     public static func scroll(_ offset: CGFloat) {
         guard current == .crystal, motion, offset.isFinite else { return }
-        let displacement = 5 * sin(offset * 0.016)
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        for light in lighting.lights.allObjects where light.superlayer != nil {
-            light.sublayerTransform = CATransform3DMakeTranslation(displacement, 0, 0)
-        }
-        CATransaction.commit()
+        lighting.phase = 0.88 * sin(offset * 0.012)
+        lighting.reflect()
     }
 
-    /// The mask is static. Core Animation moves only a single gradient inside it.
+    static func observeTilt(in view: UIView, visible: Bool) {
+        if visible { lighting.worlds.add(view) } else { lighting.worlds.remove(view) }
+        lighting.updateSensor()
+    }
+
+    // Two opposite silver lobes and a sharper secondary reflection. Only the bevel receives light.
     func illuminate(_ host: CALayer, outline: CGPath, width: CGFloat, delay: Double) -> CALayer {
         let holder = CALayer()
         holder.frame = host.bounds
@@ -107,6 +159,20 @@ public enum VGMaterial: UInt32 {
             breath.repeatCount = .infinity
             light.add(breath, forKey: "aurora.breathe")
         } else {
+            let specular = CAGradientLayer()
+            specular.name = "VG.specular"
+            specular.type = .conic
+            let side = ceil(hypot(w, h)) + 4
+            specular.bounds = CGRect(x: 0, y: 0, width: side, height: side)
+            specular.position = CGPoint(x: w * 0.5, y: h * 0.5)
+            specular.startPoint = CGPoint(x: 0.5, y: 0.5)
+            specular.endPoint = CGPoint(x: 0.5, y: 0)
+            specular.locations = [0,0.05,0.12,0.35,0.385,0.405,0.445,0.51,0.76,0.84,0.88,0.92,1]
+            specular.colors = [0.06,0.25,0,0,0.26,0.94,0.18,0,0,0.24,1,0.25,0.06].map {
+                VGMaterial.color(0xf2f7ff, CGFloat($0)).cgColor
+            }
+            specular.opacity = 0.76
+            holder.addSublayer(specular)
             let band = max(28, w * 0.36)
             light.frame = CGRect(x: -band - 8, y: 0, width: band, height: h)
             light.startPoint = CGPoint(x: 0, y: 0.35)
