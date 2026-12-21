@@ -410,6 +410,24 @@ public final class PeerMessagesMediaPlaylist: SharedMediaPlaylist {
     
     private var playbackStack = PlaybackStack()
     
+    // VGRAM: edits belong to the live custom music playlist and vanish with it.
+    private static weak var vgMusic: PeerMessagesMediaPlaylist?
+    private var vgOrder: [EngineRawMessage]?
+    private var vgPriority: [EngineRawMessage] = []
+    public static func vgPlayNext(context: AccountContext, song: EngineRawMessage) -> Bool {
+        guard let list = vgMusic, list.context.account.peerId == context.account.peerId,
+              let current = list.currentItem?.current, current.id != song.id,
+              !list.playedToEnd, !list.loadingItem, var order = list.vgOrder else { return false }
+        order.removeAll { $0.id == song.id }
+        guard let anchor = order.firstIndex(where: { $0.id == current.id }) else { return false }
+        order.insert(song, at: list.order == .reversed ? anchor : anchor + 1)
+        list.vgOrder = order
+        list.vgPriority.removeAll { $0.id == song.id }
+        list.vgPriority.insert(song, at: 0)
+        list.updateState()
+        return true
+    }
+
     private var currentItem: (current: EngineRawMessage, around: [EngineRawMessage])?
     private var currentlyObservedMessageId: EngineMessage.Id?
     private let currentlyObservedMessageDisposable = MetaDisposable()
@@ -469,6 +487,14 @@ public final class PeerMessagesMediaPlaylist: SharedMediaPlaylist {
                 }
                 if !self.loadingItem {
                     if let currentItem = self.currentItem {
+                        if case .next = action, !self.vgPriority.isEmpty, let order = self.vgOrder {
+                            let song = self.vgPriority.removeFirst()
+                            self.currentItem = (song, aroundMessagesFromMessages(order, centralIndex: song.index))
+                            self.playbackStack.push(song.id)
+                            self.playedToEnd = false
+                            self.updateState()
+                            return
+                        }
                         let navigation: PeerMessagesMediaPlaylistNavigation
                         switch self.order {
                             case .regular:
@@ -535,6 +561,9 @@ public final class PeerMessagesMediaPlaylist: SharedMediaPlaylist {
                     nextItem = MessageMediaPlaylistItem(message: around, isSavedMusic: isSavedMusic)
                 }
             }
+        }
+        if let priority = self.vgPriority.first {
+            nextItem = MessageMediaPlaylistItem(message: priority, isSavedMusic: false)
         }
         self.stateValue.set(.single(SharedMediaPlaylistState(loading: self.loadingItem, playedToEnd: self.playedToEnd, item: item, nextItem: nextItem, previousItem: previousItem, order: self.order, looping: self.looping)))
         if case .custom = self.messagesLocation.effectiveLocation(context: self.context) {
@@ -610,7 +639,7 @@ public final class PeerMessagesMediaPlaylist: SharedMediaPlaylist {
                                 strongSelf.updateState()
                             }
                         }))
-                    case let .custom(messages, _, at, _, _):
+                    case let .custom(messages, canReorder, at, loadMore, _):
                         self.navigationDisposable.set((messages
                         |> take(1)
                         |> deliverOnMainQueue).startStrict(next: { [weak self] messages in
@@ -621,6 +650,10 @@ public final class PeerMessagesMediaPlaylist: SharedMediaPlaylist {
                             
                             self.loadingItem = false
                             if let message = messages.0.first(where: { $0.id == at }) {
+                                if !canReorder, loadMore == nil, extractFileMedia(message)?.isMusic == true {
+                                    self.vgOrder = messages.0
+                                    PeerMessagesMediaPlaylist.vgMusic = self
+                                }
                                 self.playbackStack.clear()
                                 self.playbackStack.push(message.id)
                                 if let (message, aroundMessages, _) = navigatedMessageFromMessages(messages.0, anchorIndex: message.index, position: .exact) {
@@ -789,7 +822,10 @@ public final class PeerMessagesMediaPlaylist: SharedMediaPlaylist {
                         self.updateState()
                     case .savedMusic:
                         fatalError()
-                    case let .custom(messages, _, _, loadMore, _):
+                    case let .custom(original, _, _, loadMore, _):
+                        let messages = original |> map { [vgOrder = self.vgOrder] source, count, more in
+                            return (vgOrder ?? source, count, more)
+                        }
                         let inputIndex: Signal<EngineMessage.Index, NoError>
                         let looping = self.looping
                         switch self.order {

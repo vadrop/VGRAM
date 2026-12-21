@@ -20,6 +20,7 @@ import PhotoResources
 import MusicAlbumArtResources
 import UniversalMediaPlayer
 import SGSettingsUI
+import PeerMessagesMediaPlaylist
 
 private struct VGPlaylist: Codable, Equatable {
     var name: String
@@ -193,7 +194,7 @@ private func vgPlaylistChanges() -> Signal<Int, NoError> {
     }
 }
 
-private func vgTrackTitle(_ message: EngineRawMessage) -> (String, String) {
+func vgTrackTitle(_ message: EngineRawMessage) -> (String, String) {
     for media in message.media {
         if let file = media as? TelegramMediaFile {
             for attribute in file.attributes {
@@ -483,6 +484,7 @@ private func vgMusicController(context: AccountContext, playlistIndex: Int?, que
                 presentImpl?(c)
             })
         }))
+        items += vgRoomMusicActions(context: context, message: message, sheet: sheet, navigation: navigationImpl?(), ru: ru, present: { c in presentImpl?(c) })
         let trackId = VGPlaylistStore.idString(message.id)
         if VGDownloads.isDownloaded(trackId, accountId) {
             items.append(ActionSheetButtonItem(title: ru ? "Удалить из загруженных" : "Remove download", color: .destructive, action: { [weak sheet] in
@@ -1970,6 +1972,7 @@ private func vgPresentSongActions(context: AccountContext, message: EngineRawMes
     if let song = vgSongInfo(message, ru: ru) {
         items.append(ActionSheetTextItem(title: song.artist.isEmpty ? song.title : song.artist + " — " + song.title))
     }
+    items += vgRoomMusicActions(context: context, message: message, sheet: sheet, navigation: host?.navigationController as? NavigationController, ru: ru, present: present)
     let trackId = VGPlaylistStore.idString(message.id)
     let isFavorite = vgFavoriteSongContains(accountId: accountId, messageId: message.id)
     items.append(ActionSheetButtonItem(title: isFavorite ? (ru ? "Убрать из «Избранного»" : "Remove from Favorites") : (ru ? "В «Избранное»" : "Add to Favorites"), action: { [weak sheet] in
@@ -3544,4 +3547,39 @@ private final class VGLibraryMist: UIView {
         }
         CATransaction.commit()
     }
+}
+
+// The picker navigates first. Sending a file and invitation requires confirmation in the destination.
+private func vgRoomMusicActions(context: AccountContext, message: EngineRawMessage, sheet: ActionSheetController, navigation: NavigationController?, ru: Bool, present: @escaping (ViewController) -> Void) -> [ActionSheetItem] {
+    var items: [ActionSheetItem] = []
+    items.append(ActionSheetButtonItem(title: ru ? "Играть следующую" : "Play next", action: { [weak sheet, weak navigation] in
+        sheet?.dismissAnimated()
+        if PeerMessagesMediaPlaylist.vgPlayNext(context: context, song: message) {
+            if VGRoom.file(message) != nil { VGDownloads.download(context: context, message: message, completion: { _ in }) }
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+        } else {
+            vgPlayTrack(context: context, message: message, queue: [message], navigationController: navigation, present: present)
+        }
+    }))
+    if VGRoom.file(message) != nil, let navigation {
+        items.append(ActionSheetButtonItem(title: ru ? "Слушать вместе" : "Listen together", action: { [weak sheet, weak navigation] in
+            sheet?.dismissAnimated()
+            let picker = context.sharedContext.makePeerSelectionController(PeerSelectionControllerParams(context: context, filter: [.onlyWriteable, .excludeDisabled]))
+            picker.peerSelected = { [weak picker, weak navigation] peer, _ in
+                picker?.dismiss()
+                guard let navigation else { return }
+                guard VGRoom.allowed(peer, context: context) else {
+                    let data = context.sharedContext.currentPresentationData.with { $0 }
+                    present(textAlertController(context: context, title: nil, text: ru ? "Выбери личный чат или обычную группу без тем." : "Choose a private chat or a group without topics.", actions: [TextAlertAction(type: .defaultAction, title: data.strings.Common_OK, action: {})]))
+                    return
+                }
+                context.sharedContext.navigateToChatController(NavigateToChatControllerParams(navigationController: navigation, context: context, chatLocation: .peer(peer), keepStack: .always, completion: { chat in
+                    guard let host = chat as? ChatControllerImpl else { return }
+                    VGRoom.invite(host: host, source: message)
+                }))
+            }
+            navigation?.pushViewController(picker)
+        }))
+    }
+    return items
 }

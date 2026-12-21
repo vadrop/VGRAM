@@ -85,7 +85,7 @@ func vgGradientSettings(context: AccountContext, favoriteFocus: String? = nil) -
                 G.defaults.set(true, forKey: G.key + "enabled")
                 if speed { G.defaults.set(true, forKey: G.key + "animation") }
                 G.change(id, choice)
-            }.show(from: controller)
+            }.show(from: controller, context: context)
         case "save":
             var saved = G.custom
             let angle = G.defaults.object(forKey: G.key + "angle") as? NSNumber ?? 135
@@ -106,7 +106,7 @@ func vgGradientSettings(context: AccountContext, favoriteFocus: String? = nil) -
                 }
                 G.defaults.set(variants[choice], forKey: G.key + "colors")
                 G.change("enabled", true)
-            }.show(from: controller)
+            }.show(from: controller, context: context)
         default: break
         }
     }, toggle: { id, on in G.change(id, on) })
@@ -133,7 +133,25 @@ private final class VGGradientChoices: UITableViewController {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    func show(from source: ViewController?) {
+    func show(from source: ViewController?, context: AccountContext) {
+        // Use the same navigation stack as the settings screen, including Telegram's own window.
+        if let navigation = source?.navigationController as? NavigationController {
+            let rows = choices.enumerated().map { index, option in
+                VadoGramListRow.link(id: String(index), title: option, label: selected == index ? "✓" : "")
+            }
+            let title = self.title ?? ""
+            let note = self.note
+            let apply = self.pick
+            let page = vadoGramListController(context: context, title: { _ in title }, sections: { _ in
+                [VadoGramListSection(rows + [.footer(note)])]
+            }, tap: { value, controller in
+                guard let choice = Int(value), rows.indices.contains(choice) else { return }
+                apply(choice)
+                _ = controller?.navigationController?.popViewController(animated: true)
+            }, toggle: { _, _ in })
+            navigation.pushViewController(page)
+            return
+        }
         guard let window = source?.view.window, var host = window.rootViewController else { return }
         while let presented = host.presentedViewController { host = presented }
         let nav = UINavigationController(rootViewController: self)

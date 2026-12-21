@@ -1,34 +1,31 @@
-name: VGRAM materials check
+name: Sync integration checks
 on:
   push:
     branches: [vgram/quartz-motion-check]
 permissions:
   contents: read
 jobs:
-  model:
+  verify:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          sparse-checkout: quartz-tests
-      - run: swiftc -swift-version 5 -warnings-as-errors quartz-tests/VGRoomState.swift quartz-tests/RoomTests.swift -o /tmp/room && /tmp/room
-  preview:
-    runs-on: macos-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
           sparse-checkout: |
-            Swiftgram/SGSettingsUI/Sources
-            submodules/Display/Source
+            submodules/TelegramCore
+            submodules/TelegramUI
+            submodules/AccountContext
+            submodules/Display
+            Swiftgram/SGSettingsUI
             quartz-tests
-      - name: Compile and record both materials
-        run: bash quartz-tests/record.sh
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: materials
-          path: quartz.mp4
-          retention-days: 1
+      - name: Verify native integration
+        run: |
+          set +e
+          git grep -nE 'enum PeerMessagesPlaylistLocation|case custom\\(messages: Signal|func canSendMessagesToChat|class TelegramUser:|func freeMediaFileInteractiveFetched|enum SearchMessagesLocation|var minAutoremoveOrClearTimeout|func vgPresentWhatsNew' -- '*.swift'|cut -c1-400|head -20
+          git grep -nE 'tags: (\\.photoOrVideo|\\.video)|\\.photoOrVideo\\b|\\.isDeleted\\b' -- 'submodules/TelegramUI/Sources/*.swift' |cut -c1-200|head -14
+          git grep -nE 'func vgShowWhatsNew|func vgPresentWhatsNew|func vgGradientSettings|vgGradientSettings\\(context' -- '*.swift'|head -16
+          git grep -n 'EngineData.Item.Messages.Message(id:' -- 'submodules/TelegramUI/Sources/V*.swift' |head -6
+          set -e
+          swiftc -frontend -parse Swiftgram/SGSettingsUI/Sources/VadoGramHub.swift Swiftgram/SGSettingsUI/Sources/VGThemePickerController.swift Swiftgram/SGSettingsUI/Sources/VGGradientSettings.swift submodules/Display/Source/VGMaterial.swift submodules/Display/Source/VGQuartz.swift submodules/Display/Source/VGWorldView.swift submodules/TelegramUI/Sources/Chat/ChatControllerOpenMessageContextMenu.swift submodules/TelegramUI/Components/MediaManager/PeerMessagesMediaPlaylist/Sources/PeerMessagesMediaPlaylist.swift submodules/TelegramUI/Sources/VGramMusic.swift submodules/TelegramUI/Sources/VGramDownloads.swift submodules/TelegramUI/Sources/VGRoom.swift submodules/TelegramUI/Sources/VGRoomPanel.swift submodules/TelegramUI/Sources/VGRoomState.swift
+          swiftc -swift-version 5 -warnings-as-errors submodules/TelegramUI/Sources/VGRoomState.swift quartz-tests/RoomTests.swift -o /tmp/check
+          /tmp/check
