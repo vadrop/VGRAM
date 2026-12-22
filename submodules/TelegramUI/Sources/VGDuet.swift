@@ -54,6 +54,10 @@ final class VGDuet {
     private var serial = 0
     private var originals: [Int:EngineRawMessage] = [:]
     private var received: [Int:EngineRawMessage] = [:]
+    var currentTrack: EngineRawMessage? {
+        guard let key = state.order.current else { return nil }
+        return originals[key] ?? received[key]
+    }
     private var played: [VGDuetOrder.Part] = []
     private var messageID: EngineMessage.Id?
     private var mediaID: EngineMessage.Id?
@@ -476,9 +480,9 @@ final class VGDuet {
         }
         return true
     }
-    func presentPanel() { panel?.expand() }
+    func presentPanel() { panel?.alpha = 1; panel?.expand() }
     func openPicker(playlists: Bool) {
-        panel?.collapse()
+        panel?.alpha = 0
         vgDuetPick(self, playlists:playlists)
     }
 }

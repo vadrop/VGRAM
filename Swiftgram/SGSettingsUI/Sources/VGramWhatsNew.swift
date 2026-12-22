@@ -20,6 +20,17 @@ private struct VGWhatsNewEntry {
 }
 
 private let vgWhatsNewEntries: [VGWhatsNewEntry] = [
+    VGWhatsNewEntry(sinceBuild: 4096, ru: """
+• Открой «…» в плеере, чтобы добавить песню в существующий или новый плейлист.
+• В плейлисте нажми «Добавить песни». Выбери треки в медиатеке или через поиск и нажми «Готово».
+• В плавающем плеере видны обложка, имя и аватарка второго слушателя. При подключении появится подтверждение.
+• «Слушать вместе» теперь есть на главном экране музыки, в списке плейлистов и в меню песни.
+""", en: """
+• Open the player’s More menu to add the current song to a new or existing playlist.
+• Tap Add songs inside a playlist, pick tracks from your library or search, then tap Done.
+• The floating player shows album art, the other listener’s name and avatar, and a confirmation when they join.
+• Start Listen together from Music, Playlists or the current song’s menu.
+"""),
     VGWhatsNewEntry(sinceBuild: 4095, ru: """
 • Открой плейлист и нажми «Слушать вместе». Выбери контакт, чтобы пригласить его без ссылки. Обоим нужна обновлённая версия VGRAM.
 • Плавающий плеер остаётся поверх чатов. В очереди видны аватарки тех, кто добавил песни. Можно поставить трек следующим, добавить плейлист или убрать песню из очереди.

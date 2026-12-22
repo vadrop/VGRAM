@@ -1374,6 +1374,7 @@ final class VGPlayerViewController: UIViewController {
             self.playlistLocation = location
             if messageId != self.currentMessageId {
                 self.currentMessageId = messageId
+                self.updateMoreMenu()
                 self.updateStar()
                 self.updateDownloadButton()
                 if self.queueMode {
@@ -2883,7 +2884,38 @@ final class VGPlayerViewController: UIViewController {
         if !VGQuartz.enabled { controls.insert(look, at:0) }
         controls.append(contentsOf: extras)
         let sound = UIMenu(title: self.ru ? "Плеер" : "Player", children: controls)
-        self.moreButton.menu = UIMenu(children: [sound,edit,copy,own,timing,reload,translate,queue,order,share])
+        // Rebuild at presentation, including when a shared audio post has changed in place.
+        let music: UIDeferredMenuElement
+        if #available(iOS 15.0, *) {
+            music = UIDeferredMenuElement.uncached { [weak self] finish in finish(self?.songMenuItems() ?? []) }
+        } else {
+            music = UIDeferredMenuElement { [weak self] finish in finish(self?.songMenuItems() ?? []) }
+        }
+        self.moreButton.menu = UIMenu(children: [sound,edit,copy,own,timing,reload,translate,queue,order,share,music])
+    }
+
+    private func songMenuItems() -> [UIMenuElement] {
+        guard let message = currentMessage,
+              let file = message.media.compactMap({ $0 as? TelegramMediaFile }).first,
+              !file.isVoice, !file.isInstantVideo, !file.isVideo else { return [] }
+        let playlist = vgPlayerPlaylistMenu(context: context, message: message, host: self, ru: ru) { [weak self] name in
+            guard let self else { return }
+            self.updateStar()
+            self.vgToast(self.ru ? "Добавлено в «\(name)»" : "Added to \(name)")
+            self.updateMoreMenu()
+        }
+        guard VGDuet.track(message) != nil else { return [playlist] }
+        let together = UIAction(title: ru ? "Слушать вместе" : "Listen together", image: UIImage(systemName: "person.2.fill"), identifier: UIAction.Identifier("VGRAM.Player.ListenTogether")) { [weak self] _ in
+            guard let self else { return }
+            let context = self.context
+            let close = self.closeAll
+            vgKaraokeEnabled = false
+            self.dismiss(animated: true) {
+                close?()
+                vgStartTogether(context: context, message: message)
+            }
+        }
+        return [together, playlist]
     }
 
     private func makeSleepTimerMenu() -> UIMenu {

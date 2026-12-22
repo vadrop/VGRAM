@@ -3,6 +3,37 @@ import Foundation
 @main
 struct VGDuetTests {
     static func main() {
+        let suite = "vgram.playlist.tests." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        // Open a legacy playlist, add local and cloud songs, and reopen from persisted data.
+        let legacy = #"[{"name":"Лето","ids":[]},{"name":"Пара","ids":["5:0:1"],"chatPeerId":5}]"#
+        defaults.set(Data(legacy.utf8), forKey: "vadogram.music.playlists.11")
+        var lists = VGPlaylist.load(11, defaults: defaults)
+        precondition(lists.count == 3 && lists.first?.isFavorites == true)
+        precondition(lists[1].addSong("11:1:-12"))
+        precondition(!lists[1].addSong("11:1:-12"))
+        precondition(lists[1].addSong("4:0:222"))
+        lists.append(VGPlaylist(name: "Из плеера", ids: ["11:1:-12"]))
+        VGPlaylist.store(lists, 11, defaults: defaults)
+        let restored = VGPlaylist.load(11, defaults: defaults)
+        precondition(restored == lists && restored[0].ids.isEmpty)
+        precondition(restored[1].ids == ["11:1:-12", "4:0:222"])
+        precondition(restored[2].chatPeerId == 5 && restored[2].ids == ["5:0:1"])
+        precondition(VGPlaylist.load(12, defaults: defaults).count == 1)
+        print("Playlist persistence, legacy data, duplicates and account isolation passed")
+
+        for width in [320, 354, 375, 393, 430, 768] as [CGFloat] {
+            let art = VGPlaylistLayout.artwork(width: width)
+            let add = VGPlaylistLayout.action(width: width, add: true)
+            let together = VGPlaylistLayout.action(width: width, add: false)
+            precondition(!art.intersects(VGPlaylistLayout.more(width: width)))
+            precondition(art.maxY < VGPlaylistLayout.titleY)
+            precondition(VGPlaylistLayout.subtitleY + 20 < add.minY)
+            precondition(add.maxY < together.minY && together.maxY < VGPlaylistLayout.height(empty: true))
+            precondition(VGPlaylistLayout.height(empty: false) >= VGPlaylistLayout.height(empty: true) + 48)
+        }
+        print("Playlist header layout checks passed")
         var queue = VGDuetOrder()
         precondition(queue.insert(.init(first:1,last:4,name:"Лето"),.end))
         precondition(queue.insert(.init(first:-1,last:-1,name:"Гость"),.next))

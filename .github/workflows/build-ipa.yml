@@ -63,9 +63,9 @@ jobs:
           fi
           xcodebuild -version
 
-      - name: Test shared music queue
+      - name: Test playlist layout, storage and shared music queue
         run: |
-          swiftc -swift-version 5 submodules/TelegramUI/Sources/VGDuetOrder.swift build-system/tests/VGDuetTests.swift -o "$RUNNER_TEMP/vgram-duet-tests"
+          swiftc -swift-version 5 submodules/TelegramUI/Sources/VGDuetOrder.swift submodules/TelegramUI/Sources/VGMusicPlaylist.swift build-system/tests/VGDuetTests.swift -o "$RUNNER_TEMP/vgram-duet-tests"
           "$RUNNER_TEMP/vgram-duet-tests"
 
       - name: Free disk space
@@ -219,7 +219,7 @@ jobs:
               if sys.argv[2] not in version.split("."):
                   sys.exit("Unexpected CFBundleVersion " + version)
               root = info_path[:-len("Info.plist")]
-              markers = {b"vgram.material.crystal", b"vgram.material.aurora", b"VGRAM.Together.Panel.v1", b"VGRAM.InterfaceStylePicker.v2", b"VGRAM.Music.Together"}
+              markers = {b"vgram.material.crystal", b"vgram.material.aurora", b"VGRAM.Together.Panel.v1", b"VGRAM.InterfaceStylePicker.v2", b"VGRAM.Music.Together", b"VGRAM.Player.AddToPlaylist", b"VGRAM.Player.ListenTogether", b"VGRAM.Playlist.AddSongs", b"VGRAM.Playlists.ListenTogether", b"VGRAM.Duet.NowPlaying", b"VGRAM.Duet.Participants"}
               for path in ipa.namelist():
                   if path != root + info["CFBundleExecutable"] and not re.fullmatch(re.escape(root) + r"Frameworks/[^/]+[.]framework/[^/.]+", path):
                       continue
@@ -248,8 +248,10 @@ jobs:
           body: |
             **VGRAM ${{ env.APP_VERSION }} (${{ env.BUILD_NUMBER }})** — Telegram for iPhone with ghost mode, saved deleted messages, hidden chats and an Apple Music style player.
 
+            **Плейлисты** — в меню открытой песни появились «Добавить в плейлист» и «Слушать вместе». Внутри плейлиста нажми «Добавить песни» или открой меню «…», выбери треки в медиатеке или в поиске и нажми «Готово». Обычные плейлисты хранятся на устройстве.
+
             **Слушать вместе** — открой плейлист в «Музыке» и выбери контакт. Обоим нужна обновлённая версия VGRAM. Знакомые по прошлым сеансам отмечены в списке. Приглашение без ссылки можно принять во всплывающем окне или зажать в личном чате.
-            В плавающем окне можно менять общую очередь, ставить трек следующим и добавлять плейлисты. После подключения в чате обновляются статус и аудио проигрываемых песен. Голосовые не передаются. Управление доступно из системного плеера.
+            Когда друг подключится, в плеере появятся подтверждение, имя и аватарка. Фон подстраивается под обложку. В плавающем окне можно менять общую очередь, ставить трек следующим и добавлять плейлисты. После подключения в чате обновляются статус и аудио проигрываемых песен. Голосовые не передаются. Управление доступно из системного плеера.
             **Настройки** запоминают свёрнутые группы для каждого аккаунта.
             Чтобы смотреть видео вместе, зажми видео в чате.
 
