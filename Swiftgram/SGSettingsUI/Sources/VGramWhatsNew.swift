@@ -20,7 +20,7 @@ private struct VGWhatsNewEntry {
 }
 
 private let vgWhatsNewEntries: [VGWhatsNewEntry] = [
-    VGWhatsNewEntry(sinceBuild: 4096, ru: """
+    VGWhatsNewEntry(sinceBuild: 4097, ru: """
 • Открой «…» в плеере, чтобы добавить песню в существующий или новый плейлист.
 • В плейлисте нажми «Добавить песни». Выбери треки в медиатеке или через поиск и нажми «Готово».
 • В плавающем плеере видны обложка, имя и аватарка второго слушателя. При подключении появится подтверждение.

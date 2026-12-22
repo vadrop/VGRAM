@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 
 struct VGPlaylist: Codable, Equatable {
     var name: String
@@ -57,8 +58,10 @@ enum VGPlaylistLayout {
     static let subtitleY = titleY + 30
     static let actionsY = subtitleY + 32
     static func artwork(width: CGFloat) -> CGRect {
-        let size = min(side, max(0, width - 120))
-        return CGRect(x: floor((width-size)/2), y: 12 + side-size, width: size, height: size)
+        let size: CGFloat = min(side, max(0, width - 120))
+        let left: CGFloat = ((width - size) * 0.5).rounded(.down)
+        let top: CGFloat = 12 + (side - size)
+        return CGRect(x: left, y: top, width: size, height: size)
     }
     static func more(width: CGFloat) -> CGRect {
         CGRect(x: width-56, y: 12, width: 44, height: 44)
