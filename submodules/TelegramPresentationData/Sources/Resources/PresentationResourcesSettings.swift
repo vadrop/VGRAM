@@ -5,7 +5,7 @@ import AppBundle
 
 private let gradientImage = UIImage(bundleImageName: "Item List/Icons/Gradient")
 private let backdropImage = UIImage(bundleImageName: "Item List/Icons/Backdrop")
-public func renderSettingsIcon(name: String, scaleFactor: CGFloat = 1.0, backgroundColors: [UIColor]? = nil) -> UIImage? {
+public func renderSettingsIcon(name: String, scaleFactor: CGFloat = 1.0, backgroundColors: [UIColor]? = nil, artworkCornerRadius: CGFloat = 0.0) -> UIImage? {
     return generateImage(CGSize(width: 30.0, height: 30.0), contextGenerator: { size, context in
         let bounds = CGRect(origin: CGPoint(), size: size)
         context.clear(bounds)
@@ -62,7 +62,13 @@ public func renderSettingsIcon(name: String, scaleFactor: CGFloat = 1.0, backgro
                 } else {
                     imageSize = CGSize(width: image.size.width * scaleFactor, height: image.size.height * scaleFactor)
                 }
+                context.saveGState()
+                if artworkCornerRadius > 0.0 {
+                    context.addPath(UIBezierPath(roundedRect: bounds, cornerRadius: artworkCornerRadius).cgPath)
+                    context.clip()
+                }
                 context.draw(cgImage, in: CGRect(origin: CGPoint(x: (bounds.width - imageSize.width) * 0.5, y: (bounds.height - imageSize.height) * 0.5), size: imageSize))
+                context.restoreGState()
             }
         }
     })
@@ -117,7 +123,7 @@ let colorGray = UIColor(rgb: 0x8E8E93)
 let colorViolet = UIColor(rgb: 0x5E5CE6)
 
 public struct PresentationResourcesSettings {
-    public static let swiftgram = renderSettingsIcon(name: "SwiftgramSettings", scaleFactor: 30.0 / 512.0)
+    public static let swiftgram = renderSettingsIcon(name: "SwiftgramSettings", artworkCornerRadius: 8.0)
     public static let swiftgramPro = renderSettingsIcon(name: "SwiftgramPro", scaleFactor: 30.0 / 256.0)
     public static let proxy = renderSettingsIcon(name: "Item List/Icons/Proxy", backgroundColors: [colorGreen])
     public static let savedMessages = renderSettingsIcon(name: "Item List/Icons/SavedMessages", backgroundColors: [colorBlue])

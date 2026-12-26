@@ -125,9 +125,11 @@ public class ItemListSwitchItem: ListViewItem, ItemListItem {
     let updated: (Bool) -> Void
     let activatedWhileDisabled: () -> Void
     let action: (() -> Void)?
+    let vgHelp: (() -> Void)?
+    let vgCompact: Bool
     public let tag: ItemListItemTag?
     
-    public init(presentationData: ItemListPresentationData, systemStyle: ItemListSystemStyle = .legacy, icon: UIImage? = nil, title: String, text: String? = nil, textColor: TextColor = .primary, titleBadgeComponent: AnyComponent<Empty>? = nil, value: Bool, type: ItemListSwitchItemNodeType = .regular, enableInteractiveChanges: Bool = true, enabled: Bool = true, displayLocked: Bool = false, disableLeadingInset: Bool = false, maximumNumberOfLines: Int = 1, noCorners: Bool = false, sectionId: ItemListSectionId, style: ItemListStyle, updated: @escaping (Bool) -> Void, activatedWhileDisabled: @escaping () -> Void = {}, action: (() -> Void)? = nil, tag: ItemListItemTag? = nil) {
+    public init(presentationData: ItemListPresentationData, systemStyle: ItemListSystemStyle = .legacy, icon: UIImage? = nil, title: String, text: String? = nil, textColor: TextColor = .primary, titleBadgeComponent: AnyComponent<Empty>? = nil, value: Bool, type: ItemListSwitchItemNodeType = .regular, enableInteractiveChanges: Bool = true, enabled: Bool = true, displayLocked: Bool = false, disableLeadingInset: Bool = false, maximumNumberOfLines: Int = 1, noCorners: Bool = false, sectionId: ItemListSectionId, style: ItemListStyle, updated: @escaping (Bool) -> Void, activatedWhileDisabled: @escaping () -> Void = {}, action: (() -> Void)? = nil, tag: ItemListItemTag? = nil, vgHelp: (() -> Void)? = nil, vgCompact: Bool = false) {
         self.presentationData = presentationData
         self.systemStyle = systemStyle
         self.icon = icon
@@ -148,6 +150,8 @@ public class ItemListSwitchItem: ListViewItem, ItemListItem {
         self.updated = updated
         self.activatedWhileDisabled = activatedWhileDisabled
         self.action = action
+        self.vgHelp = vgHelp
+        self.vgCompact = vgCompact
         self.tag = tag
     }
     
@@ -189,7 +193,7 @@ public class ItemListSwitchItem: ListViewItem, ItemListItem {
     }
     
     public var selectable: Bool {
-        return self.action != nil && self.enabled
+        return self.action != nil && self.enabled && self.vgHelp == nil
     }
     
     public func selected(listView: ListView){
@@ -251,6 +255,7 @@ public class ItemListSwitchItemNode: ListViewItemNode, ItemListItemNode {
     private var lockedIconNode: ASImageNode?
     
     private let activateArea: AccessibilityAreaNode
+    private var vgHelpTap: VGRowHelpTap?
     
     private var item: ItemListSwitchItem?
     
@@ -422,7 +427,9 @@ public class ItemListSwitchItemNode: ListViewItemNode, ItemListItemNode {
             } else {
                 topInset = 11.0
             }
-            if case .glass = item.systemStyle {
+            if item.vgCompact {
+                topInset = 9.0
+            } else if case .glass = item.systemStyle {
                 contentSize.height = 52.0
                 topInset += 4.0
             }
@@ -496,6 +503,10 @@ public class ItemListSwitchItemNode: ListViewItemNode, ItemListItemNode {
                         accessibilityTraits.insert(.notEnabled)
                     }
                     strongSelf.activateArea.accessibilityTraits = accessibilityTraits
+                    if strongSelf.vgHelpTap == nil && item.vgHelp != nil { strongSelf.vgHelpTap = VGRowHelpTap() }
+                    strongSelf.vgHelpTap?.update(view: strongSelf.view, area: strongSelf.activateArea.view, key: item.title, primary: { [weak strongSelf] in
+                        _ = strongSelf?.activateArea.activate?()
+                    }, help: item.enabled ? item.vgHelp : nil, accessibilityName: item.text == nil ? item.presentationData.strings.VoiceOver_Common_Expand : item.presentationData.strings.VoiceOver_Common_Collapse)
                     
                     if let icon = item.icon {
                         var iconTransition = transition
@@ -665,7 +676,7 @@ public class ItemListSwitchItemNode: ListViewItemNode, ItemListItemNode {
                         if switchView.isOn != item.value {
                             switchView.setOn(item.value, animated: animated)
                         }
-                        switchView.isUserInteractionEnabled = item.enableInteractiveChanges
+                        switchView.isUserInteractionEnabled = item.enableInteractiveChanges && item.vgHelp == nil
                     }
                     if let pillNode = strongSelf.switchNode as? VGPillSwitchNode {
                         let pillSize = VGPillSwitchNode.size
@@ -675,7 +686,7 @@ public class ItemListSwitchItemNode: ListViewItemNode, ItemListItemNode {
                         }
                     }
                     // MARK: VGRAM — the pill is toggled by a tap anywhere on the row (the item's action)
-                    strongSelf.switchGestureNode.isHidden = (item.enableInteractiveChanges && item.enabled) || strongSelf.switchNode is VGPillSwitchNode
+                    strongSelf.switchGestureNode.isHidden = item.vgHelp != nil || (item.enableInteractiveChanges && item.enabled) || strongSelf.switchNode is VGPillSwitchNode
                     
                     if item.displayLocked {
                         var lockedIconTransition = transition

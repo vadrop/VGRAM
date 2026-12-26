@@ -358,7 +358,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     private var recaptchaClientsBySiteKey: [String: Promise<RecaptchaClient>] = [:]
         
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
-        VGMaterial.retireLegacyFinishes()
+        VGRAMSettingsSchema.migrate()
         AyuGramHaptics.install()
         if let shortcut = launchOptions?[.shortcutItem] as? UIApplicationShortcutItem, shortcut.type == ApplicationShortcutItemType.ghost.rawValue {
             SGSimpleSettings.shared.setGhostMode(true)
@@ -1092,45 +1092,15 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
             self.window?.rootViewController?.dismiss(animated: true, completion: nil)
         }, getAvailableAlternateIcons: {
             if #available(iOS 10.3, *) {
-                var icons = [
-                    PresentationAppIcon(name: "BlueIcon", imageName: "BlueIcon", isDefault: buildConfig.isAppStoreBuild),
-                    PresentationAppIcon(name: "New2", imageName: "New2"),
-                    PresentationAppIcon(name: "New1", imageName: "New1"),
-                    PresentationAppIcon(name: "BlackIcon", imageName: "BlackIcon"),
-                    PresentationAppIcon(name: "BlueClassicIcon", imageName: "BlueClassicIcon"),
-                    PresentationAppIcon(name: "BlackClassicIcon", imageName: "BlackClassicIcon"),
-                    PresentationAppIcon(name: "BlueFilledIcon", imageName: "BlueFilledIcon"),
-                    PresentationAppIcon(name: "BlackFilledIcon", imageName: "BlackFilledIcon")
-                ]
-                if buildConfig.isInternalBuild {
-                    icons.append(PresentationAppIcon(name: "WhiteFilledIcon", imageName: "WhiteFilledIcon"))
+                return VGramGhostIcon.all.map { icon in
+                    PresentationAppIcon(name: icon.isPrimary ? "SGDefault" : icon.id, imageName: icon.id, isDefault: icon.isPrimary)
                 }
-                
-                icons.append(PresentationAppIcon(name: "Premium", imageName: "Premium", isPremium: true))
-                icons.append(PresentationAppIcon(name: "PremiumTurbo", imageName: "PremiumTurbo", isPremium: true))
-                icons.append(PresentationAppIcon(name: "PremiumBlack", imageName: "PremiumBlack", isPremium: true))
-                
-                
-                // MARK: VGram — the VGram icons only (black is the main one), v3 set
-                icons = [
-                    PresentationAppIcon(name: "SGDefault", imageName: "VGQuartz", isDefault: true),
-                    PresentationAppIcon(name: "VGShade4", imageName: "VGShade4"),
-                    PresentationAppIcon(name: "VGShade1", imageName: "VGShade1"),
-                    PresentationAppIcon(name: "VGShade5", imageName: "VGShade5"),
-                    PresentationAppIcon(name: "VGShade2", imageName: "VGShade2"),
-                    PresentationAppIcon(name: "VGShade3", imageName: "VGShade3"),
-                    PresentationAppIcon(name: "VGShade6", imageName: "VGShade6"),
-                    PresentationAppIcon(name: "VGShade7", imageName: "VGShade7"),
-
-                ]
-                
-                return icons
             } else {
                 return []
             }
         }, getAlternateIconName: {
             let current = application.alternateIconName
-            return current == "VGQuartz" ? nil : current
+            return (current == "VGQuartz" || current == "SGDefault") ? nil : current
         }, requestSetAlternateIconName: { name, completion in
             Queue.mainQueue().async {
                 let ru = Locale.preferredLanguages.first?.hasPrefix("ru") == true

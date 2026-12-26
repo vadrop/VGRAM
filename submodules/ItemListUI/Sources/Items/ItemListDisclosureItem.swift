@@ -78,7 +78,8 @@ public class ItemListDisclosureItem: ListViewItem, ItemListItem, ListItemCompone
     public let shimmeringIndex: Int?
     /// MARK: VGRAM — the description under the title wraps onto as many lines as it needs
     public let vgMultilineDetail: Bool
-    // MARK: VGRAM — a tap on the detail line ("More") runs this instead of the row's own action
+    // VGRAM: secondary action for a double tap anywhere on this row.
+    let vgCompact: Bool
     public let vgDetailAction: (() -> Void)?
     
     public init(
@@ -109,7 +110,8 @@ public class ItemListDisclosureItem: ListViewItem, ItemListItem, ListItemCompone
         tag: ItemListItemTag? = nil,
         shimmeringIndex: Int? = nil,
         vgMultilineDetail: Bool = false,
-        vgDetailAction: (() -> Void)? = nil
+        vgDetailAction: (() -> Void)? = nil,
+        vgCompact: Bool = false
     ) {
         self.presentationData = presentationData
         self.systemStyle = systemStyle
@@ -141,6 +143,8 @@ public class ItemListDisclosureItem: ListViewItem, ItemListItem, ListItemCompone
         self.shimmeringIndex = shimmeringIndex
         self.vgMultilineDetail = vgMultilineDetail
         self.vgDetailAction = vgDetailAction
+        self.vgCompact = vgCompact
+        if vgDetailAction != nil { self.selectable = false }
     }
     
     public func nodeConfiguredForParams(async: @escaping (@escaping () -> Void) -> Void, params: ListViewItemLayoutParams, synchronousLoads: Bool, neighbors: ListViewItemNeighbors, completion: @escaping (ListViewItemNode, @escaping () -> (Signal<Void, NoError>?, (ListViewItemApply) -> Void)) -> Void) {
@@ -226,7 +230,7 @@ public class ItemListDisclosureItemNode: ListViewItemNode, ItemListItemNode {
     let titleIconNode: ASImageNode
     public let labelNode: TextNode
     var additionalDetailLabelNode: TextNode?
-    private let vgDetailTapNode = ASDisplayNode()
+    private var vgHelpTap: VGRowHelpTap?
     let arrowNode: ASImageNode
     let labelBadgeNode: ASImageNode
     let labelImageNode: ASImageNode
@@ -307,17 +311,6 @@ public class ItemListDisclosureItemNode: ListViewItemNode, ItemListItemNode {
         self.addSubnode(self.arrowNode)
         
         self.addSubnode(self.activateArea)
-        self.vgDetailTapNode.isHidden = true
-        self.addSubnode(self.vgDetailTapNode)
-    }
-
-    override public func didLoad() {
-        super.didLoad()
-        self.vgDetailTapNode.view.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(self.vgDetailTapped)))
-    }
-
-    @objc private func vgDetailTapped() {
-        self.item?.vgDetailAction?()
     }
 
     override public func updateAbsoluteRect(_ rect: CGRect, within containerSize: CGSize) {
@@ -547,7 +540,9 @@ public class ItemListDisclosureItemNode: ListViewItemNode, ItemListItemNode {
             }
             
             let verticalInset: CGFloat
-            if item.iconPeer != nil {
+            if item.vgCompact {
+                verticalInset = 9.0
+            } else if item.iconPeer != nil {
                 verticalInset = 6.0
             } else {
                 switch item.systemStyle {
@@ -587,6 +582,7 @@ public class ItemListDisclosureItemNode: ListViewItemNode, ItemListItemNode {
             if let additionalDetailLabelInfo = additionalDetailLabelInfo {
                 height += titleSpacing + additionalDetailLabelInfo.0.size.height
             }
+            if item.vgCompact { height = max(44.0, height) }
             if item.iconPeer != nil {
                 height = max(height, 40.0 + verticalInset * 2.0)
             }
@@ -616,7 +612,25 @@ public class ItemListDisclosureItemNode: ListViewItemNode, ItemListItemNode {
                     
                     strongSelf.activateArea.frame = CGRect(origin: CGPoint(x: params.leftInset, y: 0.0), size: CGSize(width: params.width - params.leftInset - params.rightInset, height: layout.contentSize.height))
                     strongSelf.activateArea.accessibilityLabel = item.title
-                    strongSelf.activateArea.accessibilityValue = item.label
+                    if item.vgDetailAction != nil, let detail = item.additionalDetailLabel {
+                        strongSelf.activateArea.accessibilityValue = item.label.isEmpty ? detail : item.label + ", " + detail
+                    } else {
+                        strongSelf.activateArea.accessibilityValue = item.label
+                    }
+                    if item.vgCompact {
+                        strongSelf.activateArea.activate = { [weak strongSelf] in
+                            guard let item = strongSelf?.item, item.enabled, let action = item.action else { return false }
+                            action()
+                            return true
+                        }
+                    } else {
+                        strongSelf.activateArea.activate = nil
+                    }
+                    if strongSelf.vgHelpTap == nil && item.vgDetailAction != nil { strongSelf.vgHelpTap = VGRowHelpTap() }
+                    strongSelf.vgHelpTap?.update(view: strongSelf.view, area: strongSelf.activateArea.view, key: item.title, primary: { [weak strongSelf] in
+                        guard let item = strongSelf?.item, item.enabled else { return }
+                        item.action?()
+                    }, help: item.enabled ? item.vgDetailAction : nil, accessibilityName: item.additionalDetailLabel == nil ? item.presentationData.strings.VoiceOver_Common_Expand : item.presentationData.strings.VoiceOver_Common_Collapse)
                     if item.enabled {
                         strongSelf.activateArea.accessibilityTraits = [.button]
                     } else {
@@ -811,14 +825,8 @@ public class ItemListDisclosureItemNode: ListViewItemNode, ItemListItemNode {
                         }
                         
                         additionalDetailLabelNode.frame = CGRect(origin: CGPoint(x: leftInset, y: titleFrame.maxY + titleSpacing), size: additionalDetailLabelInfo.0.size)
-                        strongSelf.vgDetailTapNode.isHidden = item.vgDetailAction == nil
-                        if item.vgDetailAction != nil {
-                            additionalDetailLabelNode.isUserInteractionEnabled = false
-                            strongSelf.addSubnode(strongSelf.vgDetailTapNode)
-                        }
-                        strongSelf.vgDetailTapNode.frame = additionalDetailLabelNode.frame.insetBy(dx: -10.0, dy: -8.0)
+                        additionalDetailLabelNode.isUserInteractionEnabled = false
                     } else if let additionalDetailLabelNode = strongSelf.additionalDetailLabelNode {
-                        strongSelf.vgDetailTapNode.isHidden = true
                         strongSelf.additionalDetailLabelNode = nil
                         additionalDetailLabelNode.removeFromSupernode()
                     }

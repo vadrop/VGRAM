@@ -415,6 +415,7 @@ private enum SGDisclosureLink: String {
     case callRecordingsList // MARK: VGram — call recordings
     case vgApplyThemes // MARK: VGram — the VGram light and dark themes
     case vgThemePicker // MARK: VGRAM — theme cards
+    case vgHideModExceptions
     case clearDeletedLog // MARK: VGram — clear the deleted and edited journal
     case avatarLog // MARK: VGram — item 249
     case vgReadAll // MARK: VGram — mark every chat as read (like Leadgram)
@@ -433,7 +434,24 @@ private struct PeerNameColorScreenState: Equatable {
     var updatedBackgroundEmojiId: Int64?
 }
 
+// Help belongs to the displayed setting, not the recycled node or its position in search.
+private struct VGSettingsDisplayEntry: ItemListNodeEntry {
+    let entry: SGControllerEntry
+    let helpExpanded: Bool
+    let toggleHelp: (() -> Void)?
+    var section: ItemListSectionId { self.entry.section }
+    var stableId: Int { self.entry.stableId }
+    static func < (lhs: Self, rhs: Self) -> Bool { lhs.entry < rhs.entry }
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.entry == rhs.entry && lhs.helpExpanded == rhs.helpExpanded
+    }
+    func item(presentationData: ItemListPresentationData, arguments: Any) -> ListViewItem {
+        return self.entry.item(presentationData: presentationData, arguments: arguments, helpExpanded: self.helpExpanded, toggleHelp: self.toggleHelp)
+    }
+}
+
 private struct SGSettingsControllerState: Equatable {
+    var expandedHelp: VGRow?
     var searchQuery: String?
     var telegramItemsVersion: Int = 0
 }
@@ -750,6 +768,7 @@ private func SGControllerEntries(presentationData: PresentationData, callListSet
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgNotesMenu, value: VadoGramSettings.notesMenu, text: i18n("VGram.NotesMenu", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgHideViews, value: VadoGramSettings.hideViews, text: i18n("VGram.HideViews", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgHideModButton, value: VadoGramSettings.hideModButton, text: i18n("VGram.HideModButton", lang), enabled: true))
+    entries.append(.disclosure(id: id.count, section: .vgSending, link: .vgHideModExceptions, text: lang.hasPrefix("ru") ? "Исключения при скрытии мода" : "Mod visibility exceptions"))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgFpsMeter, value: VadoGramSettings.fpsMeter, text: i18n("VGram.FpsMeter", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgNoJsMiniApps, value: VadoGramSettings.noJsMiniApps, text: i18n("VGram.NoJsMiniApps", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgHideCommentButton, value: VadoGramSettings.hideCommentButton, text: i18n("VGram.HideCommentButton", lang), enabled: true))
@@ -1660,7 +1679,7 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
                 // MARK: VGRAM — the only way back is the hidden settings, so say how before anything is hidden
                 let presentationData = context.sharedContext.currentPresentationData.with { $0 }
                 let ru = presentationData.strings.baseLanguageCode.hasPrefix("ru")
-                presentControllerImpl?(textAlertController(context: context, title: ru ? "Следы мода спрятаны" : "Mod traces hidden", text: ru ? "VGRAM выглядит как обычный Telegram: нет кнопки ≡, призрака, вкладки «Музыка» и пунктов мода в меню.\n\nКак вернуть: нажми на вкладку «Настройки» внизу 10 раз подряд, откроются скрытые настройки, там включи «Показывать VGRAM в настройках» и зайди в VGRAM." : "VGRAM looks like plain Telegram: no ≡ button, ghost, Music tab or mod items in the menus.\n\nTo bring it back: tap the Settings tab at the bottom 10 times in a row, the hidden settings open, turn on Show VGRAM in Settings and open VGRAM.", actions: [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {
+                presentControllerImpl?(textAlertController(context: context, title: ru ? "Функции мода скрыты" : "Mod features hidden", text: ru ? "Дополнительные элементы интерфейса скрываются, кроме выбранных исключений. Основные настройки функций не меняются.\n\nВладелец может изменить исключения или вернуть VGRAM через 10 нажатий на вкладку «Настройки»." : "Additional interface elements are hidden except selected exceptions. Feature settings are unchanged.\n\nTo change exceptions or restore VGRAM, tap the Settings tab 10 times.", actions: [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {
                     askForRestart?()
                 })]), nil)
             } else {
@@ -2274,6 +2293,8 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
                 presentControllerImpl?(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: i18n("VGram.ApplyThemes.Done", lang), timeout: 2.5, customUndoText: nil), elevatedLayout: false, action: { _ in return false }), nil)
             case .vgThemePicker:
                 vgPresentThemePicker(context: context)
+            case .vgHideModExceptions:
+                pushControllerImpl?(vgramHideExceptionsController(context: context))
             case .vgMenuEditor:
                 pushControllerImpl?(vgMenuEditorController(context: context))
             case .vgOpenPrivacy:
@@ -2502,7 +2523,19 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
             vgFocusIndex = index
             scrollToItem = ListViewScrollToItem(index: index, position: .center(.top), animated: false, curve: .Default(duration: 0.0), directionHint: .Up)
         }
-        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks, ensureVisibleItemTag: /*focusOnItemTag*/ nil, initialScrollToItem: scrollToItem)
+        let displayEntries = entries.map { entry -> VGSettingsDisplayEntry in
+            let key = vgRowKey(entry)
+            return VGSettingsDisplayEntry(entry: entry, helpExpanded: key != nil && state.expandedHelp == key, toggleHelp: key.map { key in
+                return {
+                    updateState { previous in
+                        var next = previous
+                        next.expandedHelp = previous.expandedHelp == key ? nil : key
+                        return next
+                    }
+                }
+            })
+        }
+        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: displayEntries, style: .blocks, ensureVisibleItemTag: /*focusOnItemTag*/ nil, initialScrollToItem: scrollToItem)
         
         return (controllerState, (listState, arguments))
     }
@@ -2736,7 +2769,7 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
         ]
     case .appearance:
         return [
-            VGBlock(vgT("Меню VGRAM", "VGRAM menu"), [.bool(.vgShakeToOpenMenu), .bool(.vgHideModButton), .bool(.vgRowIcons), .bool(.vgSubpages)]),
+            VGBlock(vgT("Меню VGRAM", "VGRAM menu"), [.bool(.vgShakeToOpenMenu), .bool(.vgHideModButton), .link(.vgHideModExceptions), .bool(.vgRowIcons), .bool(.vgSubpages)]),
             VGBlock(vgT("Тема", "Theme"), [.link(.vgThemePicker)], footer: vgT("Палитра меняет фон, сообщения, меню и вкладки.", "The palette changes backgrounds, messages, menus and tabs.")),
             VGBlock(vgT("Сезонные эффекты", "Seasonal effects"), [.bool(.vgBananaSnow), .many(.vgParticlesKind), .many(.vgParticlesColor), .bool(.vgParticlesTilt), .bool(.vgParticlesEverywhere), .bool(.vgParticlesChatList), .bool(.vgParticlesChats)]),
             VGBlock(vgT("Эффекты: сколько", "Effects: amount"), [.slider(.vgParticlesDensitySlider)]),
@@ -2957,7 +2990,8 @@ private let vgRowDescriptions: [VGRow: VGText] = [
     .bool(.vgRoundVideo60FPS): vgT("Кружки снимаются с 60 кадрами в секунду, с тем же углом обзора, что и в 30.", "Round videos record at 60 frames per second, as wide as at 30."),
     .bool(.vgPinBeyondLimit): vgT("Закрепляй сколько угодно чатов. Сверх лимита Telegram чат закрепляется только на этом телефоне, под остальными закреплёнными во «Всех чатах».", "Pin as many chats as you like. Past Telegram's limit a chat is pinned on this phone only, under the other pinned chats in All Chats."),
     .bool(.vgKeepOwnDeleted): vgT("Сообщение, которое ты удалил сам, у собеседника пропадает, а у тебя остаётся в чате с пометкой «ты удалил» и попадает в корзину. Удали его ещё раз, чтобы убрать насовсем.", "A message you delete disappears for the other person but stays in your chat marked \"you deleted\" and goes to the bin. Delete it again to remove it for good."),
-    .bool(.vgHideModButton): vgT("Приложение выглядит как обычный Telegram: нет кнопки призрака, вкладок «Музыка» и «Новости», пунктов мода в меню сообщений и чата, строки VGRAM в настройках и в профиле, кнопки «три полоски». Сами функции продолжают работать. Вернуть мод: нажми 10 раз подряд на вкладку «Настройки», в скрытых настройках включи «Показывать VGRAM в настройках».", "The app looks like plain Telegram: no ghost button, no Music and News tabs, no mod items in the message and chat menus, no VGRAM row in settings and the profile, no three-lines button. The features keep working. To bring the mod back: tap the Settings tab 10 times in a row and turn on Show VGRAM in Settings in the hidden settings."),
+    .bool(.vgHideModButton): vgT("Скрывает дополнительные элементы интерфейса VGRAM, кроме выбранных в «Исключениях при скрытии мода». Основные настройки функций не меняются. Меню остаётся доступным через 10 нажатий на вкладку «Настройки».", "Hides additional VGRAM UI elements except those selected in Mod visibility exceptions. Feature settings remain unchanged. The menu is still available by tapping the Settings tab 10 times."),
+    .link(.vgHideModExceptions): vgT("Выбери, что останется видно: вкладка «Музыка», удалённые сообщения и индикаторы правок. Исключения не включают сами функции.", "Choose what stays visible: Music tab, deleted messages and edit indicators. Exceptions do not turn the features on."),
     .bool(.vgShakeToOpenMenu): vgT("Встряхни телефон в любом месте VGRAM, и откроется меню VGRAM.", "Shake the phone anywhere in VGRAM to open the VGRAM menu."),
     .bool(.vgKeepHiddenStories): vgT("Если человек заблокировал тебя или скрыл от тебя истории, те его истории, которые ты уже смотрел (были на телефоне), остаются в чате с ним и в журнале удалённых. Работает для всех историй, пропавших раньше 24 часов.", "If someone blocks you or hides their stories from you, their stories you had already watched stay in your chat with them and in the deleted log. Works for any story gone before its 24 hours."),
     .bool(.vgKeepDeletedStories): vgT("Если человек удалил историю, которую ты уже успел загрузить, она остаётся в чате с ним и в журнале удалённых.", "If someone deletes a story you had already loaded, it stays in your chat with them and in the deleted log."),
@@ -3273,6 +3307,11 @@ private func vgArrangeEntries(_ entries: [SGControllerEntry], page: VadoGramSett
         var ranks: [VGRow: Int] = [:]
         var previous = 9
         for key in keys {
+            // Keep the exceptions link directly below its controlling switch, even when rows are sorted by icon colour.
+            if key == .link(.vgHideModExceptions), let hideRank = ranks[.bool(.vgHideModButton)] {
+                ranks[key] = hideRank
+                continue
+            }
             var title = ""
             if let entry = rows[key]?.first {
                 switch entry {

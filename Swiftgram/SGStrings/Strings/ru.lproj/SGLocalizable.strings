@@ -938,7 +938,7 @@
 
 "VGram.GiftStyle" = "Стиль подарков";
 "VGram.StoryRingColor" = "Цвет колечек историй";
-"VGram.HideModButton" = "Спрятать следы мода";
+"VGram.HideModButton" = "Спрятать функции мода";
 "VGram.WhatsNew.Button" = "Что нового в этой версии?";
 "VGram.FpsMeter" = "Счётчик кадров (FPS)";
 "VGram.NoJsMiniApps" = "Мини-приложения без JavaScript";

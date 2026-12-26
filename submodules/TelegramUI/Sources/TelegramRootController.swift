@@ -216,7 +216,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
 
     private var vgMusicTabEnabled: Bool {
         // On by default (item 171): the Music tab sits right after Contacts
-        return VadoGramSettings.musicTab && !VadoGramSettings.hideModButton // MARK: VGRAM — «Спрятать следы мода» looks like plain Telegram
+        return VadoGramSettings.musicTabVisible
     }
     private var vgShownHidden = VadoGramSettings.hideModButton
     // MARK: VGRAM — items 293 and the Notes/Reminders tabs: extra tabs (Notes, Reminders, Spotify) and the order of all

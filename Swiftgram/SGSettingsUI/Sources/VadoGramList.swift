@@ -23,13 +23,31 @@ public enum VadoGramListRow {
 }
 
 public struct VadoGramListSection {
+    let groupId: String?
     public var rows: [VadoGramListRow]
-    public init(_ rows: [VadoGramListRow]) {
+    public init(id: String? = nil, _ rows: [VadoGramListRow]) {
+        self.groupId = id
         self.rows = rows
     }
 }
 
+private extension VadoGramListSection {
+    func foldID(at position: Int) -> String? {
+        guard rows.indices.contains(position), case .header = rows[position] else { return nil }
+        if position == 0, let groupId { return "group/" + groupId }
+        for row in rows.dropFirst(position + 1) {
+            switch row {
+            case .header: return nil
+            case let .link(id, _, _), let .iconLink(id, _, _, _), let .richLink(id, _, _, _), let .toggle(id, _, _), let .direction(id, _, _, _): return "row/" + id
+            case .footer, .logo: continue
+            }
+        }
+        return nil
+    }
+}
+
 private final class VadoGramListArguments {
+    var help: (String) -> Void = { _ in }
     var fold: (String) -> Void = { _ in }
     let tap: (String) -> Void
     let toggle: (String, Bool) -> Void
@@ -45,7 +63,9 @@ private struct VadoGramListEntry: ItemListNodeEntry {
     let sectionIndex: Int32
     let row: VadoGramListRow
     let showIcons: Bool
+    let foldId: String?
     let expanded: Bool?
+    let helpExpanded: Bool
 
     var section: ItemListSectionId {
         return self.sectionIndex
@@ -60,7 +80,7 @@ private struct VadoGramListEntry: ItemListNodeEntry {
     }
 
     static func == (lhs: VadoGramListEntry, rhs: VadoGramListEntry) -> Bool {
-        guard lhs.expanded == rhs.expanded, lhs.index == rhs.index, lhs.sectionIndex == rhs.sectionIndex, lhs.showIcons == rhs.showIcons else {
+        guard lhs.foldId == rhs.foldId, lhs.expanded == rhs.expanded, lhs.helpExpanded == rhs.helpExpanded, lhs.index == rhs.index, lhs.sectionIndex == rhs.sectionIndex, lhs.showIcons == rhs.showIcons else {
             return false
         }
         switch (lhs.row, rhs.row) {
@@ -96,8 +116,8 @@ private struct VadoGramListEntry: ItemListNodeEntry {
                 vadoGramNotifySettingsChanged()
             })
         case let .header(text):
-            if let expanded = self.expanded {
-                return VGControlItem(data: presentationData, sectionId: self.section, title: text, showIcon: false, open: { args.fold(text) }, foldExpanded: expanded)
+            if let expanded = self.expanded, let foldId = self.foldId {
+                return VGControlItem(data: presentationData, sectionId: self.section, title: text, showIcon: false, open: { args.fold(foldId) }, foldExpanded: expanded)
             }
             return ItemListSectionHeaderItem(presentationData: presentationData, text: text, sectionId: self.section)
         case let .link(id, title, label):
@@ -118,10 +138,11 @@ private struct VadoGramListEntry: ItemListNodeEntry {
             return VadoGramLogoItem(dark: presentationData.theme.overallDarkAppearance, sectionId: self.section)
         case let .richLink(id, icon, title, subtitle):
             let shortLabel = subtitle.hasPrefix("@") ? subtitle : ""
+            let hasHelp = !subtitle.isEmpty && shortLabel.isEmpty
             let image = self.showIcons ? vadoGramIcon(icon, dark: presentationData.theme.overallDarkAppearance) : nil
-            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: image, title: title, attributedTitle: id == "search" ? NSAttributedString(string: title, font: Font.regular(presentationData.fontSize.itemListBaseFontSize), textColor: presentationData.theme.list.itemSecondaryTextColor) : nil, label: shortLabel, labelStyle: .coloredText(presentationData.theme.list.itemAccentColor), additionalDetailLabel: subtitle.isEmpty || !shortLabel.isEmpty ? nil : subtitle, sectionId: self.section, style: .blocks, disclosureStyle: .none, action: {
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: image, title: title, attributedTitle: id == "search" ? NSAttributedString(string: title, font: Font.regular(presentationData.fontSize.itemListBaseFontSize), textColor: presentationData.theme.list.itemSecondaryTextColor) : nil, label: shortLabel, labelStyle: .coloredText(presentationData.theme.list.itemAccentColor), additionalDetailLabel: hasHelp && self.helpExpanded ? subtitle : nil, sectionId: self.section, style: .blocks, disclosureStyle: .none, action: {
                 args.tap(id)
-            }, vgMultilineDetail: true)
+            }, vgMultilineDetail: true, vgDetailAction: hasHelp ? { args.help(id) } : nil, vgCompact: true)
         }
     }
 }
@@ -146,16 +167,55 @@ public func vadoGramListController(context: AccountContext, title: @escaping (St
         }
     }
     let scope = favoriteScope ?? title("en")
-    let foldKey = "vg.folds.list.v1.\(context.account.peerId.toInt64()).\(scope)"
-    var hidden = Set(UserDefaults.standard.stringArray(forKey: foldKey) ?? [])
-    let folds = ValuePromise<Set<String>>(hidden, ignoreRepeated:true)
-    arguments.fold = { title in
-        hidden.formSymmetricDifference([title])
-        UserDefaults.standard.set(hidden.sorted(), forKey: foldKey)
-        folds.set(hidden)
+    // v1 stored localized group titles. Keep each account/screen independent; derive
+    // v2 keys from stable semantic group IDs or the first actionable row, not its index.
+    let suffix = "\(context.account.peerId.toInt64()).\(scope)"
+    let foldKey = "vg.folds.list.v2." + suffix
+    let legacyKey = "vg.folds.list.v1." + suffix
+    let defaults = UserDefaults.standard
+    var hidden = Set(defaults.stringArray(forKey: foldKey) ?? [])
+    if defaults.object(forKey: foldKey) == nil, let previous = defaults.stringArray(forKey: legacyKey) {
+        let lang = context.sharedContext.currentPresentationData.with { $0.strings.baseLanguageCode }
+        for locale in Set(["en", "ru", lang]) {
+            for section in sections(locale) {
+                for (position, row) in section.rows.enumerated() {
+                    if case let .header(text) = row, previous.contains(text), let id = section.foldID(at: position) {
+                        hidden.insert(id)
+                    }
+                }
+            }
+        }
+        defaults.set(hidden.sorted(), forKey: foldKey)
+        defaults.removeObject(forKey: legacyKey)
     }
-    let signal = combineLatest(context.sharedContext.presentationData, changes, folds.get())
-    |> map { presentationData, _, folded -> (ItemListControllerState, (ItemListNodeState, Any)) in
+    var foldState = VGRAMFoldState(saved: hidden)
+    if let favoriteFocus {
+        let locale = context.sharedContext.currentPresentationData.with { $0.strings.baseLanguageCode }
+        for section in sections(locale) {
+            for (position, row) in section.rows.enumerated() {
+                guard case .header = row, let id = section.foldID(at: position) else { continue }
+                let containsFocus = section.rows.dropFirst(position + 1).prefix {
+                    if case .header = $0 { return false }
+                    return true
+                }.contains { $0.favorite(scope: favoriteScope, section: title(locale), locale: locale)?.id == favoriteFocus }
+                if containsFocus { foldState.reveal(id) }
+            }
+        }
+    }
+    let folds = ValuePromise<Set<String>>(foldState.hidden, ignoreRepeated: true)
+    arguments.fold = { id in
+        foldState.toggle(id)
+        defaults.set(foldState.saved.sorted(), forKey: foldKey)
+        folds.set(foldState.hidden)
+    }
+    var openHelp: String?
+    let helpState = ValuePromise<String?>(nil, ignoreRepeated: true)
+    arguments.help = { id in
+        openHelp = openHelp == id ? nil : id
+        helpState.set(openHelp)
+    }
+    let signal = combineLatest(context.sharedContext.presentationData, changes, folds.get(), helpState.get())
+    |> map { presentationData, _, folded, openHelp -> (ItemListControllerState, (ItemListNodeState, Any)) in
         let presentationData = vadoGramMonochrome(presentationData) // MARK: VadoGram — black and white
         let locale = presentationData.strings.baseLanguageCode
         var entries: [VadoGramListEntry] = []
@@ -163,28 +223,28 @@ public func vadoGramListController(context: AccountContext, title: @escaping (St
         let groups = sections(locale)
         var counts: [String:Int] = [:]
         for group in groups {
-            for case let .header(text) in group.rows { counts[text, default:0] += 1 }
+            for (position, row) in group.rows.enumerated() {
+                if case .header = row, let id = group.foldID(at: position) { counts[id, default: 0] += 1 }
+            }
         }
         var index = 0
         for (sectionIndex, section) in groups.enumerated() {
             var visible = true
             for (position,row) in section.rows.enumerated() {
                 defer { index += 1 }
+                var foldId: String?
                 var expanded: Bool?
                 if case let .header(text) = row {
                     visible = true
-                    if counts[text] == 1 && !text.isEmpty && position + 1 < section.rows.count {
-                        let focused = favoriteFocus.map { key in
-                            section.rows.dropFirst(position + 1).prefix { candidate in
-                                if case .header = candidate { return false }
-                                return true
-                            }.contains { $0.favorite(scope: favoriteScope, section: title(locale), locale: locale)?.id == key }
-                        } ?? false
-                        expanded = focused || !folded.contains(text)
+                    if !text.isEmpty, let id = section.foldID(at: position), counts[id] == 1 {
+                        foldId = id
+                        expanded = !folded.contains(id)
                     }
                 }
                 if visible {
-                    entries.append(VadoGramListEntry(index:index, sectionIndex:Int32(sectionIndex), row:row, showIcons:showIcons, expanded:expanded))
+                    let showHelp: Bool
+                    if case let .richLink(id, _, _, _) = row { showHelp = id == openHelp } else { showHelp = false }
+                    entries.append(VadoGramListEntry(index:index, sectionIndex:Int32(sectionIndex), row:row, showIcons:showIcons, foldId:foldId, expanded:expanded, helpExpanded:showHelp))
                 }
                 if expanded == false { visible = false }
             }

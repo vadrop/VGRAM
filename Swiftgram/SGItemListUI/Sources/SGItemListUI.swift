@@ -22,18 +22,8 @@ import AppBundle
 import WebKit
 import PeerNameColorScreen
 
-// MARK: VGRAM — a row's text may carry its description after this separator: "Title\u{1F}Description". The row then
-// shows the title in bold with the description under it, in the same card.
+// Full help stays in the model for search and inline expansion, not the collapsed row.
 public let sgRowDescriptionSeparator = "\u{1F}"
-
-// Use a short preview in the row and keep the complete help text on tap.
-private func sgRowSummary(_ text: String?) -> String? {
-    guard let line = text?.split(separator: "\n").first else { return nil }
-    if line.count <= 90 { return String(line) }
-    let prefix = line.prefix(87)
-    let end = prefix.lastIndex(of: " ") ?? prefix.endIndex
-    return String(prefix[..<end]) + "…"
-}
 
 func sgSplitRowText(_ text: String) -> (String, String?) {
     guard let range = text.range(of: sgRowDescriptionSeparator) else {
@@ -202,6 +192,10 @@ public enum SGItemListUIEntry<Section: SGItemListSection, BoolSetting: Hashable,
 
     
     public func item(presentationData: ItemListPresentationData, arguments: Any) -> ListViewItem {
+        return self.item(presentationData: presentationData, arguments: arguments, helpExpanded: false, toggleHelp: nil)
+    }
+
+    public func item(presentationData: ItemListPresentationData, arguments: Any, helpExpanded: Bool, toggleHelp: (() -> Void)?) -> ListViewItem {
         let arguments = arguments as! SGItemListArguments<BoolSetting, SliderSetting, OneFromManySetting, DisclosureLink, ActionType>
         switch self {
         case let .header(_, _, string, badge):
@@ -214,27 +208,18 @@ public enum SGItemListUIEntry<Section: SGItemListSection, BoolSetting: Hashable,
             
         case let .toggle(_, _, setting, value, text, enabled):
             let (title, description) = sgSplitRowText(text)
-            let moreAction: (() -> Void)? = description.map { description in
-                return {
-                    let alert = textAlertController(context: arguments.context, title: title, text: description, actions: [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})])
-                    arguments.context.sharedContext.mainWindow?.present(alert, on: .root)
-                }
-            }
-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: vgRowIcon(for: title, dark: presentationData.theme.overallDarkAppearance), title: title, text: sgRowSummary(description), textColor: .primary, value: value, type: .regular, enabled: enabled, maximumNumberOfLines: 2, sectionId: self.section, style: .blocks, updated: { value in
+            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: vgRowIcon(for: title, dark: presentationData.theme.overallDarkAppearance), title: title, text: helpExpanded ? description : nil, textColor: .primary, value: value, type: .regular, enabled: enabled, maximumNumberOfLines: 2, sectionId: self.section, style: .blocks, updated: { value in
                 arguments.setBoolValue(setting, value)
-            }, action: moreAction)
+            }, action: {
+                arguments.setBoolValue(setting, !value)
+            }, vgHelp: description == nil ? nil : toggleHelp, vgCompact: true)
         case let .notice(_, _, string):
             return ItemListTextItem(presentationData: presentationData, text: .markdown(string), sectionId: self.section)
         case let .disclosure(_, _, link, text):
             let (title, description) = sgSplitRowText(text)
-            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: vgRowIcon(for: title, dark: presentationData.theme.overallDarkAppearance), title: title, titleFont: .regular, label: "", additionalDetailLabel: sgRowSummary(description), sectionId: self.section, style: .blocks, action: {
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: vgRowIcon(for: title, dark: presentationData.theme.overallDarkAppearance), title: title, titleFont: .regular, label: "", additionalDetailLabel: helpExpanded ? description : nil, sectionId: self.section, style: .blocks, action: {
                 arguments.openDisclosureLink(link)
-            }, vgMultilineDetail: true, vgDetailAction: description.map { description in
-                return {
-                    let alert = textAlertController(context: arguments.context, title: title, text: description, actions: [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})])
-                    arguments.context.sharedContext.mainWindow?.present(alert, on: .root)
-                }
-            })
+            }, vgMultilineDetail: true, vgDetailAction: description == nil ? nil : toggleHelp, vgCompact: true)
         case let .percentageSlider(_, _, setting, value):
             return SliderPercentageItem(
                 theme: presentationData.theme,
@@ -253,15 +238,10 @@ public enum SGItemListUIEntry<Section: SGItemListSection, BoolSetting: Hashable,
         
         case let .oneFromManySelector(_, _, settingName, text, value, enabled):
             let (title, description) = sgSplitRowText(text)
-            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: vgRowIcon(for: title, dark: presentationData.theme.overallDarkAppearance), title: title, enabled: enabled, titleFont: .regular, label: value, sgLabelMaximumNumberOfLines: 2, additionalDetailLabel: sgRowSummary(description), sectionId: self.section, style: .blocks, disclosureStyle: .optionArrows, action: {
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: vgRowIcon(for: title, dark: presentationData.theme.overallDarkAppearance), title: title, enabled: enabled, titleFont: .regular, label: value, sgLabelMaximumNumberOfLines: 2, additionalDetailLabel: helpExpanded ? description : nil, sectionId: self.section, style: .blocks, disclosureStyle: .optionArrows, action: {
                 UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) // Closing search keyboard if active
                 arguments.setOneFromManyValue(settingName)
-            }, tag: SGOneFromManyTag(setting: settingName), vgMultilineDetail: true, vgDetailAction: description.map { description in
-                return {
-                    let alert = textAlertController(context: arguments.context, title: title, text: description, actions: [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})])
-                    arguments.context.sharedContext.mainWindow?.present(alert, on: .root)
-                }
-            })
+            }, tag: SGOneFromManyTag(setting: settingName), vgMultilineDetail: true, vgDetailAction: description == nil ? nil : toggleHelp, vgCompact: true)
         case let .action(_, _, actionType, text, kind):
             return ItemListActionItem(presentationData: presentationData, systemStyle: .glass, title: text, kind: kind, alignment: .natural, sectionId: self.section, style: .blocks, action: {
                 UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) // Closing search keyboard if active

@@ -20,6 +20,19 @@ private struct VGWhatsNewEntry {
 }
 
 private let vgWhatsNewEntries: [VGWhatsNewEntry] = [
+    VGWhatsNewEntry(sinceBuild: 4100, ru: """
+• На экране «Домой» по умолчанию теперь белый призрак на чёрном фоне. В коллекции все 14 иконок: семь персонажей, каждый в двух цветах.
+• Строки настроек стали компактнее. Один тап выполняет действие или открывает раздел, двойной показывает описание.
+• Изменения в «Темах VGRAM» применяются автоматически, без отдельной кнопки.
+• «Невидимка» и «Темы» находятся в группе «Чаты», иконки приложения в «Оформлении». Меню запоминает свёрнутые группы.
+• В режиме «Спрятать функции мода» можно выбрать, какие элементы оставить видимыми. Остальные настройки не сбрасываются.
+""", en: """
+• The default Home Screen icon is the white ghost on black. All seven characters are available in both colours, for 14 icons in total.
+• Settings rows are more compact. Tap once to open a section or perform its action, double-tap for its description.
+• VGRAM theme edits apply automatically, without an Apply button.
+• Ghost Mode and Themes now live under Chats, and App Icon under Appearance. Collapsed groups stay collapsed when you return.
+• Choose which elements remain visible when mod controls are hidden. Your other preferences are preserved.
+"""),
     VGWhatsNewEntry(sinceBuild: 4099, ru: """
 • В «Иконке приложения» можно выбрать одну из восьми чёрно-белых иконок VGRAM.
 • «Удаления и правки» учитывают беззвучный режим чатов. Уведомления можно настроить отдельно от сохранения.

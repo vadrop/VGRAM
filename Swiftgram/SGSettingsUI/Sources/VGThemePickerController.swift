@@ -28,6 +28,7 @@ func vgCheckpoint() {
     vgPrefs.set(Array(list.suffix(24)), forKey:"vg.undo")
 }
 private func vgRestore(_ snapshot: [String:Any], context: AccountContext) {
+    let snapshot = VGRAMSettingsSchema.cleanedSnapshot(snapshot)
     for key in vgStyleKeys { vgPrefs.set(snapshot[key], forKey:key) }
     vgPrefs.removeObject(forKey:"vg.pauseUntil")
     SGSimpleSettings.shared.synchronizeShared()
@@ -46,74 +47,102 @@ private final class VGStoneButton: UIButton {
 }
 
 private final class VGPaletteGrid: UIControl {
-    private var cards:[UIButton] = []
+    private var cards: [UIButton] = []
+    private var night: Bool
+    private let names: [String]
+    var chooseCustom: (() -> Void)?
+    var customButton: UIButton? { cards.last }
+    private var columns: Int { traitCollection.preferredContentSizeCategory.isAccessibilityCategory ? 1 : 2 }
+    private var cardHeight: CGFloat { max(48, UIFont.preferredFont(forTextStyle: .subheadline).lineHeight + 20) }
+    override var intrinsicContentSize: CGSize {
+        let rows = CGFloat((cards.count + columns - 1) / columns)
+        return CGSize(width: UIView.noIntrinsicMetric, height: rows * cardHeight + max(0, rows - 1) * 6)
+    }
     var selectedSegmentIndex = -1 {
         didSet {
-            for (i,b) in cards.enumerated() {
-                let selected = i == selectedSegmentIndex
-                b.layer.borderWidth = selected ? 2 : 0
-                b.isSelected = selected
-                b.viewWithTag(40)?.isHidden = !selected
+            for (i, card) in cards.enumerated() {
+                let selected = i == selectedSegmentIndex || (selectedSegmentIndex < 0 && i == vgPalette.count)
+                card.layer.borderWidth = selected ? 1.5 : 0
+                card.isSelected = selected
+                card.viewWithTag(40)?.isHidden = !selected
             }
         }
     }
-    init(night:Bool, ru:Bool) {
-        super.init(frame:.zero)
-        heightAnchor.constraint(equalToConstant:91 + CGFloat(vgPalette.count / 2) * 84).isActive = true
-        for (i,pair) in vgPalette.enumerated() {
-            let dark = night
-            let name = ru ? (["Mono":"Моно", "Amethyst":"Аметист", "Rose":"Роза", "Lavender":"Лаванда", "Graphite":"Графит", "Frost":"Иней", "Mint":"Мята"][pair.0] ?? pair.0) : pair.0
-            let p = PresentationThemeSettings.vgSurfaceColors(pair.1,dark:dark)
-            let card = VGStoneButton(frame:.zero)
-            card.stone.previewColor = pair.1
-            card.layer.cornerRadius = 21
+    init(night: Bool, ru: Bool) {
+        self.night = night
+        self.names = ru ? ["Моно","Аметист","Роза","Лаванда","Графит","Лёд","Мята","Свой цвет"] : vgPalette.map { $0.0 } + ["Custom color"]
+        super.init(frame: .zero)
+        for (i, name) in names.enumerated() {
+            let card = VGStoneButton(frame: .zero)
+            card.layer.cornerRadius = 13
             card.layer.cornerCurve = .continuous
-            card.backgroundColor = vgColor(p.panel)
-            card.layer.borderColor = vgColor(p.accent).cgColor
+            card.isAccessibilityElement = true
             card.accessibilityLabel = name
             let title = UILabel()
             title.text = name
+            title.font = UIFontMetrics(forTextStyle: .subheadline).scaledFont(for: .systemFont(ofSize: 14, weight: .semibold))
+            title.adjustsFontForContentSizeCategory = true
             title.adjustsFontSizeToFitWidth = true
-            title.minimumScaleFactor = 0.72
-            title.textColor = vgColor(p.ink)
-            title.font = .systemFont(ofSize:15,weight:.semibold)
+            title.minimumScaleFactor = 0.8
             title.tag = 10
             card.addSubview(title)
-            let mark = UIImageView(image:UIImage(systemName:"checkmark.circle.fill"))
-            mark.tintColor = vgColor(p.accent)
-            mark.tag = 40
-            card.addSubview(mark)
-            let colors = [p.accent] + PresentationThemeSettings.vgMessageColors(pair.1,dark:dark) + Array(PresentationThemeSettings.vgThemePreviewColors(pair.1,dark:dark).prefix(1))
-            for (j,c) in colors.enumerated() {
+            for j in 0..<2 {
                 let dot = UIView()
-                dot.layer.cornerRadius = 13
-                dot.layer.borderColor = vgColor(p.panel).cgColor
-                dot.layer.borderWidth = 2
-                dot.tag = j+20
-                dot.backgroundColor = vgColor(c)
+                dot.layer.cornerRadius = 8
+                dot.layer.borderWidth = 1
+                dot.tag = j + 20
                 dot.isUserInteractionEnabled = false
                 card.addSubview(dot)
             }
+            let mark = UIImageView(image: UIImage(systemName: "checkmark.circle.fill"))
+            mark.tag = 40
+            card.addSubview(mark)
             card.addAction(UIAction { [weak self] _ in
-                self?.selectedSegmentIndex = i
-                self?.sendActions(for:.valueChanged)
-            },for:.touchUpInside)
+                guard let self else { return }
+                if i == vgPalette.count { self.chooseCustom?(); return }
+                self.selectedSegmentIndex = i
+                self.sendActions(for: .valueChanged)
+            }, for: .touchUpInside)
             cards.append(card)
             addSubview(card)
         }
+        restyle(custom: VGQuartz.color)
+        NotificationCenter.default.addObserver(self, selector: #selector(textSizeChanged), name: UIContentSizeCategory.didChangeNotification, object: nil)
     }
-    required init?(coder:NSCoder) { fatalError() }
+    required init?(coder: NSCoder) { fatalError() }
+    @objc private func textSizeChanged() { invalidateIntrinsicContentSize(); setNeedsLayout() }
+    private var lastCustom: UInt32?
+    func update(night: Bool, custom: UInt32) {
+        guard self.night != night || lastCustom != custom else { return }
+        self.night = night
+        restyle(custom: custom)
+    }
+    private func restyle(custom: UInt32) {
+        lastCustom = custom
+        for (i, card) in cards.enumerated() {
+            let rgb = i < vgPalette.count ? vgPalette[i].1 : custom
+            let p = PresentationThemeSettings.vgSurfaceColors(rgb, dark: night)
+            card.backgroundColor = vgColor(p.panel)
+            card.layer.borderColor = vgColor(p.accent).cgColor
+            card.tintColor = vgColor(p.accent)
+            (card as? VGStoneButton)?.stone.previewColor = rgb
+            (card.viewWithTag(10) as? UILabel)?.textColor = vgColor(p.ink)
+            let tones = [p.accent, PresentationThemeSettings.vgMessageColors(rgb, dark: night)[0]]
+            for (j, tone) in tones.enumerated() {
+                card.viewWithTag(20 + j)?.backgroundColor = vgColor(tone)
+                card.viewWithTag(20 + j)?.layer.borderColor = vgColor(p.panel).cgColor
+            }
+        }
+    }
     override func layoutSubviews() {
         super.layoutSubviews()
-        let w = (bounds.width-10)/2
-        for (i,b) in cards.enumerated() {
-            let col = max(0,i-1)
-            b.frame = CGRect(x:CGFloat(col%2)*(w+10),y:i == 0 ? 0 : 91+CGFloat(col/2)*84,width:i == 0 ? bounds.width : w,height:i == 0 ? 81 : 74)
-            b.viewWithTag(10)?.frame = CGRect(x:15,y:41,width:b.bounds.width-22,height:23)
-            b.viewWithTag(40)?.frame = CGRect(x:b.bounds.width-33,y:13,width:20,height:20)
-            for j in 0..<4 {
-                b.viewWithTag(j+20)?.frame = CGRect(x:13+CGFloat(j)*min(19,(w-75)/3),y:10,width:26,height:26)
-            }
+        let n = columns, gap: CGFloat = 6, h = cardHeight
+        let w = max(0, (bounds.width - CGFloat(n-1)*gap)/CGFloat(n))
+        for (i, card) in cards.enumerated() {
+            card.frame = CGRect(x: CGFloat(i%n)*(w+gap), y: CGFloat(i/n)*(h+gap), width: w, height: h)
+            for j in 0..<2 { card.viewWithTag(20+j)?.frame = CGRect(x: 10+CGFloat(j)*8, y: (h-16)/2, width: 16, height: 16) }
+            card.viewWithTag(10)?.frame = CGRect(x: 41, y: 0, width: max(0,w-64), height: h)
+            card.viewWithTag(40)?.frame = CGRect(x: w-23, y: (h-16)/2, width: 16, height: 16)
         }
     }
 }
@@ -134,6 +163,16 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        if let link = incomingLink {
+            // Opening a shared URL is not consent to replace the saved theme.
+            incomingLink = nil
+            let prompt = UIAlertController(title: t("Импорт темы","Import theme"), message: t("Применить цвета и параметры из ссылки?", "Use the colors and settings from this link?"), preferredStyle: .alert)
+            prompt.addAction(UIAlertAction(title: t("Отмена","Cancel"), style: .cancel))
+            prompt.addAction(UIAlertAction(title: t("Импортировать","Import"), style: .default) { [weak self] _ in
+                self?.importTheme(link.0, link.1, link.2)
+            })
+            present(prompt, animated: true)
+        }
         guard let target = favoriteView, let scroll = favoriteScroll, favoriteFocus != nil else { return }
         favoriteFocus = nil
         scroll.scrollRectToVisible(target.convert(target.bounds, to: scroll).insetBy(dx: 0, dy: -40), animated: false)
@@ -147,6 +186,15 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
     }
     private weak var backdrop:VGQuartzBackdrop?
     private weak var paletteGrid:VGPaletteGrid?
+    private weak var appearancePicker: UISegmentedControl?
+    private var optionPickers: [String: UISegmentedControl] = [:]
+    private var pendingMaterials: DispatchWorkItem?
+    private var pendingPalette: DispatchWorkItem?
+    private weak var alphaValueLabel: UILabel?
+    private weak var blurValueLabel: UILabel?
+    private var blurBand: Int?
+    private var sliderCheckpointed = false
+    private var customCheckpointed = false
     private let previewIncoming = VGQuartz()
     private let previewOutgoing = VGQuartz()
     private let previewBar = VGQuartz()
@@ -199,7 +247,7 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
         self.backdrop = wall
         stack.translatesAutoresizingMaskIntoConstraints = false
         stack.axis = .vertical
-        stack.spacing = 9
+        stack.spacing = mode == 0 ? 7 : 9
         scroll.addSubview(stack)
         NSLayoutConstraint.activate([
             scroll.leadingAnchor.constraint(equalTo:view.leadingAnchor),scroll.trailingAnchor.constraint(equalTo:view.trailingAnchor),
@@ -212,17 +260,13 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
         ])
         if mode == 1 { icons() } else if mode == 2 { tools() } else { themes() }
     }
-    @objc private func confirmSelection() {
-        guard mode == 0 else { done(); return }
-        let storedAlpha = (vgPrefs.object(forKey: "vg.glass") as? NSNumber)?.floatValue ?? 0.55
-        let storedBlur = (vgPrefs.object(forKey: "vg.blur") as? NSNumber)?.floatValue ?? 0.55
-        if incomingLink == nil && color == VGQuartz.color && appearance == vgPrefs.integer(forKey: "vg.appearance")
-            && alphaSlider.value == storedAlpha && blurSlider.value == storedBlur {
-            done()
-        } else {
-            saveTheme()
-        }
+    @objc private func confirmSelection() { done() }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        flushLiveUpdates()
     }
+
     private func done() { self.dismiss(animated:true) }
     private func caption(_ title:String) {
         let l = UILabel()
@@ -268,17 +312,21 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
     }
     private func icons() {
         let current = UIApplication.shared.alternateIconName
-        // Always offer a repair even if the OS reports the primary icon after an update.
+        let selected = VGramGhostIcon.selected(current)
         button(t("Вернуть основную иконку", "Restore primary icon"), "arrow.counterclockwise") { c in
-            c.changeIcon(UIApplication.shared.alternateIconName == nil ? "VGQuartz" : nil)
+            c.changeIcon(nil)
         }
         button(t("Экспорт иконки в PNG", "Export icon as PNG"), "square.and.arrow.up") { c in
-            guard let image = UIImage(named: current ?? "VGQuartz"), let png = image.pngData() else { return }
+            guard let icon = selected, let original = icon.originalURL else {
+                c.message(c.t("Оригинал этой иконки недоступен.", "This icon's original is unavailable."))
+                return
+            }
             let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
             do {
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-                let file = directory.appendingPathComponent("VGRAM.png")
-                try png.write(to: file, options: .atomic)
+                let background = icon.light ? "White" : "Black"
+                let file = directory.appendingPathComponent("VGRAM-\(icon.name)-\(background).png")
+                try FileManager.default.copyItem(at: original, to: file)
                 let share = UIActivityViewController(activityItems: [file], applicationActivities: nil)
                 share.popoverPresentationController?.sourceView = c.view
                 share.popoverPresentationController?.sourceRect = CGRect(x: c.view.bounds.midX, y: c.view.bounds.midY, width: 1, height: 1)
@@ -291,29 +339,14 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
                 c.present(alert, animated: true)
             }
         }
-        let names = ["VGRAM", t("Канал", "Channel"), t("Пилот", "Pilot"), t("Миг", "Wink"), t("Тень", "Shadow"), t("Чат", "Chat"), t("Ритм", "Beat"), t("Луна", "Moon")]
-        let all = [0,4,1,5,2,3,6,7]
-        let active = all.first { index in
-            if index == 0 { return current == nil || current == "VGQuartz" }
-            return current == "VGShade\(index)"
-        }
-        let order = active.map { index in [index]+all.filter { $0 != index } } ?? all
         let palette = context.sharedContext.currentPresentationData.with { $0.theme.list }
-        var row = UIStackView()
-        for (position,i) in order.enumerated() {
-            let hero = position == 0 && active != nil
-            let key = i == 0 ? "VGQuartz" : "VGShade\(i)"
-            let id:String? = i == 0 ? nil : key
-            if hero || (position-(active == nil ? 0 : 1)) % 3 == 0 {
-                if position == 1 && active != nil { caption(t("Другие иконки","More icons")) }
-                row = UIStackView()
-                row.axis = .horizontal
-                row.distribution = .fillEqually
-                row.spacing = 10
-                stack.addArrangedSubview(row)
-            }
+        func addTile(_ icon: VGramGhostIcon, to row: UIStackView, hero: Bool) {
+            let key = icon.id
+            let id: String? = icon.isPrimary ? nil : key
+            let title = icon.isPrimary ? "VGRAM" : t(icon.ru, icon.name)
+            let background = icon.light ? t("белый фон", "white background") : t("чёрный фон", "black background")
             let b = VGStoneButton(frame:.zero)
-            b.accessibilityLabel = names[i]
+            b.accessibilityLabel = title + ", " + background
             b.layer.cornerRadius = hero ? 30 : 21
             b.layer.cornerCurve = .continuous
             b.backgroundColor = hero ? UIColor(white:0.045,alpha:1) : palette.itemBlocksBackgroundColor
@@ -321,7 +354,7 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
             b.layer.borderColor = (hero ? UIColor(white: 0.75, alpha: 1) : palette.itemPrimaryTextColor.withAlphaComponent(0.08)).cgColor
             b.heightAnchor.constraint(equalToConstant:hero ? 194 : 124).isActive = true
             row.addArrangedSubview(b)
-            allowFavorite(b, key, names[i])
+            allowFavorite(b, key, title + " · " + background)
             let image = UIImageView(image:UIImage(named:key))
             image.clipsToBounds = true
             image.layer.cornerCurve = .continuous
@@ -329,7 +362,7 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
             image.translatesAutoresizingMaskIntoConstraints = false
             b.addSubview(image)
             let label = UILabel()
-            label.text = hero ? names[i] + t("  ·  Выбрано","  ·  Selected") : names[i]
+            label.text = hero ? title + t("  ·  Выбрано","  ·  Selected") : title
             label.textColor = hero ? .white : palette.itemPrimaryTextColor
             label.font = .systemFont(ofSize:hero ? 17 : 14,weight:.semibold)
             label.translatesAutoresizingMaskIntoConstraints = false
@@ -345,11 +378,31 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
                 self.changeIcon(id)
             },for:.touchUpInside)
         }
-        while row.arrangedSubviews.count < 3 { row.addArrangedSubview(UIView()) }
+        func newRow() -> UIStackView {
+            let row = UIStackView()
+            row.axis = .horizontal
+            row.distribution = .fillEqually
+            row.spacing = 10
+            stack.addArrangedSubview(row)
+            return row
+        }
+        if let selected {
+            addTile(selected, to: newRow(), hero: true)
+        }
+        for light in [false, true] {
+            caption(light ? t("На белом фоне", "White background") : t("На чёрном фоне", "Black background"))
+            let icons = VGramGhostIcon.all.filter { $0.light == light && $0.id != selected?.id }
+            for first in stride(from: 0, to: icons.count, by: 3) {
+                let row = newRow()
+                for icon in icons[first..<min(first+3, icons.count)] { addTile(icon, to: row, hero: false) }
+                while row.arrangedSubviews.count < 3 { row.addArrangedSubview(UIView()) }
+            }
+        }
     }
     private func choose(_ label:String, _ key:String, _ names:[String], _ values:[String]) {
         caption(label)
         let control = UISegmentedControl(items:names)
+        if mode == 0 { optionPickers[key] = control }
         control.selectedSegmentIndex = values.firstIndex(of:vgPrefs.string(forKey:key) ?? "") ?? 0
         if key == "vg.tabs" && vgPrefs.string(forKey:key) == nil && VGQuartz.enabled { control.selectedSegmentIndex = 1 }
         control.addAction(UIAction { [weak control] _ in
@@ -409,7 +462,7 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
             var newer = vgSnapshot()
             for (i,entry) in history.reversed().enumerated() {
                 let keys = vgStyleKeys.filter { String(describing:entry[$0]) != String(describing:newer[$0]) }
-                let titles = c.ru ? ["Грани","Интенсивность","Цвет граней","Тема","Стекло","Размытие","Вкладки","Обводка","Свайпы","Сообщения","Отправка","Режим темы","Расписание","Начало","Конец","Плеер","Спектр","Переход","Избранное","Подписи","Оформление"] : vgStyleKeys
+                let titles = c.ru ? ["Свой цвет","Цвет темы","Прозрачность","Размытие","Вкладки","Обводка","Свайпы","Сообщения","Отправка","Режим темы","Расписание","Начало","Конец","Плеер","Спектр","Переход","Избранное","Подписи"] : vgStyleKeys
                 let label = keys.compactMap { vgStyleKeys.firstIndex(of:$0) }.map { titles[$0] }.joined(separator:", ")
                 newer = entry
                 if label.isEmpty { continue }
@@ -455,8 +508,8 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
         }
     }
     private func themes() {
-        preview.heightAnchor.constraint(equalToConstant:204).isActive = true
-        preview.layer.cornerRadius = 26
+        preview.heightAnchor.constraint(equalToConstant:124).isActive = true
+        preview.layer.cornerRadius = 19
         preview.clipsToBounds = true
         preview.layer.addSublayer(mesh)
         preview.addSubview(materialPreview)
@@ -464,11 +517,11 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
         mesh.endPoint = CGPoint(x:1,y:1)
         preview.addSubview(glass)
         glass.contentView.addSubview(glassTitle)
-        glassTitle.font = .systemFont(ofSize:16,weight:.semibold)
+        glassTitle.font = .systemFont(ofSize:14,weight:.semibold)
         glassTitle.textAlignment = .center
         for l in [incoming,outgoing] {
-            l.font = .systemFont(ofSize:15,weight:.medium)
-            l.layer.cornerRadius = 17
+            l.font = .systemFont(ofSize:14,weight:.medium)
+            l.layer.cornerRadius = 14
             l.clipsToBounds = true
             l.textAlignment = .center
             preview.addSubview(l)
@@ -482,10 +535,13 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
         stack.addArrangedSubview(preview)
         let modePicker = UISegmentedControl(items:ru ? ["Авто","Светлая","Тёмная","AMOLED"] : ["Auto","Light","Dark","AMOLED"])
         modePicker.accessibilityIdentifier = "VGRAM.InterfaceStylePicker.v2"
+        appearancePicker = modePicker
         modePicker.selectedSegmentIndex = appearance
         modePicker.addAction(UIAction { [weak self, weak modePicker] _ in
-            self?.appearance = modePicker?.selectedSegmentIndex ?? 0
-            self?.refresh()
+            guard let self, let index = modePicker?.selectedSegmentIndex, index != self.appearance else { return }
+            vgCheckpoint()
+            self.appearance = index
+            self.commitPalette()
         }, for:.valueChanged)
         stack.addArrangedSubview(modePicker)
         allowFavorite(modePicker, "vg.appearance", t("Светлая и тёмная тема", "Light and dark mode"))
@@ -496,33 +552,73 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
         control.selectedSegmentIndex = vgPalette.firstIndex { $0.1 == self.color } ?? UISegmentedControl.noSegment
         control.addAction(UIAction { [weak self, weak control] _ in
             guard let i = control?.selectedSegmentIndex, vgPalette.indices.contains(i) else { return }
-            self?.color = vgPalette[i].1
-            self?.refresh()
+            guard let self else { return }
+            self.selectColor(vgPalette[i].1, continuous: false)
         },for:.valueChanged)
         stack.addArrangedSubview(control)
-        button(t("Свой цвет","Custom color"),"eyedropper") { [weak control] c in
-            VGColorPickerHelper.present(initialHex:String(format:"%06x",c.color & 0xffffff)) { [weak c,weak control] hex in
-                guard let rgb = UInt32(hex,radix:16) else { return }
-                control?.selectedSegmentIndex = UISegmentedControl.noSegment
-                c?.color = 0xff000000 | rgb
-                c?.refresh()
-            }
+        control.chooseCustom = { [weak self] in
+            guard let self else { return }
+            self.customCheckpointed = false
+            VGColorPickerHelper.present(initialHex: String(format: "%06x", self.color & 0xffffff), onPreview: { [weak self] hex in
+                guard let rgb = UInt32(hex, radix: 16) else { return }
+                self?.selectColor(0xff000000 | rgb, continuous: true)
+            }, completion: { [weak self] hex in
+                guard let self, let rgb = UInt32(hex, radix: 16) else { return }
+                self.selectColor(0xff000000 | rgb, continuous: true)
+                self.flushLiveUpdates()
+                self.customCheckpointed = false
+            })
         }
+        if let custom = control.customButton { allowFavorite(custom, "eyedropper", t("Свой цвет","Custom color")) }
         for (slider,key,label) in [(alphaSlider,"vg.glass",t("Прозрачность панели","Bar transparency")),(blurSlider,"vg.blur",t("Размытие","Blur"))] {
-            caption(label)
+            let title = UILabel()
+            title.font = .preferredFont(forTextStyle: .subheadline)
+            title.adjustsFontForContentSizeCategory = true
+            title.numberOfLines = 0
+            title.text = label
+            let number = UILabel()
+            number.font = .monospacedDigitSystemFont(ofSize: 13, weight: .medium)
+            number.textAlignment = .right
+            number.textColor = .secondaryLabel
+            number.widthAnchor.constraint(greaterThanOrEqualToConstant: 38).isActive = true
+            number.isAccessibilityElement = false
             slider.value = (vgPrefs.object(forKey:key) as? NSNumber)?.floatValue ?? 0.55
-            slider.addAction(UIAction { [weak self] _ in self?.refresh() },for:.valueChanged)
-            stack.addArrangedSubview(slider)
+            slider.accessibilityLabel = label
+            slider.accessibilityIdentifier = "VGRAM.Theme." + key
+            let showValue = { [weak slider, weak number] in
+                guard let slider else { return }
+                let value = "\(Int((slider.value * 100).rounded()))%"
+                number?.text = value
+                slider.accessibilityValue = value
+            }
+            showValue()
+            slider.addAction(UIAction { [weak self, weak slider] _ in
+                guard let self, let slider else { return }
+                if !self.sliderCheckpointed { vgCheckpoint(); self.sliderCheckpointed = slider.isTracking }
+                vgPrefs.set(slider.value, forKey: key)
+                showValue()
+                self.refreshGlass()
+                self.queueMaterialRefresh()
+            }, for: .valueChanged)
+            slider.addAction(UIAction { [weak self] _ in
+                self?.sliderCheckpointed = false
+                self?.flushLiveUpdates()
+            }, for: [.touchUpInside, .touchUpOutside, .touchCancel])
+            let track = UIStackView(arrangedSubviews: [slider, number])
+            track.alignment = .center
+            track.spacing = 8
+            let group = UIStackView(arrangedSubviews: [title, track])
+            let largeText = traitCollection.preferredContentSizeCategory.isAccessibilityCategory
+            group.axis = largeText ? .vertical : .horizontal
+            group.alignment = largeText ? .fill : .center
+            group.spacing = largeText ? 0 : 8
+            if !largeText {
+                title.widthAnchor.constraint(equalTo: group.widthAnchor, multiplier: 0.4).isActive = true
+            }
+            slider.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+            stack.addArrangedSubview(group)
             allowFavorite(slider, key, label)
-        }
-        if let (rgb,alpha,blur) = incomingLink {
-            self.color = rgb
-            control.selectedSegmentIndex = vgPalette.firstIndex { $0.1 == rgb } ?? -1
-            self.alphaSlider.value = alpha
-            self.blurSlider.value = blur
-        }
-        button(t("Применить тему","Apply theme"),"checkmark.circle.fill") { c in
-            c.saveTheme()
+            if slider === alphaSlider { alphaValueLabel = number } else { blurValueLabel = number }
         }
         choose(t("Нижняя панель","Tab bar"),"vg.tabs",ru ? ["iOS","Парит","Мини","Стекло"] : ["iOS","Float","Mini","Glass"],["default","float","mini","glass"])
         choose(t("Обводка аватарок","Avatar rings"),"vg.ring",ru ? ["Грани","Сияние","Выкл"] : ["Crystal","Glow","Off"],["crystal","on","off"])
@@ -533,52 +629,129 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
             a.popoverPresentationController?.sourceRect = c.preview.bounds
             c.present(a,animated:true)
         }
-        button(t("Открыть ссылку из буфера","Import link from clipboard"),"doc.on.clipboard") { [weak control] c in
+        button(t("Открыть ссылку из буфера","Import link from clipboard"),"doc.on.clipboard") { c in
             let p = (UIPasteboard.general.string ?? "").trimmingCharacters(in:.whitespacesAndNewlines).components(separatedBy:"/")
             guard p.count == 6, p[0] == "vadogram:", p[1].isEmpty, p[2] == "theme", p[3].count == 8, let rgb = UInt32(p[3],radix:16), let a = Int(p[4]), let b = Int(p[5]), (0...100).contains(a), (0...100).contains(b) else { c.message(c.t("Скопируй ссылку на тему VGRAM","Copy a VGRAM theme link")); return }
-            c.color = rgb | 0xff000000
-            control?.selectedSegmentIndex = vgPalette.firstIndex { $0.1 == c.color } ?? -1
-            c.alphaSlider.value = Float(a)/100
-            c.blurSlider.value = Float(b)/100
-            c.refresh()
+            c.importTheme(rgb | 0xff000000, Float(a)/100, Float(b)/100)
         }
         button(t("Вернуть стандартную тему","Restore default theme"),"arrow.counterclockwise") { c in
             vgCheckpoint()
             for key in ["vg.glass","vg.blur","vg.tabs","vg.ring"] { vgPrefs.removeObject(forKey:key) }
-            c.apply(0xff808080)
+            c.color = 0xff808080
+            c.appearance = 0
+            c.appearancePicker?.selectedSegmentIndex = 0
+            c.paletteGrid?.selectedSegmentIndex = 0
+            c.alphaSlider.value = 0.55
+            c.blurSlider.value = 0.55
+            c.updateSliderValues()
+            c.optionPickers["vg.tabs"]?.selectedSegmentIndex = VGQuartz.enabled ? 1 : 0
+            c.optionPickers["vg.ring"]?.selectedSegmentIndex = 0
+            c.commitPalette()
         }
     }
-    private func saveTheme() {
-        vgCheckpoint()
-        vgPrefs.set(alphaSlider.value, forKey: "vg.glass")
-        vgPrefs.set(blurSlider.value, forKey: "vg.blur")
-        apply(color)
+    private func updateSliderValues() {
+        for (slider, label) in [(alphaSlider, alphaValueLabel), (blurSlider, blurValueLabel)] {
+            let text = "\(Int((slider.value * 100).rounded()))%"
+            label?.text = text
+            slider.accessibilityValue = text
+        }
     }
-    private func apply(_ value:UInt32?) {
-        guard stack.isUserInteractionEnabled else { return }
-        navigationItem.rightBarButtonItem?.isEnabled = false
-        self.stack.isUserInteractionEnabled = false
-        vgPrefs.set(value == nil ? 0 : appearance, forKey:"vg.appearance")
-        vgPrefs.set(value != nil && value != 0xff808080,forKey:"vg.quartz.custom")
-        vgPrefs.set(value.map { String(format:"%08x",$0) } ?? "",forKey:vgThemeKey)
+
+    private func importTheme(_ rgb: UInt32, _ alpha: Float, _ blur: Float) {
+        vgCheckpoint()
+        color = rgb
+        paletteGrid?.selectedSegmentIndex = vgPalette.firstIndex { $0.1 == rgb } ?? -1
+        alphaSlider.value = alpha
+        blurSlider.value = blur
+        vgPrefs.set(alpha, forKey: "vg.glass")
+        vgPrefs.set(blur, forKey: "vg.blur")
+        updateSliderValues()
+        commitPalette()
+    }
+
+    private func selectColor(_ rgb: UInt32, continuous: Bool) {
+        guard rgb != color || vgPrefs.string(forKey: vgThemeKey) == nil else { return }
+        if !continuous || !customCheckpointed { vgCheckpoint() }
+        if continuous { customCheckpointed = true }
+        color = rgb
+        paletteGrid?.selectedSegmentIndex = vgPalette.firstIndex { $0.1 == rgb } ?? -1
+        commitPalette(coalescing: continuous)
+    }
+
+    // All handlers run on the main thread. Persist the actual edit without
+    // rebuilding this controller or waiting for a confirmation button.
+    private func commitPalette(coalescing: Bool = false) {
+        vgPrefs.set(appearance, forKey: "vg.appearance")
+        vgPrefs.set(color != 0xff808080, forKey: "vg.quartz.custom")
+        vgPrefs.set(String(format: "%08x", color), forKey: vgThemeKey)
+        if coalescing {
+            guard pendingPalette == nil else { return }
+            let work = DispatchWorkItem { [weak self] in self?.publishPalette() }
+            pendingPalette = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
+        } else { publishPalette() }
+    }
+
+    private func publishPalette() {
+        pendingPalette?.cancel()
+        pendingPalette = nil
+        pendingMaterials?.cancel()
+        pendingMaterials = nil
+        refresh()
+        let rgb = color, selectedMode = appearance
+        let _ = updatePresentationThemeSettingsInteractively(accountManager: context.sharedContext.accountManager, {
+            $0.withVGramGradientTheme(color: rgb, appearanceMode: selectedMode)
+        }).start()
         VGQuartz.refresh()
-        let _ = updatePresentationThemeSettingsInteractively(accountManager: context.sharedContext.accountManager, { $0.withVGramGradientTheme(color:value) }).start(completed:{ [weak self] in
-            DispatchQueue.main.async {
-                vadoGramNotifySettingsChanged()
-                self?.done()
-            }
-        })
+        vadoGramNotifySettingsChanged()
+    }
+
+    // Refresh material subscribers during a drag, at most once per 120ms.
+    // The preview and UserDefaults have already changed on the input event.
+    // No presentation theme/AccountManager transaction for either slider.
+    private func queueMaterialRefresh() {
+        guard pendingMaterials == nil else { return }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.pendingMaterials = nil
+            VGQuartz.refresh()
+        }
+        pendingMaterials = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: work)
+    }
+    private func flushLiveUpdates() {
+        if pendingPalette != nil { publishPalette() }
+        if let material = pendingMaterials {
+            pendingMaterials = nil
+            material.cancel()
+            VGQuartz.refresh()
+        }
+    }
+    private func refreshGlass() {
+        let band = blurSlider.value > 0.66 ? 2 : (blurSlider.value > 0.33 ? 1 : 0)
+        if band != blurBand {
+            blurBand = band
+            glass.effect = UIBlurEffect(style: band == 2 ? .systemThickMaterial : (band == 1 ? .systemMaterial : .systemUltraThinMaterial))
+        }
+        glass.contentView.backgroundColor = (overrideUserInterfaceStyle == .dark ? UIColor.black : UIColor.white)
+            .withAlphaComponent(0.8 * (1 - CGFloat(alphaSlider.value)))
+    }
+    private var previewIsDark: Bool {
+        appearance == 3 || appearance == 2 || (appearance == 0 && (view.window?.windowScene?.traitCollection.userInterfaceStyle ?? traitCollection.userInterfaceStyle) == .dark)
     }
     private func refresh() {
-        let dark = appearance == 3 || appearance == 2 || (appearance == 0 && (view.window?.windowScene?.traitCollection.userInterfaceStyle ?? self.traitCollection.userInterfaceStyle) == .dark)
-        self.overrideUserInterfaceStyle = dark ? .dark : .light
+        let dark = previewIsDark
+        let style: UIUserInterfaceStyle = dark ? .dark : .light
+        if overrideUserInterfaceStyle != style { overrideUserInterfaceStyle = style }
+        if navigationController?.overrideUserInterfaceStyle != style { navigationController?.overrideUserInterfaceStyle = style }
         materialPreview.dark = dark
         materialPreview.material = nil
         mesh.colors = appearance == 3 ? [UIColor.black.cgColor, UIColor.black.cgColor] : PresentationThemeSettings.vgThemePreviewColors(color,dark:dark).map { vgColor($0).cgColor }
-        glass.effect = UIBlurEffect(style:blurSlider.value > 0.66 ? .systemThickMaterial : (blurSlider.value > 0.33 ? .systemMaterial : .systemUltraThinMaterial))
-        glass.contentView.backgroundColor = (dark ? UIColor.black : UIColor.white).withAlphaComponent(0.8*(1-CGFloat(alphaSlider.value)))
-        glassTitle.text = vgPalette.first { $0.1 == color }?.0 ?? "VGRAM"
-        if ru && glassTitle.text == "Mint" { glassTitle.text = "Мята" }
+        refreshGlass()
+        paletteGrid?.update(night: dark, custom: color)
+        if let i = vgPalette.firstIndex(where: { $0.1 == color }) {
+            glassTitle.text = ru ? ["Моно","Аметист","Роза","Лаванда","Графит","Лёд","Мята"][i] : vgPalette[i].0
+        } else { glassTitle.text = t("Свой цвет","Custom color") }
         let p = PresentationThemeSettings.vgSurfaceColors(color,dark:dark)
         let accent = vgColor(p.accent)
         backdrop?.dark = dark
@@ -606,18 +779,18 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
         guard mode == 0 else { return }
         let w = max(40,preview.bounds.width)
         let dark = self.overrideUserInterfaceStyle == .dark
-        previewBar.attach(glass.contentView.layer,size:CGSize(width:w-20,height:42),radius:21,dark:dark)
+        previewBar.attach(glass.contentView.layer,size:CGSize(width:w-16,height:29),radius:14,dark:dark)
         mesh.frame = preview.bounds
         materialPreview.frame = preview.bounds
-        glass.frame = CGRect(x:10,y:9,width:w-20,height:42)
-        glass.layer.cornerRadius = 21
+        glass.frame = CGRect(x:8,y:6,width:w-16,height:29)
+        glass.layer.cornerRadius = 14
         glass.clipsToBounds = true
         glassTitle.frame = glass.bounds
-        incoming.frame = CGRect(x:14,y:74,width:min(178,w-28),height:40)
-        outgoing.frame = CGRect(x:max(14,w-174),y:135,width:min(160,w-28),height:40)
-        previewIncoming.attach(incoming.layer, size: incoming.bounds.size, radius: 17, dark: dark, surface: .incoming)
-        previewOutgoing.attach(outgoing.layer, size: outgoing.bounds.size, radius: 17, dark: dark, surface: .outgoing)
-        if mesh.colors == nil { refresh() }
+        incoming.frame = CGRect(x:11,y:44,width:min(155,w-22),height:30)
+        outgoing.frame = CGRect(x:max(11,w-161),y:81,width:min(150,w-22),height:30)
+        previewIncoming.attach(incoming.layer, size: incoming.bounds.size, radius: 14, dark: dark, surface: .incoming)
+        previewOutgoing.attach(outgoing.layer, size: outgoing.bounds.size, radius: 14, dark: dark, surface: .outgoing)
+        if mesh.colors == nil || (appearance == 0 && dark != previewIsDark) { refresh() }
     }
 }
 func vgPresentStudio(context:AccountContext, icons:Bool) {
@@ -655,14 +828,16 @@ public func vgPresentThemePicker(context: AccountContext, link: URL? = nil, sour
 final class VGColorPickerHelper: NSObject, UIColorPickerViewControllerDelegate {
     private static var current: VGColorPickerHelper?
     private let completion: (String) -> Void
+    private let onPreview: ((String) -> Void)?
 
-    private init(completion: @escaping (String) -> Void) {
+    private init(onPreview: ((String) -> Void)?, completion: @escaping (String) -> Void) {
+        self.onPreview = onPreview
         self.completion = completion
         super.init()
     }
 
-    static func present(initialHex: String?, completion: @escaping (String) -> Void) {
-        let helper = VGColorPickerHelper(completion: completion)
+    static func present(initialHex: String?, onPreview: ((String) -> Void)? = nil, completion: @escaping (String) -> Void) {
+        let helper = VGColorPickerHelper(onPreview: onPreview, completion: completion)
         VGColorPickerHelper.current = helper
         let picker = UIColorPickerViewController()
         picker.supportsAlpha = false
@@ -680,14 +855,20 @@ final class VGColorPickerHelper: NSObject, UIColorPickerViewControllerDelegate {
         host.present(picker, animated: true)
     }
 
+    private func hex(_ color: UIColor) -> String? {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        guard color.getRed(&r, green: &g, blue: &b, alpha: &a) else { return nil }
+        func byte(_ value: CGFloat) -> Int { Int((min(1, max(0, value)) * 255).rounded()) }
+        return String(format: "%02x%02x%02x", byte(r), byte(g), byte(b))
+    }
+
+    @available(iOS 15.0, *)
+    func colorPickerViewController(_ viewController: UIColorPickerViewController, didSelect color: UIColor, continuously: Bool) {
+        if let onPreview, let value = hex(color) { onPreview(value) }
+    }
+
     func colorPickerViewControllerDidFinish(_ viewController: UIColorPickerViewController) {
-        var red: CGFloat = 0.0
-        var green: CGFloat = 0.0
-        var blue: CGFloat = 0.0
-        var alpha: CGFloat = 0.0
-        if viewController.selectedColor.getRed(&red, green: &green, blue: &blue, alpha: &alpha) {
-            self.completion(String(format: "%02x%02x%02x", Int(max(0.0, min(1.0, red)) * 255.0), Int(max(0.0, min(1.0, green)) * 255.0), Int(max(0.0, min(1.0, blue)) * 255.0)))
-        }
+        if let value = hex(viewController.selectedColor) { completion(value) }
         VGColorPickerHelper.current = nil
     }
 }

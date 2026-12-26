@@ -355,6 +355,7 @@ class TabBarNode: ASDisplayNode, ASGestureRecognizerDelegate {
 
     private lazy var quartz = VGQuartz()
     private let vgSelectedFinish = VGQuartz()
+    private var vgMaterialBlurBand: Int?
     private var vgMaterial: UIVisualEffectView?
     let backgroundNode: NavigationBackgroundNode
     private var tabBarNodeContainers: [TabBarNodeContainer] = []
@@ -674,7 +675,7 @@ class TabBarNode: ASDisplayNode, ASGestureRecognizerDelegate {
         let bar = CGRect(x:inset,y:0,width:max(0,size.width - inset * 2),height:h)
         transition.updateFrame(node:self.backgroundNode,frame:bar)
         self.backgroundNode.update(size:bar.size,transition:transition)
-        let styled = VGQuartz.enabled || style != "default" || prefs.object(forKey:"vg.glass") != nil
+        let styled = VGQuartz.enabled || style != "default" || prefs.object(forKey:"vg.glass") != nil || prefs.object(forKey:"vg.blur") != nil
         self.backgroundNode.alpha = styled ? 0 : 1
         if styled {
             let material = self.vgMaterial ?? UIVisualEffectView()
@@ -683,9 +684,13 @@ class TabBarNode: ASDisplayNode, ASGestureRecognizerDelegate {
                 material.isUserInteractionEnabled = false
                 self.view.insertSubview(material,at:0)
             }
-            let power = (prefs.object(forKey:"vg.blur") as? NSNumber)?.floatValue ?? 0.5
+            let power = (prefs.object(forKey:"vg.blur") as? NSNumber)?.floatValue ?? 0.55
             let transparency = CGFloat((prefs.object(forKey:"vg.glass") as? NSNumber)?.floatValue ?? 0.55)
-            material.effect = UIBlurEffect(style:power > 0.66 ? .systemThickMaterial : (power > 0.33 ? .systemMaterial : .systemUltraThinMaterial))
+            let blurBand = power > 0.66 ? 2 : (power > 0.33 ? 1 : 0)
+            if vgMaterialBlurBand != blurBand {
+                vgMaterialBlurBand = blurBand
+                material.effect = UIBlurEffect(style: blurBand == 2 ? .systemThickMaterial : (blurBand == 1 ? .systemMaterial : .systemUltraThinMaterial))
+            }
             material.frame = bar
             material.contentView.backgroundColor = UIColor.systemBackground.withAlphaComponent((1 - transparency) * (style == "glass" ? 0.25 : 0.8))
             material.clipsToBounds = true
@@ -695,6 +700,7 @@ class TabBarNode: ASDisplayNode, ASGestureRecognizerDelegate {
             material.layer.borderColor = UIColor.white.withAlphaComponent(0.24).cgColor
         } else {
             self.vgMaterial?.removeFromSuperview()
+            self.vgMaterialBlurBand = nil
             self.vgMaterial = nil
         }
         self.vgSelectedFinish.layer.isHidden = true

@@ -84,6 +84,8 @@ public final class ChatMessageItemAssociatedData: Equatable {
     /// the host showing its own menu on a long press, and its tap recogniser fails on plain text instead of
     /// waiting for a double tap, so the host's tap fires.
     public let hostHandlesGestures: Bool
+    /// Ordinary-chat presentation snapshot. Nil leaves other history surfaces on their existing behavior.
+    public let vgHideKeptDeletedMessages: Bool?
     public let isParticipant: Bool
     public let invitedOn: Int32?
     
@@ -134,7 +136,8 @@ public final class ChatMessageItemAssociatedData: Equatable {
         hidesAuthorHeader: Bool = false,
         hidesShareButton: Bool = false,
         textLineSpacing: CGFloat? = nil,
-        hostHandlesGestures: Bool = false
+        hostHandlesGestures: Bool = false,
+        vgHideKeptDeletedMessages: Bool? = nil
     ) {
         self.translateToLanguageSG = translateToLanguageSG
         self.translationSettings = translationSettings
@@ -181,6 +184,7 @@ public final class ChatMessageItemAssociatedData: Equatable {
         self.hidesShareButton = hidesShareButton
         self.textLineSpacing = textLineSpacing
         self.hostHandlesGestures = hostHandlesGestures
+        self.vgHideKeptDeletedMessages = vgHideKeptDeletedMessages
         self.isParticipant = isParticipant
         self.invitedOn = invitedOn
     }
@@ -304,6 +308,9 @@ public final class ChatMessageItemAssociatedData: Equatable {
             return false
         }
         if lhs.textLineSpacing != rhs.textLineSpacing {
+            return false
+        }
+        if lhs.vgHideKeptDeletedMessages != rhs.vgHideKeptDeletedMessages {
             return false
         }
         if lhs.hostHandlesGestures != rhs.hostHandlesGestures {

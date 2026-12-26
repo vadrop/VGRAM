@@ -615,7 +615,7 @@ public class ChatMessageDateAndStatusNode: ASDisplayNode {
                 if let useEditedTimestamp = arguments.context.getAppConfigValue("message_primary_edited_date") as? Bool, useEditedTimestamp {
                 } else {
                     // MARK: VGram — text, a pencil icon (\u{E002}) or both, as chosen in the settings
-                    switch VadoGramSettings.editedMarkStyle {
+                    switch arguments.presentationData.vgUseNativeEditedMark ? 0 : VadoGramSettings.editedMarkStyle {
                     case 3:
                         break // MARK: VGRAM — no edited mark at all (option)
                     case 0:

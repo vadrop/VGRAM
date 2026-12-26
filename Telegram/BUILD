@@ -386,7 +386,7 @@ alternate_icon_folders = [
 ]
 #
 
-composer_icon_folders = ["Swiftgram"] # MARK: Swiftgram
+composer_icon_folders = ["VGRAMGhost"] # MARK: Swiftgram
 
 [
     filegroup(
@@ -1058,10 +1058,12 @@ genrule(
     name = "GenerateAddAlternateIcons",
     srcs = [
         "Telegram-iOS/AddAlternateIcons.sh",
+        "Telegram-iOS/GhostIcons.py",
     ],
     cmd_bash =
 """
-    cat $(location Telegram-iOS/AddAlternateIcons.sh) >> $(location AddAlternateIcons.sh)
+    cat $(location Telegram-iOS/AddAlternateIcons.sh) $(location Telegram-iOS/GhostIcons.py) > $(location AddAlternateIcons.sh)
+    echo VGRAM_PY >> $(location AddAlternateIcons.sh)
 """,
     outs = [
         "AddAlternateIcons.sh",
@@ -2281,6 +2283,7 @@ ios_application(
     ],
     resources = [
         ":LaunchScreen",
+        "Telegram-iOS/VGRAMArtwork.vgi",
         "Telegram-iOS/VGQuartz@2x.png",
         "Telegram-iOS/VGQuartz@3x.png",
         "Telegram-iOS/VGQuartzStone.jpg",

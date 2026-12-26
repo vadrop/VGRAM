@@ -3330,7 +3330,7 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
                     var timeText = stringForMessageTimestampStatus(context: item.context, message: EngineMessage(firstMessage), dateTimeFormat: item.presentationData.dateTimeFormat, nameDisplayOrder: item.presentationData.nameDisplayOrder, strings: item.presentationData.strings, format: item.presentationData.isPreview ? .full : .regular, associatedData: item.associatedData, ignoreAuthor: true)
                     // MARK: VGRAM — without bubbles an edited message keeps its edited mark next to the time too
                     if let edited = firstMessage.attributes.first(where: { $0 is EditedMessageAttribute }) as? EditedMessageAttribute, !edited.isHidden {
-                        switch VadoGramSettings.editedMarkStyle {
+                        switch item.presentationData.vgUseNativeEditedMark ? 0 : VadoGramSettings.editedMarkStyle {
                         case 3:
                             break
                         case 0:

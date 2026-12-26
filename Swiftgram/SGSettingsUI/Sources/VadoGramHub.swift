@@ -71,14 +71,11 @@ func vgHubSections(_ locale: String) -> [VadoGramListSection] {
         ]), VadoGramListSection([
             .richLink(id:"favorites",icon:"star",title:ru ? "Избранное" : "Favorites",subtitle:"")
         ])]
-        result.append(VadoGramListSection([
-            .richLink(id:"ghost",icon:"vg.ghost",title:i18n("VGram.P.Ghost",locale),subtitle:ru ? "Просмотры историй и отметки прочтения" : "Story views and read receipts"),
-            .richLink(id:"themes",icon:"swatchpalette",title:ru ? "Темы" : "Themes",subtitle:ru ? "Светлая, тёмная, AMOLED и цвета чата" : "Light, dark, AMOLED and chat colors"),
-            .richLink(id:"icons",icon:"app.dashed",title:ru ? "Иконка приложения" : "App icon",subtitle:ru ? "Восемь чёрно-белых иконок" : "Eight monochrome icons")
-        ]))
         result += [
-            VadoGramListSection([
+            VadoGramListSection(id: "chats", [
                 .header(locale.hasPrefix("ru") ? "Чаты" : "Chats"),
+                .richLink(id:"ghost",icon:"vg.ghost",title:i18n("VGram.P.Ghost",locale),subtitle:ru ? "Просмотры историй и отметки прочтения" : "Story views and read receipts"),
+                .richLink(id:"themes",icon:"swatchpalette",title:ru ? "Темы" : "Themes",subtitle:ru ? "Светлая, тёмная, AMOLED и цвета чата" : "Light, dark, AMOLED and chat colors"),
                 .richLink(id: "ninja", icon: "trash", title: ru ? "Удаления и правки" : "Deleted & edited", subtitle: ru ? "Сохранение сообщений и уведомления" : "Message history and notifications"),
                 .richLink(id: "extras", icon: "slider.horizontal.3", title: ru ? "Дополнительные функции" : "More features", subtitle: ""),
                 row("messages", "bubble.left.and.bubble.right", "VGram.P.Messages"),
@@ -87,37 +84,38 @@ func vgHubSections(_ locale: String) -> [VadoGramListSection] {
                 row("bookmarks", "bookmark", "VGram.Bookmarks"),
                 .richLink(id: "hiddenChats", icon: "eye.slash", title: locale.hasPrefix("ru") ? "Скрытые чаты" : "Hidden chats", subtitle: locale.hasPrefix("ru") ? "Чаты, спрятанные из списка, за Face ID" : "Chats hidden from the list, behind Face ID")
             ]),
-            VadoGramListSection([
+            VadoGramListSection(id: "privacy", [
                 .header(locale.hasPrefix("ru") ? "Приватность и защита" : "Privacy and protection"),
                 row("privacy", "hand.raised", "VGram.P.Privacy"),
                 row("security", "lock.shield", "VGram.P.Security")
             ]),
-            VadoGramListSection([
+            VadoGramListSection(id: "network", [
                 .header(locale.hasPrefix("ru") ? "Звонки и сеть" : "Calls and network"),
                 row("calls", "phone", "VGram.P.Calls"),
                 row("network", "globe", "VGram.P.Network")
             ]),
-            VadoGramListSection([
+            VadoGramListSection(id: "look", [
                 .header(locale.hasPrefix("ru") ? "Внешний вид" : "Look"),
+                .richLink(id:"icons",icon:"app.dashed",title:ru ? "Иконка приложения" : "App icon",subtitle:ru ? "14 иконок: семь призраков на чёрном и белом фоне" : "14 icons: seven ghosts on black and white backgrounds"),
                 row("appearance", "paintbrush", "VGram.P.Appearance"),
                 row("profile", "person.crop.circle", "VGram.P.Profile"),
                 row("tabBar", "square.bottomhalf.filled", "VGram.P.TabBar")
             ]),
-            VadoGramListSection([
+            VadoGramListSection(id: "other", [
                 .header(locale.hasPrefix("ru") ? "Прочее" : "Other"),
                 row("ai", "sparkles", "VGram.P.AI"),
                 .richLink(id: "spotify", icon: "music.note.list", title: "Spotify", subtitle: locale.hasPrefix("ru") ? "Что играет в Spotify, с текстом песни" : "What Spotify plays, with lyrics"),
                 .richLink(id: "studio", icon: "slider.horizontal.3", title: ru ? "Жесты, расписание и профили" : "Gestures, schedule & profiles", subtitle: ""),
                 row("backup", "arrow.up.arrow.down", "VGram.P.Backup")
             ]),
-            VadoGramListSection([
+            VadoGramListSection(id: "vipn", [
                 .header("ViPN"),
                 .richLink(id: "vipnConnect", icon: "bolt", title: i18n("VadoGram.ViPN.Connect", locale), subtitle: i18n("VGram.Hub.Sub.vipnConnect", locale)),
                 .richLink(id: "vipnTrial", icon: "gift", title: i18n("VadoGram.ViPN.Trial", locale), subtitle: i18n("VGram.Hub.Sub.vipnTrial", locale)),
                 .richLink(id: "vipnChannel", icon: "megaphone", title: i18n("VadoGram.ViPN.Channel", locale), subtitle: i18n("VGram.Hub.Sub.vipnChannel", locale)),
                 .footer(i18n("VadoGram.ViPN.Notice", locale))
             ]),
-            VadoGramListSection([
+            VadoGramListSection(id: "links", [
                 .header(i18n("VadoGram.Hub.Links", locale)),
                 .richLink(id: "whatsNew", icon: "sparkles.rectangle.stack", title: i18n("VGram.WhatsNew.Button", locale), subtitle: ""),
                 .richLink(id: "channel", icon: "megaphone", title: i18n("VadoGram.Hub.Channel", locale), subtitle: "@VGRAM_iOS"),

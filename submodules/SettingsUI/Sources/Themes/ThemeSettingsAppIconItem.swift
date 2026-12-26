@@ -473,6 +473,11 @@ class ThemeSettingsAppIconItemNode: ListViewItemNode, ItemListItemNode {
                                     name = icon.name
                             }
                         
+                            if let ghost = VGramGhostIcon.selected(icon.name) {
+                                let ru = Locale.preferredLanguages.first?.hasPrefix("ru") == true
+                                name = ghost.isPrimary ? "VGRAM" : (ru ? ghost.ru : ghost.name)
+                                bordered = false
+                            }
                             imageNode.setup(theme: item.theme, icon: image, title: NSAttributedString(string: name, font: selected ? selectedTextFont : textFont, textColor: selected  ? item.theme.list.itemAccentColor : item.theme.list.itemPrimaryTextColor, paragraphAlignment: .center), locked: !item.isPremium && icon.isSGPro, color: item.theme.list.itemPrimaryTextColor, bordered: bordered, selected: selected, action: {
                                 item.updated(icon)
                             })

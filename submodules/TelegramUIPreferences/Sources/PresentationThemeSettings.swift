@@ -803,14 +803,14 @@ public struct PresentationThemeSettings: Codable {
         }
     }
 
-    public func withVGramGradientTheme(color: UInt32?) -> PresentationThemeSettings {
+    public func withVGramGradientTheme(color: UInt32?, appearanceMode: Int? = nil) -> PresentationThemeSettings {
         guard let color else {
             return self.withVGramDefaultThemes()
         }
         // MARK: VGRAM — a livelier look: a four-colour mesh wallpaper in shades of the colour and a two-tone bubble
         // MARK: VGRAM (item 148) — each colour has its own accent index. With one shared index every colour looked like
         // the same accent to the wallpaper store, so a wallpaper kept for the first colour stayed after switching.
-        let mode = UserDefaults.standard.integer(forKey: "vg.appearance")
+        let mode = appearanceMode ?? UserDefaults.standard.integer(forKey: "vg.appearance")
         let amoled = mode == 3
         let rgb = Int32(bitPattern: color & 0x00ffffff)
         let light = PresentationThemeAccentColor(
@@ -837,6 +837,21 @@ public struct PresentationThemeSettings: Codable {
         accents[PresentationThemeReference.builtin(.neutralNight).index] = dark
         var wallpapers = self.themeSpecificChatWallpapers
         let references: [PresentationThemeReference] = [.builtin(.day),.builtin(.night),.builtin(.neutral),.builtin(.neutralNight)]
+        // Continuous color selection must not accumulate one wallpaper per drag sample.
+        // Remove only a superseded, unmodified VGRAM-generated wallpaper; keep overrides.
+        let currentKeys = Set(references.map { coloredThemeIndex(reference: $0, accentColor: accents[$0.index]) })
+        for reference in references {
+            guard let old = self.themeSpecificAccentColors[reference.index], old.baseColor == .preset,
+                  (1...3).contains(old.index >> 24), let generated = old.wallpaper else { continue }
+            let oldRGB = 0xff000000 | (UInt32(bitPattern: old.index) & 0x00ffffff)
+            let wasDark = (old.index >> 24) != 1
+            guard old.accentColor == PresentationThemeSettings.vgSurfaceColors(oldRGB, dark: wasDark).accent,
+                  old.bubbleColors == PresentationThemeSettings.vgMessageColors(oldRGB, dark: wasDark) else { continue }
+            let key = coloredThemeIndex(reference: reference, accentColor: old)
+            if !currentKeys.contains(key), wallpapers[key] == generated {
+                wallpapers.removeValue(forKey: key)
+            }
+        }
         for reference in references {
             let selected = accents[reference.index]
             wallpapers[reference.index] = selected?.wallpaper

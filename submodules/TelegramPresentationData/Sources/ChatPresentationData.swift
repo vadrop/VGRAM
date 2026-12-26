@@ -33,6 +33,8 @@ public final class ChatPresentationData {
     public let chatBubbleCorners: PresentationChatBubbleCorners
     public let animatedEmojiScale: CGFloat
     public let isPreview: Bool
+    /// Display-only choice for ordinary chats; never changes the stored edit-marker settings.
+    public let vgUseNativeEditedMark: Bool
     
     public let messageFont: UIFont
     public let messageEmojiFont: UIFont
@@ -45,7 +47,7 @@ public final class ChatPresentationData {
     /// Built here: layouts read this object from several threads, so it is not lazy.
     public let messageTextFonts: ChatMessageTextFonts?
 
-    public init(theme: ChatPresentationThemeData, fontSize: PresentationFontSize, strings: PresentationStrings, dateTimeFormat: PresentationDateTimeFormat, nameDisplayOrder: PresentationPersonNameOrder, disableAnimations: Bool, largeEmoji: Bool, chatBubbleCorners: PresentationChatBubbleCorners, animatedEmojiScale: CGFloat = 1.0, isPreview: Bool = false) {
+    public init(theme: ChatPresentationThemeData, fontSize: PresentationFontSize, strings: PresentationStrings, dateTimeFormat: PresentationDateTimeFormat, nameDisplayOrder: PresentationPersonNameOrder, disableAnimations: Bool, largeEmoji: Bool, chatBubbleCorners: PresentationChatBubbleCorners, animatedEmojiScale: CGFloat = 1.0, isPreview: Bool = false, vgUseNativeEditedMark: Bool = false) {
         self.theme = theme
         self.fontSize = fontSize
         self.strings = strings
@@ -55,6 +57,7 @@ public final class ChatPresentationData {
         self.chatBubbleCorners = chatBubbleCorners
         self.largeEmoji = largeEmoji
         self.isPreview = isPreview
+        self.vgUseNativeEditedMark = vgUseNativeEditedMark
         
         let baseFontSize = fontSize.baseDisplaySize
         self.messageFont = Font.regular(baseFontSize)
@@ -100,6 +103,25 @@ public final class ChatPresentationData {
         return ChatMessageTextFonts(regular: self.messageFont, bold: self.messageBoldFont, italic: self.messageItalicFont, boldItalic: self.messageBoldItalicFont)
     }
     
+    public func withVGNativeEditedMark(_ value: Bool) -> ChatPresentationData {
+        guard self.vgUseNativeEditedMark != value else {
+            return self
+        }
+        return ChatPresentationData(
+            theme: self.theme,
+            fontSize: self.fontSize,
+            strings: self.strings,
+            dateTimeFormat: self.dateTimeFormat,
+            nameDisplayOrder: self.nameDisplayOrder,
+            disableAnimations: self.disableAnimations,
+            largeEmoji: self.largeEmoji,
+            chatBubbleCorners: self.chatBubbleCorners,
+            animatedEmojiScale: self.animatedEmojiScale,
+            isPreview: self.isPreview,
+            vgUseNativeEditedMark: value
+        )
+    }
+
     public func withTheme(_ theme: ChatPresentationThemeData) -> ChatPresentationData {
         return ChatPresentationData(
             theme: self.theme,
@@ -111,7 +133,8 @@ public final class ChatPresentationData {
             largeEmoji: self.largeEmoji,
             chatBubbleCorners: self.chatBubbleCorners,
             animatedEmojiScale: self.animatedEmojiScale,
-            isPreview: self.isPreview
+            isPreview: self.isPreview,
+            vgUseNativeEditedMark: self.vgUseNativeEditedMark
         )
     }
 }

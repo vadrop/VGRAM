@@ -719,6 +719,7 @@ private enum DebugControllerEntry: ItemListNodeEntry {
     // MARK: VGRAM — item 289: with the mod hidden, it is turned on and opened from here
     case vgOpenMod
     case vgShowMod(Bool)
+    case vgModVisibilityExceptions
     //
     case testStickerImport(PresentationTheme)
     case logsHeader(PresentationTheme)
@@ -834,7 +835,7 @@ private enum DebugControllerEntry: ItemListNodeEntry {
     var section: ItemListSectionId {
         switch self {
         // MARK: Swiftgram
-        case .sendSGLogs, .SGDebug, .vgOpenMod, .vgShowMod:
+        case .sendSGLogs, .SGDebug, .vgOpenMod, .vgShowMod, .vgModVisibilityExceptions:
             return DebugControllerSection.swiftgram.rawValue
         //
         case .testStickerImport:
@@ -877,6 +878,8 @@ private enum DebugControllerEntry: ItemListNodeEntry {
             return -130
         case .vgShowMod:
             return -120
+        case .vgModVisibilityExceptions:
+            return -119
         case .SGDebug:
             return -110
         case .sendSGLogs:
@@ -1171,6 +1174,11 @@ private enum DebugControllerEntry: ItemListNodeEntry {
                 guard let context = arguments.context, let make = VGUIHooks.makeModHub else {
                     return
                 }
+                arguments.pushController(make(context))
+            })
+        case .vgModVisibilityExceptions:
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.baseLanguageCode.hasPrefix("ru") ? "Исключения при скрытии мода" : "Mod visibility exceptions", label: "", sectionId: self.section, style: .blocks, action: {
+                guard let context = arguments.context, let make = VGUIHooks.makeModVisibilityExceptions else { return }
                 arguments.pushController(make(context))
             })
         case let .vgShowMod(value):
@@ -2598,6 +2606,7 @@ private func debugControllerEntries(context: AccountContext?, sharedContext: Sha
     if context != nil {
         entries.append(.vgOpenMod)
         entries.append(.vgShowMod(!VadoGramSettings.hideModButton))
+        entries.append(.vgModVisibilityExceptions)
     }
     // MARK: Swiftgram
     entries.append(.SGDebug(presentationData.theme))

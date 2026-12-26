@@ -944,7 +944,7 @@
 
 "VGram.GiftStyle" = "Gift style";
 "VGram.StoryRingColor" = "Story ring colour";
-"VGram.HideModButton" = "Hide mod traces";
+"VGram.HideModButton" = "Hide mod features";
 "VGram.WhatsNew.Button" = "What's new in this version?";
 "VGram.FpsMeter" = "Frame rate counter (FPS)";
 "VGram.NoJsMiniApps" = "Mini apps without JavaScript";

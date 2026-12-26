@@ -733,6 +733,29 @@ public enum VadoGramSettings {
         set { set("vadogram.hideModButton", newValue) }
     }
 
+    // UI-only exceptions: they do not enable the original feature or change archival settings.
+    public static var keepMusicTabWhenHidden: Bool {
+        get { return VGRAMHiddenModPresentation.musicTab.isKept() }
+        set { set(VGRAMHiddenModPresentation.musicTab.rawValue, newValue) }
+    }
+    public static var keepDeletedMessagesWhenHidden: Bool {
+        get { return VGRAMHiddenModPresentation.deletedMessages.isKept() }
+        set { set(VGRAMHiddenModPresentation.deletedMessages.rawValue, newValue) }
+    }
+    public static var keepEditIndicatorsWhenHidden: Bool {
+        get { return VGRAMHiddenModPresentation.editIndicators.isKept() }
+        set { set(VGRAMHiddenModPresentation.editIndicators.rawValue, newValue) }
+    }
+    public static var musicTabVisible: Bool {
+        return VGRAMHiddenModPresentation.musicTab.isVisible(ifPreviouslyVisible: musicTab, whenHidden: hideModButton)
+    }
+    public static var allowsDeletedMessagePresentation: Bool {
+        return VGRAMHiddenModPresentation.deletedMessages.allowsPresentation(whenHidden: hideModButton)
+    }
+    public static var allowsEditIndicatorPresentation: Bool {
+        return VGRAMHiddenModPresentation.editIndicators.allowsPresentation(whenHidden: hideModButton)
+    }
+
     public static var fpsMeter: Bool {
         get { return bool("vadogram.fpsMeter", false) }
         set { set("vadogram.fpsMeter", newValue) }
@@ -1360,6 +1383,9 @@ public extension VadoGramSettings {
         "vadogram.hideListTyping",
         "vadogram.hideMentionBadges",
         "vadogram.hideModButton",
+        "vadogram.keepMusicTabWhenHidden",
+        "vadogram.keepDeletedMessagesWhenHidden",
+        "vadogram.keepEditIndicatorsWhenHidden",
         "vadogram.hideOnScreenRecording",
         "vadogram.hideOnlineDots",
         "vadogram.hidePaidReactions",

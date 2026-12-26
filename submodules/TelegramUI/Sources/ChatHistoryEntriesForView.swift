@@ -173,7 +173,7 @@ func chatHistoryEntriesForView(
     let vgHideServiceMessages = UserDefaults.standard.bool(forKey: "vadogram.hideServiceMessages") // MARK: VGram
     let vgHiddenMessages = vgHiddenMessageKeys() // MARK: VGRAM — 301: messages hidden on this device
     // MARK: VGRAM — with the mod hidden, the deleted messages it kept are hidden too, so the chat looks like Telegram's
-    let vgHideKeptDeleted = UserDefaults.standard.bool(forKey: "vadogram.hideModButton")
+    let vgHideKeptDeleted = associatedData.vgHideKeptDeletedMessages ?? UserDefaults.standard.bool(forKey: "vadogram.hideModButton")
     loop: for entry in view.entries {
         var message = entry.message.withAppliedEphemeralReplacementMessage()
         var isRead = entry.isRead
@@ -521,7 +521,12 @@ func chatHistoryEntriesForView(
     if case let .replyThread(replyThreadMessage) = location, !replyThreadMessage.isForumPost, view.earlierId == nil, !view.holeEarlier, !view.isLoading, !isMusicPlaylist {
         loop: for entry in view.additionalData {
             switch entry {
-            case let .message(id, messages) where id == replyThreadMessage.effectiveTopId:
+            case let .message(id, sourceMessages) where id == replyThreadMessage.effectiveTopId:
+                // The thread header is built from additionalData rather than view.entries.
+                // Filter it too, but only with the ordinary-chat visibility snapshot.
+                let messages = associatedData.vgHideKeptDeletedMessages == true ? sourceMessages.filter { message in
+                    !message.attributes.contains(where: { $0 is SGDeletedMessageAttribute })
+                } : sourceMessages
                 if !messages.isEmpty {
                     let selection: ChatHistoryMessageSelection = .none
                     

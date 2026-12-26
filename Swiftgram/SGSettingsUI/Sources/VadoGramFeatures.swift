@@ -25,6 +25,9 @@ public func vadoGramStartFeatures(context: AccountContext) {
     VGUIHooks.makeModHub = { context in
         return vadoGramHubController(context: context)
     }
+    VGUIHooks.makeModVisibilityExceptions = { context in
+        return vgramHideExceptionsController(context: context)
+    }
     // MARK: VGram — shake the phone to open the VGram menu (a switch in the menu, off by default)
     if let window = context.sharedContext.mainWindow {
         window.motionShake = { [weak context] in

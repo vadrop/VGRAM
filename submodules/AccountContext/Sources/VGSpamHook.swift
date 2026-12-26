@@ -19,4 +19,5 @@ public enum VGUIHooks {
     public static var openSpotify: ((AccountContext, UIViewController?) -> Void)?
     /// MARK: VGRAM — item 289: the mod's menu, for Telegram's hidden settings (10 taps on «Настройки»)
     public static var makeModHub: ((AccountContext) -> ViewController)?
+    public static var makeModVisibilityExceptions: ((AccountContext) -> ViewController)?
 }

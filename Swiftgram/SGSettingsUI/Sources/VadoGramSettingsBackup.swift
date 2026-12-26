@@ -90,7 +90,7 @@ func vadoGramImportSettings(context: AccountContext, from controller: ViewContro
         }
         let allowed = Set(SGSimpleSettings.Keys.allCases.map { $0.rawValue })
         var count = 0
-        for (key, value) in settings where (allowed.contains(key) || key.hasPrefix("vadogram.") || key.hasPrefix("ayugram.assistant.")) && !key.hasPrefix("ayugram.assistant.key") && vadoGramIsJSONValue(value) {
+        for (key, value) in VGRAMSettingsSchema.cleanedSnapshot(settings) where (allowed.contains(key) || key.hasPrefix("vadogram.") || key.hasPrefix("ayugram.assistant.")) && !key.hasPrefix("ayugram.assistant.key") && vadoGramIsJSONValue(value) {
             UserDefaults.standard.set(value, forKey: key)
             count += 1
         }
