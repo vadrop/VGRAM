@@ -21,6 +21,7 @@ import MusicAlbumArtResources
 import UniversalMediaPlayer
 import SGSettingsUI
 import PeerMessagesMediaPlaylist
+import AlertComponent
 
 /// Whether the song is in «Избранное».
 func vgFavoriteSongContains(accountId: Int64, messageId: EngineMessage.Id) -> Bool {
@@ -3890,7 +3891,7 @@ private final class VGDuetPicker: VGLibraryListScreen, UISearchBarDelegate {
         note.textColor = presentationData.theme.list.itemSecondaryTextColor
         note.numberOfLines = 0
         if case let .contacts(songs, title) = source {
-            note.text = "«\(VGDuetOrder.clean(title,24))» · \(songs.count) треков. Нажми на контакт для приглашения. После согласия в чат отправятся очередь и аудио по мере проигрывания."
+            note.text = ru ? "«\(VGDuetOrder.clean(title,24))» · \(songs.count) треков. Для совместного прослушивания VGRAM нужен обоим. После согласия в чат отправятся очередь и аудио." : "«\(VGDuetOrder.clean(title,24))» · \(songs.count) tracks. Both listeners need VGRAM. Once accepted, the queue and audio are sent to the chat."
         } else if starting {
             note.text = "Выбери музыку, затем контакт. Приглашение отправится только после выбора контакта."
         } else {
@@ -3972,7 +3973,7 @@ private final class VGDuetPicker: VGLibraryListScreen, UISearchBarDelegate {
             if VGDuet.known(context,peer.id) {
                 cell.detail.text = "VGRAM · уже подключался"
                 cell.detail.textColor = presentationData.theme.list.itemAccentColor
-            } else { cell.detail.text = "Пригласить · версия неизвестна" }
+            } else { cell.detail.text = ru ? "VGRAM у контакта не подтверждён" : "VGRAM not confirmed for this contact" }
             return cell
         }
         let cell = tableView.dequeueReusableCell(withIdentifier:"song",for:indexPath) as! VGSongCell
@@ -3998,9 +3999,20 @@ private final class VGDuetPicker: VGLibraryListScreen, UISearchBarDelegate {
         switch source {
         case let .contacts(songs,title):
             guard let window = view.window, VGDuet.active == nil else { cancelPicker(); return }
+            let peer = people[i]
             busy = true
-            VGDuet.start(context:context,peer:people[i],songs:songs,title:title,window:window)
-            dismiss()
+            let warning = ru ? "У тебя и у \(VGDuet.name(peer)) должен быть обновлённый VGRAM. Обычный Telegram не сможет подключиться. Отправить приглашение?" : "Both you and \(VGDuet.name(peer)) need updated VGRAM. Regular Telegram cannot join. Send an invitation?"
+            let alert = textAlertController(context:context,title:ru ? "Для обоих нужен VGRAM" : "VGRAM required for both",text:warning,actions:[
+                TextAlertAction(type:.genericAction,title:ru ? "Отмена" : "Cancel",action:{ [weak self] in self?.busy = false }),
+                TextAlertAction(type:.defaultAction,title:ru ? "Пригласить" : "Invite",action:{ [weak self, weak window] in
+                    guard let self, let window, VGDuet.active == nil else { self?.busy = false; return }
+                    self.busy = false
+                    VGDuet.start(context:self.context,peer:peer,songs:songs,title:title,window:window)
+                    self.dismiss()
+                })
+            ],dismissOnOutsideTap:false)
+            (alert as? AlertScreen)?.dismissed = { [weak self] _ in self?.busy = false }
+            presentController(alert)
         case .tracks: offer([tracks[i].message],title:tracks[i].title,playlist:false)
         case .lists:
             let list = lists[i]

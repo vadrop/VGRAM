@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 
 // The two sides allocate disjoint track numbers. A range is a playlist, so even
 // a long playlist fits in a single editable Telegram status. Inserting a song
@@ -156,5 +157,132 @@ struct VGDuetState {
                   (id > 0) == fromHost, queue.keys.prefix(8).contains(id) else { continue }
             names[id] = VGDuetOrder.clean(String(line[separator.upperBound...]),64)
         }
+    }
+}
+
+
+// The invitation's first and last lines remain understood by older VGRAM builds.
+// A reservation is held until the displayed invitation is resolved, so repeated
+// push notifications and manual taps cannot start duplicate sessions.
+struct VGDuetInviteGate {
+    private var pending: (key: String, token: UUID, expiry: Double)?
+    private var shown: [String: Double] = [:]
+    private var resolved: [String: Double] = [:]
+
+    mutating func reserve(_ key: String, manual: Bool, now: Double) -> UUID? {
+        shown = shown.filter { $0.value > now }
+        resolved = resolved.filter { $0.value > now }
+        if let pending, pending.expiry <= now { self.pending = nil }
+        guard pending == nil, resolved[key] == nil, manual || shown[key] == nil else { return nil }
+        let token = UUID()
+        pending = (key, token, now + 600)
+        return token
+    }
+
+    func owns(_ token: UUID) -> Bool { pending?.token == token }
+
+    mutating func markShown(_ token: UUID, now: Double) {
+        guard let pending, pending.token == token else { return }
+        shown[pending.key] = now + 600
+    }
+
+    mutating func release(_ token: UUID, resolved: Bool, now: Double) {
+        guard let pending, pending.token == token else { return }
+        if resolved { self.resolved[pending.key] = now + 600 }
+        self.pending = nil
+    }
+}
+
+extension VGDuetState {
+    static let invitationFooter = "Присоединиться можно в VGRAM"
+
+    static func invitationText(code: String, title: String) -> String {
+        let head = prefix + invite + code + "\n«"
+        let tail = "» · Нужен VGRAM обоим\n" + invitationFooter
+        var cleaned = VGDuetOrder.clean(title, 56)
+        while !cleaned.isEmpty && head.utf16.count + cleaned.utf16.count + tail.utf16.count > 190 { cleaned.removeLast() }
+        return head + cleaned + tail
+    }
+
+    static func invitationCode(text: String) -> String? {
+        let header = prefix + invite
+        let lines = text.components(separatedBy: "\n")
+        guard text.utf16.count <= 190, lines.count == 3, lines[0].hasPrefix(header), lines[2] == invitationFooter else { return nil }
+        let code = String(lines[0].dropFirst(header.count))
+        guard code.count == 6, code.allSatisfy({ $0.isASCII && $0.isNumber }), let number = Int(code), (100000...999999).contains(number) else { return nil }
+        return code
+    }
+
+    static func isTerminal(text: String, code: String) -> Bool {
+        let first = String(text.prefix(while: { $0 != "\n" }))
+        return first == prefix + ended + code || first == prefix + declined + code
+    }
+}
+
+/// A presentation-only snapshot of the observed player. A requested play does not
+/// imply that audio is already playing (it can still be loading).
+enum VGDuetPanelPlaybackState: Equatable {
+    case waiting, playing, paused, loading, error
+}
+
+/// The floating panel keeps a normalized origin in the available safe area,
+/// so it restores the same side of the screen after rotation or a size change.
+enum VGDuetPanelLayout {
+    static let defaultAnchor = CGPoint(x: 1.0, y: 0.12)
+    static let compactSide: CGFloat = 76.0
+    static let margin: CGFloat = 8.0
+
+    static func clampedAnchor(_ anchor: CGPoint) -> CGPoint {
+        func unit(_ value: CGFloat, fallback: CGFloat) -> CGFloat {
+            return value.isFinite ? min(1.0, max(0.0, value)) : fallback
+        }
+        return CGPoint(x: unit(anchor.x, fallback: defaultAnchor.x), y: unit(anchor.y, fallback: defaultAnchor.y))
+    }
+
+    static func usableBounds(_ safe: CGRect) -> CGRect {
+        let horizontal = min(margin, max(0.0, safe.width / 2.0))
+        let vertical = min(margin, max(0.0, safe.height / 2.0))
+        return CGRect(x: safe.minX + horizontal, y: safe.minY + vertical, width: max(0.0, safe.width - 2 * horizontal), height: max(0.0, safe.height - 2 * vertical))
+    }
+
+    static func canExpand(in safe: CGRect) -> Bool {
+        let usable = usableBounds(safe)
+        return usable.width >= 264.0 && usable.height >= 260.0
+    }
+
+    static func frame(in safe: CGRect, expanded: Bool, anchor: CGPoint) -> CGRect {
+        let usable = usableBounds(safe)
+        let anchor = clampedAnchor(anchor)
+        let size: CGSize
+        if expanded && canExpand(in: safe) {
+            size = CGSize(width: min(440.0, usable.width), height: min(548.0, usable.height))
+        } else {
+            let side = min(compactSide, usable.width, usable.height)
+            size = CGSize(width: side, height: side)
+        }
+        return CGRect(x: usable.minX + (usable.width - size.width) * anchor.x,
+                      y: usable.minY + (usable.height - size.height) * anchor.y,
+                      width: size.width, height: size.height)
+    }
+
+    static func anchor(for frame: CGRect, in safe: CGRect, fallback: CGPoint) -> CGPoint {
+        let usable = usableBounds(safe)
+        let availableWidth = usable.width - frame.width
+        let availableHeight = usable.height - frame.height
+        return clampedAnchor(CGPoint(x: availableWidth > 0 ? (frame.minX - usable.minX) / availableWidth : fallback.x,
+                                     y: availableHeight > 0 ? (frame.minY - usable.minY) / availableHeight : fallback.y))
+    }
+
+    /// Normalized-position storage is independent of session/audio state.
+    static func loadAnchor(_ key: String, defaults: UserDefaults = .standard) -> CGPoint {
+        guard let values = defaults.array(forKey: key) as? [Double], values.count == 2 else {
+            return defaultAnchor
+        }
+        return clampedAnchor(CGPoint(x: values[0], y: values[1]))
+    }
+
+    static func saveAnchor(_ anchor: CGPoint, key: String, defaults: UserDefaults = .standard) {
+        let anchor = clampedAnchor(anchor)
+        defaults.set([Double(anchor.x), Double(anchor.y)], forKey: key)
     }
 }

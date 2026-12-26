@@ -74,5 +74,67 @@ struct VGDuetTests {
         precondition(VGDuetOrder(["A1–5001 · Много"]) == nil)
         precondition(VGDuetOrder(["A · Пропуск"]) == nil)
         print("Duet queue, attribution, pause, resume and wire format passed")
+
+        // Original clients require exactly three lines and the original footer.
+        let warningInvite = VGDuetState.invitationText(code:"123456",title:String(repeating:"👨‍👩‍👧‍👦",count:56))
+        precondition(warningInvite.components(separatedBy:"\n").count == 3)
+        precondition(warningInvite.hasSuffix(VGDuetState.invitationFooter) && warningInvite.utf16.count <= 190)
+        precondition(warningInvite.contains("Нужен VGRAM обоим"))
+        precondition(VGDuetState.invitationCode(text:warningInvite) == "123456")
+        let legacyInvite = VGDuetState.prefix + VGDuetState.invite + "123456\n«Старая сборка»\n" + VGDuetState.invitationFooter
+        precondition(VGDuetState.invitationCode(text:legacyInvite) == "123456")
+        precondition(VGDuetState.invitationCode(text:legacyInvite + "\nextra") == nil)
+        precondition(VGDuetState.isTerminal(text:VGDuetState.prefix + VGDuetState.ended + "123456",code:"123456"))
+        precondition(VGDuetState.isTerminal(text:VGDuetState.prefix + VGDuetState.declined + "123456",code:"123456"))
+        precondition(!VGDuetState.isTerminal(text:VGDuetState.prefix + VGDuetState.ended + "123457",code:"123456"))
+        precondition(!VGDuetState.isTerminal(text:warningInvite,code:"123456"))
+        var lifecycle = VGDuetInviteGate()
+        let firstOffer = lifecycle.reserve("account/peer/inviteA",manual:false,now:0)!
+        precondition(lifecycle.reserve("account/peer/inviteA",manual:true,now:1) == nil)
+        precondition(lifecycle.reserve("account/peer/inviteB",manual:false,now:1) == nil)
+        lifecycle.markShown(firstOffer,now:1)
+        lifecycle.release(firstOffer,resolved:false,now:2)
+        precondition(lifecycle.reserve("account/peer/inviteA",manual:false,now:3) == nil)
+        let reopened = lifecycle.reserve("account/peer/inviteA",manual:true,now:4)!
+        lifecycle.release(firstOffer,resolved:true,now:5) // stale callback cannot release a newer prompt
+        precondition(lifecycle.owns(reopened))
+        lifecycle.release(reopened,resolved:true,now:6)
+        precondition(lifecycle.reserve("account/peer/inviteA",manual:true,now:7) == nil)
+        let expiring = lifecycle.reserve("account/peer/inviteB",manual:true,now:7)!
+        let fresh = lifecycle.reserve("account/peer/inviteC",manual:true,now:608)!
+        lifecycle.release(expiring,resolved:false,now:609)
+        precondition(lifecycle.owns(fresh))
+        lifecycle.release(fresh,resolved:true,now:610)
+        print("Duet invitation compatibility, duplicate/stale callbacks and terminal controls passed")
+
+        // The floating player remains in the safe region across portrait,
+        // landscape, a visible keyboard and a tiny multitasking window.
+        let anchor = CGPoint(x: 0.8, y: 0.7)
+        let regions = [
+            CGRect(x: 0, y: 59, width: 393, height: 759),
+            CGRect(x: 59, y: 0, width: 726, height: 372),
+            CGRect(x: 0, y: 59, width: 393, height: 220),
+            CGRect(x: 0, y: 0, width: 30, height: 44)
+        ]
+        for safe in regions {
+            for expanded in [false, true] {
+                let frame = VGDuetPanelLayout.frame(in: safe, expanded: expanded, anchor: anchor)
+                precondition(safe.contains(frame))
+                if !expanded || !VGDuetPanelLayout.canExpand(in: safe) {
+                    precondition(frame.width == frame.height)
+                }
+                let extreme = frame.offsetBy(dx: -20_000, dy: 20_000)
+                let moved = VGDuetPanelLayout.anchor(for: extreme, in: safe, fallback: anchor)
+                let clamped = VGDuetPanelLayout.frame(in: safe, expanded: expanded, anchor: moved)
+                precondition(safe.contains(clamped))
+                precondition(moved.x >= 0 && moved.x <= 1 && moved.y >= 0 && moved.y <= 1)
+            }
+        }
+        let positionKey = "duet.test.position"
+        precondition(VGDuetPanelLayout.loadAnchor(positionKey, defaults: defaults) == VGDuetPanelLayout.defaultAnchor)
+        VGDuetPanelLayout.saveAnchor(CGPoint(x: 1.2, y: -0.5), key: positionKey, defaults: defaults)
+        precondition(VGDuetPanelLayout.loadAnchor(positionKey, defaults: defaults) == CGPoint(x: 1, y: 0))
+        precondition(VGDuetPanelLayout.clampedAnchor(CGPoint(x: CGFloat.nan, y: CGFloat.infinity)) == VGDuetPanelLayout.defaultAnchor)
+        print("Duet panel safe bounds, compact square, drag clamping, rotation and position persistence passed")
     }
 }

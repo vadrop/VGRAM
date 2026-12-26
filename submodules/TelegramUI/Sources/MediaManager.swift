@@ -522,10 +522,14 @@ public final class MediaManagerImpl: NSObject, MediaManager {
     
     public func setPlaylist(_ playlist: (AccountContext, SharedMediaPlaylist)?, type: MediaManagerPlayerType, control: SharedMediaPlayerControlAction) {
         assert(Queue.mainQueue().isCurrent())
-        if type == .music || type == .file, let room = VGDuet.active, room.playlist != nil,
-           playlist.map({ room.owns($0.1) }) != true {
+        if type == .music || type == .file, let room = VGDuet.active,
+           (room.playlist != nil || playlist != nil), playlist.map({ room.owns($0.1) }) != true {
             room.leave(stopPlayer:false)
         }
+        // Capture shared identity before awaiting stored playback settings. A delayed
+        // callback must not install (and autoplay) a room which has since ended.
+        let requestedRoom = playlist.flatMap { pair in VGDuet.active.flatMap { $0.owns(pair.1) ? $0 : nil } }
+        let isSharedInstall = (type == .music || type == .file) && requestedRoom != nil
         let inputData: Signal<(AccountContext, SharedMediaPlaylist, MusicPlaybackSettings, MediaPlaybackStoredState?)?, NoError>
         if let (context, playlist) = playlist {
             inputData = self.accountManager.sharedData(keys: [ApplicationSpecificSharedDataKeys.musicPlaybackSettings])
@@ -547,8 +551,11 @@ public final class MediaManagerImpl: NSObject, MediaManager {
         }
         
         self.setPlaylistByTypeDisposables.set((inputData
-        |> deliverOnMainQueue).startStrict(next: { [weak self] inputData in
+        |> deliverOnMainQueue).startStrict(next: { [weak self, weak requestedRoom] inputData in
             if let strongSelf = self {
+                if isSharedInstall {
+                    guard let room = requestedRoom, let (_, list, _, _) = inputData, room.canInstallPlaylist(list) else { return }
+                }
                 let nextPlayerIndex = strongSelf.nextPlayerIndex
                 strongSelf.nextPlayerIndex += 1
                 switch type {
@@ -601,7 +608,7 @@ public final class MediaManagerImpl: NSObject, MediaManager {
                             } else {
                                 strongSelf.musicMediaPlayer?.stop()
                                 let sharedSession = VGDuet.active?.owns(playlist) == true
-                                let musicMediaPlayer = SharedMediaPlayer(context: context, mediaManager: strongSelf, inForeground: strongSelf.inForeground, engine: context.engine, audioSession: strongSelf.audioSession, overlayMediaManager: strongSelf.overlayMediaManager, playlist: playlist, initialOrder: settings.order, initialLooping: settings.looping, initialPlaybackRate: sharedSession ? .x1 : (storedState?.playbackRate ?? .x1), playerIndex: nextPlayerIndex, controlPlaybackWithProximity: false, type: type, continueInstantVideoLoopAfterFinish: true)
+                                let musicMediaPlayer = SharedMediaPlayer(context: context, mediaManager: strongSelf, inForeground: strongSelf.inForeground, engine: context.engine, audioSession: strongSelf.audioSession, overlayMediaManager: strongSelf.overlayMediaManager, playlist: playlist, initialOrder: sharedSession ? .regular : settings.order, initialLooping: sharedSession ? .none : settings.looping, initialPlaybackRate: sharedSession ? .x1 : (storedState?.playbackRate ?? .x1), playerIndex: nextPlayerIndex, controlPlaybackWithProximity: false, type: type, continueInstantVideoLoopAfterFinish: true)
                                 strongSelf.musicMediaPlayer = musicMediaPlayer
                                 strongSelf.musicListenTracker = MusicListenTracker(engine: context.engine)
                                 musicMediaPlayer.cancelled = { [weak musicMediaPlayer] in
@@ -612,12 +619,18 @@ public final class MediaManagerImpl: NSObject, MediaManager {
                                 }
                                 
                                 var control = control
-                                if case .seek = control {
-                                } else if let timestamp = storedState?.timestamp {
-                                    control = .seek(timestamp)
+                                if let room = requestedRoom, isSharedInstall {
+                                    control = .seek(room.state.position)
+                                    strongSelf.musicMediaPlayer?.control(control)
+                                    strongSelf.musicMediaPlayer?.control(.playback(room.state.playing ? .play : .pause))
+                                } else {
+                                    if case .seek = control {
+                                    } else if let timestamp = storedState?.timestamp {
+                                        control = .seek(timestamp)
+                                    }
+                                    strongSelf.musicMediaPlayer?.control(control)
+                                    strongSelf.musicMediaPlayer?.control(.playback(.play))
                                 }
-                                strongSelf.musicMediaPlayer?.control(control)
-                                strongSelf.musicMediaPlayer?.control(.playback(.play))
                             }
                         } else {
                             strongSelf.musicMediaPlayer?.stop()
@@ -628,6 +641,14 @@ public final class MediaManagerImpl: NSObject, MediaManager {
         }), forKey: type)
     }
     
+    // Account switch may stop only the actual playlist owned by the ended room.
+    // A user-selected solo playlist must never be paused or removed by room teardown.
+    func stopDuetPlaylist(_ playlist: PeerMessagesMediaPlaylist) {
+        guard let current = musicMediaPlayer?.playlist as? PeerMessagesMediaPlaylist, current === playlist else { return }
+        musicMediaPlayer?.stop()
+        musicMediaPlayer = nil
+    }
+
     public func playlistControl(_ control: SharedMediaPlayerControlAction, type: MediaManagerPlayerType?) {
         assert(Queue.mainQueue().isCurrent())
         let selectedType: MediaManagerPlayerType

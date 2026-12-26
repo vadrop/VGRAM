@@ -1185,6 +1185,7 @@ final class VGPlayerViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         NotificationCenter.default.addObserver(self, selector:#selector(playerThemeChanged), name:VGQuartz.changed, object:nil)
+        NotificationCenter.default.addObserver(self, selector:#selector(duetSessionChanged), name:VGDuet.changed, object:nil)
         self.view.backgroundColor = UIColor(white: 0.08, alpha: 1.0)
         self.view.clipsToBounds = true
 
@@ -2776,6 +2777,10 @@ final class VGPlayerViewController: UIViewController {
         }
     }
 
+    @objc private func duetSessionChanged() {
+        if isViewLoaded { updateMoreMenu() }
+    }
+
     private func updateMoreMenu() {
         let copy = UIAction(title: self.ru ? "Скопировать название" : "Copy the title", image: UIImage(systemName: "doc.on.doc"), handler: { [weak self] _ in
             guard let self else {
@@ -2921,15 +2926,22 @@ final class VGPlayerViewController: UIViewController {
     }
 
     private func songMenuItems() -> [UIMenuElement] {
+        var activeActions: [UIMenuElement] = []
+        if let room = VGDuet.session(context) {
+            activeActions.append(UIAction(title: ru ? "Завершить совместное прослушивание" : "End shared listening", image: UIImage(systemName: "person.2.slash"), identifier: UIAction.Identifier("VGRAM.Player.EndListenTogether"), attributes: .destructive) { [weak self, weak room] _ in
+                room?.requestEndConfirmation(presenter:self)
+            })
+        }
         guard let message = currentMessage,
               let file = message.media.compactMap({ $0 as? TelegramMediaFile }).first,
-              !file.isVoice, !file.isInstantVideo, !file.isVideo else { return [] }
+              !file.isVoice, !file.isInstantVideo, !file.isVideo else { return activeActions }
         let playlist = vgPlayerPlaylistMenu(context: context, message: message, host: self, ru: ru) { [weak self] name in
             guard let self else { return }
             self.updateStar()
             self.vgToast(self.ru ? "Добавлено в «\(name)»" : "Added to \(name)")
             self.updateMoreMenu()
         }
+        if !activeActions.isEmpty { return activeActions + [playlist] }
         guard VGDuet.track(message) != nil else { return [playlist] }
         let together = UIAction(title: ru ? "Слушать вместе" : "Listen together", image: UIImage(systemName: "person.2.fill"), identifier: UIAction.Identifier("VGRAM.Player.ListenTogether")) { [weak self] _ in
             guard let self else { return }

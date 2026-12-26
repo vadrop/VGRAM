@@ -5,6 +5,7 @@ import TelegramCore
 import TelegramPresentationData
 import AccountContext
 import AvatarNode
+import AsyncDisplayKit
 
 final class VGDuetCell: UITableViewCell {
     let avatar = AvatarNode(font:.systemFont(ofSize:14,weight:.semibold))
@@ -44,8 +45,77 @@ final class VGDuetCell: UITableViewCell {
     }
 }
 
-// The panel lives inside the existing application window. No extra key window,
-// no interception of touches outside its visible bounds.
+// NativeWindow routes touches through registered presentation controllers, not
+// arbitrary UIWindow subviews. Use the existing global overlay path and give the
+// host NO hit area outside its visible rounded card.
+private final class VGDuetOverlayHostView: UIView {
+    weak var panel: VGDuetPanel?
+
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        guard let panel, !isHidden, alpha > 0.01, !panel.isHidden,
+              panel.alpha > 0.01, panel.isUserInteractionEnabled, panel.superview === self else {
+            return nil
+        }
+        let point = convert(point, to: panel)
+        guard panel.point(inside: point, with: event) else { return nil }
+        return panel.hitTest(point, with: event)
+    }
+}
+
+private final class VGDuetOverlayController: ViewController {
+    private weak var panel: VGDuetPanel?
+
+    init(panel: VGDuetPanel) {
+        self.panel = panel
+        super.init(navigationBarPresentationData: nil)
+        statusBar.statusBarStyle = .Ignore
+        blocksBackgroundWhenInOverlay = false
+        isOpaqueWhenInOverlay = false
+        ready.set(.single(true))
+    }
+
+    required init(coder: NSCoder) { fatalError() }
+
+    override func loadDisplayNode() {
+        displayNode = ASDisplayNode(viewBlock: { VGDuetOverlayHostView() })
+        displayNode.backgroundColor = .clear
+        displayNode.isAccessibilityElement = false
+        let host = displayNode.view as! VGDuetOverlayHostView
+        host.accessibilityViewIsModal = false
+        host.panel = panel
+        if let panel {
+            host.addSubview(panel)
+        }
+        displayNodeDidLoad()
+    }
+
+    override func containerLayoutUpdated(_ layout: ContainerViewLayout, transition: ContainedViewLayoutTransition) {
+        super.containerLayoutUpdated(layout, transition: transition)
+        panel?.applyContainerLayout(layout)
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        // The existing global presenter may complete asynchronously. If the
+        // session already ended, do not leave a transparent controller behind.
+        guard let panel, panel.superview != nil else {
+            DispatchQueue.main.async { [weak self] in self?.dismiss() }
+            return
+        }
+        panel.refreshPlaybackIndicator()
+    }
+
+    func dismissPanel() {
+        let panel = self.panel
+        self.panel = nil
+        if isViewLoaded, let host = view as? VGDuetOverlayHostView {
+            host.panel = nil
+        }
+        panel?.removeFromSuperview()
+        dismiss()
+    }
+}
+
 final class VGDuetPanel: UIView, UITableViewDataSource, UITableViewDelegate {
     private weak var room: VGDuet?
     private let backdrop = UIImageView()
@@ -71,15 +141,29 @@ final class VGDuetPanel: UIView, UITableViewDataSource, UITableViewDelegate {
     private let addTrack = UIButton(type: .system)
     private let addPlaylist = UIButton(type: .system)
     private let dragBar = UIView()
+    private let grabber = UIView()
+    private let compactButton = UIButton(type: .custom)
+    private let compactSymbol = UIImageView()
+    private let playbackRing = CALayer()
+    private var playbackSnapshot: VGDuetPanelPlaybackState?
+    private weak var overlay: VGDuetOverlayController?
+    private var safeRect = CGRect.zero
+    private let positionKey: String
+    private var anchor: CGPoint
+    private var dragStartAnchor: CGPoint?
     private var keys: [Int] = []
-    private var opened = false
-    private var top: CGFloat = 64
+    private var opened = true
+    private var didDismiss = false
+    private var expandedPresentation = false
     private var didJoin = false
     private var showJoin = false
     private let muted = UIColor.white.withAlphaComponent(0.73)
 
-    init(room: VGDuet, window: UIWindow) {
+    init(room: VGDuet, window _: UIWindow) {
+        let positionKey = "vg.duet.panel.position.\(room.context.account.peerId.toInt64())"
         self.room = room
+        self.positionKey = positionKey
+        self.anchor = VGDuetPanelLayout.loadAnchor(positionKey)
         super.init(frame: .zero)
         accessibilityIdentifier = "VGRAM.Duet.NowPlaying"
         overrideUserInterfaceStyle = .dark
@@ -98,11 +182,47 @@ final class VGDuetPanel: UIView, UITableViewDataSource, UITableViewDelegate {
         glass.layer.borderWidth = 0.5
         glass.layer.borderColor = UIColor.white.withAlphaComponent(0.22).cgColor
         glass.contentView.backgroundColor = UIColor.black.withAlphaComponent(0.22)
-        let controls: [UIView] = [dragBar, cover, note, song, artist, myAvatar.view, avatar.view, participation, seek, seconds, previousButton, play, nextButton, fold, exitButton, queueTitle, addTrack, addPlaylist, table]
+        let controls: [UIView] = [dragBar, cover, note, song, artist, myAvatar.view, avatar.view, participation, seek, seconds, previousButton, play, nextButton, fold, exitButton, queueTitle, addTrack, addPlaylist, table, compactButton]
         for view in controls { glass.contentView.addSubview(view) }
         for view in [myAvatar.view, avatar.view, note, cover] { view.isUserInteractionEnabled = false }
-        dragBar.addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(movePanel(_:))))
-        dragBar.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(togglePanel)))
+        // Drag only the header or compact square. No parent tap recognizer
+        // competes with play/seek/exit/fold, or intercepts the queue's gestures.
+        grabber.backgroundColor = UIColor.white.withAlphaComponent(0.3)
+        grabber.layer.cornerRadius = 1.5
+        grabber.isUserInteractionEnabled = false
+        dragBar.addSubview(grabber)
+        let headerPan = UIPanGestureRecognizer(target: self, action: #selector(movePanel(_:)))
+        headerPan.maximumNumberOfTouches = 1
+        dragBar.addGestureRecognizer(headerPan)
+        let compactPan = UIPanGestureRecognizer(target: self, action: #selector(movePanel(_:)))
+        compactPan.maximumNumberOfTouches = 1
+        compactPan.cancelsTouchesInView = true
+        compactButton.addGestureRecognizer(compactPan)
+        compactButton.addTarget(self, action: #selector(restorePanel), for: .touchUpInside)
+        compactButton.accessibilityIdentifier = "VGRAM.Duet.Compact"
+        compactButton.accessibilityLabel = "Совместное прослушивание"
+        compactButton.isAccessibilityElement = true
+        compactButton.accessibilityTraits = .button
+        compactButton.accessibilityCustomActions = [
+            UIAccessibilityCustomAction(name: "Переместить влево", actionHandler: { [weak self] _ in self?.moveAccessible(x: 0) ?? false }),
+            UIAccessibilityCustomAction(name: "Переместить вправо", actionHandler: { [weak self] _ in self?.moveAccessible(x: 1) ?? false }),
+            UIAccessibilityCustomAction(name: "Переместить вверх", actionHandler: { [weak self] _ in self?.moveAccessible(y: 0) ?? false }),
+            UIAccessibilityCustomAction(name: "Переместить вниз", actionHandler: { [weak self] _ in self?.moveAccessible(y: 1) ?? false }),
+            UIAccessibilityCustomAction(name: "Завершить сеанс", actionHandler: { [weak self] _ in
+                guard let self else { return false }
+                self.closeSession()
+                return true
+            })
+        ]
+        compactSymbol.contentMode = .scaleAspectFit
+        compactSymbol.tintColor = .white
+        compactSymbol.isUserInteractionEnabled = false
+        compactSymbol.isAccessibilityElement = false
+        compactButton.layer.addSublayer(playbackRing)
+        playbackRing.borderWidth = 1.5
+        playbackRing.borderColor = UIColor.white.withAlphaComponent(0.42).cgColor
+        playbackRing.opacity = 0.0
+        compactButton.addSubview(compactSymbol)
         cover.backgroundColor = UIColor.white.withAlphaComponent(0.12)
         cover.layer.cornerRadius = 10
         cover.layer.cornerCurve = .continuous
@@ -122,6 +242,7 @@ final class VGDuetPanel: UIView, UITableViewDataSource, UITableViewDelegate {
         seconds.textAlignment = .right
         seconds.textColor = muted
         seek.addTarget(self, action: #selector(scrub), for: [.touchUpInside, .touchUpOutside])
+        seek.addTarget(self, action: #selector(adjustSeek), for: .valueChanged)
         seek.minimumTrackTintColor = .white
         seek.maximumTrackTintColor = UIColor.white.withAlphaComponent(0.25)
         seek.setThumbImage(UIImage(systemName:"circle.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 12))?.withTintColor(.white, renderingMode:.alwaysOriginal), for: .normal)
@@ -156,108 +277,282 @@ final class VGDuetPanel: UIView, UITableViewDataSource, UITableViewDelegate {
             button.layer.cornerRadius = 17
         }
         exitButton.tintColor = muted
-        window.addSubview(self)
-        top = window.safeAreaInsets.top + 52
-        NotificationCenter.default.addObserver(self, selector: #selector(positionPanel), name: UIDevice.orientationDidChangeNotification, object: nil)
-        NotificationCenter.default.addObserver(self, selector: #selector(positionPanel), name: UIApplication.didBecomeActiveNotification, object: nil)
+        for (button, identifier) in [(play, "PlayPause"), (fold, "Fold"), (exitButton, "Exit")] {
+            button.accessibilityIdentifier = "VGRAM.Duet." + identifier
+        }
+        // The native window argument only identifies an existing session. Do
+        // not add the panel directly to UIWindow (its custom hit-test skips it).
+        attachIfPossible()
+        NotificationCenter.default.addObserver(self, selector: #selector(playbackEnvironmentChanged), name: UIApplication.didBecomeActiveNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(playbackWillDeactivate), name: UIApplication.willResignActiveNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(playbackEnvironmentChanged), name: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil)
         update()
     }
     required init?(coder: NSCoder) { fatalError() }
-    deinit { coverLoad.dispose() }
-
-    @objc private func positionPanel() {
-        guard let parent = superview else { return }
-        let safe = parent.bounds.inset(by: parent.safeAreaInsets)
-        let width = min(440, max(0, safe.width - 20))
-        let height: CGFloat = opened ? min(548, max(240, safe.height - 16)) : 76
-        top = min(max(top, safe.minY + 5), max(safe.minY + 5, safe.maxY - height - 5))
-        frame = CGRect(x: safe.midX-width/2, y: top, width: width, height: height)
-        fold.setImage(UIImage(systemName: opened ? "chevron.down" : "chevron.up"), for: .normal)
-        fold.accessibilityLabel = opened ? "Свернуть" : "Показать очередь"
-        setNeedsLayout()
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+        coverLoad.dispose()
     }
+
+    override var isHidden: Bool {
+        didSet { refreshPlaybackIndicator() }
+    }
+
+    override var alpha: CGFloat {
+        didSet { refreshPlaybackIndicator() }
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        refreshPlaybackIndicator()
+    }
+
+    func dismissPanel() {
+        guard !didDismiss else { return }
+        didDismiss = true
+        isHidden = true
+        isUserInteractionEnabled = false
+        NotificationCenter.default.removeObserver(self)
+        playbackRing.removeAllAnimations()
+        compactSymbol.layer.removeAllAnimations()
+        coverLoad.set(nil)
+        if let overlay {
+            self.overlay = nil
+            overlay.dismissPanel()
+        } else {
+            removeFromSuperview()
+        }
+    }
+
+    func applyContainerLayout(_ layout: ContainerViewLayout) {
+        let insets = layout.insets(options: [.statusBar, .input])
+        let top = max(layout.safeInsets.top, insets.top)
+        let left = max(layout.safeInsets.left, insets.left)
+        let bottom = max(layout.safeInsets.bottom, insets.bottom)
+        let right = max(layout.safeInsets.right, insets.right)
+        safeRect = CGRect(x: left, y: top,
+                          width: max(0.0, layout.size.width - left - right),
+                          height: max(0.0, layout.size.height - top - bottom))
+        positionPanel()
+    }
+
+    private var cornerRadius: CGFloat { expandedPresentation ? 24.0 : 22.0 }
+
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        return bounds.contains(point) && UIBezierPath(roundedRect: bounds, cornerRadius: cornerRadius).contains(point)
+    }
+
+    private func attachIfPossible() {
+        guard !didDismiss, overlay == nil, let mainWindow = room?.context.sharedContext.mainWindow else { return }
+        let controller = VGDuetOverlayController(panel: self)
+        self.overlay = controller
+        mainWindow.presentInGlobalOverlay(controller)
+    }
+
+    private func positionPanel() {
+        guard superview != nil else { return }
+        expandedPresentation = opened && VGDuetPanelLayout.canExpand(in: safeRect)
+        frame = VGDuetPanelLayout.frame(in: safeRect, expanded: expandedPresentation, anchor: anchor)
+        isUserInteractionEnabled = bounds.width >= 44.0 && bounds.height >= 44.0
+        fold.setImage(UIImage(systemName: "chevron.down"), for: .normal)
+        fold.accessibilityLabel = "Свернуть"
+        compactButton.accessibilityHint = VGDuetPanelLayout.canExpand(in: safeRect) ? "Открыть панель. Можно переместить по экрану." : "Закройте клавиатуру или увеличьте доступную область."
+        setNeedsLayout()
+        refreshPlaybackIndicator()
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
         backdrop.frame = bounds
         glass.frame = bounds
-        layer.shadowPath = UIBezierPath(roundedRect: bounds, cornerRadius: 24).cgPath
+        for view in [backdrop, glass] { view.layer.cornerRadius = cornerRadius }
+        layer.shadowPath = UIBezierPath(roundedRect: bounds, cornerRadius: cornerRadius).cgPath
         let w = bounds.width
-        let small = opened && bounds.height < 355
+        let small = bounds.height < 355
         let waiting = !didJoin
-        let expanded: [UIView] = [seek, seconds, previousButton, table, addTrack, addPlaylist, queueTitle]
-        for view in expanded { view.isHidden = !opened }
-        artist.isHidden = !opened || small
-        myAvatar.view.isHidden = !opened || waiting
-        exitButton.isHidden = !opened && !waiting
-        nextButton.isHidden = !opened && waiting
-        play.setPreferredSymbolConfiguration(UIImage.SymbolConfiguration(pointSize: opened ? 28 : 19, weight: .semibold), forImageIn: .normal)
-        nextButton.setPreferredSymbolConfiguration(UIImage.SymbolConfiguration(pointSize: opened ? 21 : 16, weight: .semibold), forImageIn: .normal)
-        previousButton.setPreferredSymbolConfiguration(UIImage.SymbolConfiguration(pointSize: 21, weight: .semibold), forImageIn: .normal)
-        song.font = .systemFont(ofSize: opened && !small ? 19 : 15, weight: .semibold)
-        participation.font = .systemFont(ofSize: opened ? 14 : 12, weight: .medium)
-        if opened {
-            dragBar.frame = CGRect(x: 0, y: 0, width: max(0, w-92), height: small ? 88 : 136)
+        let expanded: [UIView] = [dragBar, seek, seconds, previousButton, play, nextButton, fold, exitButton, table, addTrack, addPlaylist, queueTitle, song, participation, cover, avatar.view]
+        for view in expanded { view.isHidden = !expandedPresentation }
+        artist.isHidden = !expandedPresentation || small
+        myAvatar.view.isHidden = !expandedPresentation || waiting
+        note.isHidden = !expandedPresentation || cover.image != nil
+        compactButton.isHidden = expandedPresentation
+
+        if expandedPresentation {
+            // All controls have disjoint >=44pt hit areas. The noninteractive
+            // avatar/title share the draggable header, never the buttons.
+            dragBar.frame = CGRect(x: 0, y: 0, width: max(0, w-96), height: 49)
+            grabber.frame = CGRect(x: max(0, dragBar.bounds.midX-12), y: 3, width: 24, height: 3)
             myAvatar.frame = CGRect(x: 16, y: 14, width: 26, height: 26)
             avatar.frame = CGRect(x: waiting ? 16 : 35, y: 14, width: 26, height: 26)
             let labelX: CGFloat = waiting ? 50 : 70
-            participation.frame = CGRect(x: labelX, y: 13, width: max(0, w-labelX-94), height: 28)
-            fold.frame = CGRect(x: w-92, y: 5, width: 44, height: 44)
-            exitButton.frame = CGRect(x: w-48, y: 5, width: 44, height: 44)
+            participation.frame = CGRect(x: labelX, y: 13, width: max(0, w-labelX-98), height: 28)
+            fold.frame = CGRect(x: w-94, y: 4, width: 44, height: 44)
+            exitButton.frame = CGRect(x: w-48, y: 4, width: 44, height: 44)
             let side: CGFloat = small ? 36 : 76
             cover.frame = CGRect(x: 16, y: 53, width: side, height: side)
+            song.font = .systemFont(ofSize: small ? 15 : 19, weight: .semibold)
             song.frame = CGRect(x: 30+side, y: small ? 58 : 67, width: max(0,w-side-46), height: 26)
             artist.frame = CGRect(x: 30+side, y: 94, width: max(0,w-side-46), height: 21)
+            participation.font = .systemFont(ofSize: 14, weight: .medium)
             let y = cover.frame.maxY + 4
             seek.frame = CGRect(x: 17, y: y, width: max(0,w-122), height: 34)
             seconds.frame = CGRect(x: w-102, y: y+5, width: 86, height: 24)
+            play.setPreferredSymbolConfiguration(UIImage.SymbolConfiguration(pointSize: 28, weight: .semibold), forImageIn: .normal)
+            nextButton.setPreferredSymbolConfiguration(UIImage.SymbolConfiguration(pointSize: 21, weight: .semibold), forImageIn: .normal)
+            previousButton.setPreferredSymbolConfiguration(UIImage.SymbolConfiguration(pointSize: 21, weight: .semibold), forImageIn: .normal)
             play.frame = CGRect(x: w/2-28, y: y+34, width: 56, height: 48)
             previousButton.frame = CGRect(x: w*0.25-23, y: y+34, width: 46, height: 48)
             nextButton.frame = CGRect(x: w*0.75-23, y: y+34, width: 46, height: 48)
-            queueTitle.frame = CGRect(x: 16, y: y+87, width: max(0,w-216), height: 34)
-            addTrack.frame = CGRect(x: w-192, y: y+87, width: 76, height: 34)
-            addPlaylist.frame = CGRect(x: w-110, y: y+87, width: 96, height: 34)
-            table.frame = CGRect(x: 0, y: y+128, width: w, height: max(0, bounds.height-y-128))
+            queueTitle.frame = CGRect(x: 16, y: y+87, width: max(0,w-216), height: 44)
+            addTrack.frame = CGRect(x: w-192, y: y+87, width: 76, height: 44)
+            addPlaylist.frame = CGRect(x: w-110, y: y+87, width: 96, height: 44)
+            table.frame = CGRect(x: 0, y: y+135, width: w, height: max(0, bounds.height-y-135))
         } else {
-            dragBar.frame = CGRect(x: 0, y: 0, width: max(0,w-135), height: 76)
-            cover.frame = CGRect(x: 12, y: 12, width: 52, height: 52)
-            song.frame = CGRect(x: 76, y: 13, width: max(0,w-210), height: 23)
-            avatar.frame = CGRect(x: 76, y: 40, width: 20, height: 20)
-            participation.frame = CGRect(x: 101, y: 39, width: max(0,w-235), height: 22)
-            play.frame = CGRect(x: w-135, y: 16, width: 44, height: 44)
-            nextButton.frame = CGRect(x: w-91, y: 16, width: 44, height: 44)
-            exitButton.frame = nextButton.frame
-            fold.frame = CGRect(x: w-47, y: 16, width: 44, height: 44)
+            compactButton.frame = bounds
+            let side = min(34.0, max(0, w-24))
+            compactSymbol.frame = CGRect(x: (w-side)/2, y: (bounds.height-side)/2, width: side, height: side)
+            let inset = min(9.0, w / 2.0, bounds.height / 2.0)
+            playbackRing.frame = compactButton.bounds.insetBy(dx: inset, dy: inset)
+            playbackRing.cornerRadius = min(18, playbackRing.bounds.width / 2)
         }
         note.frame = cover.frame
     }
+
     @objc private func movePanel(_ gesture: UIPanGestureRecognizer) {
-        top += gesture.translation(in: superview).y
-        gesture.setTranslation(.zero, in: superview)
-        positionPanel()
+        guard let parent = superview else { return }
+        switch gesture.state {
+        case .began:
+            dragStartAnchor = anchor
+            gesture.setTranslation(.zero, in: parent)
+        case .changed, .ended:
+            let translation = gesture.translation(in: parent)
+            anchor = VGDuetPanelLayout.anchor(for: frame.offsetBy(dx: translation.x, dy: translation.y), in: safeRect, fallback: anchor)
+            gesture.setTranslation(.zero, in: parent)
+            positionPanel()
+            if gesture.state == .ended {
+                VGDuetPanelLayout.saveAnchor(anchor, key: positionKey)
+                dragStartAnchor = nil
+            }
+        case .cancelled, .failed:
+            if let startAnchor = dragStartAnchor {
+                anchor = startAnchor
+                positionPanel()
+            }
+            dragStartAnchor = nil
+        default:
+            break
+        }
     }
-    @objc private func togglePanel() { if opened { collapse() } else { expand() } }
+
+    private func moveAccessible(x: CGFloat? = nil, y: CGFloat? = nil) -> Bool {
+        if let x { anchor.x = x }
+        if let y { anchor.y = y }
+        VGDuetPanelLayout.saveAnchor(anchor, key: positionKey)
+        positionPanel()
+        return true
+    }
+
+    @objc private func restorePanel() { expand() }
+    @objc private func togglePanel() { collapse() }
+
     private func setOpen(_ value: Bool) {
+        if value && !safeRect.isEmpty && !VGDuetPanelLayout.canExpand(in: safeRect) { return }
         guard value != opened else { return }
         opened = value
+        // Update hit geometry immediately, animate only decorative contents so
+        // the visible button targets never lag behind an animated model frame.
+        if !UIAccessibility.isReduceMotionEnabled {
+            let transition = CATransition()
+            transition.type = .fade
+            transition.duration = 0.18
+            glass.layer.add(transition, forKey: "VGDuetFold")
+        }
+        positionPanel()
         refreshLabels()
-        UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.32, delay: 0, usingSpringWithDamping: 0.9, initialSpringVelocity: 0, options: [.beginFromCurrentState, .allowUserInteraction], animations: {
-            self.positionPanel()
-            self.layoutIfNeeded()
-        })
+        layoutIfNeeded()
+        refreshPlaybackIndicator()
+        if UIAccessibility.isVoiceOverRunning {
+            UIAccessibility.post(notification: .layoutChanged, argument: value ? fold : compactButton)
+        }
     }
-    func expand() { superview?.bringSubviewToFront(self); setOpen(true) }
+
+    func expand() {
+        attachIfPossible()
+        setOpen(true)
+    }
     func collapse() { setOpen(false) }
 
+    @objc private func playbackEnvironmentChanged() { refreshPlaybackIndicator() }
+    @objc private func playbackWillDeactivate() {
+        playbackRing.removeAnimation(forKey: "VGDuetPlaybackPulse")
+        compactSymbol.layer.removeAnimation(forKey: "VGDuetGlyphPulse")
+        playbackRing.opacity = 0.0
+    }
+
+    // This is a playback-state glyph, not a simulated amplitude or waveform.
+    // The pulse is active only when the real music player is playing.
+    fileprivate func refreshPlaybackIndicator() {
+        guard !didDismiss, let room else { return }
+        let snapshot = room.panelPlaybackState
+        if playbackSnapshot != snapshot {
+            playbackSnapshot = snapshot
+            let icon: String
+            let label: String
+            switch snapshot {
+            case .waiting: icon = "person.2"; label = "Ожидание участника"
+            case .playing: icon = "waveform"; label = "Воспроизведение"
+            case .paused: icon = "pause.fill"; label = "Пауза"
+            case .loading: icon = "hourglass"; label = "Загрузка"
+            case .error: icon = "exclamationmark.circle"; label = "Ошибка воспроизведения"
+            }
+            compactSymbol.image = UIImage(systemName: icon, withConfiguration: UIImage.SymbolConfiguration(pointSize: 24, weight: .medium))
+            compactButton.accessibilityValue = label
+        }
+        let visiblyPlaying = snapshot == .playing && !expandedPresentation && !isHidden && alpha > 0.01 && window != nil && isUserInteractionEnabled && UIApplication.shared.applicationState == .active
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        playbackRing.opacity = visiblyPlaying ? 0.6 : 0
+        CATransaction.commit()
+        if visiblyPlaying && !UIAccessibility.isReduceMotionEnabled {
+            if playbackRing.animation(forKey: "VGDuetPlaybackPulse") == nil {
+                let pulse = CABasicAnimation(keyPath: "opacity")
+                pulse.fromValue = 0.28
+                pulse.toValue = 0.85
+                pulse.duration = 0.9
+                pulse.autoreverses = true
+                pulse.repeatCount = .infinity
+                playbackRing.add(pulse, forKey: "VGDuetPlaybackPulse")
+            }
+            if compactSymbol.layer.animation(forKey: "VGDuetGlyphPulse") == nil {
+                let pulse = CABasicAnimation(keyPath: "transform.scale")
+                pulse.fromValue = 0.92
+                pulse.toValue = 1.06
+                pulse.duration = 0.9
+                pulse.autoreverses = true
+                pulse.repeatCount = .infinity
+                compactSymbol.layer.add(pulse, forKey: "VGDuetGlyphPulse")
+            }
+        } else {
+            playbackRing.removeAnimation(forKey: "VGDuetPlaybackPulse")
+            compactSymbol.layer.removeAnimation(forKey: "VGDuetGlyphPulse")
+        }
+    }
+
     @objc private func scrub() { room?.seek(Double(seek.value)) }
+    @objc private func adjustSeek() {
+        // VoiceOver adjusts the slider without a touch-up event.
+        if !seek.isTracking { scrub() }
+    }
     @objc private func playPause() { room?.toggle() }
     @objc private func nextSong() { room?.advance() }
     @objc private func previous() { room?.previous() }
     @objc private func addSong() { room?.openPicker(playlists:false) }
     @objc private func addList() { room?.openPicker(playlists:true) }
-    @objc private func closeSession() { room?.leave() }
+    @objc private func closeSession() { room?.requestEndConfirmation() }
     func tick() {
         guard let room else { return }
-        if !seek.isTracking { seek.value = Float(room.elapsed / max(1,room.duration)) }
+        refreshPlaybackIndicator()
+        if !seek.isTracking { seek.value = Float(max(0, min(1, room.elapsed / max(1,room.duration)))) }
         seek.isEnabled = room.duration > 0
         func time(_ t: Double) -> String {
             let s = Int(max(0,min(t,86400)))
@@ -305,11 +600,11 @@ final class VGDuetPanel: UIView, UITableViewDataSource, UITableViewDelegate {
         coverLoad.set(nil)
         cover.image = nil
         backdrop.image = nil
-        note.isHidden = false
+        note.isHidden = !expandedPresentation
         guard let message, key != nil else { return }
         coverLoad.set((vgSongCover(context: room.context, message: message, size: 256)
             |> deliverOnMainQueue).start(next: { [weak self] image in
-                guard let self, self.coverKey == key, let image else { return }
+                guard let self, !self.didDismiss, self.coverKey == key, let image else { return }
                 self.note.isHidden = true
                 self.cover.image = image
                 UIView.transition(with: self.backdrop, duration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.35, options: [.transitionCrossDissolve, .beginFromCurrentState], animations: {
@@ -318,7 +613,9 @@ final class VGDuetPanel: UIView, UITableViewDataSource, UITableViewDelegate {
             }))
     }
     func update() {
-        guard let room else { return }
+        guard !didDismiss, let room else { return }
+        attachIfPossible()
+        positionPanel()
         keys = room.state.order.keys
         let theme = room.context.sharedContext.currentPresentationData.with { $0 }.theme
         let size = CGSize(width: 28, height: 28)
@@ -344,7 +641,6 @@ final class VGDuetPanel: UIView, UITableViewDataSource, UITableViewDelegate {
         table.isUserInteractionEnabled = didJoin
         tick()
         table.reloadData()
-        positionPanel()
     }
 
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { keys.count }

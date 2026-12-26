@@ -12,6 +12,7 @@ import AppLock
 import PromptUI
 import TelegramUIPreferences
 import ChatMessageItemCommon
+import AlertComponent
 
 final class VGDuet {
     static private(set) var active: VGDuet?
@@ -75,6 +76,28 @@ final class VGDuet {
     private(set) var playlist: PeerMessagesMediaPlaylist?
     private var applying = false
     private var blockedByVoice = false
+    private var actualPlayback: VGDuetPanelPlaybackState = .loading
+    private var confirmingEnd = false
+    private weak var endAlert: UIViewController?
+    var panelPlaybackState: VGDuetPanelPlaybackState {
+        if error != nil { return .error }
+        if !accepted { return .waiting }
+        if !state.playing || blockedByVoice { return .paused }
+        if loaded != state.order.current { return .loading }
+        return actualPlayback
+    }
+    func canInstallPlaylist(_ list: SharedMediaPlaylist) -> Bool {
+        guard isLive, accepted, loaded == state.order.current, owns(list) else { return false }
+        if blockedByVoice {
+            // The room will re-attempt a fresh install when the voice player finishes.
+            loaded = nil
+            playlist = nil
+            actualPlayback = .loading
+            syncNeeded = true
+            return false
+        }
+        return true
+    }
     private var syncNeeded = false
     private var lastSync = 0.0
     private var handoff: UIBackgroundTaskIdentifier = .invalid
@@ -100,13 +123,14 @@ final class VGDuet {
     private var audioPrefix: String { "VGRAM · Музыка №" + state.code + " · " }
     private var isLive: Bool { Self.active === self }
     private var manager: MediaManager { context.sharedContext.mediaManager }
-    private let created = Date().timeIntervalSince1970
+    private let invitedAt: Double
 
-    private init(context: AccountContext, contact: EnginePeer, host: Bool, code: String) {
+    private init(context: AccountContext, contact: EnginePeer, host: Bool, code: String, invitedAt: Double = Date().timeIntervalSince1970) {
         self.context = context
         self.contact = contact
         self.host = host
         self.state = VGDuetState(code:code)
+        self.invitedAt = invitedAt
     }
     static func start(context: AccountContext, peer: EnginePeer, songs: [EngineRawMessage], title: String, window: UIWindow) {
         guard active == nil, case .user = peer, VGRoom.allowed(peer,context:context) else { return }
@@ -114,48 +138,87 @@ final class VGDuet {
         guard room.add(songs,title:title,place:.end) else { return }
         active = room
         room.open(window)
-        room.send(room.invitation + "\n«" + VGDuetOrder.clean(title,56) + "»\nПрисоединиться можно в VGRAM")
+        guard room.isLive else { return }
+        room.send(VGDuetState.invitationText(code:room.state.code,title:title))
     }
     static func inviteCode(_ message: EngineRawMessage) -> String? {
-        let prefix = VGDuetState.prefix + VGDuetState.invite
         guard message.id.namespace == Namespaces.Message.Cloud, message.id.peerId.namespace == Namespaces.Peer.CloudUser,
               message.forwardInfo == nil, message.author?.id == message.id.peerId, message.flags.contains(.Incoming),
-              message.text.hasPrefix(prefix), message.text.utf16.count <= 190,
               abs(Date().timeIntervalSince1970-Double(message.timestamp)) < 600 else { return nil }
-        let lines = message.text.components(separatedBy:"\n")
-        guard lines.count == 3, lines.last == "Присоединиться можно в VGRAM" else { return nil }
-        let code = String(lines[0].dropFirst(prefix.count))
-        guard code.count == 6, let number = Int(code), number >= 100000 else { return nil }
-        return code
+        return VGDuetState.invitationCode(text: message.text)
     }
-    private static var shown = Set<String>()
+    private static var inviteGate = VGDuetInviteGate()
+
+    // Re-read the original before showing and accepting an invitation: a queued
+    // notification may refer to a message that has since been edited or cancelled.
+    private static func validateInvite(_ message: EngineRawMessage, code: String, context: AccountContext, completion: @escaping (Bool) -> Void) {
+        let location = context.chatLocationInput(for:.peer(id:message.id.peerId),contextHolder:Atomic<ChatLocationContextHolder?>(value:nil))
+        let recent = context.account.viewTracker.aroundMessageHistoryViewForLocation(location,index:.upperBound,anchorIndex:.upperBound,count:60,fixedCombinedReadStates:nil)
+        let current = context.engine.data.get(TelegramEngine.EngineData.Item.Messages.Message(id:message.id))
+        let locked = (context.sharedContext.appLockContext as? AppLockContextImpl)?.isCurrentlyLocked ?? .single(false)
+        let _ = (combineLatest(current,recent,context.sharedContext.activeAccountContexts,locked) |> take(1) |> deliverOnMainQueue).startStandalone(next: { latest, history, accounts, isLocked in
+            guard !isLocked, accounts.primary?.account.id == context.account.id, let latest, inviteCode(latest._asMessage()) == code else { completion(false); return }
+            let terminal = history.0.entries.contains { entry in
+                let candidate = entry.message
+                return candidate.id.peerId == message.id.peerId && candidate.id.namespace == Namespaces.Message.Cloud && candidate.forwardInfo == nil &&
+                    (candidate.author?.id == message.id.peerId || candidate.author?.id == context.account.peerId) && candidate.timestamp >= message.timestamp &&
+                    VGDuetState.isTerminal(text:candidate.text,code:code)
+            }
+            completion(!terminal)
+        })
+    }
+
     static func offer(_ message: EngineRawMessage, context: AccountContext, window: UIWindow, manual: Bool = false) {
         guard let code = inviteCode(message), let author = message.author,
               VGRoom.allowed(EnginePeer(author),context:context), active == nil else { return }
         let key = "\(context.account.peerId).\(message.id).\(code)"
+        guard let token = inviteGate.reserve(key, manual:manual, now:Date().timeIntervalSince1970) else { return }
         let peer = EnginePeer(author)
         let songList = message.text.components(separatedBy:"\n")[1]
         let _ = (context.engine.data.get(TelegramEngine.EngineData.Item.Peer.IsContact(id:peer.id))
         |> deliverOnMainQueue).startStandalone(next: { [weak window] contact in
-            guard let window, UIApplication.shared.applicationState == .active, active == nil,
-                  manual || (contact && shown.insert(key).inserted) else { return }
-            if shown.count > 256 { shown = [key] }
-            let title = name(peer) + " приглашает слушать вместе"
-            let note = songList + "\nПауза и очередь общие. В личном чате обновляются статус и аудио. Добавленные тобой песни передаются при воспроизведении."
-            let alert = textAlertController(context:context,title:title,text:note,actions:[
-                TextAlertAction(type:.genericAction,title:"Отклонить",action:{
-                    sendText(context,peer.id,VGDuetState.prefix+VGDuetState.declined+code)
-                }),
-                TextAlertAction(type:.defaultAction,title:"Присоединиться",action:{ [weak window] in
-                    guard let window, active == nil, inviteCode(message) != nil else { return }
-                    remember(context,peer.id)
-                    let room = VGDuet(context:context,contact:peer,host:false,code:code)
-                    active = room
-                    room.open(window)
-                    room.send(room.response + "\nПрисоединился к прослушиванию")
-                })
-            ])
-            context.sharedContext.presentGlobalController(alert,nil)
+            guard let window, UIApplication.shared.applicationState == .active, active == nil, manual || contact, inviteGate.owns(token) else {
+                inviteGate.release(token,resolved:false,now:Date().timeIntervalSince1970)
+                return
+            }
+            validateInvite(message,code:code,context:context) { [weak window] valid in
+                guard inviteGate.owns(token) else { return }
+                guard valid, let window, UIApplication.shared.applicationState == .active, active == nil else {
+                    inviteGate.release(token,resolved:!valid,now:Date().timeIntervalSince1970)
+                    return
+                }
+                inviteGate.markShown(token,now:Date().timeIntervalSince1970)
+                let title = name(peer) + " приглашает слушать вместе"
+                let note = songList + "\nУ обоих должна быть обновлённая версия VGRAM. Пауза и очередь общие. В личном чате обновляются статус и аудио. Добавленные тобой песни передаются при воспроизведении."
+                var handled = false
+                let alert = textAlertController(context:context,title:title,text:note,actions:[
+                    TextAlertAction(type:.genericAction,title:"Отклонить",action:{
+                        handled = true
+                        guard inviteGate.owns(token) else { return }
+                        inviteGate.release(token,resolved:true,now:Date().timeIntervalSince1970)
+                        sendText(context,peer.id,VGDuetState.prefix+VGDuetState.declined+code)
+                    }),
+                    TextAlertAction(type:.defaultAction,title:"Присоединиться",action:{ [weak window] in
+                        handled = true
+                        guard inviteGate.owns(token) else { return }
+                        validateInvite(message,code:code,context:context) { [weak window] valid in
+                            guard inviteGate.owns(token) else { return }
+                            inviteGate.release(token,resolved:true,now:Date().timeIntervalSince1970)
+                            guard valid, let window, active == nil, UIApplication.shared.applicationState == .active, inviteCode(message) != nil else { return }
+                            remember(context,peer.id)
+                            let room = VGDuet(context:context,contact:peer,host:false,code:code,invitedAt:Double(message.timestamp))
+                            active = room
+                            room.open(window)
+                            guard room.isLive else { return }
+                            room.send(room.response + "\nПрисоединился к прослушиванию")
+                        }
+                    })
+                ],actionLayout:.vertical,dismissOnOutsideTap:false)
+                (alert as? AlertScreen)?.dismissed = { _ in
+                    if !handled { inviteGate.release(token,resolved:false,now:Date().timeIntervalSince1970) }
+                }
+                context.sharedContext.presentGlobalController(alert,nil)
+            }
         })
     }
     private func open(_ window: UIWindow) {
@@ -163,8 +226,8 @@ final class VGDuet {
         if let lock = context.sharedContext.appLockContext as? AppLockContextImpl {
             disposables.add((combineLatest(context.sharedContext.activeAccountContexts,lock.isCurrentlyLocked)
             |> deliverOnMainQueue).start(next:{ [weak self] accounts,locked in
-                guard let self else { return }
-                if accounts.primary?.account.id != self.context.account.id { self.leave(); return }
+                guard let self, self.isLive else { return }
+                if accounts.primary?.account.id != self.context.account.id { self.leave(stopPlayer:true); return }
                 self.panel?.isHidden = locked
             }))
         }
@@ -179,7 +242,15 @@ final class VGDuet {
         }))
         disposables.add((manager.globalMediaPlayerState |> deliverOnMainQueue).start(next:{ [weak self] value in
             guard let self, self.isLive else { return }
-            if let (_,_,kind) = value, kind == .voice { self.blockedByVoice = true; return }
+            let previous = self.panelPlaybackState
+            defer {
+                if previous != self.panelPlaybackState { self.refresh() } else { self.panel?.tick() }
+            }
+            if let (_,_,kind) = value, kind == .voice {
+                self.blockedByVoice = true
+                self.actualPlayback = .paused
+                return
+            }
             if self.blockedByVoice {
                 self.blockedByVoice = false
                 self.syncNeeded = true
@@ -187,10 +258,17 @@ final class VGDuet {
             }
             guard let (account,info,kind) = value, account.id == self.context.account.id, kind == .music,
                   case let .state(item) = info, let audio = item.item as? MessageMediaPlaylistItem,
-                  let key = self.loaded, audio.message.id == self.received[key]?.id else { return }
+                  let key = self.loaded, audio.message.id == self.received[key]?.id else {
+                self.actualPlayback = .loading
+                return
+            }
+            switch item.status.status {
+            case .playing: self.actualPlayback = .playing
+            case .paused: self.actualPlayback = .paused
+            case .buffering: self.actualPlayback = .loading
+            }
             self.duration = item.status.duration.isFinite ? item.status.duration : 0
             self.elapsed = item.status.timestamp.isFinite ? item.status.timestamp : 0
-            self.panel?.tick()
             if case .playing = item.status.status { self.endHandoff() }
             if case .playing = item.status.status, self.state.playing, !self.applying,
                abs(self.elapsed-self.state.position) > 1.5, CACurrentMediaTime()-self.lastSync > 5 {
@@ -199,26 +277,70 @@ final class VGDuet {
             }
         }))
         DispatchQueue.main.asyncAfter(deadline:.now()+600) { [weak self] in
-            if let self, !self.accepted { self.leave() }
+            if let self, self.isLive, !self.accepted { self.leave() }
         }
         refresh()
     }
     func refresh() {
+        guard isLive else { return }
         panel?.update()
         NotificationCenter.default.post(name:Self.changed,object:nil)
     }
-    func leave(notify: Bool = true, stopPlayer: Bool = true) {
+    private func restoreEndConfirmation() {
+        guard isLive else { return }
+        confirmingEnd = false
+        endAlert = nil
+        panel?.alpha = 1
+    }
+
+    func requestEndConfirmation(presenter: UIViewController? = nil) {
+        guard isLive, !confirmingEnd || endAlert == nil else { return }
+        confirmingEnd = true
+        panel?.alpha = 0
+        let ru = context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode.hasPrefix("ru")
+        let title = ru ? "Завершить совместное прослушивание?" : "End shared listening?"
+        let text = ru ? "Сеанс завершится у обоих участников. Музыка может продолжить играть отдельно." : "The session will end for both listeners. Music can keep playing separately."
+        // The full-screen lyrics player is a UIKit modal outside Display's overlay
+        // stack: present the same confirmation from that controller so it stays visible.
+        if let presenter, presenter.viewIfLoaded?.window != nil {
+            let alert = UIAlertController(title:title,message:text,preferredStyle:.alert)
+            alert.addAction(UIAlertAction(title:ru ? "Отмена" : "Cancel",style:.cancel,handler:{ [weak self] _ in self?.restoreEndConfirmation() }))
+            alert.addAction(UIAlertAction(title:ru ? "Завершить" : "End",style:.destructive,handler:{ [weak self] _ in self?.leave() }))
+            endAlert = alert
+            presenter.present(alert,animated:true)
+            return
+        }
+        let alert = textAlertController(context:context,title:title,text:text,actions:[
+            TextAlertAction(type:.genericAction,title:ru ? "Отмена" : "Cancel",action:{}),
+            TextAlertAction(type:.destructiveAction,title:ru ? "Завершить" : "End",action:{ [weak self] in self?.leave() })
+        ],dismissOnOutsideTap:false)
+        endAlert = alert
+        (alert as? AlertScreen)?.dismissed = { [weak self] _ in self?.restoreEndConfirmation() }
+        context.sharedContext.presentGlobalController(alert,nil)
+    }
+
+    func leave(notify: Bool = true, stopPlayer: Bool = false) {
         guard isLive else { return }
         Self.active = nil
-        panel?.removeFromSuperview()
+        confirmingEnd = false
+        if let controller = endAlert as? ViewController { controller.dismiss() }
+        else { endAlert?.dismiss(animated:true) }
+        endAlert = nil
+        panel?.dismissPanel()
         panel = nil
         disposables.dispose()
         statusEdit.dispose()
         mediaEdit.dispose()
         endHandoff()
-        if stopPlayer, playlist != nil { manager.setPlaylist(nil,type:.music,control:.playback(.pause)) }
-        if notify, let id = messageID {
-            let _ = context.engine.messages.requestEditMessage(messageId:id,text:VGDuetState.prefix+VGDuetState.ended+state.code,media:.keep,entities:nil,richText:nil,inlineStickers:[:],disableUrlPreview:true).startStandalone()
+        if stopPlayer, let playlist, let manager = manager as? MediaManagerImpl { manager.stopDuetPlaylist(playlist) }
+        if notify {
+            let terminal = VGDuetState.prefix + VGDuetState.ended + state.code
+            // Always send the familiar terminal control record, even before the local invite
+            // has received its cloud ID, or if editing it fails/another edit is in flight.
+            send(terminal)
+            if let id = messageID {
+                let _ = context.engine.messages.requestEditMessage(messageId:id,text:terminal,media:.keep,entities:nil,richText:nil,inlineStickers:[:],disableUrlPreview:true).startStandalone()
+            }
         }
         NotificationCenter.default.post(name:Self.changed,object:nil)
     }
@@ -235,14 +357,18 @@ final class VGDuet {
     private func consume(_ messages: [EngineRawMessage]) {
         guard isLive else { return }
         var changed = false
-        for m in messages where m.id.peerId == contact.id && m.id.namespace == Namespaces.Message.Cloud && m.forwardInfo == nil && m.text.hasPrefix("VGRAM · ") && Double(m.timestamp) >= created-(host ? 30 : 630) {
+        // A terminal packet wins over any status or audio in the same history update.
+        let currentMessages = messages.filter { m in
+            m.id.peerId == contact.id && m.id.namespace == Namespaces.Message.Cloud && m.forwardInfo == nil && m.text.hasPrefix("VGRAM · ") && Double(m.timestamp) >= floor(invitedAt) - (host ? 30 : 0)
+        }
+        if currentMessages.contains(where: { $0.author?.id == contact.id && VGDuetState.isTerminal(text:$0.text,code:state.code) }) {
+            leave(notify:false)
+            return
+        }
+        for m in currentMessages {
             let mine = m.author?.id == context.account.peerId
             guard mine || m.author?.id == contact.id else { continue }
             let first = String(m.text.prefix(while:{ $0 != "\n" }))
-            if !mine && (first == VGDuetState.prefix+VGDuetState.ended+state.code || first == VGDuetState.prefix+VGDuetState.declined+state.code) {
-                leave(notify:false)
-                return
-            }
             let isAudio = first.hasPrefix(audioPrefix)
             guard first == invitation || first == response || isAudio else { continue }
             if watch.count < 12, watch.insert(m.id).inserted {
@@ -313,10 +439,11 @@ final class VGDuet {
         ])
         let edit = context.engine.messages.requestEditMessage(messageId:id,text:text,media:.keep,entities:attributes,richText:nil,inlineStickers:[:],disableUrlPreview:true)
         statusEdit.set((edit |> deliverOnMainQueue).start(error:{ [weak self] _ in
-            self?.writing = false
-            self?.error = "Не удалось синхронизировать"
-            self?.refresh()
-            self?.flush()
+            guard let self, self.isLive else { return }
+            self.writing = false
+            self.error = "Не удалось синхронизировать"
+            self.refresh()
+            self.flush()
         },completed:{ [weak self] in
             self?.writing = false
             self?.flush()
@@ -351,6 +478,7 @@ final class VGDuet {
         guard isLive, accepted, let key = state.order.current else { return }
         if !state.playing { endHandoff() }
         if loaded != key {
+            actualPlayback = .loading
             if state.playing { beginHandoff() }
             if loaded != nil {
                 applying = true
@@ -480,8 +608,9 @@ final class VGDuet {
         }
         return true
     }
-    func presentPanel() { panel?.alpha = 1; panel?.expand() }
+    func presentPanel() { guard isLive else { return }; panel?.alpha = 1; panel?.expand() }
     func openPicker(playlists: Bool) {
+        guard isLive else { return }
         panel?.alpha = 0
         vgDuetPick(self, playlists:playlists)
     }
