@@ -73,3 +73,25 @@ enum VGPlaylistLayout {
         actionsY + 108 + (empty ? 0 : 60)
     }
 }
+
+/// Recent music queries are private to each Telegram account.
+enum VGMusicSearchHistory {
+    private static func key(_ account: Int64) -> String { "vgram.music.recents.\(account)" }
+
+    static func load(_ account: Int64, defaults: UserDefaults = .standard) -> [String] {
+        defaults.stringArray(forKey: key(account)) ?? []
+    }
+
+    static func record(_ query: String, _ account: Int64, defaults: UserDefaults = .standard) {
+        let text = String(query.trimmingCharacters(in: .whitespacesAndNewlines).prefix(200))
+        guard !text.isEmpty else { return }
+        var history = load(account, defaults: defaults)
+        history.removeAll { $0.caseInsensitiveCompare(text) == .orderedSame }
+        history.insert(text, at: 0)
+        defaults.set(Array(history.prefix(25)), forKey: key(account))
+    }
+
+    static func clear(_ account: Int64, defaults: UserDefaults = .standard) {
+        defaults.removeObject(forKey: key(account))
+    }
+}

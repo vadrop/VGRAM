@@ -245,6 +245,7 @@ private enum SGBoolSetting: String {
     case vgAvatarAccentPlaceholder
     case vgAssistantButton
     case vgNotifyDeletedEdited
+    case vgRespectMutedActivity
     case vgGiftOrbits
     case vgRecordCallsOwnVoice
     case vgRecordCalls
@@ -707,6 +708,7 @@ private func SGControllerEntries(presentationData: PresentationData, callListSet
     entries.append(.oneFromManySelector(id: id.count, section: .vgSending, settingName: .vgProfileEffect, text: i18n("VGram.ProfileEffect", lang), value: vgProfileEffectTitle(UserDefaults.standard.string(forKey: "vadogram.profileEffect") ?? "none", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgGiftOrbits, value: VadoGramSettings.giftOrbits, text: i18n("VGram.GiftOrbits", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgNotifyDeletedEdited, value: VadoGramSettings.notifyDeletedEdited, text: i18n("VGram.NotifyDeletedEdited", lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgRespectMutedActivity, value: VadoGramSettings.respectMutedActivity, text: lang.hasPrefix("ru") ? "Учитывать беззвучный режим чатов" : "Respect muted chats", enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgAssistantButton, value: VadoGramSettings.assistantButton, text: i18n("VGram.AssistantButton", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgAvatarAccentPlaceholder, value: VadoGramSettings.avatarAccentPlaceholder, text: i18n("VGram.AvatarAccentPlaceholder", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgGhostHideListened, value: VadoGramSettings.ghostHideListened, text: i18n("VGram.GhostHideListened", lang), enabled: true))
@@ -1551,6 +1553,8 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
             VadoGramSettings.giftOrbits = value
         case .vgNotifyDeletedEdited:
             VadoGramSettings.notifyDeletedEdited = value
+        case .vgRespectMutedActivity:
+            VadoGramSettings.respectMutedActivity = value
         case .vgAssistantButton:
             VadoGramSettings.assistantButton = value
             askForRestart?() // MARK: VGRAM — applies after a restart (item 199)
@@ -2637,7 +2641,7 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
     case .ninja:
         // MARK: VGRAM — groups by meaning (item 165): everything about keeping deleted messages together, and so on
         return [
-            VGBlock(vgT("Сохранять удалённое", "Keep deleted"), [.bool(.keepDeletedMessages), .bool(.saveEditHistory), .bool(.vgNotifyDeletedEdited), .bool(.vgKeepOwnDeleted), .bool(.vgKeepRemovedChats), .bool(.vgKeepExpiredMedia), .bool(.vgKeepExpiredStories), .bool(.vgKeepDeletedStories), .bool(.vgKeepHiddenStories), .bool(.vgKeepAvatars), .bool(.vgViewOnceActions), .bool(.vgPrefetchAllMedia)]),
+            VGBlock(vgT("Сохранять удалённое", "Keep deleted"), [.bool(.keepDeletedMessages), .bool(.saveEditHistory), .bool(.vgNotifyDeletedEdited), .bool(.vgRespectMutedActivity), .bool(.vgKeepOwnDeleted), .bool(.vgKeepRemovedChats), .bool(.vgKeepExpiredMedia), .bool(.vgKeepExpiredStories), .bool(.vgKeepDeletedStories), .bool(.vgKeepHiddenStories), .bool(.vgKeepAvatars), .bool(.vgViewOnceActions), .bool(.vgPrefetchAllMedia)]),
             VGBlock(vgT("Где сохранять удалённое", "Where to keep deleted"), [.bool(.vgKeepDeletedPrivate), .bool(.vgKeepDeletedGroups), .bool(.vgKeepDeletedChannels), .bool(.vgKeepDeletedBots), .bool(.vgKeepDeletedChats)]),
             VGBlock(vgT("Журнал удалённых", "Deleted log"), [.link(.deletedMessagesLog), .link(.avatarLog), .many(.vgDeletedLogLimit), .link(.clearDeletedLog)]),
             VGBlock(vgT("Метки удалённого и изменённого", "Deleted and edited marks"), [.bool(.showDeletedBadge), .many(.deletedBadgeText), .many(.deletedBadgeColor), .many(.vgDeletedMarkStyle), .bool(.vgDimDeleted), .many(.vgEditedMarkStyle)]),
@@ -2838,7 +2842,7 @@ private let vgRowDescriptions: [VGRow: VGText] = [
     .bool(.vgFpsMeter): vgT("Маленький счётчик кадров в углу экрана: видно, где приложение тормозит.", "A small frame counter in the screen corner: you can see where the app lags."),
     .link(.ghostExceptions): vgT("Чаты, где режим призрака не работает: там прочтение, «печатает» и отправка как обычно.", "Chats ghost mode leaves alone: reading, typing and sending work as usual there."),
     .bool(.vgGhostHideListened): vgT("Голосовые и кружки играют у тебя, а у собеседника остаются непрослушанными.", "Voice and round messages play for you and stay unlistened for the sender."),
-    .bool(.vgKeepDeletedChats): vgT("Когда ты сам удаляешь или очищаешь чат целиком, выходишь из группы или канала, вся переписка (до 3000 последних сообщений) сначала попадает в журнал «Удалённые».", "When you delete or clear a whole chat yourself, or leave a group or channel, its messages (up to the last 3000) go into the Deleted journal first."),
+    .bool(.vgKeepDeletedChats): vgT("Когда ты сам удаляешь или очищаешь чат целиком, выходишь из группы или канала, доступная на устройстве переписка сначала попадает в журнал «Удалённые».", "When you delete or clear a whole chat yourself, or leave a group or channel, its locally available messages go into the Deleted journal first."),
     .bool(.vgKeepDeletedPrivate): vgT("Удалённое собеседником в личных и секретных чатах остаётся у тебя.", "What the other person deletes in private and secret chats stays with you."),
     .bool(.vgKeepDeletedGroups): vgT("Удалённое в группах остаётся у тебя. Выключи, если группы большие и журнал быстро растёт.", "What is deleted in groups stays with you. Turn it off if your groups are big and the journal grows fast."),
     .bool(.vgKeepDeletedChannels): vgT("Удалённые посты каналов остаются у тебя.", "Deleted channel posts stay with you."),
@@ -2961,6 +2965,7 @@ private let vgRowDescriptions: [VGRow: VGText] = [
     .link(.avatarLog): vgT("Аватарки, которые люди убрали, скрыли или сменили.", "Photos people removed, hid or changed."),
     .bool(.vgKeepExpiredStories): vgT("Истории других людей, которые ты успел загрузить, не пропадают через сутки: остаются в чате с человеком и в корзине «Удалённые и изменённые» как «Истекло: История».", "Other people's stories you have loaded stay after 24 hours: in your chat with them and in the Deleted and edited bin as \"Expired: Story\"."),
     .bool(.vgKeepExpiredMedia): vgT("Фото и видео с таймером или на один просмотр не пропадают, когда истекают, и попадают в корзину «Удалённые и изменённые».", "Timed and view-once photos and videos stay when they expire and go to the Deleted and edited bin."),
+    .bool(.vgRespectMutedActivity): vgT("Не присылать уведомления об удалении и правках в заглушённых чатах и каналах. Записи останутся в журнале.", "Silence deletion and edit alerts for muted chats and channels. Entries stay in the journal."),
     .bool(.vgNotifyDeletedEdited): vgT("Уведомление, когда кто-то удалил или изменил сообщение: кто, в каком чате, что было и что стало. Если удалили сразу много (очистили чат), придёт одно уведомление.", "A notification when someone deletes or edits a message: who, in which chat, what it was and what it is now. Many deletions at once (a cleared chat) come as one notification."),
     .bool(.vgGiftOrbits): vgT("Закреплённые подарки в профиле сидят внутри стеклянных шариков и плавно летают вокруг аватарки по орбитам, как планеты. Анимация идёт силами системы и почти не греет телефон.", "Pinned gifts on profiles sit inside glass spheres and orbit the avatar like planets. The system runs the animation, so it barely warms the phone."),
     .bool(.vgRecordCalls): vgT("Звонки записываются целиком, обе стороны, в файл только на этом телефоне. Во время записи на экране звонка горит «● REC». Ничего никуда не отправляется. Помни, что собеседнику может быть неприятно, если его записывают без спроса.", "Calls are recorded in full, both sides, to a file on this phone only. While recording, the call screen shows \"● REC\". Nothing is sent anywhere. Keep in mind the other person may not like being recorded without asking."),
@@ -4318,7 +4323,7 @@ private final class VGSettingsSearchScreen: ViewController, UITableViewDataSourc
         let row = self.sections[indexPath.section].rows[indexPath.row]
         var content = UIListContentConfiguration.subtitleCell()
         content.text = row.title
-        content.image = vgRowIcon(for: row.title)
+        content.image = vgRowIcon(for: row.title, dark: theme.overallDarkAppearance)
         content.imageProperties.tintColor = theme.list.itemAccentColor
         content.textProperties.font = .systemFont(ofSize:16,weight:.semibold)
         content.secondaryTextProperties.font = .systemFont(ofSize:13,weight:.regular)

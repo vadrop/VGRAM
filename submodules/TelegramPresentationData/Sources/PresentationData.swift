@@ -1012,16 +1012,18 @@ private func vgAppPalette(_ original: PresentationTheme, _ selected: Presentatio
         guard let selected else { return original }
         let index = UInt32(bitPattern:selected.index)
         let region = index >> 24
-        guard region == 1 || region == 2 else { return original }
+        guard region == 1 || region == 2 || region == 3 else { return original }
         color = 0xff000000 | (index & 0x00ffffff)
     }
     let dark = original.overallDarkAppearance
     let material = VGMaterial.current
     let badgeGlass = UIColor(rgb: material == .aurora ? 0x254967 : 0x2d3038)
+    let amoled = dark && selected.map { UInt32(bitPattern: $0.index) >> 24 == 3 } == true
     let palette = PresentationThemeSettings.vgSurfaceColors(color, dark:dark)
     let accent = UIColor(rgb:palette.accent)
-    let surface = UIColor(rgb:palette.canvas)
-    let panel = UIColor(rgb:palette.panel)
+    let surface = amoled ? UIColor.black : UIColor(rgb:palette.canvas)
+    let panel = amoled ? UIColor(rgb:0x161616) : UIColor(rgb:palette.panel)
+    let background = amoled ? UIColor.black : panel
     let ink = UIColor(rgb:palette.ink)
     let muted = UIColor(rgb:palette.muted)
     let separator = ink.withAlphaComponent(material != nil ? 0.14 : (dark ? 0.17 : 0.14))
@@ -1030,15 +1032,15 @@ private func vgAppPalette(_ original: PresentationTheme, _ selected: Presentatio
     let badgeInk: UIColor = dark || material != nil ? .black : .white
     let switches = original.list.itemSwitchColors.withUpdated(handleColor:.white, contentColor:accent, positiveColor:accent)
     let list = original.list.withUpdated(blocksBackgroundColor:surface, modalBlocksBackgroundColor:surface,
-        plainBackgroundColor:panel, modalPlainBackgroundColor:panel, itemPrimaryTextColor:ink, itemSecondaryTextColor:muted,
+        plainBackgroundColor:background, modalPlainBackgroundColor:background, itemPrimaryTextColor:ink, itemSecondaryTextColor:muted,
         itemAccentColor:accent, itemHighlightedColor:highlight, itemBlocksBackgroundColor:panel,
         itemModalBlocksBackgroundColor:panel, itemHighlightedBackgroundColor:highlight, itemBlocksSeparatorColor:separator,
         itemPlainSeparatorColor:separator, disclosureArrowColor:muted, sectionHeaderTextColor:muted,
         freeTextColor:muted, freeMonoIconColor:accent, itemSwitchColors:switches)
     let bar = original.rootController.navigationBar.withUpdated(buttonColor:accent,primaryTextColor:ink,secondaryTextColor:muted,
-        accentTextColor:accent,blurredBackgroundColor:surface.withAlphaComponent(0.82),opaqueBackgroundColor:surface,separatorColor:separator,
+        accentTextColor:accent,blurredBackgroundColor:amoled ? .black : surface.withAlphaComponent(0.82),opaqueBackgroundColor:surface,separatorColor:separator,
         badgeBackgroundColor:accent)
-    let tabs = original.rootController.tabBar.withUpdated(backgroundColor:panel.withAlphaComponent(0.88),
+    let tabs = original.rootController.tabBar.withUpdated(backgroundColor:amoled ? .black : panel.withAlphaComponent(0.88),
         separatorColor:separator,iconColor:muted,selectedIconColor:accent,textColor:muted,selectedTextColor:accent,
         badgeBackgroundColor:material == nil ? accent : .white,badgeStrokeColor:panel,badgeTextColor:badgeInk)
     let root = original.rootController.withUpdated(tabBar:tabs,navigationBar:bar)
@@ -1046,7 +1048,7 @@ private func vgAppPalette(_ original: PresentationTheme, _ selected: Presentatio
     let chats = PresentationThemeChatList(
         backgroundColor: surface,
         itemSeparatorColor: separator,
-        itemBackgroundColor: panel,
+        itemBackgroundColor: background,
         pinnedItemBackgroundColor: material == nil ? pinned : surface.withAlphaComponent(0.10),
         itemHighlightedBackgroundColor: highlight,
         pinnedItemHighlightedBackgroundColor: highlight,

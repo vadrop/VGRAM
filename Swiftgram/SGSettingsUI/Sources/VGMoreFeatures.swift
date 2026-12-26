@@ -23,12 +23,7 @@ func vgMoreFeatures(context: AccountContext, favoriteFocus: String? = nil) -> Vi
     return vadoGramListController(context: context, title: { $0.hasPrefix("ru") ? "Дополнительные функции" : "More features" }, favoriteScope: "extras", favoriteFocus: favoriteFocus, sections: vgExtrasSections, tap: { id, controller in
         vgExtrasTap(id, context: context, controller: controller)
     }, toggle: { id, enabled in
-        if id == "neon" {
-            AyuGramSettings.shared.set("staticQuartz", !enabled)
-            VGQuartz.refresh()
-        } else {
-            AyuGramSettings.shared.set(id, enabled)
-        }
+        AyuGramSettings.shared.set(id, enabled)
         vadoGramNotifySettingsChanged()
     })
 }
@@ -69,7 +64,6 @@ func vgExtrasSections(_ locale: String) -> [VadoGramListSection] {
             .header(ru ? "Интерфейс" : "Interface"),
             .iconLink(id: "gradient", icon: "paintpalette", title: ru ? "Градиент списка чатов" : "Chat list gradient", label: ""),
             toggle("profileBlur", "Размытый фон из аватара", "Blur avatar into header"),
-            .toggle(id: "neon", title: ru ? "Неоновые переливы кристалла" : "Animated crystal glow", value: !settings.value("staticQuartz")),
             toggle("blurAppSwitcher", "Размытие в переключателе приложений", "Blur app switcher"),
             toggle("disableHaptics", "Выключить виброотклик", "Disable haptics"),
             toggle("accentPerAccount", "Свой акцент для каждого аккаунта", "Accent per account"),

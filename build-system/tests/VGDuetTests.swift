@@ -7,6 +7,17 @@ struct VGDuetTests {
         let suite = "vgram.playlist.tests." + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
+        VGMusicSearchHistory.record("  Джаз  ", 11, defaults: defaults)
+        VGMusicSearchHistory.record("Rock", 11, defaults: defaults)
+        VGMusicSearchHistory.record("джаз", 11, defaults: defaults)
+        VGMusicSearchHistory.record("  ", 11, defaults: defaults)
+        precondition(VGMusicSearchHistory.load(11, defaults: defaults) == ["джаз", "Rock"])
+        for i in 0..<30 { VGMusicSearchHistory.record("track \(i)", 12, defaults: defaults) }
+        let recent = VGMusicSearchHistory.load(12, defaults: defaults)
+        precondition(recent.count == 25 && recent.first == "track 29" && recent.last == "track 5")
+        VGMusicSearchHistory.clear(11, defaults: defaults)
+        precondition(VGMusicSearchHistory.load(11, defaults: defaults).isEmpty)
+        precondition(VGMusicSearchHistory.load(12, defaults: defaults) == recent)
         // Open a legacy playlist, add local and cloud songs, and reopen from persisted data.
         let legacy = #"[{"name":"Лето","ids":[]},{"name":"Пара","ids":["5:0:1"],"chatPeerId":5}]"#
         defaults.set(Data(legacy.utf8), forKey: "vadogram.music.playlists.11")

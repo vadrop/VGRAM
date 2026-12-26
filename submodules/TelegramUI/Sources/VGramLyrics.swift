@@ -1112,6 +1112,8 @@ final class VGPlayerViewController: UIViewController {
     private var playOrder: MusicPlaybackSettingsOrder = .regular
     private var playLooping: MusicPlaybackSettingsLooping = .none
     private var skimTimer: Foundation.Timer?
+    private let shuffleButton = VGPlayerButton(type: .system)
+    private let repeatButton = VGPlayerButton(type: .system)
     private let previousButton = VGPlayerButton(type: .system)
     private let playButton = VGPlayerButton(type: .system)
     private let nextButton = VGPlayerButton(type: .system)
@@ -1297,6 +1299,11 @@ final class VGPlayerViewController: UIViewController {
         self.view.addSubview(self.losslessLabel)
         self.playButton.addTarget(self, action: #selector(self.playPressed), for: .touchUpInside)
         self.nextButton.addTarget(self, action: #selector(self.nextPressed), for: .touchUpInside)
+        self.shuffleButton.addTarget(self, action: #selector(self.toggleShuffle), for: .touchUpInside)
+        self.repeatButton.addTarget(self, action: #selector(self.cycleRepeat), for: .touchUpInside)
+        self.view.addSubview(self.shuffleButton)
+        self.view.addSubview(self.repeatButton)
+        self.updatePlaybackModes()
         self.view.addSubview(self.previousButton)
         self.view.addSubview(self.playButton)
         self.view.addSubview(self.nextButton)
@@ -1362,6 +1369,9 @@ final class VGPlayerViewController: UIViewController {
             if state.order != self.playOrder || state.looping != self.playLooping {
                 self.playOrder = state.order
                 self.playLooping = state.looping
+                self.updatePlaybackModes()
+                self.queueLoadedFor = nil
+                if self.queueMode { self.loadQueue() }
                 self.updateMoreMenu()
             }
             let location = state.playlistLocation as? PeerMessagesPlaylistLocation
@@ -1594,9 +1604,12 @@ final class VGPlayerViewController: UIViewController {
 
         // Controls, from the bottom up
         let bottom = bounds.height - max(safe.bottom, 16.0)
-        self.lyricsButton.frame = CGRect(x: contentLeft + contentWidth * 0.17 - 22.0, y: bottom - 44.0, width: 44.0, height: 44.0)
-        self.routeButton.frame = CGRect(x: contentLeft + contentWidth * 0.5 - 22.0, y: bottom - 44.0, width: 44.0, height: 44.0)
-        self.queueButton.frame = CGRect(x: contentLeft + contentWidth * 0.83 - 22.0, y: bottom - 44.0, width: 44.0, height: 44.0)
+        let controls: [UIView] = [self.shuffleButton, self.lyricsButton, self.routeButton, self.queueButton, self.repeatButton]
+        let spacing = max(44.0, contentWidth / CGFloat(controls.count))
+        for (index, button) in controls.enumerated() {
+            let x = contentLeft + contentWidth / 2.0 + (CGFloat(index) - 2.0) * spacing
+            button.frame = CGRect(x: x - 22.0, y: bottom - 44.0, width: 44.0, height: 44.0)
+        }
         let volumeY = bottom - 44.0 - (landscape ? 30.0 : 44.0)
         self.volumeLow.frame = CGRect(x: contentLeft, y: volumeY + 4.0, width: 14.0, height: 14.0)
         self.volumeHigh.frame = CGRect(x: contentLeft + contentWidth - 20.0, y: volumeY + 3.0, width: 20.0, height: 16.0)
@@ -1979,22 +1992,10 @@ final class VGPlayerViewController: UIViewController {
             self.showLyrics(own)
             return
         }
-        // MARK: VGRAM — lyrics kept with a download come first, so they show without the network
-        if useSaved, let fileId = self.currentFileId, let saved = VGDownloads.lyrics(fileId: fileId, self.accountId), !vgLyricsFitScript(saved, title: title, artist: artist).isEmpty {
-            self.showLyrics(saved)
-            // MARK: VGRAM — kept lyrics with line times only get word times when the network has them
-            let cleanTitle = vgCleanSongTitle(title)
-            let cleanArtist = vgCleanSongTitle(artist)
-            let queries = vgUnique([(cleanArtist + " " + cleanTitle).trimmingCharacters(in: .whitespaces), cleanTitle])
-            guard !vgHasWordTimes(saved) else { return }
-            vgAddWordTimes(saved, queries: queries, expectedArtist: cleanArtist, duration: duration, completion: { [weak self] withWords in
-                guard let self, self.loadedKey == key, self.currentFileId == fileId, vgHasWordTimes(withWords) else {
-                    return
-                }
-                guard !vgHasWordTimes(self.lines) else { return }
-                VGDownloads.saveLyrics(withWords, fileId: fileId, self.accountId)
-                self.showLyrics(withWords)
-            })
+        // A successful lookup is authoritative until the user explicitly refreshes it.
+        // Skip remote enrichment and automatic realignment on a cache hit.
+        if useSaved, let fileId = self.currentFileId, let saved = VGDownloads.lyrics(fileId: fileId, self.accountId), !saved.isEmpty {
+            self.showLyrics(saved, fromTiming: true)
             return
         }
         // MARK: VGRAM — the built-in Shazam (item 228): the song's own sound tells its real name first, so a file
@@ -2741,6 +2742,40 @@ final class VGPlayerViewController: UIViewController {
         self.updateDownloadButton()
     }
 
+    @objc private func toggleShuffle() {
+        self.context.sharedContext.mediaManager.playlistControl(.setOrder(self.playOrder == .random ? .regular : .random), type: .music)
+    }
+
+    @objc private func cycleRepeat() {
+        let next: MusicPlaybackSettingsLooping
+        switch self.playLooping {
+        case .none: next = .all
+        case .all: next = .item
+        case .item: next = .none
+        }
+        self.context.sharedContext.mediaManager.playlistControl(.setLooping(next), type: .music)
+    }
+
+    private func updatePlaybackModes() {
+        self.symbolButton(self.shuffleButton, "shuffle", size: 19)
+        self.symbolButton(self.repeatButton, self.playLooping == .item ? "repeat.1" : "repeat", size: 19)
+        self.shuffleButton.accessibilityLabel = self.ru ? "Перемешать" : "Shuffle"
+        self.repeatButton.accessibilityLabel = self.ru ? "Повтор" : "Repeat"
+        let off = self.ru ? "Выключено" : "Off"
+        self.shuffleButton.accessibilityValue = self.playOrder == .random ? (self.ru ? "Включено" : "On") : off
+        switch self.playLooping {
+        case .none: self.repeatButton.accessibilityValue = off
+        case .all: self.repeatButton.accessibilityValue = self.ru ? "Вся очередь" : "All songs"
+        case .item: self.repeatButton.accessibilityValue = self.ru ? "Одна песня" : "One song"
+        }
+        for (button, on) in [(self.shuffleButton, self.playOrder == .random), (self.repeatButton, self.playLooping != .none)] {
+            button.layer.cornerRadius = 14
+            button.backgroundColor = on ? UIColor.white.withAlphaComponent(0.94) : .clear
+            button.tintColor = on ? .black : .white
+            button.accessibilityTraits = on ? [.button, .selected] : .button
+        }
+    }
+
     private func updateMoreMenu() {
         let copy = UIAction(title: self.ru ? "Скопировать название" : "Copy the title", image: UIImage(systemName: "doc.on.doc"), handler: { [weak self] _ in
             guard let self else {
@@ -2787,7 +2822,7 @@ final class VGPlayerViewController: UIViewController {
             guard let self else {
                 return
             }
-            self.context.sharedContext.mediaManager.playlistControl(.setOrder(self.playOrder == .random ? .regular : .random), type: .music)
+            self.toggleShuffle()
         })
         let reverse = UIAction(title: self.ru ? "Обратный порядок" : "Reverse order", image: UIImage(systemName: "arrow.up.arrow.down"), state: self.playOrder == .reversed ? .on : .off, handler: { [weak self] _ in
             guard let self else {
@@ -2812,16 +2847,7 @@ final class VGPlayerViewController: UIViewController {
             guard let self else {
                 return
             }
-            let next: MusicPlaybackSettingsLooping
-            switch self.playLooping {
-            case .none:
-                next = .all
-            case .all:
-                next = .item
-            case .item:
-                next = .none
-            }
-            self.context.sharedContext.mediaManager.playlistControl(.setLooping(next), type: .music)
+            self.cycleRepeat()
         })
         let order = UIMenu(title: self.ru ? "Порядок и повтор" : "Order and repeat", image: UIImage(systemName: "shuffle"), children: [shuffle, repeatAction, reverse])
         let share = UIAction(title: self.ru ? "Поделиться" : "Share", image: UIImage(systemName: "square.and.arrow.up"), handler: { [weak self] _ in
@@ -3067,6 +3093,7 @@ final class VGPlayerViewController: UIViewController {
     // MARK: VGRAM — the queue opens inside the player, like Apple Music (item 191)
     @objc private func queuePressed() {
         self.queueMode = !self.queueMode
+        self.queueLoadedFor = nil
         if self.queueMode {
             self.lyricsMode = false
             self.loadQueue()
@@ -3096,9 +3123,11 @@ final class VGPlayerViewController: UIViewController {
         var signal: Signal<[EngineRawMessage], NoError> = .single([])
         switch location.effectiveLocation(context: context) {
         case let .custom(messages, _, _, _, _):
-            signal = messages
-            |> take(1)
-            |> map { $0.0 }
+            if let current = self.currentMessageId, let queue = PeerMessagesMediaPlaylist.vgCurrentQueue(context: context, current: current) {
+                signal = .single(queue)
+            } else {
+                signal = messages |> take(1) |> map { $0.0 }
+            }
         case let .messages(chatLocation, _, _):
             var peerId: EnginePeer.Id?
             var threadId: Int64?

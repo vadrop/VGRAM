@@ -97,7 +97,7 @@ private struct VadoGramListEntry: ItemListNodeEntry {
             })
         case let .header(text):
             if let expanded = self.expanded {
-                return VGControlItem(data: presentationData, sectionId: self.section, title: text, showIcon: true, open: { args.fold(text) }, foldExpanded: expanded)
+                return VGControlItem(data: presentationData, sectionId: self.section, title: text, showIcon: false, open: { args.fold(text) }, foldExpanded: expanded)
             }
             return ItemListSectionHeaderItem(presentationData: presentationData, text: text, sectionId: self.section)
         case let .link(id, title, label):
@@ -117,12 +117,11 @@ private struct VadoGramListEntry: ItemListNodeEntry {
         case .logo:
             return VadoGramLogoItem(dark: presentationData.theme.overallDarkAppearance, sectionId: self.section)
         case let .richLink(id, icon, title, subtitle):
-            let attributedTitle = NSAttributedString(string: title, font: Font.medium(presentationData.fontSize.itemListBaseFontSize), textColor: presentationData.theme.list.itemPrimaryTextColor)
             let shortLabel = subtitle.hasPrefix("@") ? subtitle : ""
             let image = self.showIcons ? vadoGramIcon(icon, dark: presentationData.theme.overallDarkAppearance) : nil
-            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: image, title: title, attributedTitle: attributedTitle, label: shortLabel, sectionId: self.section, style: .blocks, action: {
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: image, title: title, attributedTitle: id == "search" ? NSAttributedString(string: title, font: Font.regular(presentationData.fontSize.itemListBaseFontSize), textColor: presentationData.theme.list.itemSecondaryTextColor) : nil, label: shortLabel, labelStyle: .coloredText(presentationData.theme.list.itemAccentColor), additionalDetailLabel: subtitle.isEmpty || !shortLabel.isEmpty ? nil : subtitle, sectionId: self.section, style: .blocks, disclosureStyle: .none, action: {
                 args.tap(id)
-            })
+            }, vgMultilineDetail: true)
         }
     }
 }

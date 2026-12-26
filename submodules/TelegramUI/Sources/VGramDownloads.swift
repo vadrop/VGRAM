@@ -102,7 +102,7 @@ enum VGDownloads {
     }
 
     static func saveLyrics(_ lines: [VGLyricsLine], fileId: Int64, _ accountId: Int64) {
-        guard !lines.isEmpty, entry(fileId: fileId, accountId) != nil || inProgressFileIds.contains(fileId), let data = try? JSONEncoder().encode(lines) else {
+        guard !lines.isEmpty, let data = try? JSONEncoder().encode(lines) else {
             return
         }
         try? data.write(to: folder(accountId).appendingPathComponent("\(fileId).lyrics2.json"), options: .atomic)
@@ -217,7 +217,7 @@ enum VGDownloads {
         }
         list.removeAll(where: { $0.id == id })
         let base = folder(accountId)
-        for name in ["\(entry.fileId).\(entry.ext)", "\(entry.fileId).lyrics.json", "\(entry.fileId).lyrics2.json", "\(entry.fileId).beats.json", "\(entry.fileId).cover.jpg"] {
+        for name in ["\(entry.fileId).\(entry.ext)", "\(entry.fileId).lyrics.json", "\(entry.fileId).beats.json", "\(entry.fileId).cover.jpg"] {
             try? FileManager.default.removeItem(at: base.appendingPathComponent(name))
         }
         save(list, accountId)

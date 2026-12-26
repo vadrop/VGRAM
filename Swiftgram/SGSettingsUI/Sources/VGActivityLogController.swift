@@ -525,6 +525,12 @@ private func vgActivityLogEntries(presentationData: PresentationData, deleted: [
     return entries
 }
 
+/// Open the read-only chat renderer with only this account and peer's journal.
+public func vgJournalChatController(context: AccountContext, peerId: EnginePeer.Id, title: String, deletedOnly: Bool = false) -> ViewController {
+    let contents = VGTrashChatContents(context: context, title: title, peerId: peerId, deletedOnly: deletedOnly)
+    return context.sharedContext.makeChatController(context: context, chatLocation: .customChatContents, subject: .customChatContents(contents: contents), botStart: nil, mode: .standard(.default), params: nil)
+}
+
 public func vgActivityLogController(context: AccountContext) -> ViewController {
     var presentControllerImpl: ((ViewController) -> Void)?
     // MARK: VGRAM — choosing several chats to delete or save (item 222)
@@ -555,11 +561,11 @@ public func vgActivityLogController(context: AccountContext) -> ViewController {
             return
         }
         vgMarkJournalChatSeen(accountPeerId: context.account.peerId.toInt64(), peerId: id.peerId.toInt64())
-        navigationControllerImpl?()?.pushViewController(vgArchiveController(context: context, peerId: id.peerId, title: title))
+        navigationControllerImpl?()?.pushViewController(vgJournalChatController(context: context, peerId: id.peerId, title: title))
     }, openTrashChat: { peer, _, _ in
         let data = context.sharedContext.currentPresentationData.with { $0 }
         let title = peer.displayTitle(strings: data.strings, displayOrder: data.nameDisplayOrder)
-        navigationControllerImpl?()?.pushViewController(vgArchiveController(context: context, peerId: peer.id, title: title))
+        navigationControllerImpl?()?.pushViewController(vgJournalChatController(context: context, peerId: peer.id, title: title))
     }, clear: {
         let presentationData = context.sharedContext.currentPresentationData.with { $0 }
         let lang = presentationData.strings.baseLanguageCode
@@ -762,7 +768,7 @@ public func vgActivityLogController(context: AccountContext) -> ViewController {
 
 // The journal is a timeline of snapshots, not a second live message history.
 // Only explicit "Open original" requests resolve the source message.
-func vgArchiveController(context: AccountContext, peerId: EnginePeer.Id?, title: String, query: String = "", missingOnly: Bool = false, focusedId: EngineMessage.Id? = nil) -> ViewController {
+public func vgArchiveController(context: AccountContext, peerId: EnginePeer.Id?, title: String, query: String = "", missingOnly: Bool = false, focusedId: EngineMessage.Id? = nil) -> ViewController {
     var navigate: (() -> NavigationController?)?
     var present: ((ViewController) -> Void)?
     let filter = ValuePromise<Int>(0, ignoreRepeated: true)

@@ -225,6 +225,7 @@ final class SharedMediaPlayer {
         }
         guard prefs.bool(forKey:"vg.fade"), self.vgTail == nil, !self.vgAdvancing, item.status.duration > 12 else { return }
         if case .item = self.playlist.looping { return }
+        if (self.playlist as? PeerMessagesMediaPlaylist)?.vgRepeatsSingleSong == true { return }
         let remaining = item.status.duration - item.status.timestamp
         guard remaining > 0.6, remaining <= 3 else { return }
         switch item.order {
@@ -340,6 +341,9 @@ final class SharedMediaPlayer {
                                     // «repeat one»; only the «Повторять кружок» switch repeats a round
                                     if strongSelf.type == .music, VGDuet.active?.finished(strongSelf.playlist) == true { return }
                                     var vgLooping = strongSelf.playlist.looping
+                                    if (strongSelf.playlist as? PeerMessagesMediaPlaylist)?.vgRepeatsSingleSong == true {
+                                        vgLooping = .item
+                                    }
                                     if case .voice = strongSelf.type {
                                         vgLooping = .none
                                     }

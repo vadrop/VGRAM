@@ -343,6 +343,11 @@ public func updatePeersCustom(transaction: Transaction, peers: [Peer], update: (
             
             if let updated = updated as? TelegramChannel {
                 let isMember = updated.participationStatus == .member
+                // A forbidden or deleted channel may be reported only as a
+                // membership change, without a single deleteMessages update.
+                if wasMember && !isMember {
+                    vgLogWholeChatBeforeRemoval(transaction: transaction, peerId: peerId)
+                }
                 if isMember != wasMember || updated.storiesHidden != wasHidden {
                     _internal_updateChannelMembership(transaction: transaction, channel: updated, isMember: isMember, justJoined: previous == nil || wasHidden == nil)
                 }
@@ -396,6 +401,14 @@ public func updatePeersCustom(transaction: Transaction, peers: [Peer], update: (
                 }
             case Namespaces.Peer.CloudGroup:
                 if let group = updated as? TelegramGroup {
+                    if let old = previous as? TelegramGroup, case .Member = old.membership, !old.flags.contains(.deactivated) {
+                        switch group.membership {
+                        case .Member where !group.flags.contains(.deactivated):
+                            break
+                        default:
+                            vgLogWholeChatBeforeRemoval(transaction: transaction, peerId: peerId)
+                        }
+                    }
                     if group.flags.contains(.deactivated) {
                         transaction.updatePeerChatListInclusion(peerId, inclusion: .notIncluded)
                     } else {

@@ -596,7 +596,7 @@ private func vgMusicController(context: AccountContext, playlistIndex: Int?, que
         }
         if playlistIndex == nil && query.isEmpty && !downloaded && !allSongs {
             entries.append(.search(ru ? "Найти в моих чатах" : "Find in my chats"))
-            entries.append(.botSearch(ru ? "Найти через бота музыки" : "Find with a music bot"))
+            entries.append(.botSearch(ru ? "Поиск музыки" : "Search music"))
             entries.append(.addOwnSong(ru ? "Добавить свою песню" : "Add my own song"))
             entries.append(.downloaded(ru ? "Загружено" : "Downloaded", "\(VGDownloads.load(accountId).count)"))
             entries.append(.header(0, ru ? "ПЛЕЙЛИСТЫ" : "PLAYLISTS"))
@@ -2454,6 +2454,16 @@ private final class VGSongsScreen: VGLibraryListScreen, UITextFieldDelegate {
     private let moreButton = UIButton(type: .system)
     private var searchField: UITextField?
     private var query = ""
+    private lazy var recentQueries = VGMusicSearchHistory.load(self.accountId)
+    private var showingRecents: Bool {
+        self.isSearch && self.destination == nil && !self.recentQueries.isEmpty &&
+            self.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private func rememberQuery() {
+        VGMusicSearchHistory.record(self.query, self.accountId)
+        self.recentQueries = VGMusicSearchHistory.load(self.accountId)
+    }
     // The music bot's answer for the current words (item 227)
     private var botResults: [ChatContextResult] = []
     private var botStatus: String?
@@ -2936,6 +2946,7 @@ private final class VGSongsScreen: VGLibraryListScreen, UITextFieldDelegate {
             return
         }
         self.botQuery = query
+        if !query.isEmpty { self.rememberQuery() }
         self.savedBotRows.removeAll()
         self.botDisposable?.dispose()
         self.botResults = []
@@ -2944,7 +2955,7 @@ private final class VGSongsScreen: VGLibraryListScreen, UITextFieldDelegate {
             self.tableView.reloadData()
             return
         }
-        self.botStatus = self.ru ? "Ищу через @\(bot)…" : "Searching with @\(bot)…"
+        self.botStatus = self.ru ? "Ищу песни…" : "Searching…"
         self.tableView.reloadData()
         self.botDisposable = (vgBotSearch(context: self.context, bot: bot, query: query, ru: self.ru)
         |> deliverOnMainQueue).start(next: { [weak self] result in
@@ -2966,7 +2977,7 @@ private final class VGSongsScreen: VGLibraryListScreen, UITextFieldDelegate {
     @objc private func searchSettingsPressed() {
         let ru = self.ru
         let sheet = ActionSheetController(presentationData: self.presentationData)
-        var items: [ActionSheetItem] = [ActionSheetTextItem(title: vgMusicSearchBot().flatMap { ru ? "Песни, которых нет в чатах, ищет @\($0)" : "Songs that aren't in your chats are found by @\($0)" } ?? (ru ? "Бот поиска музыки не выбран" : "No music search bot chosen"))]
+        var items: [ActionSheetItem] = []
         items.append(ActionSheetButtonItem(title: vgMusicSearchBot() == nil ? (ru ? "Выбрать бота" : "Choose a bot") : (ru ? "Сменить бота" : "Change the bot"), action: { [weak self, weak sheet] in
             sheet?.dismissAnimated()
             self?.chooseBot()
@@ -3253,23 +3264,35 @@ private final class VGSongsScreen: VGLibraryListScreen, UITextFieldDelegate {
             }
             return self.botRowsAreStatus ? 1 : self.botResults.count
         }
-        return self.songs.count
+        return self.showingRecents ? self.recentQueries.count + 1 : self.songs.count
     }
 
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
+        if self.showingRecents {
+            return section == 0 ? (self.ru ? "История поиска" : "Recent searches") : nil
+        }
         guard self.isSearch, !self.query.trimmingCharacters(in: .whitespaces).isEmpty else {
             return nil
         }
         if section == 0 {
             return self.songs.isEmpty ? nil : (self.ru ? "Моя музыка" : "My Music")
         }
-        if let bot = vgMusicSearchBot() {
-            return self.ru ? "Найдено через @\(bot)" : "Found with @\(bot)"
-        }
         return self.ru ? "Поиск песен в Telegram" : "Songs on Telegram"
     }
 
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        if self.showingRecents && indexPath.section == 0 {
+            let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
+            let clear = indexPath.row == self.recentQueries.count
+            var content = cell.defaultContentConfiguration()
+            content.image = UIImage(systemName: clear ? "trash" : "clock")
+            content.text = clear ? (self.ru ? "Очистить историю" : "Clear history") : self.recentQueries[indexPath.row]
+            content.textProperties.color = clear ? .systemRed : self.presentationData.theme.list.itemPrimaryTextColor
+            content.imageProperties.tintColor = clear ? .systemRed : self.presentationData.theme.list.itemSecondaryTextColor
+            cell.contentConfiguration = content
+            cell.backgroundColor = .clear
+            return cell
+        }
         if indexPath.section == 1 && self.botRowsAreStatus {
             let cell = tableView.dequeueReusableCell(withIdentifier: "action", for: indexPath)
             cell.backgroundColor = .clear
@@ -3346,6 +3369,20 @@ private final class VGSongsScreen: VGLibraryListScreen, UITextFieldDelegate {
             return
         }
         tableView.deselectRow(at: indexPath, animated: true)
+        if self.showingRecents {
+            if indexPath.row == self.recentQueries.count {
+                VGMusicSearchHistory.clear(self.accountId)
+                self.recentQueries.removeAll()
+                tableView.reloadData()
+            } else if indexPath.row < self.recentQueries.count {
+                self.searchField?.text = self.recentQueries[indexPath.row]
+                self.queryChanged()
+                self.botTimer?.invalidate()
+                self.searchBot()
+            }
+            return
+        }
+        if self.isSearch { self.rememberQuery() }
         if indexPath.section == 1 {
             if vgMusicSearchBot() == nil {
                 self.chooseBot()

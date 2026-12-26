@@ -2986,23 +2986,17 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
             case .hashTagSearch:
                 // MARK: VGram — inside a chat of the deleted-messages journal: take these messages out of the journal
                 if let titled = customChatContents as? VGTitledChatContents, titled.vgIsJournal {
-                    // MARK: VGRAM — like a normal chat: change the text of one message (on this device) or delete
-                    // single messages from the journal; both go at the top of the menu so they are easy to find
+                    // The archive contains synthetic revisions too. Never edit
+                    // the source conversation when acting on an archived copy.
                     let ru = chatPresentationInterfaceState.strings.baseLanguageCode.hasPrefix("ru")
                     var journalItems: [ContextMenuItem] = []
-                    if messages.count == 1, !message.media.contains(where: { $0 is TelegramMediaAction }) {
-                        journalItems.append(.action(ContextMenuActionItem(text: ru ? "Изменить" : "Edit", icon: { theme in
-                            return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Edit"), color: theme.actionSheet.primaryTextColor)
-                        }, action: { _, f in
-                            f(.default)
-                            let lang = chatPresentationInterfaceState.strings.baseLanguageCode
-                            controllerInteraction.presentController(promptController(context: context, text: i18n("VGram.EditLocally.Prompt", lang), value: message.text, characterLimit: 4096, apply: { value in
-                                if let value, !value.isEmpty {
-                                    let _ = context.engine.messages.vgEditMessageLocally(id: message.id, text: value).startStandalone()
-                                }
-                            }), nil)
-                        })))
-                    }
+                    let journalTitle = titled.vgTitle
+                    journalItems.append(.action(ContextMenuActionItem(text: ru ? "Поиск и фильтры журнала" : "Journal search and filters", icon: { theme in
+                        generateTintedImage(image: UIImage(systemName: "magnifyingglass"), color: theme.actionSheet.primaryTextColor)
+                    }, action: { _, f in
+                        f(.dismissWithoutContent)
+                        controllerInteraction.navigationController()?.pushViewController(vgArchiveController(context: context, peerId: message.id.peerId, title: journalTitle))
+                    })))
                     // MARK: VGRAM — choose several messages and delete them from the journal at once
                     journalItems.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Conversation_ContextMenuSelect, icon: { theme in
                         return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Select"), color: theme.actionSheet.primaryTextColor)

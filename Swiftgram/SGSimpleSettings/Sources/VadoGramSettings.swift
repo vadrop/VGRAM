@@ -508,6 +508,11 @@ public enum VadoGramSettings {
         set { set("vadogram.giftOrbits", newValue) }
     }
 
+    public static var respectMutedActivity: Bool {
+        get { return bool("vadogram.respectMutedActivity", true) }
+        set { set("vadogram.respectMutedActivity", newValue) }
+    }
+
     public static var notifyDeletedEdited: Bool {
         get { return bool("vadogram.notifyDeletedEdited", true) }
         set { set("vadogram.notifyDeletedEdited", newValue) }
@@ -1408,6 +1413,7 @@ public extension VadoGramSettings {
         "vadogram.notesButton",
         "vadogram.notesMenu",
         "vadogram.notifyDeletedEdited",
+        "vadogram.respectMutedActivity",
         "vadogram.offlineAfterSending",
         "vadogram.offlineDot",
         "vadogram.particlesChatList",

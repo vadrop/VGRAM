@@ -10,7 +10,8 @@ public final class VGQuartz: NSObject {
     }
 
     public static let changed = Notification.Name("VGRAM.quartz.changed")
-    public static var enabled: Bool { (UserDefaults.standard.object(forKey: "vg.quartz") as? Bool) ?? true }
+    // Older saved profiles can still carry either discontinued finish.
+    public static var enabled: Bool { false }
     public static var strength: CGFloat {
         let raw = (UserDefaults.standard.object(forKey: "vg.quartz.power") as? NSNumber)?.doubleValue ?? 0.96
         return CGFloat(min(1, max(0, raw)))

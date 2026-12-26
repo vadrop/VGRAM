@@ -14,15 +14,14 @@ public func vadoGramMonochrome(_ presentationData: PresentationData) -> Presenta
         return presentationData.withUpdated(theme: cache.result)
     }
     let dark = theme.overallDarkAppearance
-    let chosen = UserDefaults.standard.string(forKey:"vadogram.gradientTheme").flatMap { UInt32($0,radix:16) } != nil
-    let accent = chosen ? theme.list.itemAccentColor : UIColor(white:dark ? 0.96 : 0.10,alpha:1)
-    let surface = chosen ? theme.list.blocksBackgroundColor : UIColor(rgb: dark ? 0x090909 : 0xf1f1f1)
-    let panel = chosen ? theme.list.itemBlocksBackgroundColor : UIColor(rgb: dark ? 0x171717 : 0xffffff)
-    let switchTint: UIColor = dark ? .white : .black
-    let switchColors = theme.list.itemSwitchColors.withUpdated(handleColor: dark ? .black : .white, contentColor:switchTint, positiveColor:switchTint)
+    let accent = UIColor(rgb: dark ? 0x0a84ff : 0x007aff)
+    let surface = UIColor(rgb: dark ? 0x000000 : 0xf2f2f7)
+    let panel = UIColor(rgb: dark ? 0x1c1c1e : 0xffffff)
+    let switchTint = UIColor(rgb: dark ? 0x30d158 : 0x34c759)
+    let switchColors = theme.list.itemSwitchColors.withUpdated(handleColor: .white, contentColor:switchTint, positiveColor:switchTint)
     let list = theme.list.withUpdated(blocksBackgroundColor:surface, modalBlocksBackgroundColor:surface, itemAccentColor:accent,
-        itemBlocksBackgroundColor:panel, itemModalBlocksBackgroundColor:panel, itemBlocksSeparatorColor:theme.list.itemBlocksSeparatorColor,
-        disclosureArrowColor:accent, sectionHeaderTextColor:theme.list.itemSecondaryTextColor, itemSwitchColors:switchColors)
+        itemBlocksBackgroundColor:panel, itemModalBlocksBackgroundColor:panel, itemBlocksSeparatorColor:UIColor(white:dark ? 1 : 0, alpha:dark ? 0.10 : 0.12),
+        disclosureArrowColor:theme.list.itemSecondaryTextColor, sectionHeaderTextColor:theme.list.itemSecondaryTextColor, itemSwitchColors:switchColors)
     let navigationBar = theme.rootController.navigationBar.withUpdated(buttonColor:accent, accentTextColor:accent,
         blurredBackgroundColor:surface.withAlphaComponent(0.82),opaqueBackgroundColor:surface,separatorColor:.clear)
     let rootController = theme.rootController.withUpdated(navigationBar: navigationBar)
@@ -31,30 +30,9 @@ public func vadoGramMonochrome(_ presentationData: PresentationData) -> Presenta
     return presentationData.withUpdated(theme: result)
 }
 
-private var vadoGramIconCache: [String: UIImage] = [:]
-
-/// A 30 pt settings icon: an SF Symbol on a rounded square, black and white (inverted on dark themes).
+/// SF Symbols share a common optical size without a colored tile.
 public func vadoGramIcon(_ symbol: String, dark: Bool) -> UIImage? {
-    let key = symbol + (dark ? "|d" : "|l") + String(VGQuartz.color) + String(VGQuartz.enabled)
-    if let image = vadoGramIconCache[key] {
-        return image
-    }
-    let background: UIColor = VGQuartz.enabled ? VGQuartz.tint(VGQuartz.color, dark:dark) : (dark ? .white : .black)
-    let foreground: UIColor = dark ? .black : .white
-    let configuration = UIImage.SymbolConfiguration(pointSize: 15.0, weight: .semibold)
-    let glyph = symbol == "vg.ghost" ? vgGhostGlyph(side: 22.0, color: foreground, filled: true) : UIImage(systemName: symbol, withConfiguration: configuration)?.withTintColor(foreground, renderingMode: .alwaysOriginal) // MARK: VGram — item 257
-    let size = CGSize(width: 30.0, height: 30.0)
-    let renderer = UIGraphicsImageRenderer(size: size)
-    let image = renderer.image { _ in
-        background.setFill()
-        UIBezierPath(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: 7.0).fill()
-        if let glyph {
-            let glyphSize = glyph.size
-            glyph.draw(in: CGRect(x: floor((size.width - glyphSize.width) / 2.0), y: floor((size.height - glyphSize.height) / 2.0), width: glyphSize.width, height: glyphSize.height))
-        }
-    }
-    vadoGramIconCache[key] = image
-    return image
+    vadoGramPlainIcon(symbol, color: UIColor(white: dark ? 0.92 : 0.16, alpha: 1))
 }
 
 // MARK: VGram — a plain line icon in the text colour, no plate behind it (AorusGram-style menu)

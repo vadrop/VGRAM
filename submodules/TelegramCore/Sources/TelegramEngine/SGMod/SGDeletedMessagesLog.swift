@@ -25,8 +25,19 @@ public struct SGDeletedMessageLogEntry: Codable, Equatable {
     public let deletedDate: Int32
     public let chatTitle: String
     public let authorTitle: String
+    // Store references to the attachment, not another copy of its bytes.
+    // Old snapshots and push-only entries have no attachment metadata.
+    let attachments: [Data]
+    let incoming: Bool?
 
-    init(messageId: MessageId, authorId: PeerId?, text: String, mediaKind: String, date: Int32, deletedDate: Int32, chatTitle: String = "", authorTitle: String = "") {
+    init(messageId: MessageId, authorId: PeerId?, text: String, mediaKind: String, date: Int32, deletedDate: Int32, chatTitle: String = "", authorTitle: String = "", source: Message? = nil) {
+        self.incoming = source?.flags.contains(.Incoming)
+        self.attachments = source?.media.compactMap { media -> Data? in
+            guard media is TelegramMediaImage || media is TelegramMediaFile else { return nil }
+            let encoder = PostboxEncoder()
+            encoder.encodeRootObject(media)
+            return encoder.makeData()
+        } ?? []
         self.messageId = messageId
         self.authorId = authorId
         self.text = text
@@ -51,6 +62,8 @@ public struct SGDeletedMessageLogEntry: Codable, Equatable {
         self.deletedDate = try container.decode(Int32.self, forKey: "x")
         self.chatTitle = (try? container.decode(String.self, forKey: "c")) ?? ""
         self.authorTitle = (try? container.decode(String.self, forKey: "u")) ?? ""
+        self.attachments = (try? container.decode([Data].self, forKey: "files")) ?? []
+        self.incoming = try? container.decode(Bool.self, forKey: "incoming")
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -65,6 +78,8 @@ public struct SGDeletedMessageLogEntry: Codable, Equatable {
         try container.encode(self.deletedDate, forKey: "x")
         try container.encode(self.chatTitle, forKey: "c")
         try container.encode(self.authorTitle, forKey: "u")
+        if !self.attachments.isEmpty { try container.encode(self.attachments, forKey: "files") }
+        if let incoming { try container.encode(incoming, forKey: "incoming") }
     }
 }
 
@@ -118,26 +133,37 @@ private func sgDeletedMessageMediaKind(_ message: Message) -> String {
     return ""
 }
 
+func vgLogDeletedBatch(transaction: Transaction, ids: [MessageId], timestamp: Int32) {
+    var batch: [(Int32, Int32, OrderedItemListEntry)] = []
+    for id in ids {
+        guard let message = transaction.getMessage(id),
+              !message.attributes.contains(where: { $0 is SGDeletedMessageAttribute }),
+              let item = vgDeletedSnapshot(message: message, deletedDate: timestamp) else { continue }
+        batch.append((message.timestamp, id.id, item))
+        if message.flags.contains(.Incoming) {
+            vgPostActivityEvent(transaction: transaction, kind: "deleted", message: message, text: message.text, oldText: "")
+        }
+    }
+    vgMergeDeletedBatch(transaction: transaction, batch: &batch)
+}
+
+private func vgDeletedSnapshot(message: Message, deletedDate: Int32) -> OrderedItemListEntry? {
+    guard !message.media.contains(where: { $0 is TelegramMediaAction }) else { return nil }
+    let entry = SGDeletedMessageLogEntry(messageId: message.id, authorId: message.author?.id,
+        text: message.text, mediaKind: sgDeletedMessageMediaKind(message), date: message.timestamp,
+        deletedDate: deletedDate, chatTitle: message.peers[message.id.peerId]?.debugDisplayTitle ?? "",
+        authorTitle: message.author?.debugDisplayTitle ?? "", source: message)
+    guard let contents = CodableEntry(entry) else { return nil }
+    return OrderedItemListEntry(id: sgDeletedMessagesLogItemId(message.id), contents: contents)
+}
+
 /// Records a message anti-revoke just kept. Service messages (joins, pins, …) are not logged.
 func sgAddDeletedMessagesLogEntry(transaction: Transaction, message: Message, deletedDate: Int32) {
-    if message.media.contains(where: { $0 is TelegramMediaAction }) {
-        return
-    }
-    let entry = SGDeletedMessageLogEntry(
-        messageId: message.id,
-        authorId: message.author?.id,
-        text: message.text,
-        mediaKind: sgDeletedMessageMediaKind(message),
-        date: message.timestamp,
-        deletedDate: deletedDate,
-        chatTitle: message.peers[message.id.peerId]?.debugDisplayTitle ?? "",
-        authorTitle: message.author?.debugDisplayTitle ?? ""
-    )
-    if let contents = CodableEntry(entry) {
-        transaction.addOrMoveToFirstPositionOrderedItemListItem(collectionId: sgDeletedMessagesLogCollectionId, item: OrderedItemListEntry(id: sgDeletedMessagesLogItemId(message.id), contents: contents), removeTailIfCountExceeds: sgDeletedMessagesLogMaxCount())
+    if let item = vgDeletedSnapshot(message: message, deletedDate: deletedDate) {
+        transaction.addOrMoveToFirstPositionOrderedItemListItem(collectionId: sgDeletedMessagesLogCollectionId, item: item, removeTailIfCountExceeds: sgDeletedMessagesLogMaxCount())
         vgNoteActivity()
         if message.flags.contains(.Incoming) {
-            vgPostActivityEvent(kind: "deleted", message: message, text: message.text, oldText: "")
+            vgPostActivityEvent(transaction: transaction, kind: "deleted", message: message, text: message.text, oldText: "")
         }
     }
 }
@@ -228,7 +254,28 @@ public let vgActivityLogChangedNotification = Notification.Name("vadogram.activi
 /// ("deleted" or "edited"), "chat", "author" (titles), "peerId" (Int64), "text", "oldText", "media".
 public let vgActivityEventNotification = Notification.Name("vadogram.activityEvent")
 
-func vgPostActivityEvent(kind: String, message: Message, text: String, oldText: String) {
+// Resolve the mute in the same account transaction as the change, before any
+// notification rule (including the separate edit/delete alerts) can enqueue it.
+private func vgActivityIsMuted(_ transaction: Transaction, peerId: PeerId, threadId: Int64? = nil) -> Bool {
+    guard VadoGramSettings.respectMutedActivity else { return false }
+    let peer = transaction.getPeer(peerId)
+    let settings = transaction.getPeerNotificationSettings(id: (peer as? TelegramSecretChat)?.regularPeerId ?? peerId) as? TelegramPeerNotificationSettings
+    let now = Int32(Date().timeIntervalSince1970)
+    switch settings?.muteState ?? .default {
+    case let .muted(until):
+        if until > now { return true }
+    case .default:
+        if let peer, resolvedIsRemovedFromTotalUnreadCount(globalSettings: transaction.getGlobalNotificationSettings(), peer: peer, peerSettings: settings) { return true }
+    case .unmuted:
+        break
+    }
+    if let threadId, let thread = transaction.getMessageHistoryThreadInfo(peerId: peerId, threadId: threadId)?.data.get(MessageHistoryThreadData.self),
+       case let .muted(until) = thread.notificationSettings.muteState, until > now { return true }
+    return false
+}
+
+private func vgPostActivityEvent(transaction: Transaction, kind: String, message: Message, text: String, oldText: String) {
+    guard !vgActivityIsMuted(transaction, peerId: message.id.peerId, threadId: message.threadId) else { return }
     let chatTitle = message.peers[message.id.peerId]?.debugDisplayTitle ?? ""
     let authorTitle = message.author?.debugDisplayTitle ?? ""
     let info: [String: Any] = [
@@ -318,6 +365,7 @@ func vgAddEditLogEntry(transaction: Transaction, previous: Message, newText: Str
     guard let item = row.item() else { return }
     transaction.addOrMoveToFirstPositionOrderedItemListItem(collectionId: vgRevisionCollection, item: item, removeTailIfCountExceeds: sgDeletedMessagesLogMaxCount())
     vgNoteActivity()
+    vgPostActivityEvent(transaction: transaction, kind: "edited", message: previous, text: newText, oldText: previous.text)
 }
 
 private struct VGRevisionMigrationStamp: Codable {
@@ -515,7 +563,7 @@ func vgPostReadEvent(peerId: PeerId, title: String) {
 // MARK: VGRAM — when a whole chat is deleted or cleared by you, or you leave a group or channel, its messages go
 // into the «Удалённые» journal first (item 202, a switch in the settings). Batch the writes so the ordered index is rebuilt only once.
 func vgLogWholeChatBeforeRemoval(transaction: Transaction, peerId: PeerId, threadId: Int64? = nil, minTimestamp: Int32? = nil, maxTimestamp: Int32? = nil) {
-    if threadId == nil, minTimestamp == nil, maxTimestamp == nil, AyuGramNotificationRules.current.chatDeletedAlerts {
+    if threadId == nil, minTimestamp == nil, maxTimestamp == nil, AyuGramNotificationRules.current.chatDeletedAlerts, !vgActivityIsMuted(transaction, peerId: peerId) {
         let title = transaction.getPeer(peerId)?.debugDisplayTitle ?? ""
         DispatchQueue.main.async {
             NotificationCenter.default.post(name: vgActivityEventNotification, object: nil, userInfo: [
@@ -529,6 +577,7 @@ func vgLogWholeChatBeforeRemoval(transaction: Transaction, peerId: PeerId, threa
     guard peerId.namespace == Namespaces.Peer.CloudUser || peerId.namespace == Namespaces.Peer.CloudGroup || peerId.namespace == Namespaces.Peer.CloudChannel else {
         return
     }
+    guard vgKeepsDeletedMessages(transaction: transaction, peerId: peerId) else { return }
     var batch: [(Int32, Int32, OrderedItemListEntry)] = []
     let deletedDate = Int32(Date().timeIntervalSince1970)
     let title = transaction.getPeer(peerId)?.debugDisplayTitle ?? ""
@@ -547,13 +596,19 @@ func vgLogWholeChatBeforeRemoval(transaction: Transaction, peerId: PeerId, threa
         }
         let entry = SGDeletedMessageLogEntry(messageId: message.id, authorId: message.author?.id,
             text: message.text, mediaKind: sgDeletedMessageMediaKind(message), date: message.timestamp,
-            deletedDate: deletedDate, chatTitle: title, authorTitle: message.author?.debugDisplayTitle ?? "")
+            deletedDate: deletedDate, chatTitle: title, authorTitle: message.author?.debugDisplayTitle ?? "", source: message)
         if let contents = CodableEntry(entry) {
             let item = OrderedItemListEntry(id: sgDeletedMessagesLogItemId(message.id), contents: contents)
             batch.append((message.timestamp, message.id.id, item))
         }
         return true
     })
+    vgMergeDeletedBatch(transaction: transaction, batch: &batch)
+}
+
+// Write a large deletion as a single ordered-list replacement. Rebuilding the
+// ordered index once per message can exhaust a notification extension's time.
+private func vgMergeDeletedBatch(transaction: Transaction, batch: inout [(Int32, Int32, OrderedItemListEntry)]) {
     guard !batch.isEmpty else { return }
     batch.sort { $0.0 == $1.0 ? $0.1 > $1.1 : $0.0 > $1.0 }
     let old = transaction.getOrderedListItems(collectionId: sgDeletedMessagesLogCollectionId)
@@ -671,8 +726,11 @@ func vgKeptDeletedMessages(postbox: Postbox) -> Signal<[Message], NoError> {
     return postbox.transaction { transaction -> [Message] in
         var result: [Message] = []
         for item in transaction.getOrderedListItems(collectionId: sgDeletedMessagesLogCollectionId) {
-            if let entry = item.contents.get(SGDeletedMessageLogEntry.self), let message = transaction.getMessage(entry.messageId) {
+            guard let entry = item.contents.get(SGDeletedMessageLogEntry.self) else { continue }
+            if let message = transaction.getMessage(entry.messageId) {
                 result.append(message)
+            } else if !entry.attachments.isEmpty {
+                result.append(vgArchivedMessage(transaction, entry, ownId: nil, fallback: ""))
             }
         }
         return result
@@ -687,4 +745,100 @@ public func vgTelegramLanguageRu() -> Bool {
         return value
     }
     return Locale.preferredLanguages.contains(where: { $0.hasPrefix("ru") })
+}
+
+
+/// A journal item has a separate identity for each revision. Only the source
+/// id and revision key may be used to remove an entry from the account log.
+public struct VGJournalBubble {
+    public let message: Message
+    public let source: MessageId
+    public let revision: String?
+}
+
+private func vgArchivedMessage(_ transaction: Transaction, _ entry: SGDeletedMessageLogEntry, ownId: PeerId?, fallback: String) -> Message {
+    let id = entry.messageId
+    var peers = SimpleDictionary<PeerId, Peer>()
+    if let chat = transaction.getPeer(id.peerId) { peers[chat.id] = chat }
+    let author = entry.authorId.flatMap { transaction.getPeer($0) }
+    if let author { peers[author.id] = author }
+    let incoming = entry.incoming ?? (entry.authorId == nil || entry.authorId != ownId)
+    let media = entry.attachments.compactMap { PostboxDecoder(buffer: MemoryBuffer(data: $0)).decodeRootObject() as? Media }
+    var text = entry.text
+    if media.isEmpty && !fallback.isEmpty {
+        text = text.isEmpty ? fallback : fallback + "\n" + text
+    }
+    if author == nil && !entry.authorTitle.isEmpty && entry.authorTitle != entry.chatTitle {
+        text = entry.authorTitle + "\n" + text
+    }
+    return Message(stableId: UInt32(bitPattern: id.id) | 0x80000000, stableVersion: 0, id: id,
+        globallyUniqueId: nil, groupingKey: nil, groupInfo: nil, threadId: nil, timestamp: entry.date,
+        flags: incoming ? [.Incoming] : [], tags: [], globalTags: [], localTags: [], customTags: [],
+        forwardInfo: nil, author: author, text: text, attributes: [SGDeletedMessageAttribute(timestamp: entry.deletedDate)],
+        media: media, peers: peers, associatedMessages: .init(), associatedMessageIds: [], associatedMedia: [:],
+        associatedThreadInfo: nil, associatedStories: [:])
+}
+
+/// Read a single conversation on the Postbox queue. A live attachment gets
+/// Telegram's full renderer. A missing original never discards its snapshot.
+public func vgJournalBubbles(account: Account, peerId: PeerId, deletedOnly: Bool, ru: Bool, mediaLabel: @escaping (String) -> String) -> Signal<[VGJournalBubble], NoError> {
+    let postbox = account.postbox
+    let deletedKey = PostboxViewKey.orderedItemList(id: sgDeletedMessagesLogCollectionId)
+    let editedKey = PostboxViewKey.orderedItemList(id: vgRevisionCollection)
+    let keys = deletedOnly ? [deletedKey] : [deletedKey, editedKey]
+    return postbox.transaction { transaction -> Bool in
+        if !deletedOnly { vgMigrateEdits(transaction) }
+        return true
+    }
+    |> mapToSignal { _ in postbox.combinedView(keys: keys) }
+    |> mapToSignal { views -> Signal<[VGJournalBubble], NoError> in
+        let deleted = (views.views[deletedKey] as? OrderedItemListView)?.items ?? []
+        let edits = (views.views[editedKey] as? OrderedItemListView)?.items ?? []
+        return postbox.transaction { transaction -> [VGJournalBubble] in
+            var result: [VGJournalBubble] = []
+            for row in deleted {
+                guard let entry = row.contents.get(SGDeletedMessageLogEntry.self), entry.messageId.peerId == peerId else { continue }
+                let id = entry.messageId
+                let message: Message
+                if let original = transaction.getMessage(id), original.text == entry.text,
+                   !original.media.isEmpty || (entry.mediaKind.isEmpty && !entry.text.isEmpty) {
+                    if original.attributes.contains(where: { $0 is SGDeletedMessageAttribute }) {
+                        message = original
+                    } else {
+                        message = original.withUpdatedAttributes(original.attributes + [SGDeletedMessageAttribute(timestamp: entry.deletedDate)])
+                    }
+                } else {
+                    let kind = entry.mediaKind.hasPrefix("expired_") ? String(entry.mediaKind.dropFirst(8)) : entry.mediaKind
+                    let label = kind.isEmpty && !entry.text.isEmpty ? "" : mediaLabel(kind)
+                    message = vgArchivedMessage(transaction, entry, ownId: account.peerId, fallback: label)
+                }
+                result.append(VGJournalBubble(message: message, source: id, revision: nil))
+            }
+            var used = Set<Int32>()
+            for row in edits.reversed() {
+                guard let edit = row.contents.get(VGStoredRevision.self)?.entry, edit.messageId.peerId == peerId else { continue }
+                // Negative local ids are presentation only, never inserted in Postbox.
+                let prefix = UInt32(edit.revisionId.prefix(8), radix: 16) ?? 0
+                var number = -Int32(prefix & 0x3fffffff) - 1
+                while !used.insert(number).inserted { number -= 1 }
+                let id = MessageId(peerId: peerId, namespace: Namespaces.Message.Local, id: number)
+                var peers = SimpleDictionary<PeerId, Peer>()
+                if let chat = transaction.getPeer(peerId) { peers[chat.id] = chat }
+                let author = edit.authorId.flatMap { transaction.getPeer($0) }
+                if let author { peers[author.id] = author }
+                let empty = ru ? "Без текста" : "No text"
+                let before = edit.oldText.isEmpty ? empty : edit.oldText
+                let after = edit.newText.isEmpty ? empty : edit.newText
+                let name = author == nil && !edit.authorTitle.isEmpty ? edit.authorTitle + "\n" : ""
+                let body = name + (ru ? "Было\n" : "Before\n") + before + (ru ? "\n\nСтало\n" : "\n\nAfter\n") + after
+                let message = Message(stableId: UInt32(bitPattern: number), stableVersion: 0, id: id,
+                    globallyUniqueId: nil, groupingKey: nil, groupInfo: nil, threadId: nil, timestamp: edit.date,
+                    flags: [.Incoming], tags: [], globalTags: [], localTags: [], customTags: [], forwardInfo: nil,
+                    author: author, text: body, attributes: [], media: [], peers: peers, associatedMessages: .init(),
+                    associatedMessageIds: [], associatedMedia: [:], associatedThreadInfo: nil, associatedStories: [:])
+                result.append(VGJournalBubble(message: message, source: edit.messageId, revision: edit.revisionId))
+            }
+            return result.sorted { $0.message.index < $1.message.index }
+        }
+    }
 }

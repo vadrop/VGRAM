@@ -389,6 +389,7 @@ extension ReplayContext {
         if let message = transaction.getMessage(id) {
             updatePeerChatInclusionWithMinTimestamp(transaction: transaction, id: id.peerId, minTimestamp: message.timestamp, forceRootGroupIfNotExists: false)
         }
+        if vgKeepDeletedRange(transaction: transaction, through: id) { return }
         var resourceIds: [MediaResourceId] = []
         transaction.deleteMessagesInRange(peerId: id.peerId, namespace: id.namespace, minId: 1, maxId: id.id, forEachMedia: { media in
             addMessageMediaResourceIdsToRemove(media: media, resourceIds: &resourceIds)
@@ -697,11 +698,33 @@ func vgKeepsDeletedMessages(transaction: Transaction, peerId: PeerId) -> Bool {
     return isOn("vadogram.keepDeletedGroups")
 }
 
+// Both channelAvailableMessages and a full channel refresh can invalidate a
+// prefix without sending any individual delete updates. Keep the actual rows
+// and their media in this case too. Do not modify the table while enumerating.
+func vgKeepDeletedRange(transaction: Transaction, through upper: MessageId) -> Bool {
+    guard upper.namespace == Namespaces.Message.Cloud, upper.id > 0,
+          SGSimpleSettings.shared.keepDeletedMessages,
+          vgKeepsDeletedMessages(transaction: transaction, peerId: upper.peerId) else { return false }
+    var ids: [MessageId] = []
+    transaction.withAllMessages(peerId: upper.peerId, namespace: upper.namespace) { message in
+        if message.id.id > 0 && message.id.id <= upper.id && !message.attributes.contains(where: { $0 is SGDeletedMessageAttribute }) {
+            ids.append(message.id)
+        }
+        return true
+    }
+    sgMarkMessagesAsDeleted(transaction: transaction, ids: ids)
+    return true
+}
+
 func sgMarkMessagesAsDeleted(transaction: Transaction, ids: [MessageId]) {
     if ids.isEmpty {
         return
     }
     let timestamp = Int32(CFAbsoluteTimeGetCurrent() + NSTimeIntervalSince1970)
+    let batched = ids.count >= 16
+    if batched {
+        vgLogDeletedBatch(transaction: transaction, ids: ids, timestamp: timestamp)
+    }
     for id in ids {
         guard let message = transaction.getMessage(id) else {
             continue
@@ -709,7 +732,9 @@ func sgMarkMessagesAsDeleted(transaction: Transaction, ids: [MessageId]) {
         if message.attributes.contains(where: { $0 is SGDeletedMessageAttribute }) {
             continue
         }
-        sgAddDeletedMessagesLogEntry(transaction: transaction, message: message, deletedDate: timestamp)
+        if !batched {
+            sgAddDeletedMessagesLogEntry(transaction: transaction, message: message, deletedDate: timestamp)
+        }
         transaction.updateMessage(id, update: { current in
             var storeForwardInfo: StoreMessageForwardInfo?
             if let forwardInfo = current.forwardInfo {

@@ -52,7 +52,7 @@ func vgStoryViewTitle(_ locale: String) -> String {
 
 private func vadoGramHubListController(context: AccountContext, favoriteFocus: String? = nil) -> ViewController {
     return vadoGramListController(context: context, title: { _ in
-        return "VGRAM · " + (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "—")
+        return "VGRAM"
     }, favoriteScope: "hub", favoriteFocus: favoriteFocus, sections: vgHubSections, tap: { id, controller in
         vgHubTap(id, context: context, controller: controller)
     }, toggle: { _, _ in
@@ -62,28 +62,24 @@ private func vadoGramHubListController(context: AccountContext, favoriteFocus: S
 func vgHubSections(_ locale: String) -> [VadoGramListSection] {
         let ru = locale.hasPrefix("ru")
         let row: (String, String, String) -> VadoGramListRow = { id, icon, titleKey in
-            return .richLink(id: id, icon: icon, title: i18n(titleKey, locale), subtitle: "")
+            let key = "VGram.Hub.Sub." + id
+            let detail = i18n(key, locale)
+            return .richLink(id: id, icon: icon, title: i18n(titleKey, locale), subtitle: detail == key ? "" : detail)
         }
-        let current = VGMaterial.current
-        let active = ru ? "Выбрано" : "Active"
         var result = [VadoGramListSection([.logo]), VadoGramListSection([
-            .header(ru ? "Оформление интерфейса" : "Interface style"),
-            .iconLink(id: "vgram.material.off", icon: "circle.slash", title: ru ? "Выкл." : "Off", label: current == nil ? active : ""),
-            .iconLink(id: "vgram.material.crystal", icon: "hexagon", title: ru ? "Кристалл" : "Crystal", label: current == .crystal ? active : ""),
-            .iconLink(id: "vgram.material.aurora", icon: "waveform", title: ru ? "Северное сияние" : "Aurora Borealis", label: current == .aurora ? active : "")
+            .richLink(id:"search",icon:"magnifyingglass",title:ru ? "Поиск настроек" : "Find a setting",subtitle:"")
         ]), VadoGramListSection([
-            .richLink(id:"search",icon:"magnifyingglass",title:ru ? "Поиск настроек" : "Find a setting",subtitle:""),
-            .richLink(id:"favorites",icon:"star.fill",title:ru ? "Избранное" : "Favorites",subtitle:"")
+            .richLink(id:"favorites",icon:"star",title:ru ? "Избранное" : "Favorites",subtitle:"")
         ])]
         result.append(VadoGramListSection([
             .richLink(id:"ghost",icon:"vg.ghost",title:i18n("VGram.P.Ghost",locale),subtitle:ru ? "Просмотры историй и отметки прочтения" : "Story views and read receipts"),
-            .richLink(id:"themes",icon:"swatchpalette",title:ru ? "Темы и стекло" : "Themes & glass",subtitle:ru ? "Палитра · Прозрачность · Размытие" : "Palette · Transparency · Blur"),
-            .richLink(id:"icons",icon:"app.dashed",title:ru ? "Иконка приложения" : "App icon",subtitle:ru ? "Кварцевый самолётик и 7 призраков" : "Quartz plane and 7 ghosts")
+            .richLink(id:"themes",icon:"swatchpalette",title:ru ? "Темы" : "Themes",subtitle:ru ? "Светлая, тёмная, AMOLED и цвета чата" : "Light, dark, AMOLED and chat colors"),
+            .richLink(id:"icons",icon:"app.dashed",title:ru ? "Иконка приложения" : "App icon",subtitle:ru ? "Самолётик и семь призраков" : "Paper plane and seven ghosts")
         ]))
         result += [
             VadoGramListSection([
                 .header(locale.hasPrefix("ru") ? "Чаты" : "Chats"),
-                row("ninja", "clock.arrow.circlepath", "VGram.P.Ninja"),
+                .richLink(id: "ninja", icon: "trash", title: ru ? "Удаления и правки" : "Deleted & edited", subtitle: ru ? "Сохранение сообщений и уведомления" : "Message history and notifications"),
                 .richLink(id: "extras", icon: "slider.horizontal.3", title: ru ? "Дополнительные функции" : "More features", subtitle: ""),
                 row("messages", "bubble.left.and.bubble.right", "VGram.P.Messages"),
                 row("chatList", "list.bullet.rectangle", "VGram.P.ChatList"),
@@ -137,10 +133,6 @@ func vgHubTap(_ id: String, context: AccountContext, controller: ViewController?
         let navigationController = controller?.navigationController as? NavigationController
         let openTelegram: (String) -> Void = { url in
             context.sharedContext.openExternalUrl(context: context, urlContext: .generic, url: url, forceExternal: false, presentationData: context.sharedContext.currentPresentationData.with { $0 }, navigationController: navigationController, dismissInput: {})
-        }
-        if id == "vgram.material.off" || VGMaterial(rawValue: id) != nil {
-            vgApplyMaterial(VGMaterial(rawValue: id))
-            return
         }
         if id == "favorites" {
             navigationController?.pushViewController(vgSettingsSearchController(context: context, favorites: true))

@@ -26,6 +26,15 @@ import PeerNameColorScreen
 // shows the title in bold with the description under it, in the same card.
 public let sgRowDescriptionSeparator = "\u{1F}"
 
+// Use a short preview in the row and keep the complete help text on tap.
+private func sgRowSummary(_ text: String?) -> String? {
+    guard let line = text?.split(separator: "\n").first else { return nil }
+    if line.count <= 90 { return String(line) }
+    let prefix = line.prefix(87)
+    let end = prefix.lastIndex(of: " ") ?? prefix.endIndex
+    return String(prefix[..<end]) + "…"
+}
+
 func sgSplitRowText(_ text: String) -> (String, String?) {
     guard let range = text.range(of: sgRowDescriptionSeparator) else {
         return (text, nil)
@@ -199,30 +208,28 @@ public enum SGItemListUIEntry<Section: SGItemListSection, BoolSetting: Hashable,
             if let toggle = arguments.toggleSection, let badge, badge == "vg.open" || badge == "vg.closed" {
                 let expanded = badge == "vg.open"
                 let section = self.section
-                return VGControlItem(data: presentationData, sectionId: section, title: string, showIcon: true, open: { toggle(section) }, foldExpanded: expanded)
+                return VGControlItem(data: presentationData, sectionId: section, title: string, showIcon: false, open: { toggle(section) }, foldExpanded: expanded)
             }
             return ItemListSectionHeaderItem(presentationData: presentationData, text: string, badge: badge, sectionId: self.section)
             
         case let .toggle(_, _, setting, value, text, enabled):
             let (title, description) = sgSplitRowText(text)
-            let isRussian = presentationData.strings.baseLanguageCode == "ru"
             let moreAction: (() -> Void)? = description.map { description in
                 return {
                     let alert = textAlertController(context: arguments.context, title: title, text: description, actions: [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})])
                     arguments.context.sharedContext.mainWindow?.present(alert, on: .root)
                 }
             }
-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: vgRowIcon(for: title), title: title, text: description == nil ? nil : (isRussian ? "Подробнее" : "More"), textColor: .accent, value: value, type: .regular, enabled: enabled, maximumNumberOfLines: 2, sectionId: self.section, style: .blocks, updated: { value in
+            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: vgRowIcon(for: title, dark: presentationData.theme.overallDarkAppearance), title: title, text: sgRowSummary(description), textColor: .primary, value: value, type: .regular, enabled: enabled, maximumNumberOfLines: 2, sectionId: self.section, style: .blocks, updated: { value in
                 arguments.setBoolValue(setting, value)
             }, action: moreAction)
         case let .notice(_, _, string):
             return ItemListTextItem(presentationData: presentationData, text: .markdown(string), sectionId: self.section)
         case let .disclosure(_, _, link, text):
             let (title, description) = sgSplitRowText(text)
-            let isRussian = presentationData.strings.baseLanguageCode == "ru"
-            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: vgRowIcon(for: title), title: title, titleFont: .regular, label: "", additionalDetailLabel: description == nil ? nil : (isRussian ? "Подробнее" : "More"), sectionId: self.section, style: .blocks, action: {
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: vgRowIcon(for: title, dark: presentationData.theme.overallDarkAppearance), title: title, titleFont: .regular, label: "", additionalDetailLabel: sgRowSummary(description), sectionId: self.section, style: .blocks, action: {
                 arguments.openDisclosureLink(link)
-            }, vgDetailAction: description.map { description in
+            }, vgMultilineDetail: true, vgDetailAction: description.map { description in
                 return {
                     let alert = textAlertController(context: arguments.context, title: title, text: description, actions: [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})])
                     arguments.context.sharedContext.mainWindow?.present(alert, on: .root)
@@ -246,11 +253,10 @@ public enum SGItemListUIEntry<Section: SGItemListSection, BoolSetting: Hashable,
         
         case let .oneFromManySelector(_, _, settingName, text, value, enabled):
             let (title, description) = sgSplitRowText(text)
-            let isRussian = presentationData.strings.baseLanguageCode == "ru"
-            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: vgRowIcon(for: title), title: title, enabled: enabled, titleFont: .regular, label: value, sgLabelMaximumNumberOfLines: 2, additionalDetailLabel: description == nil ? nil : (isRussian ? "Подробнее" : "More"), sectionId: self.section, style: .blocks, disclosureStyle: .optionArrows, action: {
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: vgRowIcon(for: title, dark: presentationData.theme.overallDarkAppearance), title: title, enabled: enabled, titleFont: .regular, label: value, sgLabelMaximumNumberOfLines: 2, additionalDetailLabel: sgRowSummary(description), sectionId: self.section, style: .blocks, disclosureStyle: .optionArrows, action: {
                 UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) // Closing search keyboard if active
                 arguments.setOneFromManyValue(settingName)
-            }, tag: SGOneFromManyTag(setting: settingName), vgDetailAction: description.map { description in
+            }, tag: SGOneFromManyTag(setting: settingName), vgMultilineDetail: true, vgDetailAction: description.map { description in
                 return {
                     let alert = textAlertController(context: arguments.context, title: title, text: description, actions: [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})])
                     arguments.context.sharedContext.mainWindow?.present(alert, on: .root)
@@ -418,7 +424,7 @@ public final class VGControlItem: ListViewItem, ItemListItem {
         self.open = open
         self.update = update
         let size = data.fontSize.itemListBaseFontSize
-        self.titleFont = foldExpanded != nil ? .systemFont(ofSize: 16, weight: .semibold) : journal ? .systemFont(ofSize:max(12,size-5),weight:.semibold) : .systemFont(ofSize:max(15,size-2),weight:.medium)
+        self.titleFont = foldExpanded != nil ? .systemFont(ofSize: max(12, size - 4), weight: .regular) : journal ? .systemFont(ofSize:max(12,size-5),weight:.semibold) : .systemFont(ofSize:max(15,size-2),weight:.medium)
         self.detailFont = .systemFont(ofSize:journal ? max(15,size-1) : max(12,size-5),weight:.regular)
     }
     public func nodeConfiguredForParams(async: @escaping (@escaping () -> Void) -> Void, params: ListViewItemLayoutParams, synchronousLoads: Bool, neighbors: ListViewItemNeighbors, completion: @escaping (ListViewItemNode, @escaping () -> (Signal<Void, NoError>?, (ListViewItemApply) -> Void)) -> Void) {
@@ -568,10 +574,12 @@ private final class VGControlSurface: UIView {
         if let expanded = item.foldExpanded {
             let ru = item.data.strings.baseLanguageCode.hasPrefix("ru")
             accessibilityValue = expanded ? (ru ? "Развёрнуто" : "Expanded") : (ru ? "Свёрнуто" : "Collapsed")
-            caption.font = .systemFont(ofSize:16,weight:.semibold)
-            layer.cornerRadius = 19
-            backgroundColor = accent.withAlphaComponent(dark ? (expanded ? 0.21 : 0.14) : (expanded ? 0.14 : 0.09))
-            glyph.backgroundColor = accent.withAlphaComponent(dark ? 0.20 : 0.12)
+            caption.font = item.titleFont
+            caption.text = item.title.uppercased()
+            caption.textColor = palette.itemSecondaryTextColor
+            arrow.tintColor = palette.itemSecondaryTextColor
+            backgroundColor = .clear
+            glyph.backgroundColor = .clear
         }
         accessibilityTraits = !item.enabled ? [.button,.notEnabled] : (item.selectable ? [.button] : [.staticText])
         if let value = item.value { setState(value,animated:false) }
@@ -651,7 +659,8 @@ final class VGControlItemNode: ListViewItemNode, ItemListItemNode {
             let right:CGFloat = item.value == nil ? 32 : 82
             let textWidth = max(1,width-inset-right-(item.info == nil ? 0 : 44))
             let box = CGSize(width:textWidth,height:4096)
-            let th = ceil((item.title as NSString).boundingRect(with:box,options:[.usesLineFragmentOrigin,.usesFontLeading],attributes:[.font:item.titleFont],context:nil).height)+1
+            let measuredTitle = item.foldExpanded == nil ? item.title : item.title.uppercased()
+            let th = ceil((measuredTitle as NSString).boundingRect(with:box,options:[.usesLineFragmentOrigin,.usesFontLeading],attributes:[.font:item.titleFont],context:nil).height)+1
             var dh:CGFloat = item.subtitle.isEmpty || (item.info != nil && !item.selectedValue) ? 0 : ceil(item.detailFont.lineHeight)+1
             if item.journal && !item.subtitle.isEmpty {
                 dh = ceil((item.subtitle as NSString).boundingRect(with:CGSize(width:textWidth,height:100000),options:[.usesLineFragmentOrigin,.usesFontLeading],attributes:[.font:item.detailFont],context:nil).height)+2
@@ -659,7 +668,7 @@ final class VGControlItemNode: ListViewItemNode, ItemListItemNode {
             let header = item.journalHeader
             let chipWidth = header ? min(width,ceil((item.title as NSString).size(withAttributes:[.font:item.titleFont]).width)+28) : width
             let height:CGFloat = header ? max(27,th+10) : (item.journal ? max(54,th+dh+27) : max(44,th+dh+(dh>0 ? 12 : 14)))
-            let gap:CGFloat = header ? 9 : 3
+            let gap:CGFloat = item.foldExpanded != nil ? 0 : (header ? 9 : 3)
             let layout = ListViewItemNodeLayout(contentSize:CGSize(width:params.width,height:height+2*gap),insets:.zero)
             return (layout,{
                 guard let self else { return }

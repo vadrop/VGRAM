@@ -52,7 +52,6 @@ func mergedServerMessageUpdate(previous previousMessage: Message, updated messag
             if let transaction, let edit = message.attributes.first(where: { $0 is EditedMessageAttribute }) as? EditedMessageAttribute {
                 vgAddEditLogEntry(transaction: transaction, previous: previousMessage, newText: message.text, date: edit.date)
             }
-            vgPostActivityEvent(kind: "edited", message: previousMessage, text: message.text, oldText: previousMessage.text)
         }
         if editHistory.count > SGEditHistoryAttribute.maxEntries {
             editHistory.removeFirst(editHistory.count - SGEditHistoryAttribute.maxEntries)

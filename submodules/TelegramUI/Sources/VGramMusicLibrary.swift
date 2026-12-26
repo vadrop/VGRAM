@@ -344,7 +344,6 @@ func vgBotMusicSearch(context: AccountContext, present: @escaping (ViewControlle
     if let bot = vgMusicSearchBot() {
         let sheet = ActionSheetController(presentationData: presentationData)
         sheet.setItemGroups([ActionSheetItemGroup(items: [
-            ActionSheetTextItem(title: ru ? "Поиск через @\(bot)" : "Search with @\(bot)"),
             ActionSheetButtonItem(title: ru ? "Искать песню" : "Find a song", action: { [weak sheet] in
                 sheet?.dismissAnimated()
                 askQuery(bot)
@@ -402,7 +401,7 @@ func vgBotSearch(context: AccountContext, bot: String, query: String, ru: Bool) 
             return .complete()
         }
         guard let peer, case let .user(user) = peer, user.botInfo?.inlinePlaceholder != nil else {
-            return .single(.message(ru ? "@\(bot) не найден или не умеет искать. Смени бота в настройках поиска." : "@\(bot) wasn't found or can't search. Change the bot in the search settings."))
+            return .single(.message(ru ? "Поиск недоступен. Смени бота в настройках поиска." : "Search is unavailable. Change the bot in the search settings."))
         }
         return context.engine.messages.requestChatContextResults(botId: peer.id, peerId: context.account.peerId, query: query, offset: "")
         |> map { value -> VGBotSearchResult in

@@ -20,6 +20,17 @@ private struct VGWhatsNewEntry {
 }
 
 private let vgWhatsNewEntries: [VGWhatsNewEntry] = [
+    VGWhatsNewEntry(sinceBuild: 4098, ru: """
+• «Удаления и правки» учитывают беззвучный режим чатов. Уведомления можно настроить отдельно от сохранения.
+• Журнал открывается как переписка. В профиле контакта или канала есть переход к удалённым сообщениям.
+• В плеере появились кнопки перемешивания и повтора очереди или песни. Тексты и история поиска сохраняются на устройстве.
+• В обновлённых настройках открой «Темы» и выбери AMOLED для чёрного фона.
+""", en: """
+• Edit and deletion alerts respect muted chats. You can change this separately from journal storage.
+• Open the journal as a conversation or view deleted messages from a contact or channel profile.
+• Shuffle, repeat the queue or repeat one song in the player. Lyrics and search history stay on this device.
+• Select AMOLED in the redesigned theme settings for a black background.
+"""),
     VGWhatsNewEntry(sinceBuild: 4097, ru: """
 • Открой «…» в плеере, чтобы добавить песню в существующий или новый плейлист.
 • В плейлисте нажми «Добавить песни». Выбери треки в медиатеке или через поиск и нажми «Готово».
@@ -41,12 +52,10 @@ private let vgWhatsNewEntries: [VGWhatsNewEntry] = [
 • Settings remember collapsed groups.
 """),
     VGWhatsNewEntry(sinceBuild: 4092, ru: """
-• В разделе «Оформление интерфейса» выбирай «Кристалл» или «Северное сияние» с любой палитрой. У сообщений теперь тонкая кромка без украшений на углах.
 • «Музыка» → меню песни → «Играть следующую» или «Слушать вместе».
 • Зажми песню или видео в личке или группе и отправь приглашение. Другие участники зажимают его и выбирают «Присоединиться». Пауза и перемотка общие.
 • Избранные настройки доступны под поиском. Скорость и наборы цветов открываются на отдельном экране.
 """, en: """
-• Select Crystal or Aurora Borealis under Interface style with any palette. Messages now have a thin, clean glass rim.
 • Choose Play next or Listen together from the song menu.
 • Hold a track or video in a chat to send an invite. Others can hold the invitation and choose Join. Pause and seek together.
 • Find favorite settings below search. Speed and color presets open on their own screen.

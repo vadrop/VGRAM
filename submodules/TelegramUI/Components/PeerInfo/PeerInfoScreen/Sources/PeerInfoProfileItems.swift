@@ -1,4 +1,5 @@
 import SGSimpleSettings // MARK: Swiftgram
+import SGSettingsUI
 import Foundation
 import UIKit
 import Display
@@ -988,6 +989,16 @@ func infoItems(
         }
     }
     
+    if !isMyProfile, !VadoGramSettings.hideModButton, let peer = data.peer,
+       peer.id != context.account.peerId, peer.id.namespace != Namespaces.Peer.SecretChat {
+        let ru = presentationData.strings.baseLanguageCode.hasPrefix("ru")
+        let title = ru ? "Удалённые сообщения чата" : "Deleted messages in this chat"
+        let icon = generateTintedImage(image: UIImage(systemName: "trash"), color: presentationData.theme.list.itemAccentColor)
+        items[.swiftgram]!.append(PeerInfoScreenActionItem(id: "vgram.deleted", text: title, color: .accent, icon: icon, action: {
+            interaction.getController()?.push(vgJournalChatController(context: context, peerId: peer.id, title: peer.debugDisplayTitle, deletedOnly: true))
+        }))
+    }
+
     items[.swiftgram]!.append(contentsOf: sgPeerInfoProfileItems(nearestChatParticipant: nearestChatParticipant, data: data, context: context, presentationData: presentationData, interaction: interaction, isMyProfile: isMyProfile)) // MARK: Swiftgram
     
     

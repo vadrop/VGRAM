@@ -147,12 +147,19 @@ public func vgRowIconColorRank(for title: String) -> Int {
     }
 }
 
-public func vgRowIcon(for title: String) -> UIImage? {
-    guard vgRowIconsEnabled() else {
-        return nil
+public func vgRowIcon(for title: String, dark: Bool = false) -> UIImage? {
+    guard vgRowIconsEnabled() else { return nil }
+    let symbol = vgRowIconStyle(for: title).symbol.replacingOccurrences(of: ".fill", with: "")
+    let color = UIColor(white: dark ? 0.92 : 0.17, alpha: 1)
+    let config = UIImage.SymbolConfiguration(pointSize: 20, weight: .regular)
+    let image = symbol == "vg.ghost" ? vgGhostGlyph(side: 24, color: color, filled: false) :
+        (UIImage(systemName: symbol, withConfiguration: config) ?? UIImage(systemName: "slider.horizontal.3", withConfiguration: config))
+    guard let image else { return nil }
+    return UIGraphicsImageRenderer(size: CGSize(width: 30, height: 30)).image { _ in
+        let scale = min(1, 26 / max(image.size.width, image.size.height))
+        let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+        image.withTintColor(color, renderingMode: .alwaysOriginal).draw(in: CGRect(x: (30 - size.width) / 2, y: (30 - size.height) / 2, width: size.width, height: size.height))
     }
-    let (symbol, color) = vgRowIconStyle(for: title)
-    return vgSettingsIcon(symbol: symbol, color: color)
 }
 
 public func vgSettingsIcon(symbol: String, color: UInt32) -> UIImage? {

@@ -810,6 +810,8 @@ public struct PresentationThemeSettings: Codable {
         // MARK: VGRAM — a livelier look: a four-colour mesh wallpaper in shades of the colour and a two-tone bubble
         // MARK: VGRAM (item 148) — each colour has its own accent index. With one shared index every colour looked like
         // the same accent to the wallpaper store, so a wallpaper kept for the first colour stayed after switching.
+        let mode = UserDefaults.standard.integer(forKey: "vg.appearance")
+        let amoled = mode == 3
         let rgb = Int32(bitPattern: color & 0x00ffffff)
         let light = PresentationThemeAccentColor(
             index: 0x01000000 | rgb,
@@ -819,11 +821,13 @@ public struct PresentationThemeSettings: Codable {
             wallpaper: .gradient(TelegramWallpaper.Gradient(id: nil, colors: PresentationThemeSettings.vgThemePreviewColors(color, dark: false), settings: WallpaperSettings(rotation: 0)))
         )
         let dark = PresentationThemeAccentColor(
-            index: 0x02000000 | rgb,
+            // A separate accent index prevents a cached gradient from
+            // replacing the black wallpaper when switching between modes.
+            index: (amoled ? 0x03000000 : 0x02000000) | rgb,
             baseColor: .preset,
             accentColor: PresentationThemeSettings.vgSurfaceColors(color, dark: true).accent,
             bubbleColors: PresentationThemeSettings.vgMessageColors(color, dark: true),
-            wallpaper: .gradient(TelegramWallpaper.Gradient(id: nil, colors: PresentationThemeSettings.vgThemePreviewColors(color, dark: true), settings: WallpaperSettings(rotation: 0)))
+            wallpaper: amoled ? .color(0x000000) : .gradient(TelegramWallpaper.Gradient(id: nil, colors: PresentationThemeSettings.vgThemePreviewColors(color, dark: true), settings: WallpaperSettings(rotation: 0)))
         )
         var accents = self.themeSpecificAccentColors
         accents[PresentationThemeReference.builtin(.day).index] = light
@@ -838,9 +842,8 @@ public struct PresentationThemeSettings: Codable {
             wallpapers[reference.index] = selected?.wallpaper
             wallpapers[coloredThemeIndex(reference:reference, accentColor:selected)] = selected?.wallpaper
         }
-        let mode = UserDefaults.standard.integer(forKey: "vg.appearance")
         let auto = AutomaticThemeSwitchSetting(force: false, trigger: mode == 0 ? .system : .explicitNone, theme: .builtin(.night))
-        return PresentationThemeSettings(theme: .builtin(mode == 2 ? .night : .day), themePreferredBaseTheme: self.themePreferredBaseTheme, themeSpecificAccentColors: accents, themeSpecificChatWallpapers: wallpapers, useSystemFont: self.useSystemFont, fontSize: self.fontSize, listsFontSize: self.listsFontSize, chatBubbleSettings: self.chatBubbleSettings, automaticThemeSwitchSetting: auto, largeEmoji: self.largeEmoji, reduceMotion: self.reduceMotion)
+        return PresentationThemeSettings(theme: .builtin((mode == 2 || amoled) ? .night : .day), themePreferredBaseTheme: self.themePreferredBaseTheme, themeSpecificAccentColors: accents, themeSpecificChatWallpapers: wallpapers, useSystemFont: self.useSystemFont, fontSize: self.fontSize, listsFontSize: self.listsFontSize, chatBubbleSettings: self.chatBubbleSettings, automaticThemeSwitchSetting: auto, largeEmoji: self.largeEmoji, reduceMotion: self.reduceMotion)
     }
 
     public func withVGramDefaultThemes() -> PresentationThemeSettings {

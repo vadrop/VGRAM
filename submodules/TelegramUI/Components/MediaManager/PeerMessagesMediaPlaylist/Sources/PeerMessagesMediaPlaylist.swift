@@ -413,6 +413,30 @@ public final class PeerMessagesMediaPlaylist: SharedMediaPlaylist {
     // VGRAM: edits belong to the live custom music playlist and vanish with it.
     private static weak var vgMusic: PeerMessagesMediaPlaylist?
     private var vgOrder: [EngineRawMessage]?
+    private var vgOriginal: [EngineRawMessage]?
+    public var vgRepeatsSingleSong: Bool {
+        guard self.looping == .all else { return false }
+        if case .singleMessage = self.messagesLocation { return true }
+        return self.vgOrder?.count == 1
+    }
+
+    public static func vgCurrentQueue(context: AccountContext, current: EngineMessage.Id) -> [EngineRawMessage]? {
+        guard let list = vgMusic, list.context.account.peerId == context.account.peerId,
+              list.currentItem?.current.id == current, let queue = list.vgOrder else { return nil }
+        return list.order == .reversed ? Array(queue.reversed()) : queue
+    }
+
+    // Shuffle once per queue, so Back, Next and the visible order agree. Keep
+    // the playing song at the head and preserve the explicitly queued songs.
+    private func vgArrange(_ current: EngineRawMessage) {
+        guard let original = self.vgOriginal else { return }
+        if self.order == .random {
+            self.vgOrder = VGQueueOrder.shuffle(original, current: current, priority: self.vgPriority, id: { $0.id })
+        } else {
+            self.vgOrder = original
+        }
+    }
+
     private var vgPriority: [EngineRawMessage] = []
     public static func vgPlayNext(context: AccountContext, song: EngineRawMessage) -> Bool {
         guard let list = vgMusic, list.context.account.peerId == context.account.peerId,
@@ -422,6 +446,13 @@ public final class PeerMessagesMediaPlaylist: SharedMediaPlaylist {
         guard let anchor = order.firstIndex(where: { $0.id == current.id }) else { return false }
         order.insert(song, at: list.order == .reversed ? anchor : anchor + 1)
         list.vgOrder = order
+        if var original = list.vgOriginal {
+            original.removeAll { $0.id == song.id }
+            if let position = original.firstIndex(where: { $0.id == current.id }) {
+                original.insert(song, at: list.order == .reversed ? position : position + 1)
+            }
+            list.vgOriginal = original
+        }
         list.vgPriority.removeAll { $0.id == song.id }
         list.vgPriority.insert(song, at: 0)
         list.updateState()
@@ -510,7 +541,11 @@ public final class PeerMessagesMediaPlaylist: SharedMediaPlaylist {
                                     navigation = .earlier
                                 }
                             case .random:
-                                navigation = .random(previous: action == .previous)
+                                if self.vgOrder != nil {
+                                    navigation = action == .previous ? .later : .earlier
+                                } else {
+                                    navigation = .random(previous: action == .previous)
+                                }
                         }
                         
                         if case .singleMessage = self.messagesLocation {
@@ -528,6 +563,12 @@ public final class PeerMessagesMediaPlaylist: SharedMediaPlaylist {
     public func setOrder(_ order: MusicPlaybackSettingsOrder) {
         if self.order != order {
             self.order = order
+            if let current = self.currentItem?.current {
+                self.vgArrange(current)
+                if let queue = self.vgOrder {
+                    self.currentItem = (current, aroundMessagesFromMessages(queue, centralIndex: current.index))
+                }
+            }
             self.playbackStack.clear()
             if let (message, _) = self.currentItem {
                 self.playbackStack.push(message.id)
@@ -562,8 +603,20 @@ public final class PeerMessagesMediaPlaylist: SharedMediaPlaylist {
                 }
             }
         }
+        if let queue = self.vgOrder, let current = self.currentItem?.current,
+           let position = queue.firstIndex(where: { $0.id == current.id }) {
+            func neighbor(_ offset: Int) -> MessageMediaPlaylistItem? {
+                guard let i = VGQueueOrder.adjacent(position, count: queue.count, offset: offset, looping: self.looping == .all) else { return nil }
+                return MessageMediaPlaylistItem(message: queue[i], isSavedMusic: false)
+            }
+            // Telegram calls the earlier neighbor "previousItem". The normal
+            // order plays toward it, and the reversed order toward nextItem.
+            previousItem = neighbor(1)
+            nextItem = neighbor(-1)
+        }
         if let priority = self.vgPriority.first {
-            nextItem = MessageMediaPlaylistItem(message: priority, isSavedMusic: false)
+            let item = MessageMediaPlaylistItem(message: priority, isSavedMusic: false)
+            if self.order == .reversed { nextItem = item } else { previousItem = item }
         }
         self.stateValue.set(.single(SharedMediaPlaylistState(loading: self.loadingItem, playedToEnd: self.playedToEnd, item: item, nextItem: nextItem, previousItem: previousItem, order: self.order, looping: self.looping)))
         if case .custom = self.messagesLocation.effectiveLocation(context: self.context) {
@@ -651,7 +704,8 @@ public final class PeerMessagesMediaPlaylist: SharedMediaPlaylist {
                             self.loadingItem = false
                             if let message = messages.0.first(where: { $0.id == at }) {
                                 if !canReorder, loadMore == nil, extractFileMedia(message)?.isMusic == true {
-                                    self.vgOrder = messages.0
+                                    self.vgOriginal = messages.0
+                                    self.vgArrange(message)
                                     PeerMessagesMediaPlaylist.vgMusic = self
                                 }
                                 self.playbackStack.clear()
@@ -828,7 +882,7 @@ public final class PeerMessagesMediaPlaylist: SharedMediaPlaylist {
                         }
                         let inputIndex: Signal<EngineMessage.Index, NoError>
                         let looping = self.looping
-                        switch self.order {
+                        switch self.vgOrder == nil ? self.order : .regular {
                             case .regular, .reversed:
                                 inputIndex = .single(index)
                             case .random:
@@ -878,7 +932,9 @@ public final class PeerMessagesMediaPlaylist: SharedMediaPlaylist {
                                 }
                                 
                                 if case .all = looping {
-                                    if let first = messages.first {
+                                    let boundary: EngineRawMessage?
+                                    if case .later = navigation { boundary = messages.last } else { boundary = messages.first }
+                                    if let first = boundary {
                                         if let (message, aroundMessages, _) = navigatedMessageFromMessages(messages, anchorIndex: first.index, position: .exact) {
                                             switch navigation {
                                                 case .random:
