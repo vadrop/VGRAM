@@ -386,19 +386,12 @@ public func messageBubbleImage(maxCornerRadius: CGFloat, minCornerRadius: CGFloa
                 context.fill(CGRect(origin: CGPoint(), size: rawSize))
             }
         } else {
-            var drawWithClearColor = false
-            
-            if knockout {
-                drawWithClearColor = !mask
-                if case let .color(color) = wallpaper {
-                    context.setFillColor(UIColor(rgb: UInt32(color)).cgColor)
-                    context.fill(CGRect(origin: CGPoint(), size: rawSize))
-                } else {
-                    context.clear(CGRect(origin: CGPoint(), size: rawSize))
-                }
-            } else {
-                context.clear(CGRect(origin: CGPoint(), size: rawSize))
-            }
+            // Never bake a wallpaper into this image. It is a reusable bubble,
+            // not a crop of the chat behind it. A cached solid-color knockout
+            // otherwise paints a rectangular halo over another chat/account's photo.
+            // The backdrop owns its own matching silhouette, even on a flat wallpaper.
+            context.clear(CGRect(origin: CGPoint(), size: rawSize))
+            let drawWithClearColor = knockout && !onlyOutline
             
             if drawWithClearColor {
                 context.setBlendMode(.copy)

@@ -65,7 +65,6 @@ public class ChatMessageBackground: ASDisplayNode {
     private var currentHighlighted: Bool?
     private var hasWallpaper: Bool?
     private var graphics: PrincipalThemeEssentialGraphics?
-    private var maskMode: Bool?
     private let outlineImageNode: ASImageNode
     private weak var backgroundNode: WallpaperBackgroundNode?
     
@@ -99,6 +98,7 @@ public class ChatMessageBackground: ASDisplayNode {
     private weak var vgAccentShapeImage: UIImage?
     private var quartzDark: Bool?
     private var quartzView: UIView?
+    private var quartzMaskView: UIImageView?
     private var quartzFinish: VGQuartz?
     public func vgSetQuartz(dark:Bool) {
         self.quartzDark = dark
@@ -110,7 +110,7 @@ public class ChatMessageBackground: ASDisplayNode {
     private func layoutQuartz() {
         guard isNodeLoaded, let dark = quartzDark, let frame = imageFrame else { return }
         guard let type = self.type, let graphics = self.graphics,
-              bubbleMaskForType(type, graphics:graphics) != nil else {
+              let shape = bubbleMaskForType(type, graphics:graphics) else {
             quartzView?.isHidden = true
             return
         }
@@ -129,8 +129,21 @@ public class ChatMessageBackground: ASDisplayNode {
             self.view.addSubview(host)
         }
         host.isHidden = false
-        // Keep the original tail below the bevel. Masking this overlay also clips the light.
+        // The bevel is only a decorative layer. Use exactly the current
+        // grouped/tail-aware silhouette, never the enclosing message rectangle.
         host.frame = frame
+        let quartzMask: UIImageView
+        if let current = self.quartzMaskView {
+            quartzMask = current
+        } else {
+            quartzMask = UIImageView()
+            self.quartzMaskView = quartzMask
+            host.mask = quartzMask
+        }
+        if quartzMask.image !== shape {
+            quartzMask.image = shape
+        }
+        quartzMask.frame = host.bounds
         let outgoing: Bool
         let tail: Bool
         switch type {
@@ -470,8 +483,8 @@ public class ChatMessageBackground: ASDisplayNode {
     }
 
     public func setMaskMode(_ maskMode: Bool) {
-        if let type = self.type, let hasWallpaper = self.hasWallpaper, let highlighted = self.currentHighlighted, let graphics = self.graphics, let backgroundNode = self.backgroundNode {
-            self.setType(type: type, highlighted: highlighted, graphics: graphics, maskMode: maskMode, hasWallpaper: hasWallpaper, transition: .immediate, backgroundNode: backgroundNode)
+        if let type = self.type, let hasWallpaper = self.hasWallpaper, let highlighted = self.currentHighlighted, let graphics = self.graphics {
+            self.setType(type: type, highlighted: highlighted, graphics: graphics, maskMode: maskMode, hasWallpaper: hasWallpaper, transition: .immediate, backgroundNode: self.backgroundNode)
         }
     }
 
@@ -576,13 +589,10 @@ public class ChatMessageBackground: ASDisplayNode {
     
     public func setType(type: ChatMessageBackgroundType, highlighted: Bool, graphics: PrincipalThemeEssentialGraphics, maskMode: Bool, hasWallpaper: Bool, transition: ContainedViewLayoutTransition, backgroundNode: WallpaperBackgroundNode?) {
         let previousType = self.type
-        // `self.maskMode` is never stored, so this never returns and the image below follows the
-        // wallpaper's `hasBubbleBackground` on every pass. `ChatMessageBubbleBackdrop.updateContent`
-        // follows the same answer; a guard that returns here must also compare that answer, or a
-        // flip leaves the bubble drawn by neither.
-        if let currentType = previousType, currentType == type, self.currentHighlighted == highlighted, self.graphics === graphics, backgroundNode === self.backgroundNode, self.maskMode == maskMode, self.hasWallpaper == hasWallpaper {
-            return
-        }
+        // Always re-evaluate the actual paired backdrop on a layout pass.
+        // The account/wallpaper can change before its portal is ready; do not
+        // suppress the flat fallback based only on a cached wallpaper answer.
+        let drawsBackdrop = self.backdropNode?.hasMaskedContent == true
         self.type = type
         self.currentHighlighted = highlighted
         self.graphics = graphics
@@ -595,7 +605,7 @@ public class ChatMessageBackground: ASDisplayNode {
         case .none:
             image = nil
         case let .incoming(mergeType):
-            if maskMode, let backgroundNode = backgroundNode, backgroundNode.hasBubbleBackground(for: .incoming), !highlighted {
+            if drawsBackdrop, !highlighted {
                 image = nil
             } else {
                 switch mergeType {
@@ -618,7 +628,7 @@ public class ChatMessageBackground: ASDisplayNode {
                 }
             }
         case let .outgoing(mergeType):
-            if maskMode, let backgroundNode = backgroundNode, backgroundNode.hasBubbleBackground(for: .outgoing), !highlighted {
+            if drawsBackdrop, !highlighted {
                 image = nil
             } else {
                 switch mergeType {
@@ -961,6 +971,12 @@ public final class ChatMessageBubbleBackdrop: ASDisplayNode {
     public var hasImage: Bool {
         return self.backgroundContent != nil
     }
+
+    // Consumers set the backdrop type before the foreground. Only a real,
+    // shaped fill can replace the fallback; a missing portal cannot.
+    fileprivate var hasMaskedContent: Bool {
+        return self.backgroundContent != nil && self.maskView != nil
+    }
     
     public override var frame: CGRect {
         didSet {
@@ -983,8 +999,8 @@ public final class ChatMessageBubbleBackdrop: ASDisplayNode {
     }
     
     public func setMaskMode(_ maskMode: Bool) {
-        if let currentType = self.currentType, let theme = self.theme, let essentialGraphics = self.essentialGraphics, let backgroundNode = self.backgroundNode {
-            self.setType(type: currentType, theme: theme, essentialGraphics: essentialGraphics, maskMode: maskMode, backgroundNode: backgroundNode)
+        if let currentType = self.currentType, let theme = self.theme, let essentialGraphics = self.essentialGraphics {
+            self.setType(type: currentType, theme: theme, essentialGraphics: essentialGraphics, maskMode: maskMode, backgroundNode: self.backgroundNode)
         }
     }
 
@@ -1010,7 +1026,12 @@ public final class ChatMessageBubbleBackdrop: ASDisplayNode {
     }
         
     public func setType(type: ChatMessageBackgroundType, theme: ChatPresentationThemeData, essentialGraphics: PrincipalThemeEssentialGraphics, maskMode inputMaskMode: Bool, backgroundNode: WallpaperBackgroundNode?) {
-        let maskMode = self.fixedMaskMode ?? inputMaskMode
+        // A color/gradient/portal is rectangular by nature. Its own shape
+        // mask is mandatory whenever a bubble exists, regardless of whether
+        // the chat uses a flat color, photo, pattern or animated wallpaper.
+        // Preserve the caller's mask when it is explicitly requested (e.g.
+        // instant-video overrides), including during extraction.
+        let maskMode = type != .none || (self.fixedMaskMode ?? inputMaskMode)
 
         var typeUpdated = false
         if self.currentType != type || self.theme != theme || self.currentMaskMode != maskMode || self.essentialGraphics !== essentialGraphics || self.backgroundNode !== backgroundNode {
@@ -1058,10 +1079,10 @@ public final class ChatMessageBubbleBackdrop: ASDisplayNode {
         self.updateContent(type: type, backgroundNode: backgroundNode, typeUpdated: typeUpdated)
     }
 
-    /// Runs on every pass, not only when the type changes, because `ChatMessageBackground.setType`
-    /// re-asks `hasBubbleBackground` on every pass and drops its own image when the wallpaper says
-    /// yes. If the answer flips after a bubble's first layout and only one of the two follows it,
-    /// neither draws: the bubble's contents sit on the bare wallpaper.
+    /// Runs on every pass, not only when the type changes. The wallpaper can
+    /// start or stop drawing bubbles when it changes or its portal becomes ready.
+    /// The foreground evaluates this actual content after we update it, so a
+    /// transient miss renders the fallback rather than a bare message.
     ///
     /// Internal for the tests; everything else goes through `setType`.
     func updateContent(type: ChatMessageBackgroundType, backgroundNode: WallpaperBackgroundNode?, typeUpdated: Bool) {
@@ -1075,7 +1096,7 @@ public final class ChatMessageBubbleBackdrop: ASDisplayNode {
             drawsBubble = backgroundNode?.hasBubbleBackground(for: .outgoing) ?? false
         }
         let solidFill = self.solidFill
-        if !typeUpdated && self.contentDrawsBubble == drawsBubble && self.contentSolidFill == solidFill {
+        if !typeUpdated && self.contentDrawsBubble == drawsBubble && self.contentSolidFill == solidFill && (!drawsBubble || self.backgroundContent != nil) {
             return
         }
         self.contentDrawsBubble = drawsBubble
@@ -1087,11 +1108,11 @@ public final class ChatMessageBubbleBackdrop: ASDisplayNode {
         }
 
         if let solidFill, type != .none {
-            // In mask mode the bubble's mask shapes it, and `ChatMessageBackground` draws no image over it when the
-            // wallpaper draws the bubble (a gradient fill's images are knocked out anyway); without mask mode (a plain
-            // colour wallpaper) the knocked-out image frames it, as it frames the gradient.
+            // The same silhouette used by all other fills shapes this color;
+            // the foreground yields to this real, masked backdrop.
             let backgroundContent = SolidBubbleBackgroundNode(color: solidFill)
             backgroundContent.frame = self.bounds
+            backgroundContent.isHidden = self.hidesContentForGlass
             self.backgroundContent = backgroundContent
             self.insertSubnode(backgroundContent, at: 0)
             return

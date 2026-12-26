@@ -428,6 +428,10 @@ public final class BubbleBackdropMaskView: UIView {
         // A band overhangs the bubble by more than this mask does. Nothing it draws is meant to be
         // seen out there, so bound it rather than trust that it stays invisible.
         self.clipsToBounds = true
+        self.isOpaque = false
+        self.backgroundColor = .clear
+        self.shapeView.isOpaque = false
+        self.shapeView.backgroundColor = .clear
         self.addSubview(self.shapeView)
     }
 

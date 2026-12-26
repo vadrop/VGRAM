@@ -333,7 +333,7 @@ final class MessageItemView: UIView {
         }
         
         let chatTheme: ChatPresentationThemeData
-        if let current = self.chatTheme, current.theme === presentationData.theme {
+        if let current = self.chatTheme, current.theme === presentationData.theme, current.wallpaper == presentationData.chatWallpaper {
             chatTheme = current
         } else {
             chatTheme = ChatPresentationThemeData(theme: presentationData.theme, wallpaper: presentationData.chatWallpaper)

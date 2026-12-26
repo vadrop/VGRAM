@@ -549,6 +549,7 @@ private final class ChatMessageTodoItemNode: ASDisplayNode {
                     backgroundWallpaperNode.alpha = 0.0
                     
                     let backgroundNode = ChatMessageBackground()
+                    backgroundNode.backdropNode = backgroundWallpaperNode
                     backgroundNode.alpha = 0.0
                                         
                     self.contextSourceNode.contentNode.insertSubnode(backgroundNode, at: 0)
@@ -560,8 +561,8 @@ private final class ChatMessageTodoItemNode: ASDisplayNode {
                     transition.updateAlpha(node: backgroundNode, alpha: 1.0)
                     transition.updateAlpha(node: backgroundWallpaperNode, alpha: 1.0)
                     
-                    backgroundNode.setType(type: type, highlighted: false, graphics: graphics, maskMode: true, hasWallpaper: presentationData.theme.wallpaper.hasWallpaper, transition: .immediate, backgroundNode: presentationContext.backgroundNode)
                     backgroundWallpaperNode.setType(type: type, theme: presentationData.theme, essentialGraphics: graphics, maskMode: true, backgroundNode: presentationContext.backgroundNode)
+                    backgroundNode.setType(type: type, highlighted: false, graphics: graphics, maskMode: true, hasWallpaper: presentationData.theme.wallpaper.hasWallpaper, transition: .immediate, backgroundNode: presentationContext.backgroundNode)
                 }
                 
                 let backgroundFrame = CGRect(x: offset, y: 0.0, width: self.bounds.width + inset, height: self.bounds.height)

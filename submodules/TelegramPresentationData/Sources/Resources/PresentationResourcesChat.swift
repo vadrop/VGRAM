@@ -101,15 +101,28 @@ public struct PresentationResourcesChat {
         })
     }
     
-    public static func principalGraphics(theme: PresentationTheme, wallpaper: TelegramWallpaper, bubbleCorners: PresentationChatBubbleCorners) -> PrincipalThemeEssentialGraphics {
+    static func principalGraphicsKey(wallpaper: TelegramWallpaper, bubbleCorners: PresentationChatBubbleCorners) -> PresentationResourceParameterKey {
+        // A nonwhite flat color and a photo were formerly the same cache
+        // entry. Distinguish their treatment and the service-color selector.
+        // No bitmap now depends on the actual flat RGB or photo identifier,
+        // so this remains a small, bounded cache across chats and accounts.
         let hasWallpaper = !wallpaper.isEmpty
-        return theme.object(PresentationResourceParameterKey.chatPrincipalThemeEssentialGraphics(hasWallpaper: hasWallpaper, bubbleCorners: bubbleCorners), { theme in
+        return PresentationResourceParameterKey.chatPrincipalThemeEssentialGraphics(
+            hasWallpaper: hasWallpaper,
+            flatWallpaper: !wallpaper.hasWallpaper,
+            defaultServiceColors: serviceMessageColorHasDefaultWallpaper(wallpaper),
+            bubbleCorners: bubbleCorners
+        )
+    }
+
+    public static func principalGraphics(theme: PresentationTheme, wallpaper: TelegramWallpaper, bubbleCorners: PresentationChatBubbleCorners) -> PrincipalThemeEssentialGraphics {
+        return theme.object(self.principalGraphicsKey(wallpaper: wallpaper, bubbleCorners: bubbleCorners), { theme in
             return PrincipalThemeEssentialGraphics(presentationTheme: theme, wallpaper: wallpaper, preview: theme.preview, bubbleCorners: bubbleCorners)
         }) as! PrincipalThemeEssentialGraphics
     }
     
     public static func additionalGraphics(_ theme: PresentationTheme, wallpaper: TelegramWallpaper, bubbleCorners: PresentationChatBubbleCorners) -> PrincipalThemeAdditionalGraphics {
-        let key: PresentationResourceParameterKey = .chatPrincipalThemeAdditionalGraphics(isCustomWallpaper: !wallpaper.isBuiltin, bubbleCorners: bubbleCorners)
+        let key: PresentationResourceParameterKey = .chatPrincipalThemeAdditionalGraphics(defaultServiceColors: serviceMessageColorHasDefaultWallpaper(wallpaper), bubbleCorners: bubbleCorners)
         return theme.object(key, { theme in
             return PrincipalThemeAdditionalGraphics(theme.chat, wallpaper: wallpaper, bubbleCorners: bubbleCorners)
         }) as! PrincipalThemeAdditionalGraphics

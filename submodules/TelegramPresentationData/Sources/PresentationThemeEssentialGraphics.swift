@@ -259,8 +259,11 @@ public final class PrincipalThemeEssentialGraphics {
             self.outgoingBubbleGradientImage = nil
         }
         
-        let incomingKnockout = self.incomingBubbleGradientImage != nil
-        let outgoingKnockout = self.outgoingBubbleGradientImage != nil
+        // Always have a genuine, shape-only fallback fill. A masked backdrop
+        // replaces it only when that backdrop actually exists. Neither image nor
+        // outline should contain pixels from a different wallpaper.
+        let incomingKnockout = false
+        let outgoingKnockout = false
         
         let highlightKnockout: Bool
         highlightKnockout = false

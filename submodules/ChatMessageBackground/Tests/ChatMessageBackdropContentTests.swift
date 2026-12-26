@@ -27,6 +27,7 @@ final class ChatMessageBackdropContentTests: XCTestCase {
 
     private final class FakeWallpaperNode: ASDisplayNode, WallpaperBackgroundNode {
         var drawsBubbles: Bool = false
+        var portalReady: Bool = true
         private(set) var madeBubbleBackgrounds: Int = 0
 
         var isReady: Signal<Bool, NoError> {
@@ -64,7 +65,7 @@ final class ChatMessageBackdropContentTests: XCTestCase {
         }
 
         func makeBubbleBackground(for type: WallpaperBubbleType) -> WallpaperBubbleBackgroundNode? {
-            if !self.hasBubbleBackground(for: type) {
+            if !self.hasBubbleBackground(for: type) || !self.portalReady {
                 return nil
             }
             self.madeBubbleBackgrounds += 1
@@ -226,4 +227,31 @@ final class ChatMessageBackdropContentTests: XCTestCase {
 
         XCTAssertFalse(backdrop.hasImage)
     }
+
+    func testMissingPortalIsRetriedOnTheSameTypeAndWallpaper() {
+        let wallpaperNode = FakeWallpaperNode()
+        wallpaperNode.drawsBubbles = true
+        wallpaperNode.portalReady = false
+        let backdrop = ChatMessageBubbleBackdrop()
+        backdrop.updateContent(type: .outgoing(.Both), backgroundNode: wallpaperNode, typeUpdated: true)
+        XCTAssertFalse(backdrop.hasImage)
+
+        wallpaperNode.portalReady = true
+        backdrop.updateContent(type: .outgoing(.Both), backgroundNode: wallpaperNode, typeUpdated: false)
+        XCTAssertTrue(backdrop.hasImage)
+        XCTAssertEqual(wallpaperNode.madeBubbleBackgrounds, 1)
+
+        // In-app switch to a different account's wallpaper, and back.
+        let secondWallpaper = FakeWallpaperNode()
+        secondWallpaper.drawsBubbles = true
+        let firstContent = backdrop.backgroundContent
+        backdrop.updateContent(type: .outgoing(.Both), backgroundNode: secondWallpaper, typeUpdated: true)
+        XCTAssertTrue(backdrop.hasImage)
+        XCTAssertFalse(backdrop.backgroundContent === firstContent)
+        let secondContent = backdrop.backgroundContent
+        backdrop.updateContent(type: .outgoing(.Both), backgroundNode: wallpaperNode, typeUpdated: true)
+        XCTAssertTrue(backdrop.hasImage)
+        XCTAssertFalse(backdrop.backgroundContent === secondContent)
+    }
+
 }
