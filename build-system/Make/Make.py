@@ -649,6 +649,9 @@ def validate_vgram_release_sources():
         ('visibility', 'Swiftgram/SGSimpleSettings/Sources/VGRAMHiddenModPresentation.swift', 'VGRAMHiddenModPresentationTests.swift'),
         ('ghost-schedule', 'Swiftgram/SGSimpleSettings/Sources/VGRAMGhostSchedule.swift', 'VGRAMGhostScheduleTests.swift'),
         ('channel-news', 'Swiftgram/SGServerSuggestions/Sources/VGChannelNewsState.swift', 'VGChannelNewsStateTests.swift'),
+        ('lyrics-service-links', 'submodules/TelegramUI/Sources/VGLyricsServiceLinks.swift', 'VGLyricsServiceLinksTests.swift'),
+        ('live-lyrics-timeline', 'submodules/TelegramUI/Sources/VGRAMLiveLyricsTimeline.swift', 'VGRAMLiveLyricsTimelineTests.swift'),
+        ('live-lyrics-presentation', 'Telegram/WidgetKitWidget/VGLiveLyricsPresentation.swift', 'VGLiveLyricsPresentationTests.swift'),
     ]
     with tempfile.TemporaryDirectory(prefix='vgram-release-tests-') as temporary:
         for name, model, test_file in fixtures:

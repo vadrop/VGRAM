@@ -1,4 +1,5 @@
 import Foundation
+import QuartzCore
 import UIKit
 import SwiftSignalKit
 import TelegramCore
@@ -178,6 +179,11 @@ final class SharedMediaPlayer {
             }
         }
     }
+    let vgLiveLyricsOwner = UUID()
+    private var vgLiveLyricsHadItem = false
+    private var vgLiveLyricsTitleKey = ""
+    private var vgLiveLyricsTitle = ""
+    private var vgLiveLyricsTitleRefresh = -Double.infinity
     private var vgClock: Foundation.Timer?
     private var vgLastTick = 0.0
     private var vgSeconds = 0.0
@@ -191,6 +197,40 @@ final class SharedMediaPlayer {
         self.vgAdvancing = false
         if case let .audio(player)? = self.playbackItem { player.vgMixGain(1) }
     }
+    private func vgUpdateLiveLyrics(now: Double) {
+        guard case .music = self.type, let manager = self.mediaManager as? MediaManagerImpl, manager.vgOwnsLiveLyricsPlayer(self) else { return }
+        guard UserDefaults.standard.bool(forKey: "vg.island") else { vgStopLyricsActivity(owner: self.vgLiveLyricsOwner); return }
+        let fallback = self.context?.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode.hasPrefix("ru") == true ? "Музыка" : "Music"
+        guard let value = self._playbackStateValue else {
+            if self.vgLiveLyricsHadItem { vgStopLyricsActivity(owner: self.vgLiveLyricsOwner) }
+            else { VGRAMLiveLyricsRuntime.shared.loading(owner: self.vgLiveLyricsOwner, fallback: fallback, now: now) }
+            return
+        }
+        guard case let .item(item) = value else {
+            VGRAMLiveLyricsRuntime.shared.loading(owner: self.vgLiveLyricsOwner, fallback: fallback, now: now)
+            return
+        }
+        self.vgLiveLyricsHadItem = true
+        guard case let .music(title, _, _, _, _) = item.item.displayData else {
+            vgStopLyricsActivity(owner: self.vgLiveLyricsOwner)
+            return
+        }
+        var fileId: Int64?
+        var displayTitle = title ?? ""
+        if case let .telegramFile(reference, _, _) = item.item.playbackData?.source {
+            fileId = reference.media.fileId.id
+            if displayTitle.isEmpty { displayTitle = reference.media.fileName ?? "" }
+        }
+        let titleKey = "\(fileId ?? 0)|\(displayTitle)"
+        if titleKey != self.vgLiveLyricsTitleKey || now - self.vgLiveLyricsTitleRefresh >= 3 {
+            self.vgLiveLyricsTitleKey = titleKey
+            self.vgLiveLyricsTitleRefresh = now
+            if let fileId, let tag = VGSongTags.get(fileId: fileId), !tag.title.isEmpty { self.vgLiveLyricsTitle = tag.title }
+            else { self.vgLiveLyricsTitle = displayTitle }
+        }
+        VGRAMLiveLyricsRuntime.shared.update(owner: self.vgLiveLyricsOwner, accountId: self.engine.account.peerId.toInt64(), fileId: fileId, title: self.vgLiveLyricsTitle, fallback: fallback, status: item.status, now: now)
+    }
+
     private func vgMusicTick() {
         let now = CACurrentMediaTime()
         let delta = now - self.vgLastTick
@@ -200,9 +240,10 @@ final class SharedMediaPlayer {
         if deadline > 0, Date().timeIntervalSince1970 >= deadline {
             prefs.removeObject(forKey:"vg.sleepUntil")
             self.control(.playback(.pause))
-            vgStopLyricsActivity()
+            vgStopLyricsActivity(owner: self.vgLiveLyricsOwner)
             return
         }
+        self.vgUpdateLiveLyrics(now: now)
         guard let value = self._playbackStateValue, case let .item(item) = value,
               case let .audio(current)? = self.playbackItem else { return }
         if let tail = self.vgTail, tail !== current {
@@ -479,11 +520,14 @@ final class SharedMediaPlayer {
         })
         
         if case .music = type {
-            self.vgClock = Foundation.Timer.scheduledTimer(withTimeInterval:0.15,repeats:true) { [weak self] _ in self?.vgMusicTick() }
+            let clock = Foundation.Timer(timeInterval:0.15,repeats:true) { [weak self] _ in self?.vgMusicTick() }
+            self.vgClock = clock
+            RunLoop.main.add(clock, forMode: .common)
         }
         self.playbackStateValueDisposable = (self.playbackState
         |> deliverOnMainQueue).startStrict(next: { [weak self] value in
             self?._playbackStateValue = value
+            self?.vgUpdateLiveLyrics(now: CACurrentMediaTime())
         })
         
         if controlPlaybackWithProximity {
@@ -523,7 +567,7 @@ final class SharedMediaPlayer {
     deinit {
         self.vgClock?.invalidate()
         self.vgTail?.pause()
-        if case .music = self.type { vgStopLyricsActivity() }
+        if case .music = self.type { vgStopLyricsActivity(owner: self.vgLiveLyricsOwner) }
         self.stateDisposable?.dispose()
         self.markItemAsPlayedDisposable.dispose()
         self.inForegroundDisposable?.dispose()

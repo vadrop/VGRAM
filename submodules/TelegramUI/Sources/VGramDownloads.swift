@@ -105,7 +105,9 @@ enum VGDownloads {
         guard !lines.isEmpty, let data = try? JSONEncoder().encode(lines) else {
             return
         }
-        try? data.write(to: folder(accountId).appendingPathComponent("\(fileId).lyrics2.json"), options: .atomic)
+        if (try? data.write(to: folder(accountId).appendingPathComponent("\(fileId).lyrics2.json"), options: .atomic)) != nil {
+            NotificationCenter.default.post(name: vgLiveLyricsSourceChanged, object: nil)
+        }
     }
 
     static func beats(fileId: Int64, _ accountId: Int64) -> [VGBeat]? {

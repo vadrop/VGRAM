@@ -2941,13 +2941,13 @@ private final class VGSongsScreen: VGLibraryListScreen, UITextFieldDelegate {
         return true
     }
 
-    private func searchBot(force: Bool = false) {
+    private func searchBot(force: Bool = false, rememberRecent: Bool = true) {
         let query = self.query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard force || query != self.botQuery else {
             return
         }
         self.botQuery = query
-        if !query.isEmpty { self.rememberQuery() }
+        if rememberRecent && !query.isEmpty { self.rememberQuery() }
         self.savedBotRows.removeAll()
         self.botDisposable?.dispose()
         self.botResults = []
@@ -2991,11 +2991,49 @@ private final class VGSongsScreen: VGLibraryListScreen, UITextFieldDelegate {
                 self?.updateEmptyState()
             }))
         }
+        self.recentQueries = VGMusicSearchHistory.load(self.accountId)
+        if self.destination == nil && !self.recentQueries.isEmpty {
+            items.append(ActionSheetButtonItem(title: ru ? "Очистить историю" : "Clear history", color: .destructive, action: { [weak self, weak sheet] in
+                guard let self, let sheet else { return }
+                sheet.dismissed = { [weak self] cancelled in
+                    guard !cancelled else { return }
+                    DispatchQueue.main.async { [weak self] in self?.confirmClearMusicSearchHistory() }
+                }
+                sheet.dismissAnimated()
+            }))
+        }
         sheet.setItemGroups([ActionSheetItemGroup(items: items), ActionSheetItemGroup(items: [ActionSheetButtonItem(title: self.presentationData.strings.Common_Cancel, action: { [weak sheet] in
             sheet?.dismissAnimated()
         })])])
         self.searchField?.resignFirstResponder()
         self.presentController(sheet)
+    }
+
+    private func confirmClearMusicSearchHistory() {
+        guard self.destination == nil, !VGMusicSearchHistory.load(self.accountId).isEmpty else { return }
+        let ru = self.ru
+        let alert = textAlertController(context: self.context, title: ru ? "Очистить историю поиска?" : "Clear search history?", text: ru ? "Будут удалены только поисковые запросы в Музыке. Песни и плейлисты останутся." : "Only your music search queries will be removed. Songs and playlists will stay.", actions: [
+            TextAlertAction(type: .genericAction, title: self.presentationData.strings.Common_Cancel, action: {}),
+            TextAlertAction(type: .destructiveAction, title: ru ? "Очистить" : "Clear", action: { [weak self] in
+                self?.clearMusicSearchHistory()
+            })
+        ])
+        self.presentController(alert)
+    }
+
+    private func clearMusicSearchHistory() {
+        guard self.destination == nil else { return }
+        // A search already queued by typing should continue, but must not
+        // immediately recreate the entry the listener just removed.
+        if self.botTimer?.isValid == true {
+            self.botTimer?.invalidate()
+            self.botTimer = nil
+            self.searchBot(rememberRecent: false)
+        }
+        VGMusicSearchHistory.clear(self.accountId)
+        self.recentQueries.removeAll()
+        self.updateEmptyState()
+        self.tableView.reloadData()
     }
 
     private func chooseBot() {
@@ -3265,7 +3303,7 @@ private final class VGSongsScreen: VGLibraryListScreen, UITextFieldDelegate {
             }
             return self.botRowsAreStatus ? 1 : self.botResults.count
         }
-        return self.showingRecents ? self.recentQueries.count + 1 : self.songs.count
+        return self.showingRecents ? self.recentQueries.count : self.songs.count
     }
 
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
@@ -3284,12 +3322,11 @@ private final class VGSongsScreen: VGLibraryListScreen, UITextFieldDelegate {
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         if self.showingRecents && indexPath.section == 0 {
             let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
-            let clear = indexPath.row == self.recentQueries.count
             var content = cell.defaultContentConfiguration()
-            content.image = UIImage(systemName: clear ? "trash" : "clock")
-            content.text = clear ? (self.ru ? "Очистить историю" : "Clear history") : self.recentQueries[indexPath.row]
-            content.textProperties.color = clear ? .systemRed : self.presentationData.theme.list.itemPrimaryTextColor
-            content.imageProperties.tintColor = clear ? .systemRed : self.presentationData.theme.list.itemSecondaryTextColor
+            content.image = UIImage(systemName: "clock")
+            content.text = self.recentQueries[safe: indexPath.row]
+            content.textProperties.color = self.presentationData.theme.list.itemPrimaryTextColor
+            content.imageProperties.tintColor = self.presentationData.theme.list.itemSecondaryTextColor
             cell.contentConfiguration = content
             cell.backgroundColor = .clear
             return cell
@@ -3371,11 +3408,7 @@ private final class VGSongsScreen: VGLibraryListScreen, UITextFieldDelegate {
         }
         tableView.deselectRow(at: indexPath, animated: true)
         if self.showingRecents {
-            if indexPath.row == self.recentQueries.count {
-                VGMusicSearchHistory.clear(self.accountId)
-                self.recentQueries.removeAll()
-                tableView.reloadData()
-            } else if indexPath.row < self.recentQueries.count {
+            if self.recentQueries.indices.contains(indexPath.row) {
                 self.searchField?.text = self.recentQueries[indexPath.row]
                 self.queryChanged()
                 self.botTimer?.invalidate()

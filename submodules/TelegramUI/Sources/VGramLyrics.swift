@@ -1037,7 +1037,6 @@ final class VGPlayerViewController: UIViewController {
     private let lyricFade = CAGradientLayer()
     private let spectrum = VGFrequencyStrip()
     private let spectralSubscription = MetaDisposable()
-    private var islandLine = ""
 
 
     private var cuts: [ObjectIdentifier: VGQuartz] = [:]
@@ -1153,7 +1152,6 @@ final class VGPlayerViewController: UIViewController {
     }
 
     deinit {
-        vgStopLyricsActivity()
         self.spectralSubscription.dispose()
         self.alignCancel?()
         self.translationDisposable?.dispose()
@@ -1443,7 +1441,6 @@ final class VGPlayerViewController: UIViewController {
             self.updateStar()
             if key != self.loadedKey {
                 self.loadedKey = key
-                self.islandLine = ""
                 self.spectralSubscription.set(nil)
                 self.spectrum.values = []
                 if UserDefaults.standard.bool(forKey:"vg.spectrum") {
@@ -1982,6 +1979,7 @@ final class VGPlayerViewController: UIViewController {
         self.userScrolledAt = 0.0
         self.lyricsScroll.setContentOffset(.zero, animated: false)
         self.lines = []
+        if let fileId = self.currentFileId { VGRAMLiveLyricsRuntime.shared.prepared(accountId: self.accountId, fileId: fileId, lines: []) }
         self.recognitionDisposable?.dispose()
         self.recognitionDisposable = nil
         self.recognizedLyrics = false
@@ -2131,6 +2129,7 @@ final class VGPlayerViewController: UIViewController {
         if sameText {
             // The labels stay; only the times change
             self.lines = aligned
+            if let fileId = self.currentFileId { VGRAMLiveLyricsRuntime.shared.prepared(accountId: self.accountId, fileId: fileId, lines: self.lines) }
             self.currentIndex = -2
         } else {
             self.showLyrics(aligned)
@@ -2145,6 +2144,7 @@ final class VGPlayerViewController: UIViewController {
             self.evenTimedKey = nil
         }
         self.lines = vgWithInterludeDots(lines)
+        if let fileId = self.currentFileId { VGRAMLiveLyricsRuntime.shared.prepared(accountId: self.accountId, fileId: fileId, lines: self.lines) }
         if !fromTiming && !lines.isEmpty {
             self.timingGeneration += 1
             let generation = self.timingGeneration
@@ -2292,8 +2292,7 @@ final class VGPlayerViewController: UIViewController {
         }
         self.checkBeat(time: time)
         // Avoid typesetting hidden lyrics at display-link frequency.
-        let island = UserDefaults.standard.bool(forKey:"vg.island")
-        guard self.isSynced, self.lines.count == self.lineLabels.count, island || !self.lyricsScroll.isHidden else { return }
+        guard self.isSynced, self.lines.count == self.lineLabels.count, !self.lyricsScroll.isHidden else { return }
         var lower = 0
         var upper = self.lines.count
         while lower < upper {
@@ -2305,11 +2304,6 @@ final class VGPlayerViewController: UIViewController {
             }
         }
         let index = lower - 1
-        if island, index >= 0, self.islandLine != self.lines[index].text, !self.isScrubbing {
-            self.islandLine = self.lines[index].text
-            vgShowLyricsActivity(title:self.songTitle,line:self.islandLine)
-        }
-        guard !self.lyricsScroll.isHidden else { return }
         if index != self.currentIndex {
             self.currentIndex = index
             self.followLine = true
@@ -2781,6 +2775,40 @@ final class VGPlayerViewController: UIViewController {
         if isViewLoaded { updateMoreMenu() }
     }
 
+    /// These providers expose track metadata/search, not an authorized full-lyrics
+    /// import API. Open them only after a deliberate tap; the current lyrics and
+    /// local timings stay unchanged.
+    private func openLyricsService(_ service: VGLyricsService) {
+        var title = self.songTitle
+        var artist = self.songArtist
+        var appleTrackURL: String?
+        if let fileId = self.currentFileId,
+           VGSongTags.get(fileId: fileId) == nil,
+           let match = VGShazamCache.match(fileId: fileId), !match.title.isEmpty {
+            let titleMatches = vgCleanSongTitle(match.title).caseInsensitiveCompare(vgCleanSongTitle(title)) == .orderedSame
+            let metadataMissing = title.isEmpty || vgLooksLikeFileName(title) || artist.isEmpty
+            let artistMatches = artist.isEmpty || vgSameArtist(match.artist, artist)
+            let scriptMatches = vgScriptKind(title + artist).letters == 0 || vgScriptKind(title + artist).cjk != 0 ||
+                vgScriptKind(match.title + match.artist).cjk == 0
+            if scriptMatches && ((titleMatches && artistMatches) || (metadataMissing && (title.isEmpty || vgLooksLikeFileName(title) || titleMatches))) {
+                title = match.title
+                if !match.artist.isEmpty { artist = match.artist }
+                appleTrackURL = match.appleMusicURL
+            }
+        }
+        let storefront: String
+        if #available(iOS 16.0, *) {
+            storefront = Locale.current.region?.identifier ?? "us"
+        } else {
+            storefront = Locale.current.regionCode ?? "us"
+        }
+        guard let url = service.url(title: title, artist: artist, storefront: storefront, appleTrackURL: appleTrackURL) else {
+            self.vgToast(self.ru ? "Сначала укажи название песни." : "Enter the song title first.")
+            return
+        }
+        self.context.sharedContext.applicationBindings.openUrl(url.absoluteString)
+    }
+
     private func updateMoreMenu() {
         let copy = UIAction(title: self.ru ? "Скопировать название" : "Copy the title", image: UIImage(systemName: "doc.on.doc"), handler: { [weak self] _ in
             guard let self else {
@@ -2794,6 +2822,11 @@ final class VGPlayerViewController: UIViewController {
         })
         let queue = UIAction(title: self.ru ? "Очередь песен" : "Up next", image: UIImage(systemName: "list.bullet"), handler: { [weak self] _ in
             self?.queuePressed()
+        })
+        let lyricsServices = UIMenu(title: self.ru ? "Открыть в сервисе (без импорта)" : "Open in service (no import)", image: UIImage(systemName: "arrow.up.right.square"), children: VGLyricsService.allCases.map { service in
+            UIAction(title: service.name, image: UIImage(systemName: "music.note")) { [weak self] _ in
+                self?.openLyricsService(service)
+            }
         })
         let own = UIAction(title: self.ru ? "Свой текст песни" : "My own lyrics", image: UIImage(systemName: "text.quote"), handler: { [weak self] _ in
             self?.editOwnLyrics()
@@ -2907,7 +2940,7 @@ final class VGPlayerViewController: UIViewController {
                     self?.spectrum.isHidden = !prefs.bool(forKey:key)
                     self?.loadedKey = nil
                 }
-                if key == "vg.island" { self?.islandLine = ""; if !prefs.bool(forKey:key) { vgStopLyricsActivity() } }
+                if key == "vg.island", !prefs.bool(forKey:key) { vgStopLyricsActivity() }
                 self?.updateMoreMenu()
             }
         }
@@ -2922,7 +2955,7 @@ final class VGPlayerViewController: UIViewController {
         } else {
             music = UIDeferredMenuElement { [weak self] finish in finish(self?.songMenuItems() ?? []) }
         }
-        self.moreButton.menu = UIMenu(children: [sound,edit,copy,own,timing,reload,translate,queue,order,share,music])
+        self.moreButton.menu = UIMenu(children: [sound,edit,copy,own,lyricsServices,timing,reload,translate,queue,order,share,music])
     }
 
     private func songMenuItems() -> [UIMenuElement] {
@@ -3588,11 +3621,14 @@ enum VGUserLyrics {
         guard let data = try? JSONEncoder().encode(lines) else {
             return
         }
-        try? data.write(to: folder.appendingPathComponent("\(fileId).json"), options: .atomic)
+        if (try? data.write(to: folder.appendingPathComponent("\(fileId).json"), options: .atomic)) != nil {
+            NotificationCenter.default.post(name: vgLiveLyricsSourceChanged, object: nil)
+        }
     }
 
     static func remove(fileId: Int64) {
         try? FileManager.default.removeItem(at: folder.appendingPathComponent("\(fileId).json"))
+        NotificationCenter.default.post(name: vgLiveLyricsSourceChanged, object: nil)
     }
 }
 
@@ -3683,35 +3719,6 @@ private final class VGFrequencyStrip: UIView {
         for (i,v) in values.enumerated() {
             let h = max(1,bounds.height*v)
             UIBezierPath(roundedRect:CGRect(x:CGFloat(i)*4,y:(bounds.height-h)/2,width:2.4,height:h),cornerRadius:1.2).fill()
-        }
-    }
-}
-
-import ActivityKit
-@available(iOS 16.2, *)
-struct VGLineAttributes: ActivityAttributes {
-    struct ContentState: Codable, Hashable {
-        var title: String
-        var line: String
-    }
-}
-
-private func vgShowLyricsActivity(title:String,line:String) {
-    if #available(iOS 16.2, *), ActivityAuthorizationInfo().areActivitiesEnabled {
-        let state = VGLineAttributes.ContentState(title:title,line:line)
-        let content = ActivityContent(state:state,staleDate:Date().addingTimeInterval(12))
-        if let current = Activity<VGLineAttributes>.activities.first {
-            Task { await current.update(content) }
-        } else if UIApplication.shared.applicationState == .active {
-            _ = try? Activity.request(attributes:VGLineAttributes(),content:content,pushType:nil)
-        }
-    }
-}
-
-func vgStopLyricsActivity() {
-    if #available(iOS 16.2, *) {
-        for activity in Activity<VGLineAttributes>.activities {
-            Task { await activity.end(nil,dismissalPolicy:.immediate) }
         }
     }
 }

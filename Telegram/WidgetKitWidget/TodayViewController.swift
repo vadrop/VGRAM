@@ -945,25 +945,75 @@ struct VGLineAttributes: ActivityAttributes {
 @available(iOSApplicationExtension 16.2, iOS 16.2, *)
 struct VGLiveLyrics: Widget {
     var body: some WidgetConfiguration {
-        ActivityConfiguration(for:VGLineAttributes.self) { context in
-            VStack(alignment:.leading,spacing:6) {
-                Text(context.state.title).font(.caption).lineLimit(1)
-                Text(context.isStale ? "…" : context.state.line).font(.headline).lineLimit(2)
-            }.padding()
+        ActivityConfiguration(for: VGLineAttributes.self) { context in
+            let presentation = VGLiveLyricsPresentation(title: context.state.title, line: context.state.line, isStale: context.isStale)
+            HStack(alignment: .center, spacing: 12) {
+                Image(systemName: "music.note")
+                    .font(.system(size: 22, weight: .semibold))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(verbatim: presentation.title)
+                        .font(presentation.line == nil ? .headline : .caption.weight(.medium))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    if let line = presentation.line {
+                        Text(verbatim: line)
+                            .font(.headline)
+                            .lineLimit(2)
+                            .truncationMode(.tail)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .padding()
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: presentation.accessibilityText))
         } dynamicIsland: { context in
-            DynamicIsland {
+            let presentation = VGLiveLyricsPresentation(title: context.state.title, line: context.state.line, isStale: context.isStale)
+            return DynamicIsland {
+                DynamicIslandExpandedRegion(.leading) {
+                    Image(systemName: "waveform")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundColor(.white)
+                        .accessibilityHidden(true)
+                }
                 DynamicIslandExpandedRegion(.center) {
-                    Text(context.state.title).font(.caption).lineLimit(1)
+                    Text(verbatim: presentation.title)
+                        .font(presentation.line == nil ? .headline : .caption.weight(.medium))
+                        .foregroundColor(.white)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .multilineTextAlignment(.center)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    Text(context.isStale ? "…" : context.state.line).font(.headline).lineLimit(2)
+                    if let line = presentation.line {
+                        Text(verbatim: line)
+                            .font(.headline)
+                            .foregroundColor(.white)
+                            .lineLimit(2)
+                            .truncationMode(.tail)
+                            .multilineTextAlignment(.center)
+                            .frame(maxWidth: .infinity)
+                    }
                 }
             } compactLeading: {
-                Image(systemName:"waveform")
+                Image(systemName: "waveform")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(.white)
+                    .accessibilityHidden(true)
             } compactTrailing: {
-                Text(context.isStale ? "…" : context.state.line).font(.caption2).lineLimit(1)
+                Text(verbatim: presentation.primaryText)
+                    .font(.caption2.weight(.semibold))
+                    .foregroundColor(.white)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .minimumScaleFactor(0.85)
+                    .accessibilityLabel(Text(verbatim: presentation.accessibilityText))
             } minimal: {
-                Image(systemName:"music.note")
+                Image(systemName: "music.note")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundColor(.white)
+                    .accessibilityLabel(Text(verbatim: presentation.accessibilityText))
             }
         }
     }

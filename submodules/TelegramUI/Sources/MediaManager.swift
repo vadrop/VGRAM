@@ -1,4 +1,5 @@
 import Foundation
+import QuartzCore
 import SwiftSignalKit
 import AVFoundation
 import MobileCoreServices
@@ -132,6 +133,13 @@ public final class MediaManagerImpl: NSObject, MediaManager {
     private var musicMediaPlayer: SharedMediaPlayer? {
         didSet {
             if self.musicMediaPlayer !== oldValue {
+                if let old = oldValue {
+                    if let next = self.musicMediaPlayer, case .music = next.type {
+                        VGRAMLiveLyricsRuntime.shared.handoff(from: old.vgLiveLyricsOwner, to: next.vgLiveLyricsOwner, now: CACurrentMediaTime())
+                    } else {
+                        vgStopLyricsActivity(owner: old.vgLiveLyricsOwner)
+                    }
+                }
                 if let musicMediaPlayer = self.musicMediaPlayer {
                     let type = musicMediaPlayer.type
                     let account = musicMediaPlayer.engine.account
@@ -240,6 +248,7 @@ public final class MediaManagerImpl: NSObject, MediaManager {
         self.audioSession = sharedAudioSession
         
         super.init()
+        DispatchQueue.main.async { VGRAMLiveLyricsRuntime.shared.cleanupIfIdle() }
        
         let combinedPlayersSignal: Signal<(Account, SharedMediaPlayerItemPlaybackStateOrLoading, MediaManagerPlayerType)?, NoError> = combineLatest(queue: Queue.mainQueue(), self.voiceMediaPlayerState, self.musicMediaPlayerState)
         |> map { voice, music -> (Account, SharedMediaPlayerItemPlaybackStateOrLoading, MediaManagerPlayerType)? in
@@ -641,6 +650,8 @@ public final class MediaManagerImpl: NSObject, MediaManager {
         }), forKey: type)
     }
     
+    func vgOwnsLiveLyricsPlayer(_ player: SharedMediaPlayer) -> Bool { return self.musicMediaPlayer === player }
+
     // Account switch may stop only the actual playlist owned by the ended room.
     // A user-selected solo playlist must never be paused or removed by room teardown.
     func stopDuetPlaylist(_ playlist: PeerMessagesMediaPlaylist) {

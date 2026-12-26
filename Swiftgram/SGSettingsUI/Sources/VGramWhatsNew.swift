@@ -15,7 +15,7 @@ private struct VGWhatsNewEntry {
 }
 
 private let vgWhatsNewEntries: [VGWhatsNewEntry] = [
-    VGWhatsNewEntry(sinceBuild: 4102, ru: """
+    VGWhatsNewEntry(sinceBuild: 4103, ru: """
 • На экране «Домой» по умолчанию теперь белый призрак на чёрном фоне. В коллекции все 14 иконок: семь персонажей, каждый в двух цветах.
 • Строки настроек стали компактнее. Один тап выполняет действие или открывает раздел, двойной показывает описание.
 • Изменения в «Темах VGRAM» применяются автоматически, без отдельной кнопки.
@@ -24,6 +24,9 @@ private let vgWhatsNewEntries: [VGWhatsNewEntry] = [
 • Совместное прослушивание: оба участника должны использовать VGRAM. Виджет сворачивается в перемещаемое компактное окно; завершить сеанс можно из виджета и музыкального плеера.
 • Невидимка по расписанию: выбери время, дни недели и нужные функции. Расписание учитывает местное время; можно вернуться к ручному режиму.
 • Новости и сборки теперь отслеживаются в официальном Telegram-канале VGRAM; канал можно открыть прямо из меню. Подписка только по желанию.
+• Очистка истории поиска музыки теперь в меню фильтров справа от поиска.
+• Поиск песен в Apple Music, Яндекс Музыке, Spotify и SoundCloud из меню текста. Сервисы открываются отдельно; текст из них не импортируется.
+• Dynamic Island обновляет строку вместе с воспроизведением; если строка недоступна, видно название трека.
 """, en: """
 • The default Home Screen icon is the white ghost on black. All seven characters are available in both colours, for 14 icons in total.
 • Settings rows are more compact. Tap once to open a section or perform its action, double-tap for its description.
@@ -33,6 +36,9 @@ private let vgWhatsNewEntries: [VGWhatsNewEntry] = [
 • Listen Together requires VGRAM on both devices. Collapse its widget to a draggable compact player, and end the session from the widget or full music player.
 • Schedule Ghost Mode by local time and weekdays, choose which existing settings are included, and return to manual mode whenever you want.
 • News and builds now come from the official VGRAM Telegram channel. Open it from the menu, and subscribe only if you choose to.
+• Clear music search history directly from the filter menu beside Search.
+• Open a track in Apple Music, Yandex Music, Spotify or SoundCloud directly from the lyrics menu. These links do not import lyrics.
+• Dynamic Island follows playback and falls back to the track title when a current lyric line is unavailable.
 """),
     VGWhatsNewEntry(sinceBuild: 4099, ru: """
 • В «Иконке приложения» можно выбрать одну из восьми чёрно-белых иконок VGRAM.
