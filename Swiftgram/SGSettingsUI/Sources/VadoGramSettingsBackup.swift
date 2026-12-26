@@ -16,17 +16,35 @@ private let vgManualGhostBackupKeys: [String: VGRAMGhostSchedule.Feature] = [
     SGSimpleSettings.Keys.storyStealthMode.rawValue: .stories
 ]
 
+// A settings file is not a backup of accounts, messages, Bark pairing keys,
+// assistant caches or local rollback state. Pick settings, never an entire namespace.
+private let vgPortableSimpleKeys = Set(SGSimpleSettings.Keys.allCases.map { $0.rawValue }).subtracting([
+    "lastAccountFolders", "outgoingLanguageTranslation", "regDateCache", "primaryUserId",
+    "dismissedSGSuggestions", "canUseStealthMode", "canUseNY", "duckyAppIconAvailable", "status"
+])
+private let vgPortableSwitches = Set(VadoGramSettings.vgAllSwitchKeys)
+    .union(VGRAMHiddenModPresentation.allCases.map { $0.rawValue })
+    .union(["vadogram.newsTab", "vadogram.classicProfile", "vadogram.langRu", "vadogram.gradient.enabled"])
+private let vgPortableChoiceKeys = Set(VadoGramSettings.vgAllChoiceKeys).union([
+    "vadogram.backgroundMode", "vadogram.ghostSendDelaySeconds", "vadogram.glassOpacity",
+    "vadogram.stopWords", "vadogram.tabOrder", "vadogram.text.rules", "vadogram.quickPins", "vadogram.quickPinLabels",
+    "vadogram.particleBearing", "vadogram.particlesColor", "vadogram.particlesDensity", "vadogram.particlesKind",
+    "vadogram.particlesSize", "vadogram.particlesSpeed", "vadogram.gradient.colors", "vadogram.gradient.custom",
+    "vadogram.gradient.style", "vadogram.gradient.speed", "vadogram.gradient.angle", "vadogram.gradient.animation",
+    "ayugram.assistant.provider", "ayugram.assistant.language", "ayugram.assistant.persona",
+    "ayugram.assistant.model.gemini", "ayugram.assistant.model.groq", "ayugram.assistant.model.openrouter"
+])
+private let vgOtherPortableKeys = vgPortableSimpleKeys.union(vgPortableChoiceKeys).union(VGRAMGhostSchedule.preferenceKeys)
+private func vgPortableSetting(_ key: String, _ value: Any) -> Bool {
+    return VGRAMSettingsSchema.isPortable(key: key, value: value,
+        switchKeys: vgPortableSwitches, otherKeys: vgOtherPortableKeys)
+}
+
 private func vadoGramBackupKeys() -> [String] {
-    var keys = Set(SGSimpleSettings.Keys.allCases.map { $0.rawValue })
-    keys.formUnion(VGRAMGhostSchedule.preferenceKeys)
-    for key in UserDefaults.standard.dictionaryRepresentation().keys where key.hasPrefix("vadogram.") || key.hasPrefix("ayugram.assistant.") {
-        // API keys stay on this device.
-        if key.hasPrefix("ayugram.assistant.key") {
-            continue
-        }
-        keys.insert(key)
-    }
-    return Array(keys).sorted()
+    let known = Set(UserDefaults.standard.dictionaryRepresentation().compactMap { (key, value) -> String? in
+        return vgPortableSetting(key, value) ? key : nil
+    })
+    return known.union(vgManualGhostBackupKeys.keys).sorted()
 }
 
 private func vadoGramIsJSONValue(_ value: Any) -> Bool {
@@ -106,13 +124,12 @@ func vadoGramImportSettings(context: AccountContext, from controller: ViewContro
             controller?.present(textAlertController(context: context, title: nil, text: i18n("VadoGram.Backup.BadFile", locale), actions: [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})]), in: .window(.root))
             return
         }
-        let allowed = Set(SGSimpleSettings.Keys.allCases.map { $0.rawValue })
         let simple = SGSimpleSettings.shared
-        let snapshot = VGRAMSettingsSchema.cleanedSnapshot(settings)
+        let snapshot = VGRAMSettingsSchema.migratedBookmarkSwitch(in: VGRAMSettingsSchema.cleanedSnapshot(settings))
         var schedule = simple.ghostSchedule
         var changedSchedule = false
         var count = 0
-        for (key, value) in snapshot where vadoGramIsJSONValue(value) {
+        for (key, value) in snapshot where vadoGramIsJSONValue(value) && vgPortableSetting(key, value) {
             if let feature = vgManualGhostBackupKeys[key] {
                 guard let enabled = value as? Bool else { continue }
                 simple.setManualGhostFeature(feature, enabled: enabled)
@@ -139,9 +156,9 @@ func vadoGramImportSettings(context: AccountContext, from controller: ViewContro
                 default: continue
                 }
                 changedSchedule = true
-            } else if (allowed.contains(key) || key.hasPrefix("vadogram.") || key.hasPrefix("ayugram.assistant.")) && !key.hasPrefix("ayugram.assistant.key") {
+            } else {
                 UserDefaults.standard.set(value, forKey: key)
-            } else { continue }
+            }
             count += 1
         }
         if changedSchedule { simple.ghostSchedule = schedule }
@@ -166,7 +183,7 @@ public func vadoGramBackupSettingsController(context: AccountContext) -> ViewCon
             ]),
             // MARK: VGRAM — every mod switch off in one go, and back as it was
             VadoGramListSection(([
-                .link(id: "disableAll", title: locale == "ru" ? "Выключить все функции мода" : "Turn off all mod features", label: ""),
+                vgDisableAllSnapshotExists() ? nil : .link(id: "disableAll", title: locale == "ru" ? "Выключить все функции мода" : "Turn off all mod features", label: ""),
                 vgDisableAllSnapshotExists() ? .link(id: "restoreAll", title: locale == "ru" ? "Вернуть как было" : "Put them back", label: "") : nil,
                 .footer(locale == "ru" ? "Выключает все переключатели VGRAM и режим призрака. Текущие значения запоминаются, и «Вернуть как было» включает их обратно." : "Turns off every VGRAM switch and ghost mode. The current values are remembered, and Put them back turns them on again.")
             ] as [VadoGramListRow?]).compactMap { $0 })
@@ -200,7 +217,7 @@ public func vadoGramBackupSettingsController(context: AccountContext) -> ViewCon
 
 // MARK: VGRAM — "Turn off all mod features": every VGRAM switch (vadogram.* on/off values) and Swiftgram's ghost mode go
 // off; what was on is remembered so it can be put back.
-private let vgDisableAllSnapshotKey = "vadogram.disableAllSnapshot"
+private let vgDisableAllSnapshotKey = VGRAMSettingsSchema.disableSnapshotKey
 
 private func vgDisableAllSnapshotExists() -> Bool {
     return UserDefaults.standard.string(forKey: vgDisableAllSnapshotKey) != nil
@@ -208,6 +225,7 @@ private func vgDisableAllSnapshotExists() -> Bool {
 
 private func vgDisableAllModFeatures() {
     let standard = UserDefaults.standard
+    guard VGRAMSettingsSchema.canStartTemporaryDisable(defaults: standard) else { return }
     var turnedOff: [String] = []
     for (key, value) in standard.dictionaryRepresentation() where key.hasPrefix("vadogram.") {
         if let number = value as? NSNumber, CFGetTypeID(number) == CFBooleanGetTypeID(), number.boolValue {
@@ -239,12 +257,13 @@ private func vgRestoreModFeatures() {
     }
     let settings = SGSimpleSettings.shared
     var restoreSchedule = false
-    for key in keys {
+    for rawKey in keys {
+        let key = rawKey == VGRAMSettingsSchema.oldBookmarkKey ? VGRAMSettingsSchema.bookmarkMenuKey : rawKey
         if key == "vg.schedule" {
             restoreSchedule = true
         } else if key.hasPrefix("sg."), let feature = vgManualGhostBackupKeys[String(key.dropFirst(3))] {
             settings.setManualGhostFeature(feature, enabled: true)
-        } else if !key.hasPrefix("sg.") {
+        } else if key.hasPrefix("vadogram."), key != vgDisableAllSnapshotKey, VGRAMSettingsSchema.booleanValue(standard.object(forKey: key)) != nil {
             standard.set(true, forKey: key)
         }
     }

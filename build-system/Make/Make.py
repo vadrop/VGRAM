@@ -16,8 +16,8 @@ from BuildConfiguration import CodesigningSource, GitCodesigningSource, Director
 import RemoteBuild
 import TartBuild
 import GenerateProfiles
-import ICUImportCheck
 import JSCImportCheck
+import VGRAMArtifactCheck
 import PostboxImportCheck
 import QuickJSImportCheck
 
@@ -726,38 +726,20 @@ def build(bazel, arguments):
 
     bazel_command_line.invoke_build()
 
-    # App Store review rejects a non-public libicucore function, and nothing before it does (ICUImportCheck.py).
-    # bazel-bin is this build's configuration now; a --target build makes no .ipa.
-    built_ipa_path = 'bazel-bin/Telegram/Telegram.ipa'
-    if os.path.exists(built_ipa_path) and ICUImportCheck.run([built_ipa_path]) != 0:
-        sys.exit(1)
-    # JavaScriptCore only where the JSC switch is set, and the backend's private functions weak there (spec D11).
-    if os.path.exists(built_ipa_path) and JSCImportCheck.run(arguments.configuration, [built_ipa_path]) != 0:
-        sys.exit(1)
+    built_ipa_path = VGRAMArtifactCheck.validate_built_ipa(arguments.configuration, arguments.target,
+                                                          arguments.outputBuildArtifactsPath is not None)
 
     if arguments.outputBuildArtifactsPath is not None:
+        # Check the actual artifact, before touching a previous successful export.
+        subprocess.run([sys.executable, 'Telegram/Telegram-iOS/GhostIcons.py',
+                        'verify-ipa', built_ipa_path], check=True)
         artifacts_path = os.path.abspath(arguments.outputBuildArtifactsPath)
-        if os.path.exists(artifacts_path + '/Swiftgram.ipa'):
-            os.remove(artifacts_path + '/Swiftgram.ipa')
         if os.path.exists(artifacts_path + '/DSYMs'):
             shutil.rmtree(artifacts_path + '/DSYMs')
         os.makedirs(artifacts_path, exist_ok=True)
         os.makedirs(artifacts_path + '/DSYMs', exist_ok=True)
 
-        built_ipa_path_prefix = 'bazel-bin/Telegram'
-        ipa_paths = glob.glob('{}/Swiftgram.ipa'.format(built_ipa_path_prefix))
-        if len(ipa_paths) == 0:
-            print(f'Could not find the IPA at {built_ipa_path_prefix}/Swiftgram.ipa')
-            sys.exit(1)
-        elif len(ipa_paths) > 1:
-            print('Multiple matching IPA files found: {}'.format(ipa_paths))
-            sys.exit(1)
-        # Reject any damaged icon mappings/resources in the final archived IPA,
-        # before it becomes eligible for release. Staging is also validated by the
-        # existing pre-signing GhostIcons processor.
-        subprocess.run([sys.executable, 'Telegram/Telegram-iOS/GhostIcons.py',
-                        'verify-ipa', ipa_paths[0]], check=True)
-        shutil.copyfile(ipa_paths[0], artifacts_path + '/Swiftgram.ipa')
+        shutil.copyfile(built_ipa_path, artifacts_path + '/Swiftgram.ipa')
 
         dsym_paths = glob.glob('bazel-bin/Telegram/*.dSYM') + glob.glob('bazel-out/watchos_arm64_32-opt-watchos-arm64_32-min7.0-applebin_watchos-ST-*/bin/Telegram/SwiftgramWatchApp_dsyms/*.dSYM') + glob.glob('bazel-out/watchos_armv7k-opt-watchos-armv7k-min7.0-applebin_watchos-ST-*/bin/Telegram/SwiftgramWatchApp_dsyms/*.dSYM') 
         for dsym_path in dsym_paths:

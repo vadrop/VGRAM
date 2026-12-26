@@ -3,6 +3,20 @@ import Foundation
 @main
 struct VGRAMLiveLyricsTimelineTests {
     static func main() {
+        let active = VGRAMLiveLyricsSource(fileId: 42, accountId: 1)
+        precondition(VGRAMLiveLyricsSource(fileId: 42, accountId: 1).affects(active))
+        precondition(!VGRAMLiveLyricsSource(fileId: 42, accountId: 2).affects(active))
+        precondition(!VGRAMLiveLyricsSource(fileId: 7, accountId: 1).affects(active))
+        precondition(VGRAMLiveLyricsSource(fileId: 42, accountId: nil).affects(active))
+        precondition(!VGRAMLiveLyricsSource(fileId: 7, accountId: nil).affects(active))
+        precondition(!active.affects(nil))
+        let center = NotificationCenter()
+        let name = Notification.Name("fixture.source")
+        let observer = center.addObserver(forName: name, object: nil, queue: nil) { note in
+            precondition((note.object as? VGRAMLiveLyricsSource) == active)
+        }
+        center.post(name: name, object: active)
+        center.removeObserver(observer)
         let clock = VGRAMLiveLyricsClock.self
         precondition(clock.position(timestamp: 10, generation: 100, rate: 1.5, playing: true, duration: 60, now: 102) == 13)
         precondition(clock.position(timestamp: 10, generation: 100, rate: 1.5, playing: false, duration: 60, now: 102) == 10)

@@ -84,6 +84,51 @@ private func chatContextMenuPeerIsMuted(peer: EnginePeer, notificationSettings: 
     }
 }
 
+/// The same existing local hide action is used by the long-press menu and
+/// the peer profile. Validate the current account and current peer at tap
+/// time, then preserve the existing hidden-chat/mute bookkeeping. No message
+/// content is read or deleted.
+public func vgHideChatFromList(context: AccountContext, peerId: EnginePeer.Id, completion: @escaping (Bool) -> Void) {
+    guard peerId != context.account.peerId, VadoGramSettings.hiddenChatsEnabled, !VadoGramSettings.hideModButton else {
+        completion(false)
+        return
+    }
+    let info = context.engine.data.get(
+        TelegramEngine.EngineData.Item.Messages.ChatListGroup(id: peerId),
+        TelegramEngine.EngineData.Item.Peer.RenderedPeer(id: peerId),
+        TelegramEngine.EngineData.Item.Peer.NotificationSettings(id: peerId),
+        TelegramEngine.EngineData.Item.NotificationSettings.Global()
+    )
+    let _ = (combineLatest(info, context.sharedContext.activeAccountContexts)
+    |> take(1)
+    |> deliverOnMainQueue).startStandalone(next: { info, active in
+        guard active.primary?.account.id == context.account.id,
+              VadoGramSettings.hiddenChatsEnabled, !VadoGramSettings.hideModButton,
+              info.0 != nil, let peer = info.1?.chatMainPeer else {
+            completion(false)
+            return
+        }
+        if case .community = peer {
+            completion(false)
+            return
+        }
+        let accountPeerId = context.account.peerId.toInt64()
+        if VadoGramSettings.hiddenChats(accountPeerId: accountPeerId).contains(peerId.toInt64()) {
+            completion(false)
+            return
+        }
+        if !chatContextMenuPeerIsMuted(peer: peer, notificationSettings: info.2, globalNotificationSettings: info.3) {
+            let key = "vadogram.hiddenChatsMuted.\(accountPeerId)"
+            var muted = Set((UserDefaults.standard.array(forKey: key) as? [NSNumber] ?? []).map { $0.int64Value })
+            muted.insert(peerId.toInt64())
+            UserDefaults.standard.set(muted.map { NSNumber(value: $0) }, forKey: key)
+            let _ = context.engine.peers.updatePeerMuteSetting(peerId: peerId, threadId: nil, muteInterval: Int32.max).startStandalone()
+        }
+        VadoGramSettings.setChatHidden(accountPeerId: accountPeerId, peerId: peerId.toInt64(), hidden: true)
+        completion(true)
+    })
+}
+
 public func chatContextMenuItems(context: AccountContext, peerId: EnginePeer.Id, promoInfo: ChatListNodeEntryPromoInfo?, source: ChatContextMenuSource, chatListController: ChatListMenuHost?, joined: Bool) -> Signal<[ContextMenuItem], NoError> {
     let presentationData = context.sharedContext.currentPresentationData.with({ $0 })
     let strings = presentationData.strings
@@ -203,7 +248,6 @@ public func chatContextMenuItems(context: AccountContext, peerId: EnginePeer.Id,
                             }
                         }
                         
-                        let isMuted = chatContextMenuPeerIsMuted(peer: peer, notificationSettings: notificationSettings, globalNotificationSettings: globalNotificationSettings)
                         
                         var isUnread = false
                         if readCounters.isUnread {
@@ -377,7 +421,7 @@ public func chatContextMenuItems(context: AccountContext, peerId: EnginePeer.Id,
                         
                         // MARK: VGram — chat lock from the chat list: Face ID or the passcode before the chat opens
                         // (the same list of locked chats as VadoGramChatLock in TelegramUI)
-                        if peerId != context.account.peerId {
+                        if !VadoGramSettings.hideModButton, peerId != context.account.peerId, !isCommunity {
                             let lockKey = "vadogram.chatLock.\(context.account.peerId.toInt64())"
                             let lockedValues = UserDefaults.standard.array(forKey: lockKey) as? [NSNumber] ?? []
                             let isChatLocked = lockedValues.contains(where: { $0.int64Value == peerId.toInt64() })
@@ -393,6 +437,7 @@ public func chatContextMenuItems(context: AccountContext, peerId: EnginePeer.Id,
                             }
                             items.append(.action(ContextMenuActionItem(text: i18n(isChatLocked ? "VadoGram.ChatLock.Unlock" : "VadoGram.ChatLock.Lock", strings.baseLanguageCode), icon: { theme in generateTintedImage(image: UIImage(systemName: isChatLocked ? "lock.open" : "lock"), color: theme.contextMenu.primaryColor) }, action: { _, f in
                                 f(.default)
+                                guard !VadoGramSettings.hideModButton else { return }
                                 if isChatLocked {
                                     let authContext = LAContext()
                                     var authError: NSError?
@@ -405,7 +450,10 @@ public func chatContextMenuItems(context: AccountContext, peerId: EnginePeer.Id,
                                             }
                                         })
                                     } else {
-                                        setChatLocked(false)
+                                        // Do not silently unlock when the authentication policy
+                                        // cannot be evaluated. The existing lock remains active.
+                                        let ru = strings.baseLanguageCode.hasPrefix("ru")
+                                        chatListController?.present(textAlertController(context: context, title: nil, text: ru ? "Для снятия блокировки нужен код-пароль устройства." : "A device passcode is required to unlock this chat.", actions: [TextAlertAction(type: .defaultAction, title: strings.Common_OK, action: {})]), in: .window(.root))
                                     }
                                 } else {
                                     setChatLocked(true)
@@ -413,40 +461,65 @@ public func chatContextMenuItems(context: AccountContext, peerId: EnginePeer.Id,
                             })))
                         }
 
-                        // MARK: VGRAM — hide the chat (item 168): out of every list and folder, its notifications muted;
-                        // it opens from ≡ → Chats → Hidden chats after Face ID or the passcode
-                        if peerId != context.account.peerId, VadoGramSettings.hiddenChatsEnabled, case .chatList = source {
+                        // Existing mod actions on real chat rows (root, archived and
+                        // filtered folders all arrive through this shared constructor).
+                        // Do not expose them while camouflage is enabled.
+                        if case .chatList = source, peerGroup != nil, !VadoGramSettings.hideModButton, peerId != context.account.peerId, !isCommunity {
                             let ru = strings.baseLanguageCode.hasPrefix("ru")
-                            items.append(.action(ContextMenuActionItem(text: ru ? "Скрыть чат" : "Hide chat", icon: { theme in generateTintedImage(image: UIImage(systemName: "eye.slash"), color: theme.contextMenu.primaryColor) }, action: { [weak chatListController] _, f in
-                                f(.default)
-                                let accountPeerId = context.account.peerId.toInt64()
-                                VadoGramSettings.setChatHidden(accountPeerId: accountPeerId, peerId: peerId.toInt64(), hidden: true)
-                                if !isMuted {
-                                    var muted = Set((UserDefaults.standard.array(forKey: "vadogram.hiddenChatsMuted.\(accountPeerId)") as? [NSNumber] ?? []).map { $0.int64Value })
-                                    muted.insert(peerId.toInt64())
-                                    UserDefaults.standard.set(muted.map { NSNumber(value: $0) }, forKey: "vadogram.hiddenChatsMuted.\(accountPeerId)")
-                                    let _ = context.engine.peers.updatePeerMuteSetting(peerId: peerId, threadId: nil, muteInterval: Int32.max).start()
-                                }
-                                (chatListController as? ChatListControllerImpl)?.vgHideChatNow(peerId: peerId)
-                                let presentationData = context.sharedContext.currentPresentationData.with { $0 }
-                                chatListController?.present(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: ru ? "Чат скрыт. Он в меню ≡ → Чаты → Скрытые чаты." : "Chat hidden. Find it in ≡ → Chats → Hidden chats.", timeout: 3.5, customUndoText: nil), elevatedLayout: false, action: { _ in return false }), in: .current)
-                            })))
+                            if VadoGramSettings.hiddenChatsEnabled && !VadoGramSettings.hiddenChats(accountPeerId: context.account.peerId.toInt64()).contains(peerId.toInt64()) {
+                                items.append(.action(ContextMenuActionItem(text: ru ? "Скрыть чат" : "Hide chat", icon: { theme in
+                                    generateTintedImage(image: UIImage(systemName: "eye.slash"), color: theme.contextMenu.primaryColor)
+                                }, action: { [weak chatListController] _, f in
+                                    f(.default)
+                                    vgHideChatFromList(context: context, peerId: peerId, completion: { [weak chatListController] hidden in
+                                        guard hidden else { return }
+                                        let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+                                        chatListController?.present(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: ru ? "Чат скрыт. Он в меню ≡ → Чаты → Скрытые чаты." : "Chat hidden. Find it in ≡ → Chats → Hidden chats.", timeout: 3.5, customUndoText: nil), elevatedLayout: false, action: { _ in return false }), in: .current)
+                                    })
+                                })))
+                            }
+                            if peerId == peer.id, context.sharedContext.canOpenVGDeletedChat(context: context, peer: peer) {
+                                items.append(.action(ContextMenuActionItem(text: ru ? "Посмотреть удалённые сообщения" : "View deleted messages", icon: { theme in
+                                    generateTintedImage(image: UIImage(systemName: "clock.arrow.circlepath"), color: theme.contextMenu.primaryColor)
+                                }, action: { [weak chatListController] c, f in
+                                    let open = { [weak chatListController] in
+                                        let _ = (context.sharedContext.activeAccountContexts
+                                        |> take(1)
+                                        |> deliverOnMainQueue).startStandalone(next: { [weak chatListController] active in
+                                            guard active.primary?.account.id == context.account.id,
+                                                  let host = chatListController, host.viewIfLoaded?.window != nil,
+                                                  let controller = context.sharedContext.makeVGDeletedChatController(context: context, peer: peer) else { return }
+                                            host.push(controller)
+                                        })
+                                    }
+                                    if let c {
+                                        c.dismiss(completion: open)
+                                    } else {
+                                        f(.default)
+                                        open()
+                                    }
+                                })))
+                            }
                         }
 
                         // MARK: VGRAM — read this chat on this phone only, without a read receipt (item 234)
-                        if isUnread, !isCommunity, peerId.namespace != Namespaces.Peer.SecretChat {
+                        if !VadoGramSettings.hideModButton, isUnread, !isCommunity, peerId.namespace != Namespaces.Peer.SecretChat {
                             let ru = strings.baseLanguageCode.hasPrefix("ru")
                             items.append(.action(ContextMenuActionItem(text: ru ? "Прочитать локально" : "Read locally", icon: { theme in generateTintedImage(image: UIImage(systemName: "eye.slash"), color: theme.contextMenu.primaryColor) }, action: { _, f in
-                                let _ = context.engine.messages.vgMarkChatsAsReadLocally(peerIds: [peerId]).startStandalone()
+                                if !VadoGramSettings.hideModButton {
+                                    let _ = context.engine.messages.vgMarkChatsAsReadLocally(peerIds: [peerId]).startStandalone()
+                                }
                                 f(.default)
                             })))
                         }
 
                         // MARK: VGram — in ghost mode, send the read receipt for this one chat on purpose (from AyuGram)
-                        if !isCommunity, SGSimpleSettings.shared.ghostReadReceipts, peerId.namespace != Namespaces.Peer.SecretChat {
+                        if !VadoGramSettings.hideModButton, !isCommunity, SGSimpleSettings.shared.ghostReadReceipts, peerId.namespace != Namespaces.Peer.SecretChat {
                             items.append(.action(ContextMenuActionItem(text: i18n("VGram.SendReadReceipt", strings.baseLanguageCode), icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/MarkAsRead"), color: theme.contextMenu.primaryColor) }, action: { _, f in
-                                let _ = (context.engine.messages.togglePeersUnreadMarkInteractively(peerIds: [peerId], setToValue: false)
-                                |> then(sgPushPeerReadState(account: context.account, peerId: peerId))).startStandalone()
+                                if !VadoGramSettings.hideModButton, SGSimpleSettings.shared.ghostReadReceipts {
+                                    let _ = (context.engine.messages.togglePeersUnreadMarkInteractively(peerIds: [peerId], setToValue: false)
+                                    |> then(sgPushPeerReadState(account: context.account, peerId: peerId))).startStandalone()
+                                }
                                 f(.default)
                             })))
                         }

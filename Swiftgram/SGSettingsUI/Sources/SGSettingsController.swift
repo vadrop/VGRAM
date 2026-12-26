@@ -402,7 +402,6 @@ private enum SGDisclosureLink: String {
     case backup
     case notifications
     case contactDeveloper
-    case vipnConnect
     case vipnTrial
     case vipnChannel
     // MARK: VGram — sub-pages, as in BananaGram
@@ -922,7 +921,6 @@ private func SGControllerEntries(presentationData: PresentationData, callListSet
 
     // ViPN, the developer's VPN: the buttons only open its bot and channel in Telegram
     entries.append(.header(id: id.count, section: .vgViPN, text: "ViPN", badge: nil))
-    entries.append(.disclosure(id: id.count, section: .vgViPN, link: .vipnConnect, text: i18n("VadoGram.ViPN.Connect", lang)))
     entries.append(.disclosure(id: id.count, section: .vgViPN, link: .vipnTrial, text: i18n("VadoGram.ViPN.Trial", lang)))
     if vadoGramViPNChannelURL != nil {
         entries.append(.disclosure(id: id.count, section: .vgViPN, link: .vipnChannel, text: i18n("VadoGram.ViPN.Channel", lang)))
@@ -979,7 +977,14 @@ private func SGControllerEntries(presentationData: PresentationData, callListSet
     entries.append(.toggle(id: id.count, section: .chatList, settingName: .compactChatList, value: SGSimpleSettings.shared.compactChatList, text: i18n("Settings.CompactChatList", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .chatList, settingName: .compactMessagePreview, value: SGSimpleSettings.shared.chatListLines != SGSimpleSettings.ChatListLines.three.rawValue, text: i18n("Settings.CompactMessagePreview", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .chatList, settingName: .disableChatSwipeOptions, value: !SGSimpleSettings.shared.disableChatSwipeOptions, text: i18n("Settings.ChatSwipeOptions", lang), enabled: true))
-    entries.append(.toggle(id: id.count, section: .chatList, settingName: .disableDeleteChatSwipeOption, value: !SGSimpleSettings.shared.disableDeleteChatSwipeOption, text: i18n("Settings.DeleteChatSwipeOption", lang), enabled: !SGSimpleSettings.shared.disableChatSwipeOptions))
+    let deleteSwipeTitle: String
+    if lang.hasPrefix("ru") || lang.hasPrefix("en") {
+        deleteSwipeTitle = vgT("Скрыть «Удалить» при свайпе", "Hide Delete on swipe").string(lang)
+    } else {
+        // Keep the existing localized swipe action name, prefixed by Telegram's localized Hide verb.
+        deleteSwipeTitle = presentationData.strings.ChatList_HideAction + ": " + i18n("Settings.DeleteChatSwipeOption", lang)
+    }
+    entries.append(.toggle(id: id.count, section: .chatList, settingName: .disableDeleteChatSwipeOption, value: SGSimpleSettings.shared.disableDeleteChatSwipeOption, text: deleteSwipeTitle, enabled: !SGSimpleSettings.shared.disableChatSwipeOptions))
     
     entries.append(.header(id: id.count, section: .profiles, text: i18n("Settings.Profiles.Header", lang), badge: nil))
     entries.append(.toggle(id: id.count, section: .profiles, settingName: .vgNoProfileMusic, value: VadoGramSettings.disableProfileMusicAutoplay, text: i18n("VGram.NoProfileMusic", lang), enabled: true))
@@ -1258,11 +1263,13 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
             SGSimpleSettings.shared.disableScrollToNextTopic = !value
         case .disableChatSwipeOptions:
             SGSimpleSettings.shared.disableChatSwipeOptions = !value
+            NotificationCenter.default.post(name: SGSimpleSettings.chatSwipeOptionsDidChange, object: nil)
             simplePromise.set(true) // Trigger update for 'enabled' field of other toggles
             askForRestart?()
         case .disableDeleteChatSwipeOption:
-            SGSimpleSettings.shared.disableDeleteChatSwipeOption = !value
-            askForRestart?()
+            SGSimpleSettings.shared.disableDeleteChatSwipeOption = value
+            NotificationCenter.default.post(name: SGSimpleSettings.chatSwipeOptionsDidChange, object: nil)
+            simplePromise.set(true)
         case .disableGalleryCamera:
             SGSimpleSettings.shared.disableGalleryCamera = !value
             simplePromise.set(true)
@@ -2418,7 +2425,7 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
                 pushControllerImpl?(vadoGramNotificationsSettingsController(context: context))
             case .contactDeveloper:
                 openTelegramUrlImpl?("https://t.me/vadr0p")
-            case .vipnConnect, .vipnTrial:
+            case .vipnTrial:
                 openTelegramUrlImpl?(vadoGramViPNBotURL)
             case .vipnChannel:
                 if let url = vadoGramViPNChannelURL {
@@ -2863,7 +2870,7 @@ private func vgRelabel(_ entry: SGControllerEntry, id: Int, section: SGControlle
 }
 
 /// Rows shown on the hub itself, so they are not "left over" for Appearance.
-private let vgHubOnlyRows: Set<VGRow> = [.link(.contactDeveloper), .link(.vipnConnect), .link(.vipnTrial), .link(.vipnChannel),
+private let vgHubOnlyRows: Set<VGRow> = [.link(.contactDeveloper), .link(.vipnTrial), .link(.vipnChannel),
     // Holiday snow comes only from BananaGram (Appearance > Holidays), so Swiftgram's New Year style is not offered.
     .many(.nyStyle), .bool(.nyStyleSnow), .bool(.nyStyleLightning)]
 
@@ -2984,7 +2991,7 @@ private let vgRowDescriptions: [VGRow: VGText] = [
     .many(.allChatsTitleLengthOverride): vgT("Как называется папка «Все чаты»: коротко или полностью.", "How the All Chats folder is named: short or full."),
     .bool(.compactChatList): vgT("Строки списка чатов ниже, помещается больше чатов.", "Shorter chat rows, so more chats fit."),
     .bool(.compactMessagePreview): vgT("Превью последнего сообщения в одну строку.", "The last message preview takes one line."),
-    .bool(.disableChatSwipeOptions): vgT("Отключает действия по свайпу чата в списке.", "Turns off swipe actions on chats in the list."),
+    .bool(.disableChatSwipeOptions): vgT("Показывает быстрые действия при свайпе по чату.", "Shows quick actions when you swipe a chat."),
     .bool(.disableDeleteChatSwipeOption): vgT("Убирает удаление чата из свайпа.", "Removes delete from the chat swipe."),
     .bool(.vgNoProfileMusic): vgT("Музыка в чужом профиле не играет сама.", "Music in someone's profile doesn't play on its own."),
     .bool(.showProfileId): vgT("ID пользователя, группы или канала в профиле.", "The user, group or channel ID in the profile."),

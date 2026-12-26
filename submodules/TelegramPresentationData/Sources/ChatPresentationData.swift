@@ -124,7 +124,7 @@ public final class ChatPresentationData {
 
     public func withTheme(_ theme: ChatPresentationThemeData) -> ChatPresentationData {
         return ChatPresentationData(
-            theme: self.theme,
+            theme: theme,
             fontSize: self.fontSize,
             strings: self.strings,
             dateTimeFormat: self.dateTimeFormat,

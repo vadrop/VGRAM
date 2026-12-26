@@ -9,6 +9,7 @@ import SwiftSignalKit
 import TelegramCore
 import UndoUI
 import ContextUI
+import ChatListUI
 import TelegramPresentationData
 import NotificationPeerExceptionController
 import NotificationExceptionsScreen
@@ -1309,6 +1310,12 @@ extension PeerInfoScreenNode {
                     }
                 }
                 
+                if data.threadData == nil, data.savedMessagesPeer == nil, data.sharedMediaPeer == nil {
+                    let extra = vgProfileChatMenuItems(context: strongSelf.context, peer: chatPeer, controller: controller, hide: vgHideChatFromList)
+                    let position = items.firstIndex { if case .separator = $0 { return true } else { return false } } ?? items.endIndex
+                    items.insert(contentsOf: extra, at: position)
+                }
+
                 // MARK: VGram — open the chat or the profile in a floating window (from AyuGram by mapix)
                 var vgCanFloat = true
                 var vgFloatIsGroup = false

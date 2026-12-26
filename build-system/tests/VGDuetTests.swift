@@ -4,6 +4,16 @@ import CoreGraphics
 @main
 struct VGDuetTests {
     static func main() {
+        for round in [false, true] {
+            for repeatRound in [false, true] {
+                for stop in [false, true] {
+                    for legacy in [false, true] {
+                        let expected: VGVoiceFinishAction = round && repeatRound ? .repeatRound : (stop || legacy ? .stop : .next)
+                        precondition(VGVoiceFinishAction.resolve(isRound: round, repeatRound: repeatRound, stopAfterVoice: stop, legacyStop: legacy) == expected)
+                    }
+                }
+            }
+        }
         let suite = "vgram.playlist.tests." + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -33,7 +43,17 @@ struct VGDuetTests {
         precondition(restored[1].ids == ["11:1:-12", "4:0:222"])
         precondition(restored[2].chatPeerId == 5 && restored[2].ids == ["5:0:1"])
         precondition(VGPlaylist.load(12, defaults: defaults).count == 1)
-        print("Playlist persistence, legacy data, duplicates and account isolation passed")
+        var changing = restored
+        let original = changing
+        precondition(!VGPlaylist.removeIfUnchanged(at: -1, expected: original[1], from: &changing))
+        precondition(!VGPlaylist.removeIfUnchanged(at: 0, expected: original[0], from: &changing))
+        changing.remove(at: 1) // Background import rearranged the list before the swipe ended.
+        let afterShift = changing
+        precondition(!VGPlaylist.removeIfUnchanged(at: 1, expected: original[1], from: &changing))
+        precondition(changing == afterShift)
+        precondition(VGPlaylist.removeIfUnchanged(at: 1, expected: afterShift[1], from: &changing))
+        precondition(changing.count == afterShift.count - 1 && changing[0].isFavorites)
+        print("Playlist persistence, stale selections, duplicates and account isolation passed")
 
         for width in [320, 354, 375, 393, 430, 768] as [CGFloat] {
             let art = VGPlaylistLayout.artwork(width: width)

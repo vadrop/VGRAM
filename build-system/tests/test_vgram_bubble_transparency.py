@@ -52,6 +52,13 @@ def composite(wallpaper, fill, alpha):
 
 
 class TransparentBubbleTests(unittest.TestCase):
+    def test_replacing_chat_theme_keeps_other_presentation_settings(self):
+        data = source(PRESENTATION / "ChatPresentationData.swift")
+        copied = data.split("func withTheme(_ theme: ChatPresentationThemeData)", 1)[1].split("\n}", 1)[0]
+        self.assertIn("theme: theme,", copied)
+        self.assertIn("chatBubbleCorners: self.chatBubbleCorners,", copied)
+        self.assertIn("vgUseNativeEditedMark: self.vgUseNativeEditedMark", copied)
+
     def test_rasterizer_clear_and_actual_shaped_fallback(self):
         images = source(PRESENTATION / "ChatMessageBubbleImages.swift")
         draw = images.split("let drawingContext = DrawingContext(size: imageSize)!", 1)[1]

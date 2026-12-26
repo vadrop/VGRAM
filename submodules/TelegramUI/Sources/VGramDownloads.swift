@@ -106,7 +106,7 @@ enum VGDownloads {
             return
         }
         if (try? data.write(to: folder(accountId).appendingPathComponent("\(fileId).lyrics2.json"), options: .atomic)) != nil {
-            NotificationCenter.default.post(name: vgLiveLyricsSourceChanged, object: nil)
+            NotificationCenter.default.post(name: vgLiveLyricsSourceChanged, object: VGRAMLiveLyricsSource(fileId: fileId, accountId: accountId))
         }
     }
 
@@ -126,7 +126,9 @@ enum VGDownloads {
         guard entry(fileId: fileId, accountId) != nil, !FileManager.default.fileExists(atPath: url.path), let data = image.jpegData(compressionQuality: 0.85) else {
             return
         }
-        try? data.write(to: url, options: .atomic)
+        if (try? data.write(to: url, options: .atomic)) != nil {
+            vgInvalidateSongCover(accountId: accountId, fileId: fileId)
+        }
     }
 
     private static var inProgressFileIds = Set<Int64>()
@@ -222,6 +224,7 @@ enum VGDownloads {
         for name in ["\(entry.fileId).\(entry.ext)", "\(entry.fileId).lyrics.json", "\(entry.fileId).beats.json", "\(entry.fileId).cover.jpg"] {
             try? FileManager.default.removeItem(at: base.appendingPathComponent(name))
         }
+        vgInvalidateSongCover(accountId: accountId, fileId: entry.fileId)
         save(list, accountId)
     }
 

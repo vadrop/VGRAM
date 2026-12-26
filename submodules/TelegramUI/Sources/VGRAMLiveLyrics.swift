@@ -83,6 +83,7 @@ final class VGRAMLiveLyricsRuntime {
     static let shared = VGRAMLiveLyricsRuntime()
     private var owner: UUID?
     private var track: String?
+    private var activeSource: VGRAMLiveLyricsSource?
     private var title = ""
     private var fallbackTitle = "Music"
     private var timeline = VGRAMLiveLyricsTimeline(lines: [])
@@ -98,8 +99,9 @@ final class VGRAMLiveLyricsRuntime {
     private var cleanedOrphans = false
 
     private init() {
-        sourceObserver = NotificationCenter.default.addObserver(forName: vgLiveLyricsSourceChanged, object: nil, queue: .main) { [weak self] _ in
-            guard let self else { return }
+        sourceObserver = NotificationCenter.default.addObserver(forName: vgLiveLyricsSourceChanged, object: nil, queue: .main) { [weak self] note in
+            guard let self, let change = note.object as? VGRAMLiveLyricsSource,
+                  change.affects(self.activeSource) else { return }
             self.sourceRevision &+= 1
         }
         foregroundObserver = NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
@@ -121,6 +123,7 @@ final class VGRAMLiveLyricsRuntime {
         guard requestedOwner == nil || requestedOwner == owner else { return }
         owner = nil
         track = nil
+        activeSource = nil
         title = ""
         timeline = VGRAMLiveLyricsTimeline(lines: [])
         sourceToken = UUID()
@@ -162,6 +165,7 @@ final class VGRAMLiveLyricsRuntime {
     func handoff(from previous: UUID, to next: UUID, now: Double) {
         guard owner == previous else { return }
         owner = next
+        activeSource = nil
         track = nil
         timeline = VGRAMLiveLyricsTimeline(lines: [])
         sourceToken = UUID()
@@ -175,6 +179,7 @@ final class VGRAMLiveLyricsRuntime {
         guard isEnabled(), owner == requestedOwner else { return }
         if track != "loading" {
             track = "loading"
+            activeSource = nil
             title = fallback
             timeline = VGRAMLiveLyricsTimeline(lines: [])
             sourceToken = UUID()
@@ -202,6 +207,7 @@ final class VGRAMLiveLyricsRuntime {
         fallbackTitle = fallback
         let cleanTitle = VGRAMLiveLyricsTimeline.clean(rawTitle, limit: 120)
         let display = cleanTitle.isEmpty ? fallback : cleanTitle
+        activeSource = fileId.map { VGRAMLiveLyricsSource(fileId: $0, accountId: accountId) }
         let key = "\(accountId):\(fileId.map { String($0) } ?? display)"
         if track != key || loadedRevision != sourceRevision {
             track = key

@@ -989,13 +989,15 @@ func infoItems(
         }
     }
     
-    if !isMyProfile, !VadoGramSettings.hideModButton, let peer = data.peer,
-       peer.id != context.account.peerId, peer.id.namespace != Namespaces.Peer.SecretChat {
+    if !isMyProfile, data.threadData == nil, data.savedMessagesPeer == nil, data.sharedMediaPeer == nil,
+       let peer = data.chatPeer, vgProfileCanOpenDeletedChat(context: context, peer: peer) {
         let ru = presentationData.strings.baseLanguageCode.hasPrefix("ru")
         let title = ru ? "Удалённые сообщения чата" : "Deleted messages in this chat"
         let icon = generateTintedImage(image: UIImage(systemName: "trash"), color: presentationData.theme.list.itemAccentColor)
         items[.swiftgram]!.append(PeerInfoScreenActionItem(id: "vgram.deleted", text: title, color: .accent, icon: icon, action: {
-            interaction.getController()?.push(vgJournalChatController(context: context, peerId: peer.id, title: peer.debugDisplayTitle, deletedOnly: true))
+            if let controller = interaction.getController() {
+                vgOpenProfileDeletedChat(context: context, peer: peer, controller: controller)
+            }
         }))
     }
 

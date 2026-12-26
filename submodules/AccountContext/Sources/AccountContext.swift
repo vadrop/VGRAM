@@ -1581,6 +1581,8 @@ public protocol SharedAccountContext: AnyObject {
     func makeSGPayWallController(context: AccountContext) -> ViewController?
     func makeSGUpdateIOSController() -> ViewController
     func makeVGActivityLogController(context: AccountContext) -> ViewController // MARK: VGram — deleted and edited
+    func canOpenVGDeletedChat(context: AccountContext, peer: EnginePeer) -> Bool
+    func makeVGDeletedChatController(context: AccountContext, peer: EnginePeer) -> ViewController?
     func makeVGNotesController(context: AccountContext) -> ViewController // MARK: VGRAM — reminders (the old notes)
     func makeVGINotesController(context: AccountContext) -> ViewController // MARK: VGRAM — notes like the iPhone's Notes
     func makeVGBookmarksController(context: AccountContext) -> ViewController // MARK: VGRAM — bookmarks
@@ -2532,3 +2534,8 @@ public struct VGTelegramSearchItem {
 }
 
 public var vgTelegramSettingsSearchProvider: ((AccountContext) -> Signal<[VGTelegramSearchItem], NoError>)?
+
+public extension SharedAccountContext {
+    func canOpenVGDeletedChat(context: AccountContext, peer: EnginePeer) -> Bool { return false }
+    func makeVGDeletedChatController(context: AccountContext, peer: EnginePeer) -> ViewController? { return nil }
+}

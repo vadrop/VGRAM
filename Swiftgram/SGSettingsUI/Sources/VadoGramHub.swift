@@ -132,7 +132,6 @@ func vgHubSections(_ locale: String) -> [VadoGramListSection] {
             ]),
             VadoGramListSection(id: "vipn", [
                 .header("ViPN"),
-                .richLink(id: "vipnConnect", icon: "bolt", title: i18n("VadoGram.ViPN.Connect", locale), subtitle: i18n("VGram.Hub.Sub.vipnConnect", locale)),
                 .richLink(id: "vipnTrial", icon: "gift", title: i18n("VadoGram.ViPN.Trial", locale), subtitle: i18n("VGram.Hub.Sub.vipnTrial", locale)),
                 .richLink(id: "vipnChannel", icon: "megaphone", title: i18n("VadoGram.ViPN.Channel", locale), subtitle: i18n("VGram.Hub.Sub.vipnChannel", locale)),
                 .footer(i18n("VadoGram.ViPN.Notice", locale))
@@ -208,7 +207,7 @@ func vgHubTap(_ id: String, context: AccountContext, controller: ViewController?
             VGUIHooks.openSpotify?(context, controller)
         case "whatsNew":
             vgPresentWhatsNew(context: context)
-        case "vipnConnect", "vipnTrial":
+        case "vipnTrial":
             openTelegram(vadoGramViPNBotURL)
         case "vipnChannel":
             if let url = vadoGramViPNChannelURL {
@@ -217,7 +216,7 @@ func vgHubTap(_ id: String, context: AccountContext, controller: ViewController?
         case "channel":
             openTelegram(vgOfficialNewsChannelURL)
         case "chat":
-            openTelegram("https://t.me/VGRAM_iOS?direct")
+            openTelegram("https://t.me/vTalk1ng")
         case "contact":
             openTelegram("https://t.me/vadr0p")
         default:

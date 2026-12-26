@@ -11,6 +11,7 @@ import TelegramCore
 import TelegramPresentationData
 import AccountContext
 import ContextUI
+import ChatListUI
 import PeerInfoData
 import PeerInfoUI
 import ProfileModel
@@ -20,7 +21,7 @@ import SGStrings
 import SGSettingsUI
 
 func vgProfileExtraRows(data: PeerInfoScreenData?, context: AccountContext, strings: PresentationStrings, isMyProfile: Bool) -> [ProfileInfoRow] {
-    guard let data, let peer = data.peer else {
+    guard !VadoGramSettings.hideModButton, let data, let peer = data.peer else {
         return []
     }
     let lang = strings.baseLanguageCode
@@ -89,14 +90,17 @@ func vgProfileExtraRows(data: PeerInfoScreenData?, context: AccountContext, stri
 
 /// The mod's items for the header's «⋯» menu.
 func vgProfileMoreMenuExtras(context: AccountContext, data: PeerInfoScreenData?, controller: ViewController) -> [ContextMenuItem] {
-    guard let data, let peer = data.peer else {
+    guard !VadoGramSettings.hideModButton, let data, let peer = data.peer else {
         return []
     }
     let presentationData = context.sharedContext.currentPresentationData.with { $0 }
     let lang = presentationData.strings.baseLanguageCode
     var items: [ContextMenuItem] = []
+    if data.threadData == nil, data.savedMessagesPeer == nil, data.sharedMediaPeer == nil, let chatPeer = data.chatPeer {
+        items += vgProfileChatMenuItems(context: context, peer: chatPeer, controller: controller, hide: vgHideChatFromList)
+    }
 
-    var canFloat = true
+    var canFloat = data.chatPeer?.id.namespace != Namespaces.Peer.SecretChat
     var isGroup = false
     var isChannel = false
     switch peer {

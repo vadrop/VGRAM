@@ -815,6 +815,13 @@ enum RevealOptionKey: Int32 {
     case open
     case close
     case edit
+    case removeFromList
+}
+
+// Filter action IDs, not icons, destructive styling or position: hiding a PSA,
+// ungrouping and removing a peer from a list are not deleting the chat.
+private func vgAllowsChatSwipeAction(_ key: Int32, hideDelete: Bool) -> Bool {
+    return !hideDelete || key != RevealOptionKey.delete.rawValue
 }
 
 /// `tintsText`: an icon drawn in one colour of alpha `sourceAlpha`, as white at full alpha (its coverage kept), for a
@@ -957,7 +964,7 @@ private func revealOptions(strings: PresentationStrings, theme: PresentationThem
             }
         }
     }
-    if canDelete && !SGSimpleSettings.shared.disableDeleteChatSwipeOption { // MARK: Swiftgram
+    if canDelete {
         options.append(ItemListRevealOption(key: RevealOptionKey.delete.rawValue, title: strings.Common_Delete, icon: deleteIcon, color: theme.list.itemDisclosureActions.destructive.fillColor, iconColor: theme.list.itemDisclosureActions.destructive.foregroundColor, textColor: theme.chatList.dateTextColor, isDestructive: true))
     }
     if !isEditing {
@@ -1060,7 +1067,7 @@ private func forumThreadRevealOptions(strings: PresentationStrings, theme: Prese
             }
         }
     }
-    if canDelete && !SGSimpleSettings.shared.disableDeleteChatSwipeOption { // MARK: Swiftgram
+    if canDelete {
         options.append(ItemListRevealOption(key: RevealOptionKey.delete.rawValue, title: strings.Common_Delete, icon: deleteIcon, color: theme.list.itemDisclosureActions.destructive.fillColor, iconColor: theme.list.itemDisclosureActions.destructive.foregroundColor, textColor: theme.chatList.dateTextColor, isDestructive: true))
     }
     if canOpenClose {
@@ -1613,6 +1620,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
     private var compoundTextButtonNode: HighlightTrackingButtonNode?
     let measureNode: TextNode
     private var currentItemHeight: CGFloat?
+    private var swipeSettingsObserver: NSObjectProtocol?
     let forwardedIconNode: ASImageNode
     public let textNode: TextNodeWithEntities
     var trailingTextBadgeNode: TextNode?
@@ -2060,6 +2068,13 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
         self.mainContentContainerNode.addSubnode(self.hiddenPeerIconNode)
         self.mainContentContainerNode.addSubnode(self.mutedIconNode)
         
+        // Both the legacy list and the V2 CoreList adapter reuse this node.
+        // Refresh the current item, never a peer captured when the node was created.
+        self.swipeSettingsObserver = NotificationCenter.default.addObserver(forName: SGSimpleSettings.chatSwipeOptionsDidChange, object: nil, queue: .main) { [weak self] _ in
+            guard let self, let p = self.layoutParams else { return }
+            let (_, apply) = self.asyncLayout()(p.0, p.6, p.1, p.2, p.3, p.4, p.5)
+            apply(false, false)
+        }
         self.peerPresenceManager = PeerPresenceStatusManager(update: { [weak self] in
             if let strongSelf = self, let layoutParams = strongSelf.layoutParams {
                 let (_, apply) = strongSelf.asyncLayout()(layoutParams.0, layoutParams.6, layoutParams.1, layoutParams.2, layoutParams.3, layoutParams.4, layoutParams.5)
@@ -2114,6 +2129,9 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
     }
 
     deinit {
+        if let observer = self.swipeSettingsObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
         self.cachedDataDisposable.dispose()
     }
 
@@ -4432,8 +4450,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                                 peerRevealOptions = [
                                     ItemListRevealOption(key: RevealOptionKey.hidePsa.rawValue, title: item.presentationData.strings.ChatList_HideAction, icon: deleteIcon, color: item.presentationData.theme.list.itemDisclosureActions.inactive.fillColor, iconColor: item.presentationData.theme.list.itemDisclosureActions.neutral1.foregroundColor, textColor: item.presentationData.theme.chatList.dateTextColor)
                                 ]
-                                // MARK: Swiftgram
-                                if SGSimpleSettings.shared.disableDeleteChatSwipeOption { peerRevealOptions.removeLast() }
+
                                 peerLeftRevealOptions = []
                             } else if case let .peer(peerData) = item.content, let customMessageListData = peerData.customMessageListData {
                                 peerLeftRevealOptions = []
@@ -4442,8 +4459,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                                         ItemListRevealOption(key: RevealOptionKey.edit.rawValue, title: item.presentationData.strings.ChatList_ItemMenuEdit, icon: .none, color: item.presentationData.theme.list.itemDisclosureActions.neutral2.fillColor, iconColor: item.presentationData.theme.list.itemDisclosureActions.neutral2.foregroundColor, textColor: item.presentationData.theme.chatList.dateTextColor),
                                         ItemListRevealOption(key: RevealOptionKey.delete.rawValue, title: item.presentationData.strings.ChatList_ItemMenuDelete, icon: .none, color: item.presentationData.theme.list.itemDisclosureActions.destructive.fillColor, iconColor: item.presentationData.theme.list.itemDisclosureActions.destructive.foregroundColor, textColor: item.presentationData.theme.chatList.dateTextColor, isDestructive: true)
                                     ]
-                                    // MARK: Swiftgram
-                                    if SGSimpleSettings.shared.disableDeleteChatSwipeOption { peerRevealOptions.removeLast() }
+
                                 } else {
                                     peerRevealOptions = []
                                 }
@@ -4493,7 +4509,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                             if actions.contains(.delete) {
                                 peerRevealOptions.append(ItemListRevealOption(key: RevealOptionKey.delete.rawValue, title: item.presentationData.strings.Common_Delete, icon: deleteIcon, color: item.presentationData.theme.list.itemDisclosureActions.destructive.fillColor, iconColor: item.presentationData.theme.list.itemDisclosureActions.destructive.foregroundColor, textColor: item.presentationData.theme.chatList.dateTextColor, isDestructive: true))
                             } else if actions.contains(.remove) {
-                                peerRevealOptions.append(ItemListRevealOption(key: RevealOptionKey.delete.rawValue, title: item.presentationData.strings.ChatList_Remove, icon: deleteIcon, color: item.presentationData.theme.list.itemDisclosureActions.destructive.fillColor, iconColor: item.presentationData.theme.list.itemDisclosureActions.destructive.foregroundColor, textColor: item.presentationData.theme.chatList.dateTextColor, isDestructive: true))
+                                peerRevealOptions.append(ItemListRevealOption(key: RevealOptionKey.removeFromList.rawValue, title: item.presentationData.strings.ChatList_Remove, icon: deleteIcon, color: item.presentationData.theme.list.itemDisclosureActions.destructive.fillColor, iconColor: item.presentationData.theme.list.itemDisclosureActions.destructive.foregroundColor, textColor: item.presentationData.theme.chatList.dateTextColor, isDestructive: true))
                             }
                         }
                     } else {
@@ -4557,16 +4573,6 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                 heightOffset = -itemHeight
             }
             let layout = ListViewItemNodeLayout(contentSize: CGSize(width: params.width, height: max(0.0, itemHeight + heightOffset)), insets: insets)
-            
-            // The swipe options VoiceOver offers as custom actions; the action objects are made in apply, only when
-            // these change.
-            var customActionOptions: [(name: String, key: Int32)] = []
-            for option in peerLeftRevealOptions {
-                customActionOptions.append((option.title, option.key))
-            }
-            for option in peerRevealOptions {
-                customActionOptions.append((option.title, option.key))
-            }
             
             return (layout, { [weak self] synchronousLoads, animated in
                 if let strongSelf = self {
@@ -6105,11 +6111,14 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                     
                     strongSelf.updateLayout(size: CGSize(width: layout.contentSize.width, height: itemHeight), leftInset: params.leftInset, rightInset: params.rightInset)
                     
-                    if item.editing || SGSimpleSettings.shared.disableChatSwipeOptions { // MARK: Swiftgram
-                        strongSelf.setRevealOptions((left: [], right: []), enableAnimations: item.context.sharedContext.energyUsageSettings.fullTranslucency)
-                    } else {
-                        strongSelf.setRevealOptions((left: peerLeftRevealOptions, right: peerRevealOptions), enableAnimations: item.context.sharedContext.energyUsageSettings.fullTranslucency)
-                    }
+                    // Apply the latest preference here on the main thread, not on the
+                    // async layout queue: a reused/in-flight row must not resurrect Delete.
+                    let hideDelete = SGSimpleSettings.shared.disableDeleteChatSwipeOption
+                    let swipesEnabled = !item.editing && !SGSimpleSettings.shared.disableChatSwipeOptions
+                    let left = swipesEnabled ? peerLeftRevealOptions.filter { vgAllowsChatSwipeAction($0.key, hideDelete: hideDelete) } : []
+                    let right = swipesEnabled ? peerRevealOptions.filter { vgAllowsChatSwipeAction($0.key, hideDelete: hideDelete) } : []
+                    strongSelf.setRevealOptions((left: left, right: right), enableAnimations: item.context.sharedContext.energyUsageSettings.fullTranslucency)
+                    let customActionOptions = (left + right).map { (name: $0.title, key: $0.key) }
                     if !strongSelf.customAnimationInProgress {
                         strongSelf.setRevealOptionsOpened(item.hasActiveRevealControls, animated: true)
                     }
@@ -6371,6 +6380,13 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
         guard let item = self.item else {
             return
         }
+        // A previously presented swipe/VoiceOver action might already be in flight.
+        guard !item.editing, !SGSimpleSettings.shared.disableChatSwipeOptions,
+              vgAllowsChatSwipeAction(option.key, hideDelete: SGSimpleSettings.shared.disableDeleteChatSwipeOption) else {
+            self.setRevealOptionsOpened(false, animated: false)
+            self.revealOptionsInteractivelyClosed()
+            return
+        }
         
         var close = true
         if case let .chatList(index) = item.index {
@@ -6401,7 +6417,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
             case RevealOptionKey.unmute.rawValue:
                 item.interaction.setPeerMuted(index.messageIndex.id.peerId, false)
                 close = false
-            case RevealOptionKey.delete.rawValue:
+            case RevealOptionKey.delete.rawValue, RevealOptionKey.removeFromList.rawValue:
                 var joined = false
                 if case let .peer(peerData) = item.content, let message = peerData.messages.first {
                     for media in message.media {

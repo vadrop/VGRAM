@@ -16,7 +16,7 @@ private func vgColor(_ value: UInt32) -> UIColor {
 
 private let vgPalette: [(String, UInt32)] = [("Mono",0xff808080),("Amethyst",0xffad70f5),("Rose",0xfff579a5),("Lavender",0xffbabaff),("Graphite",0xff939eae),("Frost",0xff59b7ff),("Mint",0xff48d4af)]
 private let vgPrefs = UserDefaults.standard
-private let vgStyleKeys = ["vg.quartz.custom","vadogram.gradientTheme","vg.glass","vg.blur","vg.tabs","vg.ring","vg.swipe","vg.appear","vadogram.sendAnimation","vg.appearance","vg.schedule","vg.start","vg.end","vg.scheduleDays","vg.scheduleFeatures","vg.player","vg.spectrum","vg.fade","vadogram.quickPins","vadogram.quickPinLabels"]
+private let vgStyleKeys = VGRAMSettingsSchema.styleFields.map { $0.key }
 private func vgSnapshot() -> [String:Any] {
     return vgPrefs.dictionaryRepresentation().filter { vgStyleKeys.contains($0.key) }
 }
@@ -436,9 +436,7 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
             let list = UIAlertController(title:c.t("Вернуть настройки","Restore settings"),message:nil,preferredStyle:.alert)
             var newer = vgSnapshot()
             for (i,entry) in history.reversed().enumerated() {
-                let keys = vgStyleKeys.filter { String(describing:entry[$0]) != String(describing:newer[$0]) }
-                let titles = c.ru ? ["Свой цвет","Цвет темы","Прозрачность","Размытие","Вкладки","Обводка","Свайпы","Сообщения","Отправка","Режим темы","Расписание","Начало","Конец","Плеер","Спектр","Переход","Избранное","Подписи"] : vgStyleKeys
-                let label = keys.compactMap { vgStyleKeys.firstIndex(of:$0) }.map { titles[$0] }.joined(separator:", ")
+                let label = VGRAMSettingsSchema.changedStyleTitles(entry, newer, russian: c.ru).joined(separator: ", ")
                 newer = entry
                 if label.isEmpty { continue }
                 list.addAction(UIAlertAction(title:"\(i+1) · \(label)",style:.default) { [weak c] _ in

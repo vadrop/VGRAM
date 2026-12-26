@@ -123,12 +123,21 @@ private enum VGPlaylistStore {
         return true
     }
 
+    // Do not infer new forwards from shifted array positions when removing a playlist.
+    static func remove(at index: Int, expected: VGPlaylist, _ accountId: Int64) -> Bool {
+        var list = load(accountId)
+        guard VGPlaylist.removeIfUnchanged(at: index, expected: expected, from: &list) else { return false }
+        VGPlaylist.store(list, accountId)
+        NotificationCenter.default.post(name: changed, object: nil)
+        return true
+    }
+
     static func save(_ list: [VGPlaylist], _ accountId: Int64) {
         // MARK: VGRAM — item 318: songs newly added to a joint playlist go to its chat
         if let context = vgMusicContext, context.account.peerId.toInt64() == accountId {
             let previous = load(accountId)
             for (index, playlist) in list.enumerated() {
-                guard let chatPeerId = playlist.chatPeerId, chatPeerId != accountId, index < previous.count, previous[index].chatPeerId == chatPeerId else {
+                guard let chatPeerId = playlist.chatPeerId, chatPeerId != accountId, previous.count == list.count, previous[index].chatPeerId == chatPeerId else {
                     continue
                 }
                 let old = Set(previous[index].ids)
@@ -384,6 +393,7 @@ private func vgMusicController(context: AccountContext, playlistIndex: Int?, que
     var navigationImpl: (() -> NavigationController?)?
     var hostImpl: (() -> UIViewController?)?
     var currentTracks: [EngineRawMessage] = []
+    var displayedPlaylist: VGPlaylist?
 
     let tracksPromise = Promise<[EngineRawMessage]>([])
     if downloaded {
@@ -394,18 +404,16 @@ private func vgMusicController(context: AccountContext, playlistIndex: Int?, que
             return vgMessagesByIds(context: context, ids: ids, localOnly: true)
         })
     } else if let playlistIndex {
-        let ids = (VGPlaylistStore.load(accountId)[safe: playlistIndex]?.ids ?? []).compactMap(VGPlaylistStore.messageId)
         tracksPromise.set(vgPlaylistChanges()
         |> mapToSignal { _ -> Signal<[EngineRawMessage], NoError> in
             let current = (VGPlaylistStore.load(accountId)[safe: playlistIndex]?.ids ?? []).compactMap(VGPlaylistStore.messageId)
             // MARK: VGRAM — an empty playlist («Избранное» with no songs) closed the app: Telegram's loader reads the
             // first id without checking (item 225)
-            let load = current.isEmpty ? ids : current
-            if load.isEmpty {
+            if current.isEmpty {
                 return .single([])
             }
             // MARK: VGRAM — item 261: chat by chat, so one song that can't load doesn't empty the playlist
-            return vgMessagesByIds(context: context, ids: load, localOnly: false)
+            return vgMessagesByIds(context: context, ids: current, localOnly: false)
         })
     } else {
         let ru = context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode.hasPrefix("ru")
@@ -423,12 +431,8 @@ private func vgMusicController(context: AccountContext, playlistIndex: Int?, que
         for (index, playlist) in VGPlaylistStore.load(accountId).enumerated() {
             items.append(ActionSheetButtonItem(title: playlist.displayName(ru: ru), action: { [weak sheet] in
                 sheet?.dismissAnimated()
-                var list = VGPlaylistStore.load(accountId)
                 let id = VGPlaylistStore.idString(message.id)
-                if index < list.count, !list[index].ids.contains(id) {
-                    list[index].ids.append(id)
-                    VGPlaylistStore.save(list, accountId)
-                }
+                _ = VGPlaylistStore.add(id, to: index, expected: playlist, context: context)
             }))
         }
         items.append(ActionSheetButtonItem(title: ru ? "Новый плейлист…" : "New playlist…", action: { [weak sheet] in
@@ -496,11 +500,11 @@ private func vgMusicController(context: AccountContext, playlistIndex: Int?, que
             sheet?.dismissAnimated()
             addToPlaylist(message)
         }))
-        if let playlistIndex {
+        if let playlistIndex, let expected = VGPlaylistStore.load(accountId)[safe: playlistIndex] {
             items.append(ActionSheetButtonItem(title: ru ? "Убрать из плейлиста" : "Remove from playlist", color: .destructive, action: { [weak sheet] in
                 sheet?.dismissAnimated()
                 var list = VGPlaylistStore.load(accountId)
-                if playlistIndex < list.count {
+                if list[safe: playlistIndex] == expected {
                     list[playlistIndex].ids.removeAll(where: { $0 == VGPlaylistStore.idString(message.id) })
                     VGPlaylistStore.save(list, accountId)
                 }
@@ -524,15 +528,8 @@ private func vgMusicController(context: AccountContext, playlistIndex: Int?, que
             VGPlaylistStore.save(list, accountId)
         }))
     }, removePlaylist: {
-        guard let playlistIndex else {
-            return
-        }
-        var list = VGPlaylistStore.load(accountId)
-        if playlistIndex < list.count, !list[playlistIndex].isFavorites {
-            list.remove(at: playlistIndex)
-            VGPlaylistStore.save(list, accountId)
-        }
-        popImpl?()
+        guard let playlistIndex, let expected = displayedPlaylist else { return }
+        if VGPlaylistStore.remove(at: playlistIndex, expected: expected, accountId) { popImpl?() }
     }, shuffle: {
         // MARK: VGRAM — the whole list in random order, starting now
         let queue = currentTracks.shuffled()
@@ -585,6 +582,7 @@ private func vgMusicController(context: AccountContext, playlistIndex: Int?, que
         currentTracks = tracks
         var entries: [VGMusicEntry] = []
         let playlists = VGPlaylistStore.load(accountId)
+        displayedPlaylist = playlistIndex.flatMap { playlists[safe: $0] }
         if playlistsOnly {
             // MARK: VGRAM — the "Плейлисты" page of the library (item 195)
             for (index, playlist) in playlists.enumerated() {
@@ -804,25 +802,41 @@ private func vgMessageTitleArtist(_ message: EngineRawMessage) -> (String, Strin
 
 /// The cover of a song: the one the user picked, the saved one, or the song's own / found album art.
 // MARK: VGRAM — covers are made once and kept in memory while the app runs (item 218), so scrolling doesn't redraw them
-private let vgCoverCache: NSCache<NSString, UIImage> = {
-    let cache = NSCache<NSString, UIImage>()
-    cache.countLimit = 300
+// Each account/file has its own bucket. A late callback can only populate the
+// bucket it started with; replacing artwork evicts that bucket for every size.
+private typealias VGArtworkBucket = NSCache<NSNumber, UIImage>
+private let vgArtworkBuckets: NSCache<NSString, VGArtworkBucket> = {
+    let cache = NSCache<NSString, VGArtworkBucket>()
+    cache.countLimit = 100
     return cache
 }()
+private let vgArtworkLock = NSLock()
+
+private func vgArtworkBucket(accountId: Int64, fileId: Int64) -> VGArtworkBucket {
+    let key = "\(accountId):\(fileId)" as NSString
+    vgArtworkLock.lock()
+    defer { vgArtworkLock.unlock() }
+    if let existing = vgArtworkBuckets.object(forKey: key) { return existing }
+    let bucket = VGArtworkBucket()
+    bucket.countLimit = 4
+    vgArtworkBuckets.setObject(bucket, forKey: key)
+    return bucket
+}
+
+func vgInvalidateSongCover(accountId: Int64, fileId: Int64) {
+    vgArtworkLock.lock()
+    defer { vgArtworkLock.unlock() }
+    vgArtworkBuckets.removeObject(forKey: "\(accountId):\(fileId)" as NSString)
+}
 
 func vgSongCover(context: AccountContext, message: EngineRawMessage, size: CGFloat) -> Signal<UIImage?, NoError> {
-    guard let file = vgMessageFile(message) else {
-        return .single(nil)
-    }
-    let cacheKey = "\(file.fileId.id)-\(Int(size))" as NSString
-    if let cached = vgCoverCache.object(forKey: cacheKey) {
-        return .single(cached)
-    }
+    guard let file = vgMessageFile(message) else { return .single(nil) }
+    let bucket = vgArtworkBucket(accountId: context.account.peerId.toInt64(), fileId: file.fileId.id)
+    let key = NSNumber(value: Double(size))
+    if let cached = bucket.object(forKey: key) { return .single(cached) }
     return vgSongCoverUncached(context: context, message: message, file: file, size: size)
     |> map { image -> UIImage? in
-        if let image {
-            vgCoverCache.setObject(image, forKey: cacheKey)
-        }
+        if let image { bucket.setObject(image, forKey: key) }
         return image
     }
 }
@@ -2053,11 +2067,11 @@ private func vgPresentSongActions(context: AccountContext, message: EngineRawMes
             }))
         }
     }
-    if let playlistIndex {
+    if let playlistIndex, let expected = VGPlaylistStore.load(accountId)[safe: playlistIndex] {
         items.append(ActionSheetButtonItem(title: ru ? "Убрать из плейлиста" : "Remove from playlist", color: .destructive, action: { [weak sheet] in
             sheet?.dismissAnimated()
             var list = VGPlaylistStore.load(accountId)
-            if playlistIndex < list.count {
+            if list[safe: playlistIndex] == expected {
                 list[playlistIndex].ids.removeAll(where: { $0 == trackId })
                 VGPlaylistStore.save(list, accountId)
             }
@@ -2709,7 +2723,7 @@ private final class VGSongsScreen: VGLibraryListScreen, UITextFieldDelegate {
             items.append(ActionSheetButtonItem(title: (ru ? "В плейлист «" : "To «") + playlist.displayName(ru: ru) + "»", action: { [weak sheet, weak self] in
                 sheet?.dismissAnimated()
                 var list = VGPlaylistStore.load(accountId)
-                if index < list.count {
+                if list[safe: index] == playlist {
                     for id in ids where !list[index].ids.contains(id) {
                         list[index].ids.append(id)
                     }
@@ -2728,11 +2742,11 @@ private final class VGSongsScreen: VGLibraryListScreen, UITextFieldDelegate {
             }
             self?.cancelSelectPressed()
         }))
-        if let playlistIndex = self.playlistIndex {
+        if let playlistIndex = self.playlistIndex, let expected = VGPlaylistStore.load(accountId)[safe: playlistIndex] {
             items.append(ActionSheetButtonItem(title: ru ? "Убрать из плейлиста" : "Remove from playlist", color: .destructive, action: { [weak sheet, weak self] in
                 sheet?.dismissAnimated()
                 var list = VGPlaylistStore.load(accountId)
-                if playlistIndex < list.count {
+                if list[safe: playlistIndex] == expected {
                     list[playlistIndex].ids.removeAll(where: { ids.contains($0) })
                     VGPlaylistStore.save(list, accountId)
                 }
@@ -3147,7 +3161,8 @@ private final class VGSongsScreen: VGLibraryListScreen, UITextFieldDelegate {
         let context = self.context
         let accountId = self.accountId
         let songs = self.songs
-        let isFavorites = VGPlaylistStore.load(accountId)[safe: playlistIndex]?.isFavorites ?? false
+        guard let expected = VGPlaylistStore.load(accountId)[safe: playlistIndex] else { return }
+        let isFavorites = expected.isFavorites
         let sheet = ActionSheetController(presentationData: self.presentationData)
         var items: [ActionSheetItem] = []
         items.append(ActionSheetButtonItem(title: ru ? "Добавить песни" : "Add songs", action: { [weak self, weak sheet] in
@@ -3206,7 +3221,7 @@ private final class VGSongsScreen: VGLibraryListScreen, UITextFieldDelegate {
             items.append(ActionSheetButtonItem(title: ru ? "Сделать обычным плейлистом" : "Make it a regular playlist", action: { [weak sheet] in
                 sheet?.dismissAnimated()
                 var list = VGPlaylistStore.load(accountId)
-                if playlistIndex < list.count {
+                if list[safe: playlistIndex] == expected {
                     list[playlistIndex].chatPeerId = nil
                     VGPlaylistStore.save(list, accountId)
                 }
@@ -3218,7 +3233,7 @@ private final class VGSongsScreen: VGLibraryListScreen, UITextFieldDelegate {
                 controller.peerSelected = { [weak self, weak controller] peer, _ in
                     controller?.dismiss()
                     var list = VGPlaylistStore.load(accountId)
-                    guard peer.id != context.account.peerId, playlistIndex < list.count else {
+                    guard peer.id != context.account.peerId, list[safe: playlistIndex] == expected else {
                         return
                     }
                     let songIds = list[playlistIndex].ids.compactMap(VGPlaylistStore.messageId).filter { $0.namespace == Namespaces.Message.Cloud && $0.peerId != peer.id }
@@ -3241,13 +3256,13 @@ private final class VGSongsScreen: VGLibraryListScreen, UITextFieldDelegate {
         if !isFavorites {
             items.append(ActionSheetButtonItem(title: ru ? "Переименовать" : "Rename", action: { [weak self, weak sheet] in
                 sheet?.dismissAnimated()
-                let current = VGPlaylistStore.load(accountId)[safe: playlistIndex]?.name
+                let current = expected.name
                 self?.presentController(promptController(context: context, text: ru ? "Название плейлиста" : "Playlist name", value: current, characterLimit: 60, apply: { value in
                     guard let name = value?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else {
                         return
                     }
                     var list = VGPlaylistStore.load(accountId)
-                    if playlistIndex < list.count {
+                    if list[safe: playlistIndex] == expected {
                         list[playlistIndex].name = name
                         VGPlaylistStore.save(list, accountId)
                     }
@@ -3255,12 +3270,9 @@ private final class VGSongsScreen: VGLibraryListScreen, UITextFieldDelegate {
             }))
             items.append(ActionSheetButtonItem(title: ru ? "Удалить плейлист" : "Delete playlist", color: .destructive, action: { [weak self, weak sheet] in
                 sheet?.dismissAnimated()
-                var list = VGPlaylistStore.load(accountId)
-                if playlistIndex < list.count, !list[playlistIndex].isFavorites {
-                    list.remove(at: playlistIndex)
-                    VGPlaylistStore.save(list, accountId)
+                if VGPlaylistStore.remove(at: playlistIndex, expected: expected, accountId) {
+                    let _ = self?.navigationController?.popViewController(animated: true)
                 }
-                let _ = self?.navigationController?.popViewController(animated: true)
             }))
         }
         if items.isEmpty {
@@ -3455,14 +3467,15 @@ private final class VGSongsScreen: VGLibraryListScreen, UITextFieldDelegate {
             return nil
         }
         let accountId = self.accountId
+        guard let expected = VGPlaylistStore.load(accountId)[safe: playlistIndex] else { return nil }
         let trackId = VGPlaylistStore.idString(self.songs[indexPath.row].message.id)
         let action = UIContextualAction(style: .destructive, title: self.ru ? "Убрать" : "Remove", handler: { _, _, completion in
             var list = VGPlaylistStore.load(accountId)
-            if playlistIndex < list.count {
+            if list[safe: playlistIndex] == expected {
                 list[playlistIndex].ids.removeAll(where: { $0 == trackId })
                 VGPlaylistStore.save(list, accountId)
-            }
-            completion(true)
+                completion(true)
+            } else { completion(false) }
         })
         return UISwipeActionsConfiguration(actions: [action])
     }
@@ -3708,13 +3721,9 @@ private final class VGPlaylistsScreen: VGLibraryListScreen {
             return nil
         }
         let accountId = self.accountId
+        let expected = self.playlists[index]
         let action = UIContextualAction(style: .destructive, title: self.ru ? "Удалить" : "Delete", handler: { _, _, completion in
-            var list = VGPlaylistStore.load(accountId)
-            if index < list.count, !list[index].isFavorites {
-                list.remove(at: index)
-                VGPlaylistStore.save(list, accountId)
-            }
-            completion(true)
+            completion(VGPlaylistStore.remove(at: index, expected: expected, accountId))
         })
         return UISwipeActionsConfiguration(actions: [action])
     }

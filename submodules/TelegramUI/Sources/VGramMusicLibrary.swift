@@ -34,11 +34,13 @@ enum VGCustomCovers {
         if let data = resized.jpegData(compressionQuality: 0.88) {
             try? data.write(to: url(fileId, accountId), options: .atomic)
         }
+        vgInvalidateSongCover(accountId: accountId, fileId: fileId)
         NotificationCenter.default.post(name: VGDownloads.changed, object: nil)
     }
 
     static func remove(fileId: Int64, _ accountId: Int64) {
         try? FileManager.default.removeItem(at: url(fileId, accountId))
+        vgInvalidateSongCover(accountId: accountId, fileId: fileId)
         NotificationCenter.default.post(name: VGDownloads.changed, object: nil)
     }
 }

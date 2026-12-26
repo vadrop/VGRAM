@@ -5818,6 +5818,15 @@ extension SharedAccountContextImpl {
         return vgActivityLogController(context: context)
     }
 
+    public func canOpenVGDeletedChat(context: AccountContext, peer: EnginePeer) -> Bool {
+        return SGSettingsUI.vgProfileCanOpenDeletedChat(context: context, peer: peer)
+    }
+
+    public func makeVGDeletedChatController(context: AccountContext, peer: EnginePeer) -> ViewController? {
+        guard self.canOpenVGDeletedChat(context: context, peer: peer) else { return nil }
+        return SGSettingsUI.vgJournalChatController(context: context, peerId: peer.id, title: peer.debugDisplayTitle, deletedOnly: true)
+    }
+
     public func vgOpenFeed(context: AccountContext, navigationController: NavigationController) {
         vgOpenUnreadFeed(context: context, navigationController: navigationController)
     }

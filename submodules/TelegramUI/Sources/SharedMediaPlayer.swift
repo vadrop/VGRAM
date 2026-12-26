@@ -279,6 +279,7 @@ final class SharedMediaPlayer {
         self.scheduledPlaybackAction = .play
         self.playlist.control(.next)
     }
+    private var playbackCompletionToken = UUID()
     private var currentPlayedToEnd = false
     private var scheduledPlaybackAction: SharedMediaPlayerPlaybackControlAction?
     private var scheduledStartTime: Double?
@@ -329,6 +330,7 @@ final class SharedMediaPlayer {
                 let previousPlaybackItem = strongSelf.playbackItem
                 strongSelf.updatePrefetchItems(item: state.item, previousItem: state.previousItem, nextItem: state.nextItem, ordering: state.order)
                 if state.item?.playbackData != strongSelf.stateValue?.item?.playbackData {
+                    strongSelf.playbackCompletionToken = UUID()
                     if let playbackItem = strongSelf.playbackItem {
                         switch playbackItem {
                             case let .audio(outgoing):
@@ -375,46 +377,43 @@ final class SharedMediaPlayer {
                     }
                     if let playbackItem = strongSelf.playbackItem {
                         playbackItem.setForceAudioToSpeaker(strongSelf.forceAudioToSpeaker)
+                        let completionToken = strongSelf.playbackCompletionToken
                         playbackItem.setActionAtEnd({
                             Queue.mainQueue().async {
-                                if let strongSelf = self {
-                                    // MARK: VGRAM — item 292: a voice message or round never repeats by the music player's
-                                    // «repeat one»; only the «Повторять кружок» switch repeats a round
+                                if let strongSelf = self, strongSelf.playbackCompletionToken == completionToken {
+                                    // Voice/round completion is independent of music loop settings.
+                                    // Read the current preference at the boundary, not when playback starts.
+                                    if case .voice = strongSelf.type {
+                                        let isRound: Bool
+                                        if case .instantVideo? = strongSelf.playbackItem { isRound = true }
+                                        else { isRound = false }
+                                        switch VGVoiceFinishAction.resolve(isRound: isRound,
+                                            repeatRound: VadoGramSettings.repeatRound,
+                                            stopAfterVoice: VadoGramSettings.stopAfterVoice,
+                                            legacyStop: AyuGramSettings.shared.extra.noVoiceAutoplay) {
+                                        case .repeatRound:
+                                            strongSelf.playbackItem?.seek(0.0)
+                                            strongSelf.playbackItem?.play()
+                                        case .stop:
+                                            strongSelf.scheduledPlaybackAction = nil
+                                            strongSelf.scheduledStartTime = nil
+                                            strongSelf.playedToEnd?()
+                                        case .next:
+                                            strongSelf.control(.next)
+                                        }
+                                        return
+                                    }
                                     if strongSelf.type == .music, VGDuet.active?.finished(strongSelf.playlist) == true { return }
                                     var vgLooping = strongSelf.playlist.looping
                                     if (strongSelf.playlist as? PeerMessagesMediaPlaylist)?.vgRepeatsSingleSong == true {
                                         vgLooping = .item
-                                    }
-                                    if case .voice = strongSelf.type {
-                                        vgLooping = .none
                                     }
                                     switch vgLooping {
                                         case .item:
                                             strongSelf.playbackItem?.seek(0.0)
                                             strongSelf.playbackItem?.play()
                                         default:
-                                            // MARK: VGram — "Repeat round videos": a round starts again from the beginning
-                                            if case .voice = strongSelf.type, case .instantVideo? = strongSelf.playbackItem, UserDefaults.standard.bool(forKey: "vadogram.repeatRound") {
-                                                strongSelf.playbackItem?.seek(0.0)
-                                                strongSelf.playbackItem?.play()
-                                                return
-                                            }
-                                            // MARK: VGRAM — a voice message or a round that played to its end stops (and a round
-                                            // closes): it doesn't start again and the next one doesn't start by itself
-                                            if case .voice = strongSelf.type {
-                                                strongSelf.stop()
-                                                if case .instantVideo? = strongSelf.playbackItem {
-                                                    strongSelf.mediaManager?.setPlaylist(nil, type: .voice, control: .playback(.pause))
-                                                }
-                                                return
-                                            }
-                                            if strongSelf.type == .voice, AyuGramSettings.shared.extra.noVoiceAutoplay {
-                                                strongSelf.playbackItem?.pause()
-                                                strongSelf.playedToEnd?()
-                                            } else {
-                                                strongSelf.scheduledPlaybackAction = .play
-                                                strongSelf.control(.next)
-                                            }
+                                            strongSelf.control(.next)
                                     }
                                 }
                             }

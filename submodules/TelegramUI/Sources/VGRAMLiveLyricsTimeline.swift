@@ -1,5 +1,18 @@
 import Foundation
 
+/// An invalidation never contains any words. An unscoped change is the existing
+/// user-authored text stored for a file; downloads belong to one account only.
+struct VGRAMLiveLyricsSource: Equatable {
+    let fileId: Int64
+    let accountId: Int64?
+
+    func affects(_ active: VGRAMLiveLyricsSource?) -> Bool {
+        guard let active, fileId == active.fileId else { return false }
+        return accountId == nil || accountId == active.accountId
+    }
+}
+
+
 /// Uses the player's monotonic render-time anchor, not wall-clock elapsed time.
 struct VGRAMLiveLyricsClock {
     static func position(timestamp: Double, generation: Double, rate: Double, playing: Bool, duration: Double, now: Double) -> Double? {

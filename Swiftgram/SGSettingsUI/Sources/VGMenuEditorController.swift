@@ -12,6 +12,7 @@ import PresentationDataUtils
 import AccountContext
 import ContextUI
 import UndoUI
+import SGStrings
 
 private final class VGMenuEditorArguments {
     let toggle: (String, Bool) -> Void
@@ -155,6 +156,18 @@ public func vgMenuEditorController(context: AccountContext, menu: String? = nil)
             let hidden = vgMenuHiddenItems(menu)
             let order = vgMenuOrder(menu)
             var items = vgMenuSeenItems(menu)
+            if menu == "chat" {
+                let locale = presentationData.strings.baseLanguageCode
+                let chatActions = [
+                    ru ? "Скрыть чат" : "Hide chat",
+                    ru ? "Посмотреть удалённые сообщения" : "View deleted messages",
+                    ru ? "Прочитать локально" : "Read locally",
+                    i18n("VadoGram.ChatLock.Lock", locale),
+                    i18n("VadoGram.ChatLock.Unlock", locale),
+                    i18n("VGram.SendReadReceipt", locale)
+                ]
+                for action in chatActions where !items.contains(action) { items.append(action) }
+            }
             items.sort(by: { lhs, rhs in
                 let l = order.firstIndex(of: lhs) ?? Int.max
                 let r = order.firstIndex(of: rhs) ?? Int.max

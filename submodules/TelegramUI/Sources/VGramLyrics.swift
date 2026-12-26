@@ -3622,13 +3622,13 @@ enum VGUserLyrics {
             return
         }
         if (try? data.write(to: folder.appendingPathComponent("\(fileId).json"), options: .atomic)) != nil {
-            NotificationCenter.default.post(name: vgLiveLyricsSourceChanged, object: nil)
+            NotificationCenter.default.post(name: vgLiveLyricsSourceChanged, object: VGRAMLiveLyricsSource(fileId: fileId, accountId: nil))
         }
     }
 
     static func remove(fileId: Int64) {
         try? FileManager.default.removeItem(at: folder.appendingPathComponent("\(fileId).json"))
-        NotificationCenter.default.post(name: vgLiveLyricsSourceChanged, object: nil)
+        NotificationCenter.default.post(name: vgLiveLyricsSourceChanged, object: VGRAMLiveLyricsSource(fileId: fileId, accountId: nil))
     }
 }
 

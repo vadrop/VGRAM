@@ -4,6 +4,7 @@ import TelegramCore
 import TelegramPresentationData
 import MergeLists
 import AccountContext
+import SGSimpleSettings
 
 public enum ChatListNodeEntryId: Hashable {
     case Header
@@ -636,6 +637,18 @@ private func chatListItemIsPinned(_ item: EngineChatList.Item?) -> Bool {
 }
 
 public func chatListNodeEntriesForView(view: EngineChatList, state: ChatListNodeState, savedMessagesPeer: EnginePeer?, foundPeers: [(EnginePeer, EnginePeer?)], hideArchivedFolderByDefault: Bool, displayArchiveIntro: Bool, mode: ChatListNodeMode, chatListLocation: ChatListControllerLocation, contacts: [ChatListContactPeer], accountPeerId: EnginePeer.Id, isMainTab: Bool) -> (entries: [ChatListNodeEntry], loading: Bool) {
+    // MARK: VGRAM — hidden chats (item 168) stay out of every list and folder; they open from ≡ → Chats → Hidden chats
+    var vgHiddenPeerIds = Set<Int64>()
+    if case .chatList = chatListLocation {
+        // Legacy V2 projection can omit the state; ordinary chat-list nodes
+        // supply an account-specific snapshot and invalidate it on change.
+        if let hidden = state.vgHiddenPeerIds {
+            vgHiddenPeerIds = hidden
+        } else if VadoGramSettings.hiddenChatsEnabled {
+            vgHiddenPeerIds = VadoGramSettings.hiddenChats(accountPeerId: accountPeerId.toInt64())
+        }
+    }
+
     var groupItems = view.groupItems
     if isMainTab && state.archiveStoryState != nil && groupItems.isEmpty {
         groupItems.append(EngineChatList.GroupItem(
@@ -659,6 +672,9 @@ public func chatListNodeEntriesForView(view: EngineChatList, state: ChatListNode
         }
         
         for contact in contacts {
+            if case .chatList = mode, vgHiddenPeerIds.contains(contact.peer.id.toInt64()) {
+                continue
+            }
             if existingPeerIds.contains(contact.peer.id) {
                 continue
             }
@@ -701,13 +717,6 @@ public func chatListNodeEntriesForView(view: EngineChatList, state: ChatListNode
     var hiddenGeneralThread: ChatListNodeEntry?
     
     var hasPinned = false
-    
-    // MARK: VGRAM — hidden chats (item 168) stay out of every list and folder; they open from ≡ → Chats → Hidden chats
-    var vgHiddenPeerIds = Set<Int64>()
-    if (UserDefaults.standard.object(forKey: "vadogram.hiddenChatsEnabled") as? Bool) ?? true, case .chatList = chatListLocation {
-        let values = UserDefaults.standard.array(forKey: "vadogram.hiddenChats.\(accountPeerId.toInt64())") as? [NSNumber] ?? []
-        vgHiddenPeerIds = Set(values.map { $0.int64Value })
-    }
     
     // The chats a picker lists first (`savedMessagesPeer`, `foundPeers`), when they are in the view: their rows show the
     // chat's last message, unread and mute state and whether it is pinned (not its draft or typing).
@@ -994,8 +1003,10 @@ public func chatListNodeEntriesForView(view: EngineChatList, state: ChatListNode
                     index: .chatList(EngineChatList.Item.Index.ChatList(pinningIndex: pinningIndex, messageIndex: messageIndex)),
                     presentationData: state.presentationData,
                     groupId: groupReference.id,
-                    peers: groupReference.items,
-                    message: groupReference.topMessage,
+                    // The archive's collapsed preview must not reveal names
+                    // or message text of a chat hidden from its rows.
+                    peers: groupReference.items.filter { !vgHiddenPeerIds.contains($0.peer.peerId.toInt64()) },
+                    message: groupReference.topMessage.flatMap { vgHiddenPeerIds.contains($0.id.peerId.toInt64()) ? nil : $0 },
                     editing: state.editing,
                     unreadCount: groupReference.unreadCount,
                     revealed: state.hiddenItemShouldBeTemporaryRevealed,

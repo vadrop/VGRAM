@@ -98,7 +98,6 @@ private final class ContextControllerContentSourceImpl: ContextControllerContent
 }
 
 public class ChatListControllerImpl: TelegramBaseController, ChatListController, ChatListMenuHost {
-    private var vgChatListHiddenNow = Set<EnginePeer.Id>()
     // MARK: VGram — BananaGram's snow over the chat list
     private var bananaSnowView: BananaSnowView?
 
@@ -2354,7 +2353,6 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
     
     override public func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        self.vgSyncHiddenChats() // MARK: VGRAM — chats brought back from "Hidden chats" show again
         self.vgInstallEverywhereSnow()
         if case .chatList(.root) = self.location, !self.previewing, !self.isSideList {
             self.isOnScreenForListViews = true
@@ -8813,39 +8811,5 @@ extension ChatListControllerImpl {
         items.append(contentsOf: otherEntries.map(makeItem))
         let contextController = makeContextController(presentationData: presentationData, source: .reference(HeaderContextReferenceContentSource(controller: self, sourceView: self.headerMenuSourceView(sourceView))), items: .single(ContextController.Items(content: .list(items))), gesture: nil)
         self.presentInGlobalOverlay(contextController)
-    }
-}
-
-// MARK: VGRAM — hidden chats (item 168): a chat hidden from its menu leaves the list at once; one brought back from
-// "Hidden chats" returns when the list shows again.
-
-extension ChatListControllerImpl {
-    func vgHideChatNow(peerId: EnginePeer.Id) {
-        vgChatListHiddenNow.insert(peerId)
-        self.chatListDisplayNode.effectiveContainerNode.updateState(onlyCurrent: false, { state in
-            var state = state
-            state.pendingRemovalItemIds.insert(ChatListNodeState.ItemId(peerId: peerId, threadId: nil))
-            return state
-        })
-    }
-
-    func vgSyncHiddenChats() {
-        let hidden = VadoGramSettings.hiddenChats(accountPeerId: self.context.account.peerId.toInt64())
-        for value in hidden {
-            let id = EnginePeer.Id(value)
-            if !vgChatListHiddenNow.contains(id) { self.vgHideChatNow(peerId: id) }
-        }
-        let returned = vgChatListHiddenNow.filter { !hidden.contains($0.toInt64()) }
-        if returned.isEmpty {
-            return
-        }
-        vgChatListHiddenNow.subtract(returned)
-        self.chatListDisplayNode.effectiveContainerNode.updateState(onlyCurrent: false, { state in
-            var state = state
-            for peerId in returned {
-                state.pendingRemovalItemIds.remove(ChatListNodeState.ItemId(peerId: peerId, threadId: nil))
-            }
-            return state
-        })
     }
 }

@@ -11,6 +11,7 @@ private let vgSettingsSuite:UserDefaults? = {
 }()
 
 public class SGSimpleSettings {
+    public static let chatSwipeOptionsDidChange = Notification.Name("VGRAM.chatSwipeOptionsDidChange")
     
     public static let shared = SGSimpleSettings()
     private var ghostScheduleTimer: Timer?

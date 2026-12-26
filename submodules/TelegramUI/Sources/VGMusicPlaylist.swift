@@ -27,6 +27,13 @@ struct VGPlaylist: Codable, Equatable {
         return true
     }
 
+    /// Menus are snapshots. Imports can change or remove a row before an action fires.
+    static func removeIfUnchanged(at index: Int, expected: VGPlaylist, from list: inout [VGPlaylist]) -> Bool {
+        guard list.indices.contains(index), !expected.isFavorites, list[index] == expected else { return false }
+        list.remove(at: index)
+        return true
+    }
+
     // The same key and Codable fields as existing installations.
     static func storageKey(_ accountId: Int64) -> String {
         return "vadogram.music.playlists.\(accountId)"
@@ -93,5 +100,18 @@ enum VGMusicSearchHistory {
 
     static func clear(_ account: Int64, defaults: UserDefaults = .standard) {
         defaults.removeObject(forKey: key(account))
+    }
+}
+
+/// Policy only for voice or round-video completion. Music's repeat/queue
+/// settings must never influence a voice message.
+enum VGVoiceFinishAction: Equatable {
+    case repeatRound
+    case stop
+    case next
+
+    static func resolve(isRound: Bool, repeatRound: Bool, stopAfterVoice: Bool, legacyStop: Bool) -> VGVoiceFinishAction {
+        if isRound && repeatRound { return .repeatRound }
+        return stopAfterVoice || legacyStop ? .stop : .next
     }
 }

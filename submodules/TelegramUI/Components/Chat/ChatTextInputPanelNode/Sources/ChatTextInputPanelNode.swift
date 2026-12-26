@@ -424,6 +424,13 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
     private let hapticFeedback = HapticFeedback()
     
     public var isAIEnabled: Bool = false
+    // This is only a presentation preference. Keep Telegram's rich editor
+    // availability and AI configuration independent from showing its button.
+    private var vgramHideAISettingObserver: NSObjectProtocol?
+    private var vgramLastHideAISetting = VadoGramSettings.hideTelegramAI
+    private var vgramShowsAIButton: Bool {
+        return self.isAIEnabled && !VadoGramSettings.hideTelegramAI
+    }
 
     /// A control floating over the panel (the dictation's Enhance control), in the panel: the chat lines its own
     /// floating buttons up with it.
@@ -923,7 +930,15 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         self.recordMoreButton = ChatRecordingViewOnceButtonNode(icon: .recordMore)
         
         super.init()
-        
+
+        self.vgramHideAISettingObserver = NotificationCenter.default.addObserver(forName: AyuGramSettings.didChange, object: nil, queue: .main, using: { [weak self] _ in
+            guard let self else { return }
+            let hidden = VadoGramSettings.hideTelegramAI
+            guard self.vgramLastHideAISetting != hidden else { return }
+            self.vgramLastHideAISetting = hidden
+            self.requestLayout()
+        })
+
         self.view.addSubview(self.glassBackgroundContainer)
         
         self.slowModeButton.requestUpdate = { [weak self] in
@@ -1270,6 +1285,9 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
     }
     
     deinit {
+        if let observer = self.vgramHideAISettingObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
         self.statusDisposable.dispose()
         self.agentSettingsDisposable.dispose()
         self.agentModelsDisposable.dispose()
@@ -4282,7 +4300,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         var isAIButtonVisible = false
         var attachmentPillHeight: CGFloat = 40.0
         let inputHasNonWhitespaceText = !(self.richTextInputNode?.inputContentIsEmptyWhitespaceTrimmed ?? true)
-        if self.isAIEnabled, inputHasNonWhitespaceText, !isDictating, !(self.dictationStorage?.hidesAttachmentAIButton ?? false), let node = self.richTextInputNode {
+        if self.vgramShowsAIButton, inputHasNonWhitespaceText, !isDictating, !(self.dictationStorage?.hidesAttachmentAIButton ?? false), let node = self.richTextInputNode {
             let threeLineHeight = self.threeLineFieldHeight(forWidth: baseWidth, node: node, metrics: metrics, bottomInset: bottomInset, textFieldInsets: textFieldInsets)
             if textInputHeight >= threeLineHeight - 0.5 {
                 isAIButtonVisible = true
@@ -4305,7 +4323,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         }
 
         // AI button in the TOP 40x40 slot of the capsule (fades in with the 3-line rule).
-        if self.isAIEnabled {
+        if self.vgramShowsAIButton {
             let aiButton: (button: HighlightTrackingButton, icon: UIImageView)
             if let current = self.attachmentAIButton {
                 aiButton = current
@@ -4747,6 +4765,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
     }
     
     @objc private func aiButtonPressed() {
+        guard self.vgramShowsAIButton else { return }
         self.interfaceInteraction?.openAICompose()
     }
 

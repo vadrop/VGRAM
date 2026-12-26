@@ -1,6 +1,7 @@
 // MARK: Swiftgram
 import SGAPIToken
 import SGAPIWebSettings
+import SGSimpleSettings
 //
 import Foundation
 import UIKit
@@ -330,6 +331,8 @@ public struct ChatListNodeState: Equatable {
     public var selectedPeerIds: Set<EnginePeer.Id>
     public var peerInputActivities: ChatListNodePeerInputActivities?
     public var pendingRemovalItemIds: Set<ItemId>
+    // A persistent local hide is not a temporary deletion/Undo operation.
+    public var vgHiddenPeerIds: Set<Int64>?
     public var pendingClearHistoryPeerIds: Set<ItemId>
     public var hiddenItemShouldBeTemporaryRevealed: Bool
     public var selectedAdditionalCategoryIds: Set<Int>
@@ -353,7 +356,8 @@ public struct ChatListNodeState: Equatable {
         hiddenItemShouldBeTemporaryRevealed: Bool,
         hiddenPsaPeerId: EnginePeer.Id?,
         selectedThreadIds: Set<Int64>,
-        archiveStoryState: StoryState?
+        archiveStoryState: StoryState?,
+        vgHiddenPeerIds: Set<Int64>? = nil
     ) {
         self.presentationData = presentationData
         self.editing = editing
@@ -364,6 +368,7 @@ public struct ChatListNodeState: Equatable {
         self.selectedPeerMap = selectedPeerMap
         self.peerInputActivities = peerInputActivities
         self.pendingRemovalItemIds = pendingRemovalItemIds
+        self.vgHiddenPeerIds = vgHiddenPeerIds
         self.pendingClearHistoryPeerIds = pendingClearHistoryPeerIds
         self.hiddenItemShouldBeTemporaryRevealed = hiddenItemShouldBeTemporaryRevealed
         self.hiddenPsaPeerId = hiddenPsaPeerId
@@ -384,7 +389,7 @@ public struct ChatListNodeState: Equatable {
         if lhs.selectedPeerIds != rhs.selectedPeerIds {
             return false
         }
-        if areFoundPeerArraysEqual(lhs.foundPeers, rhs.foundPeers) {
+        if !areFoundPeerArraysEqual(lhs.foundPeers, rhs.foundPeers) {
             return false
         }
         if lhs.selectedPeerMap != rhs.selectedPeerMap {
@@ -397,6 +402,9 @@ public struct ChatListNodeState: Equatable {
             return false
         }
         if lhs.pendingRemovalItemIds != rhs.pendingRemovalItemIds {
+            return false
+        }
+        if lhs.vgHiddenPeerIds != rhs.vgHiddenPeerIds {
             return false
         }
         if lhs.pendingClearHistoryPeerIds != rhs.pendingClearHistoryPeerIds {
@@ -1557,6 +1565,7 @@ public final class ChatListNode: ListViewImpl {
     public private(set) var isUnreadOnly: Bool = false
     private let chatListDisposable = MetaDisposable()
     private var activityStatusesDisposable: Disposable?
+    private var vgHiddenChatsObserver: NSObjectProtocol?
     
     private let scrollToTopOptionPromise = Promise<ChatListGlobalScrollOption>(.none)
     public var scrollToTopOption: Signal<ChatListGlobalScrollOption, NoError> {
@@ -1703,7 +1712,9 @@ public final class ChatListNode: ListViewImpl {
             isSelecting = true
         }
         
-        self.currentState = ChatListNodeState(presentationData: ChatListPresentationData(theme: theme, fontSize: fontSize, strings: strings, dateTimeFormat: dateTimeFormat, nameSortOrder: nameSortOrder, nameDisplayOrder: nameDisplayOrder, disableAnimations: disableAnimations), editing: isSelecting, peerIdWithRevealedOptions: nil, selectedPeerIds: Set(), foundPeers: [], selectedPeerMap: [:], selectedAdditionalCategoryIds: Set(), peerInputActivities: nil, pendingRemovalItemIds: Set(), pendingClearHistoryPeerIds: Set(), hiddenItemShouldBeTemporaryRevealed: false, hiddenPsaPeerId: nil, selectedThreadIds: Set(), archiveStoryState: nil)
+        let hiddenPeerIds = VadoGramSettings.hiddenChatsEnabled
+            ? VadoGramSettings.hiddenChats(accountPeerId: context.account.peerId.toInt64()) : Set<Int64>()
+        self.currentState = ChatListNodeState(presentationData: ChatListPresentationData(theme: theme, fontSize: fontSize, strings: strings, dateTimeFormat: dateTimeFormat, nameSortOrder: nameSortOrder, nameDisplayOrder: nameDisplayOrder, disableAnimations: disableAnimations), editing: isSelecting, peerIdWithRevealedOptions: nil, selectedPeerIds: Set(), foundPeers: [], selectedPeerMap: [:], selectedAdditionalCategoryIds: Set(), peerInputActivities: nil, pendingRemovalItemIds: Set(), pendingClearHistoryPeerIds: Set(), hiddenItemShouldBeTemporaryRevealed: false, hiddenPsaPeerId: nil, selectedThreadIds: Set(), archiveStoryState: nil, vgHiddenPeerIds: hiddenPeerIds)
         self.statePromise = ValuePromise(self.currentState, ignoreRepeated: true)
         
         self.theme = theme
@@ -1711,6 +1722,13 @@ public final class ChatListNode: ListViewImpl {
         self.scrollHeightTopInset = ChatListNavigationBar.searchScrollHeight
         
         super.init()
+
+        // Every root/archive/folder node (including a newly created folder)
+        // receives the current account's hidden-peer set and refreshes only
+        // when it changes, independently of transient deletion state.
+        self.vgHiddenChatsObserver = NotificationCenter.default.addObserver(forName: AyuGramSettings.didChange, object: nil, queue: .main) { [weak self] _ in
+            self?.vgRefreshHiddenChats()
+        }
         
         if case .internal = context.sharedContext.applicationBindings.appBuildType {
             //self.useMainQueueTransactions = true
@@ -3575,6 +3593,7 @@ public final class ChatListNode: ListViewImpl {
     // sheet that replaces it removes it from the hierarchy (asked again when it comes back).
     override public func didEnterHierarchy() {
         super.didEnterHierarchy()
+        self.vgRefreshHiddenChats()
         self.context.account.viewTracker.updateMessageCounterContextShown(context: self.messageCounterContext, isShown: true)
     }
 
@@ -3584,6 +3603,9 @@ public final class ChatListNode: ListViewImpl {
     }
 
     deinit {
+        if let observer = self.vgHiddenChatsObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
         self.context.account.viewTracker.endMessageCounterContext(context: self.messageCounterContext)
         self.chatListDisposable.dispose()
         self.activityStatusesDisposable?.dispose()
@@ -3736,6 +3758,25 @@ public final class ChatListNode: ListViewImpl {
         }
     }
     
+    private func vgRefreshHiddenChats() {
+        let hiddenPeerIds = VadoGramSettings.hiddenChatsEnabled
+            ? VadoGramSettings.hiddenChats(accountPeerId: self.context.account.peerId.toInt64()) : Set<Int64>()
+        guard self.currentState.vgHiddenPeerIds != hiddenPeerIds else { return }
+        self.updateState { state in
+            var state = state
+            state.vgHiddenPeerIds = hiddenPeerIds
+            if case .chatList = self.mode {
+                let hiddenSelection = state.selectedPeerIds.filter { hiddenPeerIds.contains($0.toInt64()) }
+                state.selectedPeerIds.subtract(hiddenSelection)
+                for id in hiddenSelection { state.selectedPeerMap.removeValue(forKey: id) }
+            }
+            if let revealed = state.peerIdWithRevealedOptions, hiddenPeerIds.contains(revealed.peerId.toInt64()) {
+                state.peerIdWithRevealedOptions = nil
+            }
+            return state
+        }
+    }
+
     public func updateState(_ f: (ChatListNodeState) -> ChatListNodeState) {
         let state = f(self.currentState)
         if state != self.currentState {

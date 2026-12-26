@@ -1,8 +1,10 @@
 """Offline regression tests for the same pre-signing and final IPA paths used by Bazel/CI."""
 import importlib.util
+import os
 from pathlib import Path
 import plistlib
 import shutil
+import subprocess
 import tempfile
 import unittest
 from zipfile import ZipFile
@@ -49,6 +51,22 @@ class GhostIconTests(unittest.TestCase):
         self.info.write_bytes(plistlib.dumps(source))
         with self.assertRaisesRegex(ValueError,"actool did not compile"):
             icons.install(self.root)
+
+    @unittest.skipUnless(os.name == "posix" and shutil.which("bash"), "requires the release shell")
+    def test_generated_bazel_shell_entrypoint(self):
+        # Same concatenation and quoted heredoc as GenerateAddAlternateIcons;
+        # normalize source checkout line endings for a release-host fixture.
+        script = self.root / "AddAlternateIcons.sh"
+        script.write_text((TOOLS / "AddAlternateIcons.sh").read_text() +
+                          (TOOLS / "GhostIcons.py").read_text() + "VGRAM_PY\n",
+                          encoding="utf-8")
+        subprocess.run(["bash", str(script), str(self.root)], check=True)
+        result = plistlib.loads(self.info.read_bytes())
+        for family in ["CFBundleIcons", "CFBundleIcons~ipad"]:
+            self.assertEqual(result[family]["CFBundlePrimaryIcon"]["CFBundleIconName"], icons.PRIMARY)
+            # Older installs can still have VGQuartz or SGDefault selected.
+            expected_ids = {e["id"] for e, _ in icons.entries()} | {"SGDefault"}
+            self.assertEqual(set(result[family]["CFBundleAlternateIcons"]), expected_ids)
 
     def test_compiler_input_is_the_primary_original(self):
         with ZipFile(TOOLS/"VGRAMArtwork.vgi") as z:

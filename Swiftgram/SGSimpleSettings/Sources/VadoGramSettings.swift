@@ -484,8 +484,8 @@ public enum VadoGramSettings {
     }
 
     public static var bookmarks: Bool {
-        get { return bool("vadogram.bookmarks", true) }
-        set { set("vadogram.bookmarks", newValue) }
+        get { return bool("vadogram.bookmarksMenuEnabled", true) }
+        set { set("vadogram.bookmarksMenuEnabled", newValue) }
     }
 
     public static var roundInstantSwitch: Bool {
@@ -913,6 +913,7 @@ public enum VadoGramSettings {
             values.remove(peerId)
         }
         UserDefaults.standard.set(values.map { NSNumber(value: $0) }, forKey: "vadogram.hiddenChats.\(accountPeerId)")
+        NotificationCenter.default.post(name: AyuGramSettings.didChange, object: nil)
     }
 
     public static var musicBeatHaptics: Bool {
@@ -1313,7 +1314,7 @@ public extension VadoGramSettings {
         "vadogram.avatarGlowFromPhoto",
         "vadogram.bananaSnow",
         "vadogram.beatBubbles",
-        "vadogram.bookmarks",
+        "vadogram.bookmarksMenuEnabled",
         "vadogram.bookmarksButton",
         "vadogram.btRecordBuiltInMic",
         "vadogram.bubbleGlow",

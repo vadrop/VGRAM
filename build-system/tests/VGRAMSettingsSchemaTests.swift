@@ -7,11 +7,12 @@ struct VGRAMSettingsSchemaTests {
         let d = UserDefaults(suiteName: name)!
         defer { d.removePersistentDomain(forName: name) }
         let gone = "theme/0/checkmark.circle.fill"
-        let keep = ["list/hub/ghost", "list/hub/icons", "list/hub/themes", "telegram/future"]
+        let retiredViPN = "list/hub/vipnConnect"
+        let keep = ["list/hub/ghost", "list/hub/icons", "list/hub/themes", "list/hub/vipnTrial", "list/hub/vipnChannel", "telegram/future"]
         let embedded: [String: Any] = [
             "vg.material": "vgram.material.crystal", "vg.quartz": true, "vg.quartz.power": 0.5,
-            "vadogram.quickPins": [gone, "theme/0/vg.quartz", "theme/0/vg.quartz.power", "theme/0/neon"] + keep,
-            "vadogram.quickPinLabels": [gone: ["Apply", "Themes"], keep[0]: ["Ghost", "VGRAM"]],
+            "vadogram.quickPins": [gone, retiredViPN, "theme/0/vg.quartz", "theme/0/vg.quartz.power", "theme/0/neon"] + keep,
+            "vadogram.quickPinLabels": [gone: ["Apply", "Themes"], retiredViPN: ["Connect", "ViPN"], keep[0]: ["Ghost", "VGRAM"]],
             "vadogram.gradientTheme": "ffaabbcc", "vg.quartz.custom": true, "future": "untouched"
         ]
         for (key, value) in embedded { d.set(value, forKey: key) }
@@ -23,6 +24,7 @@ struct VGRAMSettingsSchemaTests {
         VGRAMSettingsSchema.migrate(defaults: d)
         precondition(d.stringArray(forKey: "vadogram.quickPins") == keep)
         precondition(d.dictionary(forKey: "vadogram.quickPinLabels")?[gone] == nil)
+        precondition(d.dictionary(forKey: "vadogram.quickPinLabels")?[retiredViPN] == nil)
         precondition(d.dictionary(forKey: "vadogram.quickPinLabels")?[keep[0]] != nil)
         precondition(d.data(forKey: "unrelated.sentinel") == Data([1, 2, 3]))
         precondition(d.string(forKey: "vadogram.gradientTheme") == "ffaabbcc")
@@ -71,6 +73,50 @@ struct VGRAMSettingsSchemaTests {
         precondition(news.object(forKey: "vadogram.whatsNew.lastBuild") == nil)
         precondition(news.data(forKey: "vg.channelNews.cursor.42") == Data([1, 2]))
         precondition(news.bool(forKey: "vg.channelNews.inviteShown.42"))
+
+        let allFields = Dictionary(uniqueKeysWithValues: VGRAMSettingsSchema.styleFields.map { ($0.key, 1 as Any) })
+        precondition(VGRAMSettingsSchema.changedStyleTitles([:], allFields, russian: true).count == allFields.count)
+        precondition(VGRAMSettingsSchema.changedStyleTitles(allFields, allFields, russian: false).isEmpty)
+        precondition(VGRAMSettingsSchema.changedStyleTitles([:], ["vadogram.quickPins": ["fixture"]], russian: true) == ["Избранное"])
+        precondition(VGRAMSettingsSchema.changedStyleTitles([:], ["vg.scheduleDays": [7]], russian: false) == ["Schedule days"])
+
+        let oldBookmarks = VGRAMSettingsSchema.oldBookmarkKey, bookmarkMenu = VGRAMSettingsSchema.bookmarkMenuKey
+        let legacy = [["p": 41, "i": 2, "t": "local synthetic bookmark"]] as [[String: Any]]
+        for previouslyEnabled in [false, true] {
+            let prefs = UserDefaults(suiteName: name)!
+            prefs.set(2, forKey: "vg.settingsSchema.version")
+            prefs.removeObject(forKey: bookmarkMenu)
+            prefs.set(previouslyEnabled, forKey: oldBookmarks)
+            VGRAMSettingsSchema.migrate(defaults: prefs)
+            precondition(VGRAMSettingsSchema.booleanValue(prefs.object(forKey: bookmarkMenu)) == previouslyEnabled)
+            precondition(prefs.object(forKey: oldBookmarks) == nil)
+            precondition(VGRAMSettingsSchema.migratedBookmarkSwitch(in: [oldBookmarks: previouslyEnabled])[bookmarkMenu] as? Bool == previouslyEnabled)
+        }
+        d.set(2, forKey: "vg.settingsSchema.version")
+        d.set(legacy, forKey: oldBookmarks)
+        d.removeObject(forKey: bookmarkMenu)
+        VGRAMSettingsSchema.migrate(defaults: d)
+        d.set(false, forKey: bookmarkMenu)
+        precondition(NSArray(array: d.array(forKey: oldBookmarks)!).isEqual(to: legacy))
+        precondition(VGRAMSettingsSchema.migratedBookmarkSwitch(in: [oldBookmarks: legacy]).isEmpty)
+        precondition(VGRAMSettingsSchema.migratedBookmarkSwitch(in: [oldBookmarks: true, bookmarkMenu: false])[bookmarkMenu] as? Bool == false)
+        precondition(VGRAMSettingsSchema.booleanValue(NSNumber(value: 1)) == nil)
+
+        let portable: (String, Any) -> Bool = { key, value in
+            VGRAMSettingsSchema.isPortable(key: key, value: value, switchKeys: [bookmarkMenu], otherKeys: ["vadogram.gradientTheme"])
+        }
+        precondition(portable(bookmarkMenu, false) && portable("vadogram.gradientTheme", "00aabb"))
+        precondition(!portable(bookmarkMenu, legacy) && !portable(oldBookmarks, legacy))
+        precondition(!portable("vadogram.extra.fixture", 3) && portable("vadogram.extra.fixture", true))
+        for local in ["vadogram.hiddenChats.41", "vadogram.inotes.items", "vadogram.bark.webPushKeys",
+                      "vadogram.notes.items", "primaryUserId", "vadogram.disableAllSnapshot", "vg.channelNews.cursor.42"] {
+            precondition(!portable(local, "local-only fixture"))
+        }
+        precondition(VGRAMSettingsSchema.canStartTemporaryDisable(defaults: d))
+        d.set("synthetic pending snapshot", forKey: VGRAMSettingsSchema.disableSnapshotKey)
+        precondition(!VGRAMSettingsSchema.canStartTemporaryDisable(defaults: d))
+        d.removeObject(forKey: VGRAMSettingsSchema.disableSnapshotKey)
+        precondition(VGRAMSettingsSchema.canStartTemporaryDisable(defaults: d))
 
         var fold = VGRAMFoldState(saved: ["group/chats", "group/look"])
         fold.reveal("group/chats")
