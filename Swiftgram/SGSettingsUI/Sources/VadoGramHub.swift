@@ -74,7 +74,7 @@ func vgHubSections(_ locale: String) -> [VadoGramListSection] {
         result.append(VadoGramListSection([
             .richLink(id:"ghost",icon:"vg.ghost",title:i18n("VGram.P.Ghost",locale),subtitle:ru ? "Просмотры историй и отметки прочтения" : "Story views and read receipts"),
             .richLink(id:"themes",icon:"swatchpalette",title:ru ? "Темы" : "Themes",subtitle:ru ? "Светлая, тёмная, AMOLED и цвета чата" : "Light, dark, AMOLED and chat colors"),
-            .richLink(id:"icons",icon:"app.dashed",title:ru ? "Иконка приложения" : "App icon",subtitle:ru ? "Самолётик и семь призраков" : "Paper plane and seven ghosts")
+            .richLink(id:"icons",icon:"app.dashed",title:ru ? "Иконка приложения" : "App icon",subtitle:ru ? "Восемь чёрно-белых иконок" : "Eight monochrome icons")
         ]))
         result += [
             VadoGramListSection([

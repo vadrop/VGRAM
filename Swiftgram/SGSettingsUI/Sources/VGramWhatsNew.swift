@@ -20,12 +20,14 @@ private struct VGWhatsNewEntry {
 }
 
 private let vgWhatsNewEntries: [VGWhatsNewEntry] = [
-    VGWhatsNewEntry(sinceBuild: 4098, ru: """
+    VGWhatsNewEntry(sinceBuild: 4099, ru: """
+• В «Иконке приложения» можно выбрать одну из восьми чёрно-белых иконок VGRAM.
 • «Удаления и правки» учитывают беззвучный режим чатов. Уведомления можно настроить отдельно от сохранения.
 • Журнал открывается как переписка. В профиле контакта или канала есть переход к удалённым сообщениям.
 • В плеере появились кнопки перемешивания и повтора очереди или песни. Тексты и история поиска сохраняются на устройстве.
 • В обновлённых настройках открой «Темы» и выбери AMOLED для чёрного фона.
 """, en: """
+• Choose from eight new black and white VGRAM app icons.
 • Edit and deletion alerts respect muted chats. You can change this separately from journal storage.
 • Open the journal as a conversation or view deleted messages from a contact or channel profile.
 • Shuffle, repeat the queue or repeat one song in the player. Lyrics and search history stay on this device.

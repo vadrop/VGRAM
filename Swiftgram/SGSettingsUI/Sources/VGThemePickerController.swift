@@ -16,7 +16,7 @@ private func vgColor(_ value: UInt32) -> UIColor {
 
 private let vgPalette: [(String, UInt32)] = [("Mono",0xff808080),("Amethyst",0xffad70f5),("Rose",0xfff579a5),("Lavender",0xffbabaff),("Graphite",0xff939eae),("Frost",0xff59b7ff),("Mint",0xff48d4af)]
 private let vgPrefs = UserDefaults.standard
-private let vgStyleKeys = ["vg.quartz","vg.quartz.power","vg.quartz.custom","vadogram.gradientTheme","vg.glass","vg.blur","vg.tabs","vg.ring","vg.swipe","vg.appear","vadogram.sendAnimation","vg.appearance","vg.schedule","vg.start","vg.end","vg.player","vg.spectrum","vg.fade","vadogram.quickPins","vadogram.quickPinLabels",VGMaterial.preference]
+private let vgStyleKeys = ["vg.quartz.custom","vadogram.gradientTheme","vg.glass","vg.blur","vg.tabs","vg.ring","vg.swipe","vg.appear","vadogram.sendAnimation","vg.appearance","vg.schedule","vg.start","vg.end","vg.player","vg.spectrum","vg.fade","vadogram.quickPins","vadogram.quickPinLabels"]
 private func vgSnapshot() -> [String:Any] {
     return vgPrefs.dictionaryRepresentation().filter { vgStyleKeys.contains($0.key) }
 }
@@ -291,8 +291,8 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
                 c.present(alert, animated: true)
             }
         }
-        let names = [t("Осн.", "Primary"),"Pearl","Dash","Wink","Shadow","Wave","Joy","Silk"]
-        let all = [0,4,1,2,3,5,6,7]
+        let names = ["VGRAM", t("Канал", "Channel"), t("Пилот", "Pilot"), t("Миг", "Wink"), t("Тень", "Shadow"), t("Чат", "Chat"), t("Ритм", "Beat"), t("Луна", "Moon")]
+        let all = [0,4,1,5,2,3,6,7]
         let active = all.first { index in
             if index == 0 { return current == nil || current == "VGQuartz" }
             return current == "VGShade\(index)"
@@ -318,7 +318,7 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
             b.layer.cornerCurve = .continuous
             b.backgroundColor = hero ? UIColor(white:0.045,alpha:1) : palette.itemBlocksBackgroundColor
             b.layer.borderWidth = hero ? 1.5 : 0.5
-            b.layer.borderColor = (hero ? palette.itemAccentColor : palette.itemPrimaryTextColor.withAlphaComponent(0.08)).cgColor
+            b.layer.borderColor = (hero ? UIColor(white: 0.75, alpha: 1) : palette.itemPrimaryTextColor.withAlphaComponent(0.08)).cgColor
             b.heightAnchor.constraint(equalToConstant:hero ? 194 : 124).isActive = true
             row.addArrangedSubview(b)
             allowFavorite(b, key, names[i])
@@ -481,6 +481,7 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
         outgoing.text = t("Да, после семи","Yes, after seven")
         stack.addArrangedSubview(preview)
         let modePicker = UISegmentedControl(items:ru ? ["Авто","Светлая","Тёмная","AMOLED"] : ["Auto","Light","Dark","AMOLED"])
+        modePicker.accessibilityIdentifier = "VGRAM.InterfaceStylePicker.v2"
         modePicker.selectedSegmentIndex = appearance
         modePicker.addAction(UIAction { [weak self, weak modePicker] _ in
             self?.appearance = modePicker?.selectedSegmentIndex ?? 0

@@ -16,12 +16,14 @@ public enum VGMaterial: String {
         return VGQuartz.color == 0xff34f5c5 ? .aurora : .crystal
     }
 
-    public static func select(_ material: VGMaterial?) {
+    /// Old installations could also have a standalone toggle without a named finish.
+    public static func retireLegacyFinishes() {
         let prefs = UserDefaults.standard
-        prefs.set(material?.rawValue ?? "off", forKey: preference)
-        prefs.set(material != nil, forKey: "vg.quartz")
-        if material != nil && VGQuartz.strength < 0.15 { prefs.set(0.96, forKey: "vg.quartz.power") }
-        VGQuartz.refresh()
+        let stored = prefs.string(forKey: preference)
+        guard stored == VGMaterial.crystal.rawValue || stored == VGMaterial.aurora.rawValue || prefs.bool(forKey: "vg.quartz") else { return }
+        prefs.set("off", forKey: preference)
+        prefs.set(false, forKey: "vg.quartz")
+        prefs.removeObject(forKey: "vg.quartz.power")
     }
 
     static var motion: Bool {

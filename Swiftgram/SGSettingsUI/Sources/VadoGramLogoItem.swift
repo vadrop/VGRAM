@@ -77,10 +77,13 @@ final class VadoGramLogoItemNode: ListViewItemNode, ItemListItemNode {
             let primary = UIColor(white: dark ? 1 : 0, alpha: 1)
             let side: CGFloat = 46
             let icon = CGRect(x: 16, y: (size.height - side) / 2, width: side, height: side)
-            primary.withAlphaComponent(0.09).setFill()
-            UIBezierPath(roundedRect: icon, cornerRadius: 14).fill()
-            UIImage(systemName: "paperplane", withConfiguration: UIImage.SymbolConfiguration(pointSize: 23, weight: .medium))?
-                .withTintColor(primary, renderingMode: .alwaysOriginal).draw(in: icon.insetBy(dx: 11, dy: 11))
+            if let logo = UIImage(named: "VGQuartz") ?? UIImage(bundleImageName: "SwiftgramSettings") {
+                let context = UIGraphicsGetCurrentContext()
+                context?.saveGState()
+                UIBezierPath(roundedRect: icon, cornerRadius: 11).addClip()
+                logo.draw(in: icon)
+                context?.restoreGState()
+            }
             ("VGRAM" as NSString).draw(at: CGPoint(x: 76, y: 16), withAttributes: [
                 .font: UIFont.systemFont(ofSize: 19, weight: .semibold), .foregroundColor: primary
             ])

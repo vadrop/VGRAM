@@ -358,6 +358,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     private var recaptchaClientsBySiteKey: [String: Promise<RecaptchaClient>] = [:]
         
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        VGMaterial.retireLegacyFinishes()
         AyuGramHaptics.install()
         if let shortcut = launchOptions?[.shortcutItem] as? UIApplicationShortcutItem, shortcut.type == ApplicationShortcutItemType.ghost.rawValue {
             SGSimpleSettings.shared.setGhostMode(true)
@@ -1115,9 +1116,9 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                     PresentationAppIcon(name: "SGDefault", imageName: "VGQuartz", isDefault: true),
                     PresentationAppIcon(name: "VGShade4", imageName: "VGShade4"),
                     PresentationAppIcon(name: "VGShade1", imageName: "VGShade1"),
+                    PresentationAppIcon(name: "VGShade5", imageName: "VGShade5"),
                     PresentationAppIcon(name: "VGShade2", imageName: "VGShade2"),
                     PresentationAppIcon(name: "VGShade3", imageName: "VGShade3"),
-                    PresentationAppIcon(name: "VGShade5", imageName: "VGShade5"),
                     PresentationAppIcon(name: "VGShade6", imageName: "VGShade6"),
                     PresentationAppIcon(name: "VGShade7", imageName: "VGShade7"),
 

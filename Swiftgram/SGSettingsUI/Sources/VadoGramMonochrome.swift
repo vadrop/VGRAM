@@ -14,11 +14,11 @@ public func vadoGramMonochrome(_ presentationData: PresentationData) -> Presenta
         return presentationData.withUpdated(theme: cache.result)
     }
     let dark = theme.overallDarkAppearance
-    let accent = UIColor(rgb: dark ? 0x0a84ff : 0x007aff)
-    let surface = UIColor(rgb: dark ? 0x000000 : 0xf2f2f7)
-    let panel = UIColor(rgb: dark ? 0x1c1c1e : 0xffffff)
-    let switchTint = UIColor(rgb: dark ? 0x30d158 : 0x34c759)
-    let switchColors = theme.list.itemSwitchColors.withUpdated(handleColor: .white, contentColor:switchTint, positiveColor:switchTint)
+    let accent = UIColor(white: dark ? 1 : 0, alpha: 1)
+    let surface = UIColor(white: dark ? 0 : 0.95, alpha: 1)
+    let panel = UIColor(white: dark ? 0.11 : 1, alpha: 1)
+    let switchTint = UIColor(white: dark ? 0.95 : 0.12, alpha: 1)
+    let switchColors = theme.list.itemSwitchColors.withUpdated(handleColor: dark ? .black : .white, contentColor:switchTint, positiveColor:switchTint)
     let list = theme.list.withUpdated(blocksBackgroundColor:surface, modalBlocksBackgroundColor:surface, itemAccentColor:accent,
         itemBlocksBackgroundColor:panel, itemModalBlocksBackgroundColor:panel, itemBlocksSeparatorColor:UIColor(white:dark ? 1 : 0, alpha:dark ? 0.10 : 0.12),
         disclosureArrowColor:theme.list.itemSecondaryTextColor, sectionHeaderTextColor:theme.list.itemSecondaryTextColor, itemSwitchColors:switchColors)
