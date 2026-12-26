@@ -421,6 +421,7 @@ private enum SGDisclosureLink: String {
     case vgReadAll // MARK: VGram — mark every chat as read (like Leadgram)
     case vgMenuEditor // MARK: VGRAM — turn long-press menu items on and off, and reorder them
     case hiddenAccounts // MARK: VGram — hidden accounts
+    case ghostSchedule // MARK: VGRAM — local recurring ghost schedule
     case ghostExceptions // MARK: VGRAM — chats ghost mode leaves alone
     case vgTabOrder // MARK: VGRAM — the order of the bottom tabs
     case vgOpenPrivacy // MARK: VGRAM — shortcuts to Telegram's privacy and security screen and active sessions
@@ -439,14 +440,15 @@ private struct VGSettingsDisplayEntry: ItemListNodeEntry {
     let entry: SGControllerEntry
     let helpExpanded: Bool
     let toggleHelp: (() -> Void)?
+    let disclosureLabel: String
     var section: ItemListSectionId { self.entry.section }
     var stableId: Int { self.entry.stableId }
     static func < (lhs: Self, rhs: Self) -> Bool { lhs.entry < rhs.entry }
     static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.entry == rhs.entry && lhs.helpExpanded == rhs.helpExpanded
+        lhs.entry == rhs.entry && lhs.helpExpanded == rhs.helpExpanded && lhs.disclosureLabel == rhs.disclosureLabel
     }
     func item(presentationData: ItemListPresentationData, arguments: Any) -> ListViewItem {
-        return self.entry.item(presentationData: presentationData, arguments: arguments, helpExpanded: self.helpExpanded, toggleHelp: self.toggleHelp)
+        return self.entry.item(presentationData: presentationData, arguments: arguments, helpExpanded: self.helpExpanded, toggleHelp: self.toggleHelp, disclosureLabel: self.disclosureLabel)
     }
 }
 
@@ -579,9 +581,14 @@ private func SGControllerEntries(presentationData: PresentationData, callListSet
     entries.append(.header(id: id.count, section: .vgGhost, text: i18n("VadoGram.Group.Ghost", lang), badge: nil))
     entries.append(.toggle(id: id.count, section: .vgGhost, settingName: .vgShowOwnLastSeen, value: VadoGramSettings.showOwnLastSeen, text: i18n("VGram.ShowOwnLastSeen", lang), enabled: true))
     entries.append(.notice(id: id.count, section: .vgGhost, text: i18n("VGram.ShowOwnLastSeen.Notice", lang)))
-    let sgGhostModeAll = SGSimpleSettings.shared.ghostReadReceipts && SGSimpleSettings.shared.ghostTyping && SGSimpleSettings.shared.ghostOnlineStatus && SGSimpleSettings.shared.isStealthModeEnabled
+    let scheduledGhost = SGSimpleSettings.shared.ghostSchedule.enabled
+    func manualGhostTitle(_ title: String) -> String {
+        return scheduledGhost ? title + (lang.hasPrefix("ru") ? " (вручную)" : " (manual)") : title
+    }
+    let sgGhostModeAll = SGSimpleSettings.shared.isGhostModeActive
     entries.append(.toggle(id: id.count, section: .vgGhost, settingName: .ghostModeAll, value: sgGhostModeAll, text: i18n("Settings.Mod.Ghost.All", lang), enabled: true))
-    entries.append(.notice(id: id.count, section: .vgGhost, text: vgT("Вместе переключает отметки о прочтении, статус в сети, набор текста и скрытый просмотр историй.", "Switches read receipts, online status, typing and hidden story views together.").string(lang)))
+    entries.append(.notice(id: id.count, section: .vgGhost, text: vgT("Переключает четыре функции вместе в ручном режиме. При включённом расписании этот переключатель выходит из расписания.", "Switches the four features together in manual mode. If a schedule is enabled, this switch exits scheduled mode.").string(lang)))
+    entries.append(.disclosure(id: id.count, section: .vgGhost, link: .ghostSchedule, text: vgT("Расписание", "Schedule").string(lang)))
     entries.append(.toggle(id: id.count, section: .vgGhost, settingName: .vgOfflineAfterSending, value: VadoGramSettings.offlineAfterSending, text: i18n("VGram.OfflineAfterSending", lang), enabled: true))
     entries.append(.notice(id: id.count, section: .vgGhost, text: i18n("VGram.OfflineAfterSending.Notice", lang)))
     entries.append(.toggle(id: id.count, section: .vgGhost, settingName: .vgReadOnSend, value: VadoGramSettings.readOnSend, text: i18n("VGram.ReadOnSend", lang), enabled: true))
@@ -591,9 +598,9 @@ private func SGControllerEntries(presentationData: PresentationData, callListSet
     entries.append(.notice(id: id.count, section: .vgGhost, text: i18n("VGram.GhostButton.Notice", lang)))
     // MARK: VGRAM — «Не отмечать прочитанным» is no separate switch: it goes on and off with ghost mode itself
     entries.append(.notice(id: id.count, section: .vgGhost, text: i18n("Settings.Mod.Ghost.ReadReceipts.Notice", lang)))
-    entries.append(.toggle(id: id.count, section: .vgGhost, settingName: .ghostTyping, value: SGSimpleSettings.shared.ghostTyping, text: i18n("Settings.Mod.Ghost.Typing", lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgGhost, settingName: .ghostTyping, value: SGSimpleSettings.shared.isGhostManuallyEnabled(.typing), text: manualGhostTitle(i18n("Settings.Mod.Ghost.Typing", lang)), enabled: true))
     entries.append(.notice(id: id.count, section: .vgGhost, text: i18n("VadoGram.Ghost.Typing.Notice", lang)))
-    entries.append(.toggle(id: id.count, section: .vgGhost, settingName: .ghostOnlineStatus, value: SGSimpleSettings.shared.ghostOnlineStatus, text: i18n("Settings.Mod.Ghost.OnlineStatus", lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgGhost, settingName: .ghostOnlineStatus, value: SGSimpleSettings.shared.isGhostManuallyEnabled(.online), text: manualGhostTitle(i18n("Settings.Mod.Ghost.OnlineStatus", lang)), enabled: true))
     entries.append(.notice(id: id.count, section: .vgGhost, text: i18n("Settings.Mod.Ghost.Notice", lang)))
     entries.append(.toggle(id: id.count, section: .vgGhost, settingName: .vgAlwaysOnline, value: VadoGramSettings.alwaysOnline, text: i18n("VadoGram.AlwaysOnline", lang), enabled: true))
     entries.append(.notice(id: id.count, section: .vgGhost, text: i18n("VadoGram.AlwaysOnline.Notice", lang)))
@@ -990,7 +997,7 @@ private func SGControllerEntries(presentationData: PresentationData, callListSet
     entries.append(.toggle(id: id.count, section: .stories, settingName: .disableSwipeToRecordStory, value: SGSimpleSettings.shared.disableSwipeToRecordStory, text: i18n("Settings.Stories.DisableSwipeToRecord", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .stories, settingName: .warnOnStoriesOpen, value: SGSimpleSettings.shared.warnOnStoriesOpen, text: i18n("Settings.Stories.WarnBeforeView", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .stories, settingName: .showRepostToStory, value: SGSimpleSettings.shared.showRepostToStoryV2, text: strings.Share_RepostToStory.replacingOccurrences(of: "\n", with: " "), enabled: true))
-    entries.append(.toggle(id: id.count, section: .stories, settingName: .storyStealthMode, value: SGSimpleSettings.shared.isStealthModeEnabled, text: vgStoryViewTitle(lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .stories, settingName: .storyStealthMode, value: SGSimpleSettings.shared.isGhostManuallyEnabled(.stories), text: manualGhostTitle(vgStoryViewTitle(lang)), enabled: true))
     entries.append(.notice(id: id.count, section: .stories, text: vgT(
         "Включи до открытия истории. VGRAM скроет просмотр обычных и закреплённых историй с этого устройства. Ответы и реакции видны автору. Уже отправленные просмотры сохранятся.",
         "Turn this on before opening a story. VGRAM hides views of regular and pinned stories on this device. The author can still see replies, reactions and previous views."
@@ -1224,7 +1231,7 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
         case .sendLargePhotos:
             SGSimpleSettings.shared.sendLargePhotos = value
         case .storyStealthMode:
-            SGSimpleSettings.shared.storyStealthMode = value
+            SGSimpleSettings.shared.setManualGhostFeature(.stories, enabled: value)
             vadoGramNotifySettingsChanged()
             simplePromise.set(true) // MARK: Swiftgram Mod — refresh the Ghost Mode master toggle
         case .disableSwipeToRecordStory:
@@ -1355,16 +1362,13 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
             SGSimpleSettings.shared.showDeletedBadge = value
             SGSimpleSettings.shared.synchronizeShared()
         case .ghostReadReceipts:
-            SGSimpleSettings.shared.ghostReadReceipts = value
-            SGSimpleSettings.shared.synchronizeShared()
+            SGSimpleSettings.shared.setManualGhostFeature(.readReceipts, enabled: value)
             simplePromise.set(true) // Refresh the Ghost Mode master toggle
         case .ghostTyping:
-            SGSimpleSettings.shared.ghostTyping = value
-            SGSimpleSettings.shared.synchronizeShared()
+            SGSimpleSettings.shared.setManualGhostFeature(.typing, enabled: value)
             simplePromise.set(true) // Refresh the Ghost Mode master toggle
         case .ghostOnlineStatus:
-            SGSimpleSettings.shared.ghostOnlineStatus = value
-            SGSimpleSettings.shared.synchronizeShared()
+            SGSimpleSettings.shared.setManualGhostFeature(.online, enabled: value)
             simplePromise.set(true) // Refresh the Ghost Mode master toggle
         case .saveEditHistory:
             SGSimpleSettings.shared.saveEditHistory = value
@@ -1529,7 +1533,6 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
             VadoGramSettings.alwaysSilentSend = value
         case .vgUpdateCheck:
             VadoGramSettings.updateCheck = value
-            askForRestart?() // MARK: VGRAM — applies after a restart (item 199)
             vgRefreshUpdateSuggestion()
         case .vgParticlesChatList:
             VadoGramSettings.particlesChatList = value
@@ -2278,6 +2281,8 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
                 pushControllerImpl?(vgBookmarksController(context: context))
             case .callRecordingsList:
                 pushControllerImpl?(vgCallRecordingsController(context: context))
+            case .ghostSchedule:
+                pushControllerImpl?(vgGhostScheduleController(context: context))
             case .ghostExceptions:
                 pushControllerImpl?(vgGhostExceptionsController(context: context))
             case .vgTabOrder:
@@ -2471,11 +2476,12 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
         UserDefaults.standard.set(closed.sorted().map { String($0) }, forKey: foldKey)
         simplePromise.set(true)
     }
+    let scheduleChanges = page == .ghost || page == .search ? vgGhostScheduleRefreshSignal() : Signal<Int, NoError>.single(0)
     let signal = combineLatest(simplePromise.get(), /*sliderPromise.get(),*/ statePromise.get(), context.sharedContext.presentationData, sharedData, preferences, contentSettingsConfiguration.get(),
         context.engine.accountData.observeAvailableColorOptions(scope: .replies),
-        context.engine.accountData.observeAvailableColorOptions(scope: .profile)
+        context.engine.accountData.observeAvailableColorOptions(scope: .profile), scheduleChanges
     )
-    |> map { _, /*sliderValue,*/ state, presentationData, sharedData, appConfiguration, contentSettingsConfiguration, availableReplyColors, availableProfileColors ->  (ItemListControllerState, (ItemListNodeState, Any)) in
+    |> map { _, /*sliderValue,*/ state, presentationData, sharedData, appConfiguration, contentSettingsConfiguration, availableReplyColors, availableProfileColors, _ ->  (ItemListControllerState, (ItemListNodeState, Any)) in
         
         let callListSettings: CallListSettings = sharedData.entries[ApplicationSpecificSharedDataKeys.callListSettings]?.get(CallListSettings.self) ?? CallListSettings.defaultSettings
         let experimentalUISettings: ExperimentalUISettings = sharedData.entries[ApplicationSpecificSharedDataKeys.experimentalUISettings]?.get(ExperimentalUISettings.self) ?? ExperimentalUISettings.defaultSettings
@@ -2525,6 +2531,7 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
         }
         let displayEntries = entries.map { entry -> VGSettingsDisplayEntry in
             let key = vgRowKey(entry)
+            let disclosureLabel = key == .link(.ghostSchedule) ? vgGhostScheduleShortStatus(lang: presentationData.strings.baseLanguageCode) : ""
             return VGSettingsDisplayEntry(entry: entry, helpExpanded: key != nil && state.expandedHelp == key, toggleHelp: key.map { key in
                 return {
                     updateState { previous in
@@ -2533,7 +2540,7 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
                         return next
                     }
                 }
-            })
+            }, disclosureLabel: disclosureLabel)
         }
         let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: displayEntries, style: .blocks, ensureVisibleItemTag: /*focusOnItemTag*/ nil, initialScrollToItem: scrollToItem)
         
@@ -2683,7 +2690,7 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
         ]
     case .ghost:
         return [
-            VGBlock(vgT("Режим призрака", "Ghost mode"), [.bool(.ghostModeAll), .bool(.storyStealthMode), .bool(.ghostOnlineStatus), .bool(.ghostTyping), .bool(.vgOfflineAfterSending), .bool(.vgReadOnSend), .bool(.vgReadOnReaction), .bool(.vgGhostSendDelay), .bool(.vgGhostSilentSend), .bool(.vgGhostHideListened), .bool(.vgGhostButton), .link(.ghostExceptions)], footer: vgT("Режим призрака включает все пункты «Не…», а «Не отмечать прочитанным» включается и выключается только вместе с ним. Остальное можно изменить отдельно. В исключениях — чаты, где призрак не работает.", "Ghost mode turns on every \"Don't…\" item; Don't mark as read goes on and off only with it. The rest can be changed separately. Exceptions are chats ghost mode leaves alone.")),
+            VGBlock(vgT("Режим призрака", "Ghost mode"), [.bool(.ghostModeAll), .link(.ghostSchedule), .bool(.storyStealthMode), .bool(.ghostOnlineStatus), .bool(.ghostTyping), .bool(.vgOfflineAfterSending), .bool(.vgReadOnSend), .bool(.vgReadOnReaction), .bool(.vgGhostSendDelay), .bool(.vgGhostSilentSend), .bool(.vgGhostHideListened), .bool(.vgGhostButton), .link(.ghostExceptions)], footer: vgT("Общий переключатель переводит в ручной режим. Индивидуальные настройки сохраняются для него; расписание отдельно управляет выбранными функциями.", "The master switch returns to manual mode. Individual manual settings stay saved; the schedule controls its selected features separately.")),
             VGBlock(vgT("Призрак по отдельности", "Ghost item by item"), [.bool(.vgGhostHideTyping), .bool(.vgGhostHideRecording), .bool(.vgGhostHideUploading)], footer: vgT("Работают, когда общий пункт выключен.", "They work when the general item is off.")),
             VGBlock(vgT("Онлайн", "Online"), [.bool(.vgAlwaysOnline), .bool(.vgShowOwnLastSeen)]),
             VGBlock(vgT("Истории и медиа", "Stories and media"), [.bool(.warnOnStoriesOpen), .bool(.stealthViewOnce)])
@@ -2795,7 +2802,7 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
     case .backup:
         return [
             VGBlock(vgT("Резервная копия и сброс", "Backup and reset"), [.link(.backup), .link(.vgResetSettings)]),
-            VGBlock(vgT("Обновления", "Updates"), [.bool(.vgUpdateCheck)])
+            VGBlock(vgT("Новости VGRAM", "VGRAM news"), [.bool(.vgUpdateCheck)])
         ]
     }
 }
@@ -2873,6 +2880,7 @@ private let vgRowDescriptions: [VGRow: VGText] = [
     .link(.vgResetSettings): vgT("Все переключатели VGRAM — как после установки. Заметки, плейлисты, закладки и журнал не трогаются.", "Every VGRAM switch back to how it came. Notes, playlists, bookmarks and the journal are not touched."),
     .bool(.vgNoJsMiniApps): vgT("Защита от дыр в движке браузера на старых iOS. Большинство мини-приложений и ботов-игр без JavaScript не работают.", "Protection from browser engine holes on an old iOS. Most mini apps and bot games don't work without JavaScript."),
     .bool(.vgFpsMeter): vgT("Маленький счётчик кадров в углу экрана: видно, где приложение тормозит.", "A small frame counter in the screen corner: you can see where the app lags."),
+    .link(.ghostSchedule): vgT("Задай начало, окончание, дни недели и функции призрака по расписанию.", "Choose start and end time, weekdays and the scheduled ghost features."),
     .link(.ghostExceptions): vgT("Чаты, где режим призрака не работает: там прочтение, «печатает» и отправка как обычно.", "Chats ghost mode leaves alone: reading, typing and sending work as usual there."),
     .bool(.vgGhostHideListened): vgT("Голосовые и кружки играют у тебя, а у собеседника остаются непрослушанными.", "Voice and round messages play for you and stay unlistened for the sender."),
     .bool(.vgKeepDeletedChats): vgT("Когда ты сам удаляешь или очищаешь чат целиком, выходишь из группы или канала, доступная на устройстве переписка сначала попадает в журнал «Удалённые».", "When you delete or clear a whole chat yourself, or leave a group or channel, its locally available messages go into the Deleted journal first."),
@@ -3972,11 +3980,12 @@ private func vgFavoriteForEntry(_ entry: SGControllerEntry, page: VadoGramSettin
         let anchor = blocks.indices.contains(i) ? blocks[i].rows.first : nil
         if let anchor { return VGFavorite("group/\(page)/\(anchor)", title, section) }
     }
+    if key == .link(.ghostSchedule) { return VGFavorite(vgGhostScheduleFavoriteId, title, section) }
     return VGFavorite("pin/\(page)/\(key)", title, section)
 }
 
 private struct VGSearchIndexItem {
-    var pin: String { "pin/" + String(describing: self.page) + "/" + String(describing: self.key) }
+    var pin: String { self.key == .link(.ghostSchedule) ? vgGhostScheduleFavoriteId : "pin/" + String(describing: self.page) + "/" + String(describing: self.key) }
     let key: VGRow
     let title: String
     let words: [String]
@@ -4185,6 +4194,10 @@ private final class VGSettingsSearchScreen: ViewController, UITableViewDataSourc
 
     private func openFavorite(_ id: String) {
         field.resignFirstResponder()
+        if id == vgGhostScheduleFavoriteId {
+            openScreen(vgGhostScheduleController(context: context))
+            return
+        }
         let parts = id.split(separator: "/", maxSplits: 2).map(String.init)
         guard parts.count == 3 else { return }
         switch parts[0] {
@@ -4239,6 +4252,10 @@ private final class VGSettingsSearchScreen: ViewController, UITableViewDataSourc
         }
         func settingRow(_ item: VGSearchIndexItem) -> Row {
             return Row(pin: item.pin, title: item.title, crumb: item.crumb, open: { [weak self] in
+                if item.key == .link(.ghostSchedule) {
+                    self?.openScreen(vgGhostScheduleController(context: context))
+                    return
+                }
                 let subBlock = item.blockSize > 1 ? item.blockIndex : nil
                 self?.openScreen(sgSettingsPageController(context: context, page: item.page, subBlock: subBlock, focus: AnyHashable(item.key)))
             })

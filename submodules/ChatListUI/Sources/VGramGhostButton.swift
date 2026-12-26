@@ -69,10 +69,10 @@ func ayuGramGhostButtonIcon(enabled: Bool) -> UIImage {
     return (enabled ? ayuGhostIconOn : ayuGhostIconOff) ?? UIImage()
 }
 
-/// Ghost mode is on when every part of it is on (read receipts, typing, online, stories).
+/// With a schedule, reflect the selected active profile; otherwise keep the original master behavior.
 func vgGhostModeEnabled() -> Bool {
     let settings = SGSimpleSettings.shared
-    return settings.ghostReadReceipts && settings.ghostTyping && settings.ghostOnlineStatus && settings.isStealthModeEnabled
+    return settings.isGhostModeActive
 }
 
 func vgSetGhostMode(_ enabled: Bool) {
@@ -149,12 +149,12 @@ func vgPresentGhostQuickSettings(presentationData: PresentationData, present: @e
     let actionSheet = ActionSheetController(presentationData: presentationData)
     actionSheet.setItemGroups([
         ActionSheetItemGroup(items: [
-            ActionSheetTextItem(title: i18n("VGram.GhostQuick.Title", lang)),
-            ActionSheetSwitchItem(title: i18n("Settings.Mod.Ghost.OnlineStatus", lang), isOn: settings.ghostOnlineStatus, action: { value in
+            ActionSheetTextItem(title: settings.ghostSchedule.enabled ? (lang.hasPrefix("ru") ? "Расписание управляет невидимкой автоматически. Статус, набор текста и просмотры историй здесь — сохранённые ручные настройки." : "The schedule controls Ghost Mode automatically. Online status, typing and story views here are the saved manual settings.") : i18n("VGram.GhostQuick.Title", lang)),
+            ActionSheetSwitchItem(title: i18n("Settings.Mod.Ghost.OnlineStatus", lang), isOn: settings.isGhostManuallyEnabled(.online), action: { value in
                 SGSimpleSettings.shared.ghostOnlineStatus = value
                 vgGhostChanged()
             }),
-            ActionSheetSwitchItem(title: i18n("Settings.Mod.Ghost.Typing", lang), isOn: settings.ghostTyping, action: { value in
+            ActionSheetSwitchItem(title: i18n("Settings.Mod.Ghost.Typing", lang), isOn: settings.isGhostManuallyEnabled(.typing), action: { value in
                 SGSimpleSettings.shared.ghostTyping = value
                 vgGhostChanged()
             }),
@@ -170,7 +170,7 @@ func vgPresentGhostQuickSettings(presentationData: PresentationData, present: @e
                 VadoGramSettings.ghostHideListened = value
                 vgGhostChanged()
             }),
-            ActionSheetSwitchItem(title: lang.hasPrefix("ru") ? "Скрывать просмотр историй" : "Hide story views", isOn: settings.storyStealthMode, action: { value in
+            ActionSheetSwitchItem(title: lang.hasPrefix("ru") ? "Скрывать просмотр историй" : "Hide story views", isOn: settings.isGhostManuallyEnabled(.stories), action: { value in
                 SGSimpleSettings.shared.storyStealthMode = value
                 vgGhostChanged()
             })

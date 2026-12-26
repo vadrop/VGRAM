@@ -339,7 +339,10 @@ public final class GlobalControlPanelsContext {
                 let starsSubscriptionsContextPromise = Promise<StarsSubscriptionsContext?>(nil)
                 
                 let suggestedChatListNoticeSignal: Signal<ChatListNotice?, NoError> = combineLatest(
-                    getSGProvidedSuggestions(account: context.account), // MARK: Swiftgram
+                    getSGProvidedSuggestions(account: context.account, applicationIsActive: combineLatest(
+                        context.sharedContext.applicationBindings.applicationIsActive,
+                        context.sharedContext.activeAccountContexts
+                    ) |> map { active, accounts in active && accounts.primary?.account.id == context.account.id }), // MARK: VGRAM news
                     context.engine.notices.getServerProvidedSuggestions(),
                     context.engine.notices.getServerDismissedSuggestions(),
                     needsPasswordSetup,
@@ -672,7 +675,7 @@ public final class GlobalControlPanelsContext {
             case let .link(id, _, _, _):
                 let _ = self.context.engine.notices.dismissServerProvidedSuggestion(suggestion: id).startStandalone()
             case let .sgUrl(id, _, _, _, _, _):
-                if id.hasPrefix(vgUpdateSuggestionIdPrefix) { // MARK: VGram — closing the update notice hides it for this build
+                if id.hasPrefix(vgChannelNewsSuggestionIdPrefix) { // MARK: VGram — closing the update notice hides it for this build
                     dismissSGProvidedSuggestion(suggestionId: id)
                 }
             default:

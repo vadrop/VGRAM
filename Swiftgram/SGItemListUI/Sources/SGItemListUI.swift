@@ -195,7 +195,7 @@ public enum SGItemListUIEntry<Section: SGItemListSection, BoolSetting: Hashable,
         return self.item(presentationData: presentationData, arguments: arguments, helpExpanded: false, toggleHelp: nil)
     }
 
-    public func item(presentationData: ItemListPresentationData, arguments: Any, helpExpanded: Bool, toggleHelp: (() -> Void)?) -> ListViewItem {
+    public func item(presentationData: ItemListPresentationData, arguments: Any, helpExpanded: Bool, toggleHelp: (() -> Void)?, disclosureLabel: String = "") -> ListViewItem {
         let arguments = arguments as! SGItemListArguments<BoolSetting, SliderSetting, OneFromManySetting, DisclosureLink, ActionType>
         switch self {
         case let .header(_, _, string, badge):
@@ -217,7 +217,7 @@ public enum SGItemListUIEntry<Section: SGItemListSection, BoolSetting: Hashable,
             return ItemListTextItem(presentationData: presentationData, text: .markdown(string), sectionId: self.section)
         case let .disclosure(_, _, link, text):
             let (title, description) = sgSplitRowText(text)
-            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: vgRowIcon(for: title, dark: presentationData.theme.overallDarkAppearance), title: title, titleFont: .regular, label: "", additionalDetailLabel: helpExpanded ? description : nil, sectionId: self.section, style: .blocks, action: {
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: vgRowIcon(for: title, dark: presentationData.theme.overallDarkAppearance), title: title, titleFont: .regular, label: disclosureLabel, additionalDetailLabel: helpExpanded ? description : nil, sectionId: self.section, style: .blocks, action: {
                 arguments.openDisclosureLink(link)
             }, vgMultilineDetail: true, vgDetailAction: description == nil ? nil : toggleHelp, vgCompact: true)
         case let .percentageSlider(_, _, setting, value):

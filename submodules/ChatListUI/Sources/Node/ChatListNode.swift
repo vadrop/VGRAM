@@ -1742,7 +1742,9 @@ public final class ChatListNode: ListViewImpl {
                     }
                     
                 }
-                if !permanent && !announcementId.hasPrefix(vgUpdateSuggestionIdPrefix) {
+                if announcementId.hasPrefix(vgChannelNewsSuggestionIdPrefix) {
+                    dismissSGProvidedSuggestion(suggestionId: announcementId)
+                } else if !permanent {
                     Queue.mainQueue().after(0.6) { [weak self] in
                         if let strongSelf = self {
                             dismissSGProvidedSuggestion(suggestionId: announcementId)

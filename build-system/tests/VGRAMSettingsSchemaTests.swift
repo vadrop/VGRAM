@@ -40,6 +40,38 @@ struct VGRAMSettingsSchemaTests {
         VGRAMSettingsSchema.migrate(defaults: d)
         precondition(NSDictionary(dictionary: after).isEqual(to: d.persistentDomain(forName: name)!))
 
+        let schedule = VGRAMSettingsSchema.cleanedSnapshot([
+            "vadogram.quickPins": ["theme/2/vg.start", "list/hub/ghost", "theme/2/vg.schedule", "theme/2/vg.end", "pin/ghost/schedule"],
+            "vadogram.quickPinLabels": ["theme/2/vg.start": ["Start", "Studio"]],
+            "vg.schedule": "on", "vg.start": 1380, "vg.end": 420, "vg.scheduleDays": [1, 2, 3]
+        ])
+        precondition(schedule["vadogram.quickPins"] as? [String] == ["pin/ghost/schedule", "list/hub/ghost"])
+        let scheduleLabels = schedule["vadogram.quickPinLabels"] as? [String: Any]
+        precondition(scheduleLabels?["pin/ghost/schedule"] as? [String] == ["Schedule", "Ghost Mode"])
+        precondition(scheduleLabels?["theme/2/vg.start"] == nil)
+        precondition(schedule["vg.schedule"] as? String == "on")
+        precondition(schedule["vg.scheduleDays"] as? [Int] == [1, 2, 3])
+
+        let newsSuite = "test.vgram.channel.migration." + UUID().uuidString
+        let news = UserDefaults(suiteName: newsSuite)!
+        defer { news.removePersistentDomain(forName: newsSuite) }
+        news.set(1, forKey: "vg.settingsSchema.version")
+        news.set(true, forKey: "vadogram.updateCheck")
+        news.set(1.0, forKey: "vadogram.updateLastCheck")
+        news.set(4099, forKey: "vadogram.updateLatestBuild")
+        news.set("https://example.invalid/release", forKey: "vadogram.updateLatestURL")
+        news.set("4099", forKey: "vadogram.whatsNew.lastBuild")
+        news.set(Data([1, 2]), forKey: "vg.channelNews.cursor.42")
+        news.set(true, forKey: "vg.channelNews.inviteShown.42")
+        VGRAMSettingsSchema.migrate(defaults: news)
+        precondition(news.bool(forKey: "vadogram.updateCheck"))
+        precondition(news.object(forKey: "vadogram.updateLastCheck") == nil)
+        precondition(news.object(forKey: "vadogram.updateLatestBuild") == nil)
+        precondition(news.object(forKey: "vadogram.updateLatestURL") == nil)
+        precondition(news.object(forKey: "vadogram.whatsNew.lastBuild") == nil)
+        precondition(news.data(forKey: "vg.channelNews.cursor.42") == Data([1, 2]))
+        precondition(news.bool(forKey: "vg.channelNews.inviteShown.42"))
+
         var fold = VGRAMFoldState(saved: ["group/chats", "group/look"])
         fold.reveal("group/chats")
         precondition(fold.hidden == ["group/look"] && fold.saved.contains("group/chats"))

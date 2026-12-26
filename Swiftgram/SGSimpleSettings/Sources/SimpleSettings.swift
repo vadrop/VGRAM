@@ -13,12 +13,22 @@ private let vgSettingsSuite:UserDefaults? = {
 public class SGSimpleSettings {
     
     public static let shared = SGSimpleSettings()
-    
+    private var ghostScheduleTimer: Timer?
+    private var ghostScheduleObservers: [NSObjectProtocol] = []
+    private var ghostNextBoundary: Date?
+    private var ghostLastSchedule: VGRAMGhostSchedule?
+    private var ghostLastManual: Set<VGRAMGhostSchedule.Feature>?
+    private var ghostLastEffective: Set<VGRAMGhostSchedule.Feature>?
+
     private init() {
         bridgeGroupPreferences()
         setDefaultValues()
         migrate()
+        migrateGhostSchedule()
         preCacheValues()
+        if !Bundle.main.bundlePath.hasSuffix(".appex") {
+            DispatchQueue.main.async { [weak self] in self?.observeGhostSchedule() }
+        }
     }
     
     // Only explicit mod preferences are migrated. Never copy sessions or
@@ -117,11 +127,15 @@ public class SGSimpleSettings {
     public func synchronizeShared() {
         if let groupUserDefaults = vgSettingsSuite {
             if !Bundle.main.bundlePath.hasSuffix(".appex"), groupUserDefaults !== UserDefaults.standard {
-                for key in ["vg.schedule", "vg.start", "vg.end", "vg.pauseUntil", Keys.storyStealthMode.rawValue] {
+                for key in VGRAMGhostSchedule.preferenceKeys + ["vg.pauseUntil", Keys.storyStealthMode.rawValue] {
                     groupUserDefaults.set(UserDefaults.standard.object(forKey: key), forKey: key)
                 }
             }
             groupUserDefaults.synchronize()
+        }
+        // Avoid publishing from inside shared's initialization/migration.
+        if !Bundle.main.bundlePath.hasSuffix(".appex") {
+            DispatchQueue.main.async { [weak self] in self?.refreshGhostSchedule() }
         }
     }
     
@@ -471,7 +485,7 @@ public class SGSimpleSettings {
     // Read at the point of use. Import and reset also write this key directly.
     public var storyStealthMode: Bool {
         get { self.ghostPreferences.bool(forKey: Keys.storyStealthMode.rawValue) }
-        set { UserDefaults.standard.set(newValue, forKey: Keys.storyStealthMode.rawValue) }
+        set { self.setManualGhostFeature(.stories, enabled: newValue) }
     }
     
     @UserDefault(key: Keys.canUseStealthMode.rawValue)
@@ -640,25 +654,19 @@ public class SGSimpleSettings {
     @UserDefault(key: Keys.ignoreProtectedContent.rawValue, userDefaults: vgSettingsSuite ?? .standard)
     public var ignoreProtectedContent: Bool
 
-    @UserDefault(key: Keys.ghostReadReceipts.rawValue, userDefaults: vgSettingsSuite ?? .standard)
-    private var vgStoredghostReadReceipts: Bool
+    // These four controls have retained manual values. The enabled schedule
+    // decides their effective values without changing those preferences.
     public var ghostReadReceipts: Bool {
-        get { self.vgStoredghostReadReceipts || self.vgScheduledGhost }
-        set { self.vgStoredghostReadReceipts = newValue }
+        get { self.isGhostEffectivelyEnabled(.readReceipts) }
+        set { self.setManualGhostFeature(.readReceipts, enabled: newValue) }
     }
-
-    @UserDefault(key: Keys.ghostTyping.rawValue, userDefaults: vgSettingsSuite ?? .standard)
-    private var vgStoredghostTyping: Bool
     public var ghostTyping: Bool {
-        get { self.vgStoredghostTyping || self.vgScheduledGhost }
-        set { self.vgStoredghostTyping = newValue }
+        get { self.isGhostEffectivelyEnabled(.typing) }
+        set { self.setManualGhostFeature(.typing, enabled: newValue) }
     }
-
-    @UserDefault(key: Keys.ghostOnlineStatus.rawValue, userDefaults: vgSettingsSuite ?? .standard)
-    private var vgStoredghostOnlineStatus: Bool
     public var ghostOnlineStatus: Bool {
-        get { self.vgStoredghostOnlineStatus || self.vgScheduledGhost }
-        set { self.vgStoredghostOnlineStatus = newValue }
+        get { self.isGhostEffectivelyEnabled(.online) }
+        set { self.setManualGhostFeature(.online, enabled: newValue) }
     }
 
     @UserDefault(key: Keys.stealthViewOnce.rawValue, userDefaults: vgSettingsSuite ?? .standard)
@@ -762,39 +770,153 @@ extension SGSimpleSettings {
         return Bundle.main.bundlePath.hasSuffix(".appex") ? (vgSettingsSuite ?? .standard) : .standard
     }
 
-    public func setGhostMode(_ enabled: Bool) {
-        let prefs = self.ghostPreferences
-        if enabled {
-            prefs.removeObject(forKey: "vg.pauseUntil")
-        } else if self.vgScheduledGhost {
-            // A manual override only lasts until this scheduled window ends.
-            let end = prefs.object(forKey: "vg.end") as? Int ?? 480
-            if let date = Calendar.current.nextDate(after: Date(), matching: DateComponents(hour: end / 60, minute: end % 60, second: 0), matchingPolicy: .nextTime) {
-                prefs.set(date.timeIntervalSince1970, forKey: "vg.pauseUntil")
-            }
+    private func key(for feature: VGRAMGhostSchedule.Feature) -> String {
+        switch feature {
+        case .readReceipts: return Keys.ghostReadReceipts.rawValue
+        case .typing: return Keys.ghostTyping.rawValue
+        case .online: return Keys.ghostOnlineStatus.rawValue
+        case .stories: return Keys.storyStealthMode.rawValue
         }
-        self.ghostReadReceipts = enabled
-        self.ghostTyping = enabled
-        self.ghostOnlineStatus = enabled
-        self.storyStealthMode = enabled
+    }
+
+    public func isGhostManuallyEnabled(_ feature: VGRAMGhostSchedule.Feature) -> Bool {
+        let defaults = feature == .stories ? self.ghostPreferences : (vgSettingsSuite ?? .standard)
+        return defaults.bool(forKey: self.key(for: feature))
+    }
+
+    public var manualGhostFeatures: Set<VGRAMGhostSchedule.Feature> {
+        return Set(VGRAMGhostSchedule.Feature.allCases.filter { self.isGhostManuallyEnabled($0) })
+    }
+
+    private func writeManualGhostFeature(_ feature: VGRAMGhostSchedule.Feature, enabled: Bool) {
+        let defaults = feature == .stories ? self.ghostPreferences : (vgSettingsSuite ?? .standard)
+        defaults.set(enabled, forKey: self.key(for: feature))
+    }
+
+    public func setManualGhostFeature(_ feature: VGRAMGhostSchedule.Feature, enabled: Bool) {
+        self.writeManualGhostFeature(feature, enabled: enabled)
+        self.synchronizeShared()
+    }
+
+    public var ghostSchedule: VGRAMGhostSchedule {
+        get { return VGRAMGhostSchedule.load(defaults: self.ghostPreferences, manualFeatures: self.manualGhostFeatures) }
+        set {
+            var schedule = newValue
+            schedule.pausedUntil = nil
+            schedule.save(defaults: self.ghostPreferences)
+            self.synchronizeShared()
+        }
+    }
+
+    private func isGhostEffectivelyEnabled(_ feature: VGRAMGhostSchedule.Feature) -> Bool {
+        let prefs = self.ghostPreferences
+        // This path is used by read/typing/presence controls frequently. Avoid
+        // allocating a schedule or querying Calendar at all in manual mode.
+        guard prefs.string(forKey: "vg.schedule") == "on" else { return self.isGhostManuallyEnabled(feature) }
+        let schedule = VGRAMGhostSchedule.load(defaults: prefs)
+        return schedule.features.contains(feature) && schedule.isActive()
+    }
+
+    public var effectiveGhostFeatures: Set<VGRAMGhostSchedule.Feature> {
+        let prefs = self.ghostPreferences
+        guard prefs.string(forKey: "vg.schedule") == "on" else { return self.manualGhostFeatures }
+        let schedule = VGRAMGhostSchedule.load(defaults: prefs)
+        return schedule.isActive() ? schedule.features : []
+    }
+
+    public var isGhostModeActive: Bool {
+        let schedule = self.ghostSchedule
+        if schedule.enabled { return schedule.isActive() && !schedule.features.isEmpty }
+        return self.manualGhostFeatures == VGRAMGhostSchedule.allFeatures
+    }
+
+    // Deliberately switching the master is a return to manual mode. The
+    // schedule's times/days/profile remain saved for the next enable.
+    public func setGhostMode(_ enabled: Bool) {
+        var schedule = self.ghostSchedule
+        if schedule.enabled || schedule.pausedUntil != nil {
+            schedule.enabled = false
+            schedule.pausedUntil = nil
+            schedule.save(defaults: self.ghostPreferences)
+        }
+        for feature in VGRAMGhostSchedule.Feature.allCases {
+            self.writeManualGhostFeature(feature, enabled: enabled)
+        }
         self.synchronizeShared()
     }
 
     public var vgScheduledGhost: Bool {
-        let prefs = self.ghostPreferences
-        if prefs.double(forKey: "vg.pauseUntil") > Date().timeIntervalSince1970 { return false }
-        guard prefs.string(forKey:"vg.schedule") == "on" else { return false }
-        let start = prefs.object(forKey:"vg.start") as? Int ?? 1320
-        let end = prefs.object(forKey:"vg.end") as? Int ?? 480
-        let time = Calendar.current.dateComponents([.hour,.minute],from:Date())
-        let minute = (time.hour ?? 0) * 60 + (time.minute ?? 0)
-        return start < end ? (minute >= start && minute < end) : (minute >= start || minute < end)
+        let schedule = self.ghostSchedule
+        return !schedule.features.isEmpty && schedule.isActive()
     }
     public var isStealthModeEnabled: Bool {
-        // This local receipt preference is independent of Telegram's timed stealth mode.
-        return storyStealthMode || self.vgScheduledGhost
+        // This local preference is independent of Telegram's timed stealth mode.
+        return self.isGhostEffectivelyEnabled(.stories)
     }
-    
+
+    private func migrateGhostSchedule() {
+        guard !Bundle.main.bundlePath.hasSuffix(".appex") else { return }
+        let defaults = self.ghostPreferences
+        if defaults.string(forKey: "vg.schedule") == "on" &&
+            (defaults.object(forKey: "vg.scheduleDays") == nil || defaults.object(forKey: "vg.scheduleFeatures") == nil) {
+            // Existing schedules used every day and all four standard features.
+            VGRAMGhostSchedule.load(defaults: defaults, manualFeatures: self.manualGhostFeatures).save(defaults: defaults)
+            self.synchronizeShared()
+        }
+    }
+
+    private func observeGhostSchedule() {
+        guard Thread.isMainThread, self.ghostScheduleObservers.isEmpty else { return }
+        let names: [Notification.Name] = [UserDefaults.didChangeNotification,
+            Notification.Name("UIApplicationDidBecomeActiveNotification"),
+            Notification.Name("UIApplicationSignificantTimeChangeNotification"),
+            Notification.Name.NSSystemTimeZoneDidChange,
+            Notification.Name("NSSystemClockDidChangeNotification"),
+            Notification.Name.NSCalendarDayChanged]
+        self.ghostScheduleObservers = names.map { name in
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                self?.refreshGhostSchedule(forceTiming: name != UserDefaults.didChangeNotification)
+            }
+        }
+        self.refreshGhostSchedule()
+    }
+
+    /// The getters stay live even if iOS suspends the app across a boundary.
+    /// This timer simply refreshes existing visible controls at that boundary.
+    public func refreshGhostSchedule(forceTiming: Bool = false) {
+        guard !Bundle.main.bundlePath.hasSuffix(".appex") else { return }
+        if !Thread.isMainThread {
+            DispatchQueue.main.async { [weak self] in self?.refreshGhostSchedule(forceTiming: forceTiming) }
+            return
+        }
+        let schedule = self.ghostSchedule
+        let manual = self.manualGhostFeatures
+        let now = Date()
+        let effective = schedule.effectiveFeatures(manual: manual, at: now)
+        let configChanged = schedule != self.ghostLastSchedule
+        let changed = configChanged || manual != self.ghostLastManual || effective != self.ghostLastEffective
+        self.ghostLastSchedule = schedule
+        self.ghostLastManual = manual
+        self.ghostLastEffective = effective
+        if changed || forceTiming { NotificationCenter.default.post(name: VGRAMGhostSchedule.didChange, object: nil) }
+        if changed { NotificationCenter.default.post(name: AyuGramSettings.didChange, object: nil) }
+        guard forceTiming || configChanged || (self.ghostNextBoundary.map({ $0 <= now }) ?? false) else { return }
+        let next = schedule.nextTransition(after: now)
+        if forceTiming || next != self.ghostNextBoundary || (next != nil && self.ghostScheduleTimer?.isValid != true) {
+            self.ghostScheduleTimer?.invalidate()
+            self.ghostScheduleTimer = nil
+            self.ghostNextBoundary = next
+            if let next {
+                let timer = Timer(timeInterval: max(0.05, next.timeIntervalSinceNow), repeats: false) { [weak self] _ in
+                    self?.ghostNextBoundary = nil
+                    self?.refreshGhostSchedule(forceTiming: true)
+                }
+                self.ghostScheduleTimer = timer
+                RunLoop.main.add(timer, forMode: .common)
+            }
+        }
+    }
+
     public static func makeOutgoingLanguageTranslationKey(accountId: Int64, peerId: Int64) -> String {
         return "\(accountId):\(peerId)"
     }

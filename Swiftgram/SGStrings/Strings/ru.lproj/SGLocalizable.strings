@@ -564,7 +564,7 @@
 "VadoGram.Hub.Settings" = "Настройки";
 "VadoGram.Hub.Links" = "Ссылки";
 "VadoGram.Group.Interface" = "Интерфейс";
-"VadoGram.Hub.Channel" = "Канал VGRAM";
+"VadoGram.Hub.Channel" = "Обновления в Telegram";
 "VadoGram.Hub.Chat" = "Идеи и ошибки";
 
 /* MARK: VGram */
@@ -820,8 +820,8 @@
 "VGram.Hub.Sub.chat" = "Напиши, что добавить или исправить";
 "VGram.AlwaysSilentSend" = "Всегда отправлять без звука";
 "VGram.AlwaysSilentSend.Notice" = "Все сообщения уходят без звука уведомления у получателя.";
-"VGram.UpdateCheck" = "Сообщать о новой версии";
-"VGram.UpdateCheck.Notice" = "Раз в несколько часов VGRAM смотрит последний релиз на GitHub (без данных о тебе). Если есть новее, сверху списка чатов появится плашка.";
+"VGram.UpdateCheck" = "Сообщать о новых публикациях VGRAM";
+"VGram.UpdateCheck.Notice" = "Плашка появится при новой публикации в официальном Telegram-канале @VGRAM_iOS. Проверка только при активном приложении; подписываться не обязательно.";
 "VGram.ParticlesChatList" = "В списке чатов";
 "VGram.ParticlesChats" = "В чатах";
 "VGram.Particles.Kind" = "Эффект";

@@ -1,16 +1,21 @@
 import Foundation
 
 /// A migration is an explicit list of removals, not a reset to factory defaults.
-/// This version only retires the old finishes (removed in 4099) and the obsolete
-/// manual Apply button (4100). Pin IDs for moved hub rows remain valid.
+/// Retire only known obsolete settings. Keep moved controls reachable by migrating their pin IDs.
 public enum VGRAMSettingsSchema {
-    private static let version = 1
+    private static let version = 2
     private static let versionKey = "vg.settingsSchema.version"
-    private static let retiredKeys = ["vg.material", "vg.quartz", "vg.quartz.power"]
+    private static let retiredKeys = [
+        "vg.material", "vg.quartz", "vg.quartz.power",
+        "vadogram.updateLastCheck", "vadogram.updateLatestBuild", "vadogram.updateLatestURL",
+        "vadogram.whatsNew.lastBuild" // retired automatic startup changelog
+    ]
     private static let retiredPins: Set<String> = [
         "theme/0/checkmark.circle.fill", // obsolete manual Apply
         "theme/0/vg.quartz", "theme/0/vg.quartz.power", "theme/0/neon" // retired finish controls
     ]
+    private static let schedulePin = "pin/ghost/schedule"
+    private static let movedSchedulePins = ["theme/2/vg.schedule", "theme/2/vg.start", "theme/2/vg.end"]
     private static let pins = "vadogram.quickPins"
     private static let labels = "vadogram.quickPinLabels"
 
@@ -18,10 +23,26 @@ public enum VGRAMSettingsSchema {
         var result = input
         for key in retiredKeys { result.removeValue(forKey: key) }
         if let ids = input[pins] as? [String] {
-            result[pins] = ids.filter { !retiredPins.contains($0) }
+            // These three controls now share one schedule screen. Preserve the
+            // earliest saved position, and never duplicate the new pin.
+            var scheduleSeen = false
+            result[pins] = ids.compactMap { id -> String? in
+                if retiredPins.contains(id) { return nil }
+                if id == schedulePin || movedSchedulePins.contains(id) {
+                    guard !scheduleSeen else { return nil }
+                    scheduleSeen = true
+                    return schedulePin
+                }
+                return id
+            }
         }
         if var map = input[labels] as? [String: Any] {
             for id in retiredPins { map.removeValue(forKey: id) }
+            if map[schedulePin] == nil, let previous = movedSchedulePins.compactMap({ map[$0] as? [String] }).first {
+                let ru = previous.joined(separator: " ").unicodeScalars.contains { (0x0400 ... 0x04ff).contains(Int($0.value)) }
+                map[schedulePin] = ru ? ["Расписание", "Невидимка"] : ["Schedule", "Ghost Mode"]
+            }
+            for id in movedSchedulePins { map.removeValue(forKey: id) }
             result[labels] = map
         }
         return result

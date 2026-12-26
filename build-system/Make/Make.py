@@ -635,7 +635,34 @@ def resolve_watch_provisioning_profile(arguments, base_path):
     return None
 
 
+def validate_vgram_release_sources():
+    # Keep native release validation in the build entry point, so it also runs for
+    # locally produced IPAs. All fixtures are independent of iOS/UIKit.
+    project_root = os.getcwd()
+    tests_root = os.path.join(project_root, 'build-system', 'tests')
+    subprocess.run([sys.executable, '-m', 'unittest', 'discover', '-s', tests_root,
+                    '-p', 'test_vgram_*.py'], cwd=project_root, check=True)
+    subprocess.run([sys.executable, os.path.join(tests_root, 'verify_vgram_live_theme.py')],
+                   cwd=project_root, check=True)
+    fixtures = [
+        ('settings-schema', 'Swiftgram/SGSettingsUI/Sources/VGRAMSettingsSchema.swift', 'VGRAMSettingsSchemaTests.swift'),
+        ('visibility', 'Swiftgram/SGSimpleSettings/Sources/VGRAMHiddenModPresentation.swift', 'VGRAMHiddenModPresentationTests.swift'),
+        ('ghost-schedule', 'Swiftgram/SGSimpleSettings/Sources/VGRAMGhostSchedule.swift', 'VGRAMGhostScheduleTests.swift'),
+        ('channel-news', 'Swiftgram/SGServerSuggestions/Sources/VGChannelNewsState.swift', 'VGChannelNewsStateTests.swift'),
+    ]
+    with tempfile.TemporaryDirectory(prefix='vgram-release-tests-') as temporary:
+        for name, model, test_file in fixtures:
+            print('VGRAM host regression: ' + name, flush=True)
+            executable = os.path.join(temporary, name)
+            subprocess.run(['xcrun', 'swiftc', '-swift-version', '5',
+                            os.path.join(project_root, model), os.path.join(tests_root, test_file),
+                            '-o', executable], cwd=project_root, check=True)
+            subprocess.run([executable], cwd=project_root, check=True)
+
+
 def build(bazel, arguments):
+    if arguments.outputBuildArtifactsPath is not None and sys.platform == 'darwin':
+        validate_vgram_release_sources()
     if PostboxImportCheck.run(os.getcwd()) != 0:
         sys.exit(1)
     if QuickJSImportCheck.run(os.getcwd()) != 0:
@@ -722,6 +749,11 @@ def build(bazel, arguments):
         elif len(ipa_paths) > 1:
             print('Multiple matching IPA files found: {}'.format(ipa_paths))
             sys.exit(1)
+        # Reject any damaged icon mappings/resources in the final archived IPA,
+        # before it becomes eligible for release. Staging is also validated by the
+        # existing pre-signing GhostIcons processor.
+        subprocess.run([sys.executable, 'Telegram/Telegram-iOS/GhostIcons.py',
+                        'verify-ipa', ipa_paths[0]], check=True)
         shutil.copyfile(ipa_paths[0], artifacts_path + '/Swiftgram.ipa')
 
         dsym_paths = glob.glob('bazel-bin/Telegram/*.dSYM') + glob.glob('bazel-out/watchos_arm64_32-opt-watchos-arm64_32-min7.0-applebin_watchos-ST-*/bin/Telegram/SwiftgramWatchApp_dsyms/*.dSYM') + glob.glob('bazel-out/watchos_armv7k-opt-watchos-armv7k-min7.0-applebin_watchos-ST-*/bin/Telegram/SwiftgramWatchApp_dsyms/*.dSYM') 

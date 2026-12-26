@@ -1564,6 +1564,13 @@ public extension VadoGramSettings {
                 }
             }
         }
+        // Explicit reset must not leave an active schedule overriding reset manual flags.
+        // Clear only schedule preferences so the next new schedule can initialize from manual choices.
+        for key in VGRAMGhostSchedule.preferenceKeys + ["vg.pauseUntil"] {
+            defaults.removeObject(forKey: key)
+            group?.removeObject(forKey: key)
+        }
+        SGSimpleSettings.shared.synchronizeShared()
         defaults.synchronize()
         group?.synchronize()
         NotificationCenter.default.post(name: UserDefaults.didChangeNotification, object: nil)

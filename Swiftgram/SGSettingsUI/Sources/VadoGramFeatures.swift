@@ -19,8 +19,6 @@ public func vadoGramStartFeatures(context: AccountContext) {
     // MARK: VGRAM — face down and back blurs messages (a switch in the menu, off by default)
     // MARK: VGRAM — frame rate counter in the corner (a switch in the menu, off by default)
     VGFpsMeter.shared.start(window: context.sharedContext.mainWindow)
-    // MARK: VGRAM — what changed in this build, shown once after an update
-    vgShowWhatsNewIfNeeded(context: context)
     // MARK: VGRAM — item 289: Telegram's hidden settings open the mod's menu
     VGUIHooks.makeModHub = { context in
         return vadoGramHubController(context: context)

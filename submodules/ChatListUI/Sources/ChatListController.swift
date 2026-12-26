@@ -6882,7 +6882,7 @@ public func presentChatListTabBarMenu(
         let vgGhostOn = vgGhostModeEnabled()
         let vgIsRussian = presentationData.strings.baseLanguageCode == "ru"
         if !VadoGramSettings.hideModButton { // MARK: VGRAM — none with «Спрятать следы мода»
-        items.append(.action(ContextMenuActionItem(text: vgGhostOn ? (vgIsRussian ? "Выключить режим призрака" : "Turn off ghost mode") : (vgIsRussian ? "Включить режим призрака" : "Turn on ghost mode"), icon: { theme in
+        items.append(.action(ContextMenuActionItem(text: (SGSimpleSettings.shared.ghostSchedule.enabled ? (vgGhostOn ? (vgIsRussian ? "Вручную: выключить невидимку" : "Manual: turn off Ghost Mode") : (vgIsRussian ? "Вручную: включить невидимку" : "Manual: turn on Ghost Mode")) : (vgGhostOn ? (vgIsRussian ? "Выключить режим призрака" : "Turn off ghost mode") : (vgIsRussian ? "Включить режим призрака" : "Turn on ghost mode"))), icon: { theme in
             return vgGhostGlyph(side: 24.0, color: theme.contextMenu.primaryColor, filled: !vgGhostOn) // MARK: VGram — item 257
         }, action: { _, f in
             f(.dismissWithoutContent)
@@ -7993,10 +7993,23 @@ private final class ChatListLocationContext {
                                 return
                             }
                             let enabled = !vgGhostModeEnabled()
-                            vgSetGhostMode(enabled)
                             let presentationData = parentController.context.sharedContext.currentPresentationData.with { $0 }
-                            let text = i18n(enabled ? "VGram.Ghost.On" : "VGram.Ghost.Off", presentationData.strings.baseLanguageCode)
-                            parentController.present(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: text, timeout: 2.0, customUndoText: nil), elevatedLayout: false, action: { _ in return false }), in: .current)
+                            let ru = presentationData.strings.baseLanguageCode.hasPrefix("ru")
+                            let scheduled = SGSimpleSettings.shared.ghostSchedule.enabled
+                            let apply = { [weak parentController] in
+                                guard let parentController else { return }
+                                vgSetGhostMode(enabled)
+                                let text = scheduled ? (ru ? "Расписание выключено. Невидимка теперь управляется вручную." : "Schedule off. Ghost Mode is now manual.") : i18n(enabled ? "VGram.Ghost.On" : "VGram.Ghost.Off", presentationData.strings.baseLanguageCode)
+                                parentController.present(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: text, timeout: 2.0, customUndoText: nil), elevatedLayout: false, action: { _ in return false }), in: .current)
+                            }
+                            if scheduled {
+                                parentController.present(textAlertController(context: parentController.context, title: ru ? "Перейти в ручной режим?" : "Switch to manual mode?", text: ru ? "Расписание будет выключено. Сохранённые время и дни останутся." : "The schedule will turn off. Your saved times and days will remain.", actions: [
+                                    TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {}),
+                                    TextAlertAction(type: .defaultAction, title: ru ? "Перейти" : "Switch", action: apply)
+                                ]), in: .window(.root))
+                            } else {
+                                apply()
+                            }
                         },
                         contextAction: { [weak self] _, gesture in
                             // MARK: VGram — hold: ghost settings right here

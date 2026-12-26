@@ -7,12 +7,7 @@ import SGStrings
 import TelegramPresentationData
 import SGSimpleSettings
 
-// MARK: VGRAM — "What's new": after VGRAM is updated, the first launch of the new build shows what changed in it, once.
-// A fresh install shows nothing; opening the same build again shows nothing.
-// Item 270: only what is new since the build that was installed before. Every release adds its own entry below with
-// the first build number it ships in; an update shows the entries newer than the old build, newest first.
-private let vgWhatsNewBuildKey = "vadogram.whatsNew.lastBuild"
-
+// MARK: VGRAM — local changelog, available only when the user opens it.
 private struct VGWhatsNewEntry {
     let sinceBuild: Int
     let ru: String
@@ -20,13 +15,15 @@ private struct VGWhatsNewEntry {
 }
 
 private let vgWhatsNewEntries: [VGWhatsNewEntry] = [
-    VGWhatsNewEntry(sinceBuild: 4101, ru: """
+    VGWhatsNewEntry(sinceBuild: 4102, ru: """
 • На экране «Домой» по умолчанию теперь белый призрак на чёрном фоне. В коллекции все 14 иконок: семь персонажей, каждый в двух цветах.
 • Строки настроек стали компактнее. Один тап выполняет действие или открывает раздел, двойной показывает описание.
 • Изменения в «Темах VGRAM» применяются автоматически, без отдельной кнопки.
 • «Невидимка» и «Темы» находятся в группе «Чаты», иконки приложения в «Оформлении». Меню запоминает свёрнутые группы.
 • В режиме «Спрятать функции мода» можно выбрать, какие элементы оставить видимыми. Остальные настройки не сбрасываются.
 • Совместное прослушивание: оба участника должны использовать VGRAM. Виджет сворачивается в перемещаемое компактное окно; завершить сеанс можно из виджета и музыкального плеера.
+• Невидимка по расписанию: выбери время, дни недели и нужные функции. Расписание учитывает местное время; можно вернуться к ручному режиму.
+• Новости и сборки теперь отслеживаются в официальном Telegram-канале VGRAM; канал можно открыть прямо из меню. Подписка только по желанию.
 """, en: """
 • The default Home Screen icon is the white ghost on black. All seven characters are available in both colours, for 14 icons in total.
 • Settings rows are more compact. Tap once to open a section or perform its action, double-tap for its description.
@@ -34,6 +31,8 @@ private let vgWhatsNewEntries: [VGWhatsNewEntry] = [
 • Ghost Mode and Themes now live under Chats, and App Icon under Appearance. Collapsed groups stay collapsed when you return.
 • Choose which elements remain visible when mod controls are hidden. Your other preferences are preserved.
 • Listen Together requires VGRAM on both devices. Collapse its widget to a draggable compact player, and end the session from the widget or full music player.
+• Schedule Ghost Mode by local time and weekdays, choose which existing settings are included, and return to manual mode whenever you want.
+• News and builds now come from the official VGRAM Telegram channel. Open it from the menu, and subscribe only if you choose to.
 """),
     VGWhatsNewEntry(sinceBuild: 4099, ru: """
 • В «Иконке приложения» можно выбрать одну из восьми чёрно-белых иконок VGRAM.
@@ -334,49 +333,6 @@ private let vgWhatsNewEntries: [VGWhatsNewEntry] = [
 """),
 ]
 
-private func vgWhatsNewText(newerThan previous: Int?, current: Int, ru: Bool) -> String {
-    let entries = vgWhatsNewEntries.filter { entry in
-        if entry.sinceBuild > current {
-            return false
-        }
-        if let previous {
-            return entry.sinceBuild > previous
-        }
-        return true
-    }.sorted(by: { $0.sinceBuild > $1.sinceBuild })
-    return entries.map { (ru ? $0.ru : $0.en).trimmingCharacters(in: .whitespacesAndNewlines) }.joined(separator: "\n\n")
-}
-
-func vgShowWhatsNewIfNeeded(context: AccountContext) {
-    // MARK: VGRAM — Telegram's language for texts made outside the screens (kept stories in a chat)
-    UserDefaults.standard.set(context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode.hasPrefix("ru"), forKey: "vadogram.langRu")
-    // MARK: VGRAM — the "like VK" switch was removed at the user's word; its tab bar change is undone once
-    // MARK: VGRAM — the send animation was removed at the user's word (it did not work for him)
-    UserDefaults.standard.removeObject(forKey: "vadogram.sendAnimation")
-    if VadoGramSettings.vkStyle {
-        VadoGramSettings.vkStyle = false
-        SGSimpleSettings.shared.showTabNames = true
-    }
-    let build = (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? ""
-    if build.isEmpty {
-        return
-    }
-    let defaults = UserDefaults.standard
-    let previous = defaults.string(forKey: vgWhatsNewBuildKey)
-    // Saved before anything is shown, so a crash or a quick close can't bring the window back next time.
-    defaults.set(build, forKey: vgWhatsNewBuildKey)
-    guard let previous, previous != build, let previousNumber = Int(previous), let current = Int(build), previousNumber < current else {
-        return
-    }
-    let ru = context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode == "ru"
-    let text = vgWhatsNewText(newerThan: previousNumber, current: current, ru: ru)
-    if text.isEmpty {
-        return
-    }
-    vgPresentWhatsNew(context: context, delay: 1.5, text: text)
-}
-
-/// The "What's new in this version" card; also opened from the VGRAM menu (item 138).
 func vgPresentWhatsNew(context: AccountContext, delay: Double = 0.0, text explicitText: String? = nil) {
     let build = (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? ""
     let presentationData = context.sharedContext.currentPresentationData.with { $0 }

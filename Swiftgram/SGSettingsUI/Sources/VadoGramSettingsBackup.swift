@@ -9,8 +9,16 @@ import PresentationDataUtils
 import SGSimpleSettings
 import SGStrings
 
+private let vgManualGhostBackupKeys: [String: VGRAMGhostSchedule.Feature] = [
+    SGSimpleSettings.Keys.ghostReadReceipts.rawValue: .readReceipts,
+    SGSimpleSettings.Keys.ghostTyping.rawValue: .typing,
+    SGSimpleSettings.Keys.ghostOnlineStatus.rawValue: .online,
+    SGSimpleSettings.Keys.storyStealthMode.rawValue: .stories
+]
+
 private func vadoGramBackupKeys() -> [String] {
     var keys = Set(SGSimpleSettings.Keys.allCases.map { $0.rawValue })
+    keys.formUnion(VGRAMGhostSchedule.preferenceKeys)
     for key in UserDefaults.standard.dictionaryRepresentation().keys where key.hasPrefix("vadogram.") || key.hasPrefix("ayugram.assistant.") {
         // API keys stay on this device.
         if key.hasPrefix("ayugram.assistant.key") {
@@ -36,11 +44,21 @@ private func vadoGramIsJSONValue(_ value: Any) -> Bool {
 
 func vadoGramExportSettings(context: AccountContext, from controller: ViewController?) {
     var result: [String: Any] = [:]
+    let simple = SGSimpleSettings.shared
     for key in vadoGramBackupKeys() {
-        if let value = UserDefaults.standard.object(forKey: key), vadoGramIsJSONValue(value) {
+        if let feature = vgManualGhostBackupKeys[key] {
+            result[key] = simple.isGhostManuallyEnabled(feature)
+        } else if let value = UserDefaults.standard.object(forKey: key), vadoGramIsJSONValue(value) {
             result[key] = value
         }
     }
+    // Save the normalized local schedule, not any transient pause or runtime state.
+    let schedule = simple.ghostSchedule
+    result["vg.schedule"] = schedule.enabled ? "on" : "off"
+    result["vg.start"] = schedule.startMinute
+    result["vg.end"] = schedule.endMinute
+    result["vg.scheduleDays"] = schedule.days.sorted()
+    result["vg.scheduleFeatures"] = schedule.features.map(\.rawValue).sorted()
     let payload: [String: Any] = ["app": "VadoGram", "version": 1, "settings": result]
     guard let data = try? JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys]) else {
         return
@@ -89,11 +107,45 @@ func vadoGramImportSettings(context: AccountContext, from controller: ViewContro
             return
         }
         let allowed = Set(SGSimpleSettings.Keys.allCases.map { $0.rawValue })
+        let simple = SGSimpleSettings.shared
+        let snapshot = VGRAMSettingsSchema.cleanedSnapshot(settings)
+        var schedule = simple.ghostSchedule
+        var changedSchedule = false
         var count = 0
-        for (key, value) in VGRAMSettingsSchema.cleanedSnapshot(settings) where (allowed.contains(key) || key.hasPrefix("vadogram.") || key.hasPrefix("ayugram.assistant.")) && !key.hasPrefix("ayugram.assistant.key") && vadoGramIsJSONValue(value) {
-            UserDefaults.standard.set(value, forKey: key)
+        for (key, value) in snapshot where vadoGramIsJSONValue(value) {
+            if let feature = vgManualGhostBackupKeys[key] {
+                guard let enabled = value as? Bool else { continue }
+                simple.setManualGhostFeature(feature, enabled: enabled)
+            } else if VGRAMGhostSchedule.preferenceKeys.contains(key) {
+                // Import only the documented schedule fields; never trust ephemeral pause state.
+                switch key {
+                case "vg.schedule":
+                    guard let mode = value as? String, mode == "on" || mode == "off" else { continue }
+                    schedule.enabled = mode == "on"
+                    if snapshot["vg.scheduleDays"] == nil { schedule.days = VGRAMGhostSchedule.allDays }
+                    if snapshot["vg.scheduleFeatures"] == nil { schedule.features = VGRAMGhostSchedule.allFeatures }
+                case "vg.start":
+                    guard let minute = value as? Int else { continue }
+                    schedule.startMinute = min(1439, max(0, minute))
+                case "vg.end":
+                    guard let minute = value as? Int else { continue }
+                    schedule.endMinute = min(1439, max(0, minute))
+                case "vg.scheduleDays":
+                    guard let days = value as? [Int] else { continue }
+                    schedule.days = Set(days).intersection(VGRAMGhostSchedule.allDays)
+                case "vg.scheduleFeatures":
+                    guard let features = value as? [String] else { continue }
+                    schedule.features = Set(features.compactMap(VGRAMGhostSchedule.Feature.init(rawValue:)))
+                default: continue
+                }
+                changedSchedule = true
+            } else if (allowed.contains(key) || key.hasPrefix("vadogram.") || key.hasPrefix("ayugram.assistant.")) && !key.hasPrefix("ayugram.assistant.key") {
+                UserDefaults.standard.set(value, forKey: key)
+            } else { continue }
             count += 1
         }
+        if changedSchedule { simple.ghostSchedule = schedule }
+        simple.synchronizeShared()
         vadoGramNotifySettingsChanged()
         controller?.present(textAlertController(context: context, title: nil, text: i18n("VadoGram.Backup.Imported", locale).replacingOccurrences(of: "%@", with: "\(count)"), actions: [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})]), in: .window(.root))
     })
@@ -164,22 +216,17 @@ private func vgDisableAllModFeatures() {
         }
     }
     let settings = SGSimpleSettings.shared
-    if settings.ghostReadReceipts {
-        settings.ghostReadReceipts = false
-        turnedOff.append("sg.ghostReadReceipts")
+    var schedule = settings.ghostSchedule
+    if schedule.enabled {
+        turnedOff.append("vg.schedule")
+        schedule.enabled = false
+        settings.ghostSchedule = schedule
     }
-    if settings.ghostTyping {
-        settings.ghostTyping = false
-        turnedOff.append("sg.ghostTyping")
+    for (key, feature) in vgManualGhostBackupKeys where settings.isGhostManuallyEnabled(feature) {
+        settings.setManualGhostFeature(feature, enabled: false)
+        turnedOff.append("sg." + key)
     }
-    if settings.ghostOnlineStatus {
-        settings.ghostOnlineStatus = false
-        turnedOff.append("sg.ghostOnlineStatus")
-    }
-    if settings.storyStealthMode {
-        settings.storyStealthMode = false
-        turnedOff.append("sg.storyStealthMode")
-    }
+    settings.synchronizeShared()
     if let data = try? JSONSerialization.data(withJSONObject: turnedOff), let string = String(data: data, encoding: .utf8) {
         standard.set(string, forKey: vgDisableAllSnapshotKey)
     }
@@ -191,18 +238,21 @@ private func vgRestoreModFeatures() {
         return
     }
     let settings = SGSimpleSettings.shared
+    var restoreSchedule = false
     for key in keys {
-        if key == "sg.ghostReadReceipts" {
-            settings.ghostReadReceipts = true
-        } else if key == "sg.ghostTyping" {
-            settings.ghostTyping = true
-        } else if key == "sg.ghostOnlineStatus" {
-            settings.ghostOnlineStatus = true
-        } else if key == "sg.storyStealthMode" {
-            settings.storyStealthMode = true
+        if key == "vg.schedule" {
+            restoreSchedule = true
+        } else if key.hasPrefix("sg."), let feature = vgManualGhostBackupKeys[String(key.dropFirst(3))] {
+            settings.setManualGhostFeature(feature, enabled: true)
         } else if !key.hasPrefix("sg.") {
             standard.set(true, forKey: key)
         }
     }
+    if restoreSchedule {
+        var schedule = settings.ghostSchedule
+        schedule.enabled = true
+        settings.ghostSchedule = schedule
+    }
+    settings.synchronizeShared()
     standard.removeObject(forKey: vgDisableAllSnapshotKey)
 }

@@ -9,6 +9,7 @@ import SGStrings
 import ItemListUI
 import UndoUI
 import SGSimpleSettings
+import PresentationDataUtils
 
 // MARK: VGRAM — every open VGRAM menu, so a shake can tell that you are inside the mod and close it
 let vgOpenHubControllers = NSHashTable<ViewController>.weakObjects()
@@ -20,6 +21,23 @@ func vadoGramHubController(context: AccountContext) -> ViewController {
     // should not prompt for a restart, and a dismissed controller needs no observers.
     if let listController = controller as? ItemListController {
         let original = vgRestartPreferences()
+        let previousAppear = listController.didAppear
+        listController.didAppear = { [weak listController] firstTime in
+            previousAppear?(firstTime)
+            guard firstTime, let listController, listController.viewIfLoaded?.window != nil else { return }
+            let key = "vg.channelNews.inviteShown.\(context.account.id.int64)"
+            guard !UserDefaults.standard.bool(forKey: key) else { return }
+            UserDefaults.standard.set(true, forKey: key)
+            let data = context.sharedContext.currentPresentationData.with { $0 }
+            let ru = data.strings.baseLanguageCode.hasPrefix("ru")
+            let alert = textAlertController(context: context, title: ru ? "Новости VGRAM" : "VGRAM news", text: ru ? "Все новости и сборки публикуются в официальном канале @VGRAM_iOS. Открыть его? Подписка добровольная." : "News and new builds are posted in the official @VGRAM_iOS channel. Open it? Joining is optional.", actions: [
+                TextAlertAction(type: .genericAction, title: ru ? "Не сейчас" : "Not now", action: {}),
+                TextAlertAction(type: .defaultAction, title: ru ? "Открыть канал" : "Open channel", action: { [weak listController] in
+                    vgHubTap("channel", context: context, controller: listController)
+                })
+            ])
+            listController.present(alert, in: .window(.root))
+        }
         let previous = listController.didDisappear
         listController.didDisappear = { [weak listController] animated in
             previous?(animated)
@@ -38,8 +56,12 @@ func vadoGramHubController(context: AccountContext) -> ViewController {
 
 private func vgRestartPreferences() -> NSDictionary {
     let keys = Set(SGSimpleSettings.Keys.allCases.map { $0.rawValue })
+    let liveKeys: Set<String> = [SGSimpleSettings.Keys.storyStealthMode.rawValue,
+                                 SGSimpleSettings.Keys.ghostReadReceipts.rawValue,
+                                 SGSimpleSettings.Keys.ghostTyping.rawValue,
+                                 SGSimpleSettings.Keys.ghostOnlineStatus.rawValue, "vadogram.updateCheck"]
     return UserDefaults.standard.dictionaryRepresentation().filter { key, value in
-        if key == SGSimpleSettings.Keys.storyStealthMode.rawValue {
+        if liveKeys.contains(key) {
             return false
         }
         return keys.contains(key) || (key.hasPrefix("vadogram.") && value is Bool)
@@ -105,7 +127,7 @@ func vgHubSections(_ locale: String) -> [VadoGramListSection] {
                 .header(locale.hasPrefix("ru") ? "Прочее" : "Other"),
                 row("ai", "sparkles", "VGram.P.AI"),
                 .richLink(id: "spotify", icon: "music.note.list", title: "Spotify", subtitle: locale.hasPrefix("ru") ? "Что играет в Spotify, с текстом песни" : "What Spotify plays, with lyrics"),
-                .richLink(id: "studio", icon: "slider.horizontal.3", title: ru ? "Жесты, расписание и профили" : "Gestures, schedule & profiles", subtitle: ""),
+                .richLink(id: "studio", icon: "slider.horizontal.3", title: ru ? "Жесты и профили" : "Gestures & profiles", subtitle: ""),
                 row("backup", "arrow.up.arrow.down", "VGram.P.Backup")
             ]),
             VadoGramListSection(id: "vipn", [
@@ -118,7 +140,7 @@ func vgHubSections(_ locale: String) -> [VadoGramListSection] {
             VadoGramListSection(id: "links", [
                 .header(i18n("VadoGram.Hub.Links", locale)),
                 .richLink(id: "whatsNew", icon: "sparkles.rectangle.stack", title: i18n("VGram.WhatsNew.Button", locale), subtitle: ""),
-                .richLink(id: "channel", icon: "megaphone", title: i18n("VadoGram.Hub.Channel", locale), subtitle: "@VGRAM_iOS"),
+                .richLink(id: "channel", icon: "megaphone", title: i18n("VadoGram.Hub.Channel", locale), subtitle: ru ? "Новости и сборки в канале @VGRAM_iOS" : "News and builds in @VGRAM_iOS"),
                 .richLink(id: "chat", icon: "bubble.left", title: i18n("VadoGram.Hub.Chat", locale), subtitle: i18n("VGram.Hub.Sub.chat", locale)),
                 .richLink(id: "contact", icon: "paperplane", title: i18n("VadoGram.ContactDeveloper", locale), subtitle: "@vadr0p"),
                 .footer(i18n("VadoGram.About.Notice", locale))
@@ -193,7 +215,7 @@ func vgHubTap(_ id: String, context: AccountContext, controller: ViewController?
                 openTelegram(url)
             }
         case "channel":
-            openTelegram("https://t.me/VGRAM_iOS")
+            openTelegram(vgOfficialNewsChannelURL)
         case "chat":
             openTelegram("https://t.me/VGRAM_iOS?direct")
         case "contact":

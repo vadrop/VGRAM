@@ -16,7 +16,7 @@ private func vgColor(_ value: UInt32) -> UIColor {
 
 private let vgPalette: [(String, UInt32)] = [("Mono",0xff808080),("Amethyst",0xffad70f5),("Rose",0xfff579a5),("Lavender",0xffbabaff),("Graphite",0xff939eae),("Frost",0xff59b7ff),("Mint",0xff48d4af)]
 private let vgPrefs = UserDefaults.standard
-private let vgStyleKeys = ["vg.quartz.custom","vadogram.gradientTheme","vg.glass","vg.blur","vg.tabs","vg.ring","vg.swipe","vg.appear","vadogram.sendAnimation","vg.appearance","vg.schedule","vg.start","vg.end","vg.player","vg.spectrum","vg.fade","vadogram.quickPins","vadogram.quickPinLabels"]
+private let vgStyleKeys = ["vg.quartz.custom","vadogram.gradientTheme","vg.glass","vg.blur","vg.tabs","vg.ring","vg.swipe","vg.appear","vadogram.sendAnimation","vg.appearance","vg.schedule","vg.start","vg.end","vg.scheduleDays","vg.scheduleFeatures","vg.player","vg.spectrum","vg.fade","vadogram.quickPins","vadogram.quickPinLabels"]
 private func vgSnapshot() -> [String:Any] {
     return vgPrefs.dictionaryRepresentation().filter { vgStyleKeys.contains($0.key) }
 }
@@ -409,10 +409,6 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
             guard let i = control?.selectedSegmentIndex, values.indices.contains(i) else { return }
             vgCheckpoint()
             vgPrefs.set(values[i],forKey:key)
-            if key == "vg.schedule" {
-                vgPrefs.removeObject(forKey:"vg.pauseUntil")
-                SGSimpleSettings.shared.synchronizeShared()
-            }
             if key == "vg.tabs" || key == "vg.ring" { VGQuartz.refresh() }
         },for:.valueChanged)
         stack.addArrangedSubview(control)
@@ -423,27 +419,6 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
         choose(t("Отправка","Send"),"vadogram.sendAnimation",ru ? ["Обычная","Полёт","Дымка","Сдвиг"] : ["Default","Fly","Fade","Lift"],["off","fly","dissolve","lift"])
         choose(t("Появление сообщений","New messages"),"vg.appear",ru ? ["Обычное","Плавное"] : ["Default","Smooth"],["off","on"])
         caption(t("Коснись чата двумя пальцами, чтобы скрыть экран.","Tap the chat with two fingers to hide it."))
-        choose(t("Невидимка каждый день · местное время","Daily ghost mode · local time"),"vg.schedule",ru ? ["Выкл","Вкл"] : ["Off","On"],["off","on"])
-        for (key,name,base) in [("vg.start",t("Начало","Start"),1320),("vg.end",t("Конец","End"),480)] {
-            let picker = UIDatePicker()
-            picker.datePickerMode = .time
-            picker.preferredDatePickerStyle = .compact
-            let minute = vgPrefs.object(forKey:key) as? Int ?? base
-            picker.date = Calendar.current.date(bySettingHour:minute/60,minute:minute%60,second:0,of:Date()) ?? Date()
-            picker.addAction(UIAction { [weak picker] _ in
-                guard let d = picker?.date else { return }
-                vgCheckpoint()
-                vgPrefs.set(Calendar.current.component(.hour,from:d)*60 + Calendar.current.component(.minute,from:d),forKey:key)
-                vgPrefs.removeObject(forKey:"vg.pauseUntil")
-                SGSimpleSettings.shared.synchronizeShared()
-            },for:.valueChanged)
-            let l = UILabel()
-            l.text = name
-            let row = UIStackView(arrangedSubviews:[l,picker])
-            row.distribution = .equalSpacing
-            allowFavorite(row, key, name)
-            stack.addArrangedSubview(row)
-        }
         caption(t("Профиль этого аккаунта · оформление, жесты, расписание, музыка и избранное","This account · appearance, gestures, schedule, music and pins"))
         button(t("Сохранить профиль","Save profile"),"person.crop.circle.badge.checkmark") { c in
             vgPrefs.set(vgSnapshot(),forKey:c.profileKey)
