@@ -84,6 +84,16 @@ private func chatContextMenuPeerIsMuted(peer: EnginePeer, notificationSettings: 
     }
 }
 
+// Keep contact eligibility independent from the very large signal/menu closure.
+private func chatContextMenuCanAddContact(peer: EnginePeer, isSavedMessages: Bool, isContact: Bool) -> Bool {
+    guard !isSavedMessages, !isContact else { return false }
+    guard case let .user(user) = peer else { return false }
+    if user.flags.contains(.isSupport) { return false }
+    if user.botInfo != nil { return false }
+    if user.isDeleted { return false }
+    return true
+}
+
 /// The same existing local hide action is used by the long-press menu and
 /// the peer profile. Validate the current account and current peer at tap
 /// time, then preserve the existing hidden-chat/mute bookkeeping. No message
@@ -230,25 +240,32 @@ public func chatContextMenuItems(context: AccountContext, peerId: EnginePeer.Id,
                     } else {
                         let isSavedMessages = peerId == context.account.peerId
                         
-                        if !isSavedMessages, case let .user(peer) = peer, !peer.flags.contains(.isSupport), peer.botInfo == nil && !peer.isDeleted {
-                            if !isContact {
-                                items.append(.action(ContextMenuActionItem(text: strings.ChatList_Context_AddToContacts, icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/AddUser"), color: theme.contextMenu.primaryColor) }, action: { _, f in
-                                    context.sharedContext.openAddPersonContact(context: context, peerId: peerId, pushController: { controller in
-                                        if let navigationController = chatListController?.navigationController as? NavigationController {
-                                            navigationController.pushViewController(controller)
-                                        }
-                                    }, present: { c, a in
-                                        if let chatListController = chatListController {
-                                            chatListController.present(c, in: .window(.root), with: a)
-                                        }
-                                    })
-                                    f(.default)
-                                })))
-                                items.append(.separator)
-                            }
+                        let canAddContact = chatContextMenuCanAddContact(peer: peer, isSavedMessages: isSavedMessages, isContact: isContact)
+                        if canAddContact {
+                            items.append(.action(ContextMenuActionItem(text: strings.ChatList_Context_AddToContacts, icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/AddUser"), color: theme.contextMenu.primaryColor) }, action: { _, f in
+                                context.sharedContext.openAddPersonContact(context: context, peerId: peerId, pushController: { controller in
+                                    if let navigationController = chatListController?.navigationController as? NavigationController {
+                                        navigationController.pushViewController(controller)
+                                    }
+                                }, present: { c, a in
+                                    if let chatListController = chatListController {
+                                        chatListController.present(c, in: .window(.root), with: a)
+                                    }
+                                })
+                                f(.default)
+                            })))
+                            items.append(.separator)
                         }
                         
                         
+                        // Both folder eligibility predicates and the mute action
+                        // use this same current peer/global notification state.
+                        let isMuted: Bool = chatContextMenuPeerIsMuted(
+                            peer: peer,
+                            notificationSettings: notificationSettings,
+                            globalNotificationSettings: globalNotificationSettings
+                        )
+
                         var isUnread = false
                         if readCounters.isUnread {
                             isUnread = true
@@ -482,7 +499,7 @@ public func chatContextMenuItems(context: AccountContext, peerId: EnginePeer.Id,
                                 items.append(.action(ContextMenuActionItem(text: ru ? "Посмотреть удалённые сообщения" : "View deleted messages", icon: { theme in
                                     generateTintedImage(image: UIImage(systemName: "clock.arrow.circlepath"), color: theme.contextMenu.primaryColor)
                                 }, action: { [weak chatListController] c, f in
-                                    let open = { [weak chatListController] in
+                                    let open: () -> Void = { [weak chatListController] in
                                         let _ = (context.sharedContext.activeAccountContexts
                                         |> take(1)
                                         |> deliverOnMainQueue).startStandalone(next: { [weak chatListController] active in
@@ -619,7 +636,6 @@ public func chatContextMenuItems(context: AccountContext, peerId: EnginePeer.Id,
                             })))
                             
                             if !isSavedMessages {
-                                let isMuted = chatContextMenuPeerIsMuted(peer: peer, notificationSettings: notificationSettings, globalNotificationSettings: globalNotificationSettings)
                                 items.append(.action(ContextMenuActionItem(text: isMuted ? strings.ChatList_Context_Unmute : strings.ChatList_Context_Mute, icon: { theme in generateTintedImage(image: UIImage(bundleImageName: isMuted ? "Chat/Context Menu/Unmute" : "Chat/Context Menu/Muted"), color: theme.contextMenu.primaryColor) }, action: { _, f in
                                     let _ = (context.engine.peers.togglePeerMuted(peerId: peerId, threadId: nil)
                                              |> deliverOnMainQueue).startStandalone(completed: {

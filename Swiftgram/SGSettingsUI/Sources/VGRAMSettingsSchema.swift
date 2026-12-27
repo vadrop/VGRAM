@@ -4,7 +4,7 @@ import CoreFoundation
 /// A migration is an explicit list of removals, not a reset to factory defaults.
 /// Retire only known obsolete settings. Keep moved controls reachable by migrating their pin IDs.
 public enum VGRAMSettingsSchema {
-    private static let version = 4
+    private static let version = 5
     private static let versionKey = "vg.settingsSchema.version"
     private static let retiredKeys = [
         "vg.material", "vg.quartz", "vg.quartz.power",
@@ -18,6 +18,15 @@ public enum VGRAMSettingsSchema {
     ]
     private static let schedulePin = "pin/ghost/schedule"
     private static let movedSchedulePins = ["theme/2/vg.schedule", "theme/2/vg.start", "theme/2/vg.end"]
+    // The seven former white-background choices are the same characters in
+    // the new collection. Keep their saved favorites and labels, not duplicates.
+    private static let iconPinPrefix = "theme/1/"
+    private static let iconPinAliases = [
+        "VGShade4": "VGQuartz", "VGShade9": "VGShade1", "VGShade5": "VGShade8",
+        "VGShade10": "VGShade2", "VGShade11": "VGShade3", "VGShade12": "VGShade6",
+        "VGShade13": "VGShade7", "SGDefault": "VGQuartz"
+    ]
+    private static let iconPinIDs: Set<String> = ["VGQuartz", "VGShade1", "VGShade8", "VGShade2", "VGShade3", "VGShade6", "VGShade7"]
     private static let pins = "vadogram.quickPins"
     private static let labels = "vadogram.quickPinLabels"
 
@@ -95,12 +104,21 @@ public enum VGRAMSettingsSchema {
             // These three controls now share one schedule screen. Preserve the
             // earliest saved position, and never duplicate the new pin.
             var scheduleSeen = false
+            var iconsSeen = Set<String>()
             result[pins] = ids.compactMap { id -> String? in
                 if retiredPins.contains(id) { return nil }
                 if id == schedulePin || movedSchedulePins.contains(id) {
                     guard !scheduleSeen else { return nil }
                     scheduleSeen = true
                     return schedulePin
+                }
+                if id.hasPrefix(iconPinPrefix) {
+                    let old = String(id.dropFirst(iconPinPrefix.count))
+                    let canonical = iconPinAliases[old] ?? old
+                    if iconPinIDs.contains(canonical) {
+                        guard iconsSeen.insert(canonical).inserted else { return nil }
+                        return iconPinPrefix + canonical
+                    }
                 }
                 return id
             }
@@ -112,6 +130,23 @@ public enum VGRAMSettingsSchema {
                 map[schedulePin] = ru ? ["Расписание", "Невидимка"] : ["Schedule", "Ghost Mode"]
             }
             for id in movedSchedulePins { map.removeValue(forKey: id) }
+            for (old, canonical) in iconPinAliases.sorted(by: { $0.key < $1.key }) {
+                let oldID = iconPinPrefix + old
+                let canonicalID = iconPinPrefix + canonical
+                if map[canonicalID] == nil, let previous = map[oldID] {
+                    map[canonicalID] = previous
+                }
+                map.removeValue(forKey: oldID)
+            }
+            for canonical in iconPinIDs {
+                let id = iconPinPrefix + canonical
+                if let previous = map[id] as? [String] {
+                    map[id] = previous.map {
+                        $0.replacingOccurrences(of: "белый фон", with: "чёрный фон")
+                            .replacingOccurrences(of: "white background", with: "black background")
+                    }
+                }
+            }
             result[labels] = map
         }
         return result

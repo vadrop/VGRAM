@@ -118,7 +118,7 @@ func vgHubSections(_ locale: String) -> [VadoGramListSection] {
             ]),
             VadoGramListSection(id: "look", [
                 .header(locale.hasPrefix("ru") ? "Внешний вид" : "Look"),
-                .richLink(id:"icons",icon:"app.dashed",title:ru ? "Иконка приложения" : "App icon",subtitle:ru ? "14 иконок: семь призраков на чёрном и белом фоне" : "14 icons: seven ghosts on black and white backgrounds"),
+                .richLink(id:"icons",icon:"app.dashed",title:ru ? "Иконка приложения" : "App icon",subtitle:ru ? "7 новых белых призраков на чёрном фоне" : "7 new white ghosts on black backgrounds"),
                 row("appearance", "paintbrush", "VGram.P.Appearance"),
                 row("profile", "person.crop.circle", "VGram.P.Profile"),
                 row("tabBar", "square.bottomhalf.filled", "VGram.P.TabBar")

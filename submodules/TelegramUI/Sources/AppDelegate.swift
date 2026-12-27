@@ -1099,8 +1099,8 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                 return []
             }
         }, getAlternateIconName: {
-            let current = application.alternateIconName
-            return (current == "VGQuartz" || current == "SGDefault") ? nil : current
+            let current = VGramGhostIcon.canonicalID(application.alternateIconName)
+            return current == "VGQuartz" ? nil : current
         }, requestSetAlternateIconName: { name, completion in
             Queue.mainQueue().async {
                 let ru = Locale.preferredLanguages.first?.hasPrefix("ru") == true
@@ -1113,7 +1113,8 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                     alert.addAction(UIAlertAction(title: "OK", style: .default))
                     top?.present(alert, animated: true)
                 }
-                let requested: String? = name == "SGDefault" ? nil : name
+                let canonical = VGramGhostIcon.canonicalID(name)
+                let requested: String? = canonical == "VGQuartz" ? nil : canonical
                 guard requested != application.alternateIconName else { completion(true); return }
                 guard application.applicationState == .active else { completion(false); return }
                 let unavailable = ru ? "iOS не разрешила смену иконки. При переподписи сохрани иконки приложения и CFBundleIcons." : "iOS could not switch icons. Keep the app icons and CFBundleIcons when re-signing."

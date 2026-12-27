@@ -15,6 +15,11 @@ private struct VGWhatsNewEntry {
 }
 
 private let vgWhatsNewEntries: [VGWhatsNewEntry] = [
+    VGWhatsNewEntry(sinceBuild: 4106, ru: """
+• Все иконки VGRAM заменены: семь новых белых призраков на чёрном фоне. Если раньше был выбран вариант на белом фоне, при обновлении сохраняется персонаж с новым оформлением.
+""", en: """
+• VGRAM has seven all-new white ghost icons on black backgrounds. If a previous white-background icon was selected, upgrading keeps its character with the new artwork.
+"""),
     VGWhatsNewEntry(sinceBuild: 4103, ru: """
 • На экране «Домой» по умолчанию теперь белый призрак на чёрном фоне. В коллекции все 14 иконок: семь персонажей, каждый в двух цветах.
 • Строки настроек стали компактнее. Один тап выполняет действие или открывает раздел, двойной показывает описание.

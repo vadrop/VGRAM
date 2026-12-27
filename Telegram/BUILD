@@ -324,65 +324,15 @@ filegroup(
 )
 
 # MARK: Swiftgram alternative icons
+# Only the current ghosts are compiled. The pre-signing installer maps older
+# alternate IDs to the new artwork for users upgrading without a reset.
 alternate_icon_folders = [
     "VGShade1",
+    "VGShade8",
     "VGShade2",
     "VGShade3",
-    "VGShade5",
     "VGShade6",
     "VGShade7",
-
-    "SGDefault",
-    # MARK: VGram alternate icons (v3)
-    "VGBlue",
-    "VGWhite",
-    "VGNight",
-    "VGRed",
-    "VGCoral",
-    "VGOrange",
-    "VGAmber",
-    "VGGold",
-    "VGLemon",
-    "VGLime",
-    "VGGreen",
-    "VGEmerald",
-    "VGMint",
-    "VGTeal",
-    "VGCyan",
-    "VGSky",
-    "VGAzure",
-    "VGIndigo",
-    "VGViolet",
-    "VGPurple",
-    "VGOrchid",
-    "VGMagenta",
-    "VGPink",
-    "VGRose",
-    "VGBrown",
-    "VGSunset",
-    "VGOcean",
-    "VGAurora",
-    "VGPeach",
-    "VGCandy",
-    "VGLava",
-    "VGForest",
-    "VGTwilight",
-    "VGBlackGold",
-    "VGBlackRed",
-    "VGBlackBlue",
-    "VGBlackGreen",
-    "VGBlackPurple",
-    "VGBlackPink",
-    "VGBlackOrange",
-    "VGBlackSilver",
-    "VGWhiteBlue",
-    "VGWhiteRed",
-    "VGWhitePurple",
-    "VGWhiteGreen",
-    "VGGraphite",
-    "VGSilver",
-    "VGMidnight",
-    "VGWine",
 ]
 #
 
@@ -1078,8 +1028,7 @@ sh_binary(
     name = "AddAlternateIcons",
     data = [
         "Telegram-iOS/VGQuartz@2x.png", "Telegram-iOS/VGQuartz@3x.png",
-        "Telegram-iOS/VGShade4@2x.png", "Telegram-iOS/VGShade4@3x.png",
-        ":VGShade1", ":VGShade2", ":VGShade3", ":VGShade5", ":VGShade6", ":VGShade7",
+        ":VGShade1", ":VGShade8", ":VGShade2", ":VGShade3", ":VGShade6", ":VGShade7",
     ],
     srcs = [":GenerateAddAlternateIcons"],
 )
@@ -2287,8 +2236,6 @@ ios_application(
         "Telegram-iOS/VGQuartz@2x.png",
         "Telegram-iOS/VGQuartz@3x.png",
         "Telegram-iOS/VGQuartzStone.jpg",
-        "Telegram-iOS/VGShade4@2x.png",
-        "Telegram-iOS/VGShade4@3x.png",
         #":DefaultAppIcon",
     ] + ([":WidgetRuntimeExtension_ExtensionPoint"] if telegram_has_widget_runtime_extension else []),
     frameworks = [

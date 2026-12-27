@@ -355,7 +355,7 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
             b.heightAnchor.constraint(equalToConstant:hero ? 194 : 124).isActive = true
             row.addArrangedSubview(b)
             allowFavorite(b, key, title + " · " + background)
-            let image = UIImageView(image:UIImage(named:key))
+            let image = UIImageView(image: UIImage(named: key) ?? icon.originalURL.flatMap { UIImage(contentsOfFile: $0.path) })
             image.clipsToBounds = true
             image.layer.cornerCurve = .continuous
             image.layer.cornerRadius = hero ? 30 : 17
@@ -389,9 +389,9 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
         if let selected {
             addTile(selected, to: newRow(), hero: true)
         }
-        for light in [false, true] {
-            caption(light ? t("На белом фоне", "White background") : t("На чёрном фоне", "Black background"))
-            let icons = VGramGhostIcon.all.filter { $0.light == light && $0.id != selected?.id }
+        let icons = VGramGhostIcon.all.filter { $0.id != selected?.id }
+        if !icons.isEmpty {
+            caption(t("Другие иконки", "Other icons"))
             for first in stride(from: 0, to: icons.count, by: 3) {
                 let row = newRow()
                 for icon in icons[first..<min(first+3, icons.count)] { addTile(icon, to: row, hero: false) }

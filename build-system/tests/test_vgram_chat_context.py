@@ -36,6 +36,21 @@ class ChatContextRegressionTests(unittest.TestCase):
         self.assertIn("!VadoGramSettings.hideModButton, isUnread", code)
         self.assertIn("!VadoGramSettings.hideModButton, !isCommunity, SGSimpleSettings.shared.ghostReadReceipts", code)
 
+    def test_contact_eligibility_and_mute_scope_compile_regression(self):
+        code = read(CHAT / "ChatContextMenus.swift")
+        helper = code.split("private func chatContextMenuCanAddContact(", 1)[1].split("public func vgHideChatFromList(", 1)[0]
+        for requirement in ("!isSavedMessages, !isContact", "case let .user(user) = peer",
+                            "user.flags.contains(.isSupport)", "user.botInfo != nil", "user.isDeleted"):
+            self.assertIn(requirement, helper)
+        menu = code.split("public func chatContextMenuItems(", 1)[1].split("return vgFilterMenu(items, menu: ", 1)[0]
+        self.assertIn("let canAddContact = chatContextMenuCanAddContact(", menu)
+        self.assertNotIn("if !isSavedMessages, case let .user(peer)", menu)
+        self.assertEqual(menu.count("let isMuted: Bool = chatContextMenuPeerIsMuted("), 1)
+        self.assertEqual(menu.count("isRemovedFromTotalUnreadCount: isMuted"), 2)
+        self.assertLess(menu.index("let isMuted: Bool"), menu.index("isRemovedFromTotalUnreadCount: isMuted"))
+        self.assertLess(menu.index("let isMuted: Bool"), menu.index("text: isMuted ? strings.ChatList_Context_Unmute"))
+        self.assertNotIn("let isMuted = chatContextMenuPeerIsMuted(", menu)
+
     def test_journal_routes_existing_account_peer_only(self):
         code = read(ROOT / "submodules/TelegramUI/Sources/SharedAccountContext.swift")
         archive = code.split("public func makeVGDeletedChatController", 1)[1].split("public func vgOpenFeed", 1)[0]
