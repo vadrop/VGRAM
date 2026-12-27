@@ -243,6 +243,7 @@ public class ItemListSwitchItemNode: ListViewItemNode, ItemListItemNode {
     private let topStripeNode: ASDisplayNode
     private let bottomStripeNode: ASDisplayNode
     private let highlightedBackgroundNode: ASDisplayNode
+    private var highlightedBackgroundGeneration: UInt = 0
     private let maskNode: ASImageNode
     
     private let iconNode: ASImageNode
@@ -511,7 +512,10 @@ public class ItemListSwitchItemNode: ListViewItemNode, ItemListItemNode {
                     if strongSelf.vgHelpTap == nil && item.vgHelp != nil { strongSelf.vgHelpTap = VGRowHelpTap() }
                     strongSelf.vgHelpTap?.update(view: strongSelf.view, area: strongSelf.activateArea.view, key: item.vgFavorite?.id ?? item.title, primary: { [weak strongSelf] in
                         _ = strongSelf?.activateArea.activate?()
-                    }, help: item.vgHelp, accessibilityName: item.text == nil ? item.presentationData.strings.VoiceOver_Common_Expand : item.presentationData.strings.VoiceOver_Common_Collapse, favorite: item.vgFavorite, favoriteFrame: favoriteHeight > 0.0 ? CGRect(x: leftInset, y: primaryHeight, width: max(1.0, params.width - leftInset - params.rightInset - 16.0), height: favoriteHeight) : nil, tintColor: item.presentationData.theme.list.itemAccentColor)
+                    }, help: item.vgHelp, accessibilityName: item.text == nil ? item.presentationData.strings.VoiceOver_Common_Expand : item.presentationData.strings.VoiceOver_Common_Collapse, favorite: item.vgFavorite, favoriteFrame: favoriteHeight > 0.0 ? CGRect(x: leftInset, y: primaryHeight, width: max(1.0, params.width - leftInset - params.rightInset - 16.0), height: favoriteHeight) : nil, tintColor: item.presentationData.theme.list.itemAccentColor, favoriteHighlightColor: item.presentationData.theme.list.itemHighlightedBackgroundColor, highlight: { [weak strongSelf] highlighted, point, animated in
+                        guard let strongSelf else { return }
+                        strongSelf.setHighlighted(highlighted && (strongSelf.item?.enabled ?? false), at: point, animated: animated)
+                    })
                     
                     if let icon = item.icon {
                         var iconTransition = transition
@@ -771,7 +775,13 @@ public class ItemListSwitchItemNode: ListViewItemNode, ItemListItemNode {
                     }
                     
                     // MARK: VGRAM — the pressed-row highlight covers this row only (not the gap under it or the next row), item 139
-                    transition.updateFrame(node: strongSelf.highlightedBackgroundNode, frame: CGRect(origin: CGPoint(x: 0.0, y: -UIScreenPixel), size: CGSize(width: params.width, height: contentSize.height + UIScreenPixel + UIScreenPixel)))
+                    if item.vgHelp != nil, case .blocks = item.style, itemListHasRoundedBlockLayout(params) {
+                        // Match the grouped row's insets; the native corner mask is
+                        // above this background and shapes the first/last rows.
+                        transition.updateFrame(node: strongSelf.highlightedBackgroundNode, frame: CGRect(x: params.leftInset, y: 0.0, width: max(0.0, params.width - params.leftInset - params.rightInset), height: contentSize.height))
+                    } else {
+                        transition.updateFrame(node: strongSelf.highlightedBackgroundNode, frame: CGRect(origin: CGPoint(x: 0.0, y: -UIScreenPixel), size: CGSize(width: params.width, height: contentSize.height + UIScreenPixel + UIScreenPixel)))
+                    }
                 }
             })
         }
@@ -796,8 +806,12 @@ public class ItemListSwitchItemNode: ListViewItemNode, ItemListItemNode {
     
     override public func setHighlighted(_ highlighted: Bool, at point: CGPoint, animated: Bool) {
         super.setHighlighted(highlighted, at: point, animated: animated)
+        self.highlightedBackgroundGeneration &+= 1
+        let generation = self.highlightedBackgroundGeneration
         
         if highlighted {
+            // A previous release animation must not hide the next press.
+            self.highlightedBackgroundNode.layer.removeAnimation(forKey: "opacity")
             self.highlightedBackgroundNode.alpha = 1.0
             if self.highlightedBackgroundNode.supernode == nil {
                 var anchorNode: ASDisplayNode?
@@ -819,13 +833,15 @@ public class ItemListSwitchItemNode: ListViewItemNode, ItemListItemNode {
                 if animated {
                     self.highlightedBackgroundNode.layer.animateAlpha(from: self.highlightedBackgroundNode.alpha, to: 0.0, duration: 0.4, completion: { [weak self] completed in
                         if let strongSelf = self {
-                            if completed {
+                            if completed && strongSelf.highlightedBackgroundGeneration == generation {
                                 strongSelf.highlightedBackgroundNode.removeFromSupernode()
                             }
                         }
                     })
                     self.highlightedBackgroundNode.alpha = 0.0
                 } else {
+                    self.highlightedBackgroundNode.layer.removeAnimation(forKey: "opacity")
+                    self.highlightedBackgroundNode.alpha = 0.0
                     self.highlightedBackgroundNode.removeFromSupernode()
                 }
             }

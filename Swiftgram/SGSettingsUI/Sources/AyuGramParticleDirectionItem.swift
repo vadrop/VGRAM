@@ -48,7 +48,7 @@ private final class AyuGramParticleDirectionNode: ListViewItemNode {
     private let card = UIView()
     private let title = UILabel()
     private let resetGlass = GlassBackgroundView()
-    private let reset = UIButton(type: .system)
+    private let reset = VGSettingsPressButton(frame: .zero)
     private let dial = AyuGramParticleDial(frame: .zero)
     private let hint = UILabel()
 
@@ -89,6 +89,9 @@ private final class AyuGramParticleDirectionNode: ListViewItemNode {
         reset.setTitleColor(list.itemAccentColor, for: .normal)
         reset.titleLabel?.font = Font.medium(min(17, fontSize * 0.87))
         reset.backgroundColor = .clear
+        reset.layer.cornerRadius = 20
+        reset.pressBackgroundColor = list.itemHighlightedBackgroundColor
+        reset.pressFeedbackEnabled = showsReset
         let buttonWidth = max(68, ceil(reset.sizeThatFits(CGSize(width: width, height: 44)).width) + 24)
         title.font = Font.medium(fontSize)
         title.textColor = list.itemPrimaryTextColor

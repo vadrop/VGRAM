@@ -49,7 +49,7 @@ private final class AyuGramEqualizerItemNode: ListViewItemNode {
     private let bottomStripeNode = ASDisplayNode()
     private let maskNode = ASImageNode()
     private let titleLabel = UILabel()
-    private let resetButton = UIButton(type: .system)
+    private let resetButton = VGSettingsPressButton(frame: .zero)
     private let equalizer = AyuGramEqualizerView(frame: .zero)
     private var item: AyuGramEqualizerItem?
 
@@ -95,6 +95,8 @@ private final class AyuGramEqualizerItemNode: ListViewItemNode {
         let resetWidth = ceil(self.resetButton.sizeThatFits(CGSize(width: width, height: 44.0)).width) + 8.0
         let headerHeight: CGFloat = 44.0
         self.resetButton.frame = CGRect(x: params.leftInset + width - sideInset - resetWidth + 4.0, y: 0.0, width: resetWidth, height: headerHeight)
+        self.resetButton.layer.cornerRadius = 12
+        self.resetButton.pressBackgroundColor = list.itemHighlightedBackgroundColor
         self.titleLabel.frame = CGRect(x: params.leftInset + sideInset, y: 0.0, width: max(1.0, width - sideInset * 2.0 - resetWidth - 8.0), height: headerHeight)
 
         let equalizerHeight = AyuGramEqualizerView.preferredHeight

@@ -258,10 +258,16 @@ private final class VGScheduleTimePicker: UIViewController {
         picker.date = vgScheduleClockDate(initialMinute)
         picker.accessibilityLabel = heading
 
-        let cancel = UIButton(type: .system)
+        let cancel = VGSettingsPressButton(frame: .zero)
+        cancel.layer.cornerRadius = 10
+        cancel.layer.cornerCurve = .continuous
+        cancel.setTitleColor(.label, for: .normal)
         cancel.setTitle(vgScheduleText(lang, "Отмена", "Cancel"), for: .normal)
         cancel.addTarget(self, action: #selector(cancelPressed), for: .touchUpInside)
-        let save = UIButton(type: .system)
+        let save = VGSettingsPressButton(frame: .zero)
+        save.layer.cornerRadius = 10
+        save.layer.cornerCurve = .continuous
+        save.setTitleColor(.label, for: .normal)
         save.setTitle(vgScheduleText(lang, "Готово", "Done"), for: .normal)
         save.titleLabel?.font = .preferredFont(forTextStyle: .headline)
         save.addTarget(self, action: #selector(savePressed), for: .touchUpInside)

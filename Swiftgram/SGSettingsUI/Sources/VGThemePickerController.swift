@@ -38,7 +38,7 @@ private func vgRestore(_ snapshot: [String:Any], context: AccountContext) {
     vadoGramNotifySettingsChanged()
 }
 
-private final class VGStoneButton: UIButton {
+private final class VGStoneButton: VGSettingsPressButton {
     let stone = VGQuartz()
     override func layoutSubviews() {
         super.layoutSubviews()
@@ -239,7 +239,7 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
         self.overrideUserInterfaceStyle = self.context.sharedContext.currentPresentationData.with { $0.theme.overallDarkAppearance } ? .dark : .light
         self.title = mode == 0 ? t("Темы VGRAM","VGRAM themes") : (mode == 1 ? t("Иконка приложения","App icon") : "VGRAM")
         self.navigationItem.rightBarButtonItem = UIBarButtonItem(barButtonSystemItem:.done,target:self,action:#selector(confirmSelection))
-        let scroll = UIScrollView()
+        let scroll = VGSettingsPressScrollView(frame: .zero)
         favoriteScroll = scroll
         scroll.translatesAutoresizingMaskIntoConstraints = false
         let wall = VGQuartzBackdrop(frame:view.bounds)
@@ -292,6 +292,9 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
         b.clipsToBounds = true
         b.layer.cornerCurve = .continuous
         b.backgroundColor = primary ? view.tintColor : .secondarySystemGroupedBackground
+        if mode != 0 && !primary {
+            b.pressBackgroundColor = context.sharedContext.currentPresentationData.with { $0.theme.list.itemHighlightedBackgroundColor }
+        }
         b.titleLabel?.adjustsFontSizeToFitWidth = true
         b.titleLabel?.minimumScaleFactor = 0.80
         if primary { b.tag = 889 }
@@ -383,6 +386,9 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
             b.layer.cornerRadius = hero ? 30 : 21
             b.layer.cornerCurve = .continuous
             b.backgroundColor = hero ? UIColor(white:0.045,alpha:1) : palette.itemBlocksBackgroundColor
+            // The hero stays a dark card even in light themes; use the
+            // contrast overlay there, and the native list highlight otherwise.
+            b.pressBackgroundColor = hero ? nil : palette.itemHighlightedBackgroundColor
             b.layer.borderWidth = hero ? 1.5 : 0.5
             b.layer.borderColor = (hero ? UIColor(white: 0.75, alpha: 1) : palette.itemPrimaryTextColor.withAlphaComponent(0.08)).cgColor
             b.heightAnchor.constraint(equalToConstant:hero ? 194 : 124).isActive = true

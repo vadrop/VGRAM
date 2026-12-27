@@ -1,5 +1,6 @@
 import Foundation
 import UIKit
+import UIKit.UIGestureRecognizerSubclass
 import MapKit
 import Display
 import SwiftSignalKit
@@ -92,7 +93,7 @@ private final class AyuGramBioPreviewNode: AyuGramSettingsPreviewNode {
     private let label = UILabel()
     private let text = UILabel()
     private let separator = UIView()
-    private let button = UIButton(type: .custom)
+    private let button = VGSettingsPressButton(frame: .zero)
     private var showsTelegram = false
     private var lastItem: AyuGramBioPreviewItem?
     private var lastWidth: CGFloat = 0.0
@@ -156,7 +157,9 @@ private final class AyuGramBioPreviewNode: AyuGramSettingsPreviewNode {
         self.separator.backgroundColor = theme.list.itemBlocksSeparatorColor
         self.button.setTitle(i18n(self.showsTelegram ? "Ayu.Bio.ShowAyuGram" : "Ayu.Bio.ShowTelegram", locale), for: .normal)
         self.button.setTitleColor(theme.list.itemAccentColor, for: .normal)
-        self.button.setTitleColor(theme.list.itemAccentColor.withAlphaComponent(0.5), for: .highlighted)
+        self.button.setTitleColor(theme.list.itemAccentColor, for: .highlighted)
+        self.button.layer.cornerRadius = 12
+        self.button.pressBackgroundColor = theme.list.itemHighlightedBackgroundColor
         self.button.isHidden = !canSwitch
         self.separator.isHidden = !canSwitch
 
@@ -365,6 +368,45 @@ final class AyuGramFloatingPreviewItem: AyuGramSettingsPreviewItem {
     }
 }
 
+/// The existing tap recognizer also reports the brief touch-down presentation.
+/// Do not add a competing gesture or change how UIKit recognizes selection.
+private final class VGPreviewPressTap: UITapGestureRecognizer {
+    var pressChanged: ((Bool) -> Void)?
+    private var start: CGPoint?
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        super.touchesBegan(touches, with: event)
+        if touches.count == 1, start == nil, let touch = touches.first, self.state == .possible {
+            start = touch.location(in: self.view)
+            pressChanged?(true)
+        }
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+        super.touchesMoved(touches, with: event)
+        if let start, let point = touches.first?.location(in: self.view),
+           hypot(point.x - start.x, point.y - start.y) > 10 {
+            pressChanged?(false)
+        }
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+        super.touchesEnded(touches, with: event)
+        pressChanged?(false)
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+        super.touchesCancelled(touches, with: event)
+        pressChanged?(false)
+    }
+
+    override func reset() {
+        super.reset()
+        start = nil
+        pressChanged?(false)
+    }
+}
+
 private final class AyuGramFloatingPreviewNode: AyuGramSettingsPreviewNode {
     private let screen = UIView()
     private var rows: [(avatar: UIView, title: UIView, text: UIView)] = []
@@ -375,6 +417,9 @@ private final class AyuGramFloatingPreviewNode: AyuGramSettingsPreviewNode {
     private let badge = UILabel()
     private var corner: AyuGramFloatingCorner?
     private var select: ((AyuGramFloatingCorner) -> Void)?
+    private var normalBackground: UIColor = .clear
+    private var highlightedBackground: UIColor = .clear
+    private var previewPressed = false
 
     override init() {
         super.init()
@@ -425,7 +470,19 @@ private final class AyuGramFloatingPreviewNode: AyuGramSettingsPreviewNode {
         self.badge.clipsToBounds = true
         self.bubble.addSubview(self.badge)
         self.screen.addSubview(self.bubble)
-        self.card.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(self.tapped(_:))))
+        let tap = VGPreviewPressTap(target: self, action: #selector(self.tapped(_:)))
+        tap.pressChanged = { [weak self] pressed in
+            guard let self else { return }
+            self.previewPressed = pressed
+            self.card.backgroundColor = pressed ? self.highlightedBackground : self.normalBackground
+        }
+        self.card.addGestureRecognizer(tap)
+    }
+
+    override func didExitHierarchy() {
+        super.didExitHierarchy()
+        self.previewPressed = false
+        self.card.backgroundColor = self.normalBackground
     }
 
     @objc private func tapped(_ recognizer: UITapGestureRecognizer) {
@@ -463,7 +520,9 @@ private final class AyuGramFloatingPreviewNode: AyuGramSettingsPreviewNode {
         let theme = item.data.theme
         let accent = theme.list.itemAccentColor
         let height: CGFloat = 224.0
-        self.card.backgroundColor = theme.list.itemBlocksBackgroundColor
+        self.normalBackground = theme.list.itemBlocksBackgroundColor
+        self.highlightedBackground = theme.list.itemHighlightedBackgroundColor
+        self.card.backgroundColor = self.previewPressed ? self.highlightedBackground : self.normalBackground
 
         let screenSize = CGSize(width: min(width - 40.0, 132.0), height: 200.0)
         self.screen.frame = CGRect(x: floor((width - screenSize.width) / 2.0), y: 12.0, width: screenSize.width, height: screenSize.height)

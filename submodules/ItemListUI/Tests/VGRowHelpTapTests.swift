@@ -59,4 +59,48 @@ final class VGRowHelpTapTests: XCTestCase {
         binding.update(view: row, area: accessibility, key: "theme", primary: primary, help: help, accessibilityName: "Expand", favorite: favorite)
         XCTAssertTrue(row.subviews.isEmpty)
     }
+
+    func testFeedbackForQuickTapReleaseAndRepeatedTap() {
+        let feedback = VGRowPressedFeedback()
+        var states: [Bool] = []
+        var releases: [Bool] = []
+        feedback.changed = { active, _, animate in
+            states.append(active)
+            if !active { releases.append(animate) }
+        }
+        feedback.begin(at: CGPoint(x: 22, y: 12))
+        XCTAssertEqual(states, [true]) // Touch-down, not the hold threshold.
+        feedback.finish(animated: true)
+        feedback.finish(animated: false) // Recognizer reset cannot release twice.
+        feedback.begin(at: CGPoint(x: 23, y: 13))
+        feedback.finish(animated: true)
+        XCTAssertEqual(states, [true, false, true, false])
+        XCTAssertEqual(releases, [true, true])
+        XCTAssertNil(feedback.origin)
+    }
+
+    func testScrollAndHoldClearFeedbackOnce() {
+        let feedback = VGRowPressedFeedback()
+        var states: [Bool] = []
+        var releases: [Bool] = []
+        feedback.changed = { active, _, animate in
+            states.append(active)
+            if !active { releases.append(animate) }
+        }
+        feedback.begin(at: .zero)
+        feedback.move(to: CGPoint(x: 3, y: 4), allowableMovement: 10)
+        XCTAssertEqual(states, [true])
+        feedback.move(to: CGPoint(x: 8, y: 8), allowableMovement: 10)
+        feedback.finish(animated: true) // Finger-up after scroll.
+        XCTAssertEqual(states, [true, false])
+        XCTAssertEqual(releases, [false])
+        feedback.begin(at: .zero)
+        feedback.finish(animated: true) // Hold reaches .began.
+        feedback.finish(animated: true) // Subsequent finger-up.
+        feedback.begin(at: .zero)
+        feedback.finish(animated: false) // Cancellation/reuse.
+        XCTAssertEqual(states, [true, false, true, false, true, false])
+        XCTAssertEqual(releases, [false, true, false])
+        XCTAssertNil(feedback.origin)
+    }
 }

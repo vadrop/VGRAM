@@ -77,7 +77,7 @@ final class AyuGramNftGridItem: ListViewItem, ItemListItem {
     }
 }
 
-private final class AyuGramNftPlaceholderView: UIButton {
+private final class AyuGramNftPlaceholderView: VGSettingsPressButton {
     let iconView = UIImageView()
     let titleView = UILabel()
 
@@ -99,8 +99,10 @@ private final class AyuGramNftPlaceholderView: UIButton {
         fatalError("init(coder:) has not been implemented")
     }
 
-    func update(title: String, theme: PresentationTheme, size: CGSize) {
+    func update(title: String, theme: PresentationTheme, size: CGSize, feedbackEnabled: Bool) {
         self.backgroundColor = theme.list.itemBlocksBackgroundColor
+        self.pressBackgroundColor = theme.list.itemHighlightedBackgroundColor
+        self.pressFeedbackEnabled = feedbackEnabled
         let configuration = UIImage.SymbolConfiguration(pointSize: 30.0, weight: .medium)
         self.iconView.image = UIImage(systemName: "gift.fill", withConfiguration: configuration)?.withRenderingMode(.alwaysTemplate)
         self.iconView.tintColor = theme.list.itemSecondaryTextColor
@@ -389,7 +391,7 @@ private final class AyuGramNftGridNode: ListViewItemNode {
                 placeholder.tag = index
                 placeholder.frame = frame
                 placeholder.alpha = item.enabled ? 1.0 : 0.5
-                placeholder.update(title: title, theme: theme, size: frame.size)
+                placeholder.update(title: title, theme: theme, size: frame.size, feedbackEnabled: item.enabled && !reordering)
                 if self.dragId == nil {
                     placeholder.transform = .identity
                     placeholder.frame = frame

@@ -453,6 +453,7 @@ private final class VGControlSurface: UIView {
     private var dh:CGFloat = 0
     private var showDetails = false
     private var state = false
+    private var normalBackgroundColor: UIColor = .clear
 
     override init(frame:CGRect) {
         super.init(frame:frame)
@@ -494,6 +495,9 @@ private final class VGControlSurface: UIView {
         }
     }
     func bind(_ item:VGControlItem,titleHeight:CGFloat,subtitleHeight:CGFloat) {
+        // Rebinding a recycled row must clear its old press/fade.
+        self.layer.removeAnimation(forKey: "backgroundColor")
+        self.showDetails = false
         self.model = item
         self.th = titleHeight
         self.dh = subtitleHeight
@@ -561,6 +565,7 @@ private final class VGControlSurface: UIView {
             backgroundColor = .clear
             glyph.backgroundColor = .clear
         }
+        self.normalBackgroundColor = self.backgroundColor ?? .clear
         accessibilityTraits = !item.enabled ? [.button,.notEnabled] : (item.selectable ? [.button] : [.staticText])
         if let value = item.value { setState(value,animated:false) }
         if let info = item.info {
@@ -574,9 +579,22 @@ private final class VGControlSurface: UIView {
         }
         setNeedsLayout()
     }
-    func highlight(_ active:Bool,point:CGPoint) {
-        if active { showDetails = !infoMark.isHidden && infoMark.frame.contains(point) }
-        alpha = (model?.enabled == true ? 1 : 0.5) * (active ? 0.68 : 1)
+    func highlight(_ active: Bool, point: CGPoint, animated: Bool) {
+        guard let model else { return }
+        if active && model.selectable {
+            showDetails = !infoMark.isHidden && infoMark.frame.contains(point)
+            // Use Telegram's current pressed color, not an opacity wash over
+            // the entire card and its text. The surface already clips corners.
+            self.layer.removeAnimation(forKey: "backgroundColor")
+            self.backgroundColor = model.data.theme.list.itemHighlightedBackgroundColor
+        } else if animated && !UIAccessibility.isReduceMotionEnabled {
+            UIView.animate(withDuration: 0.2, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
+                self.backgroundColor = self.normalBackgroundColor
+            }
+        } else {
+            self.layer.removeAnimation(forKey: "backgroundColor")
+            self.backgroundColor = self.normalBackgroundColor
+        }
     }
     func activate(details:Bool = true) {
         guard let model, model.enabled else { return }
@@ -626,7 +644,8 @@ final class VGControlItemNode: ListViewItemNode, ItemListItemNode {
     override func selected() { surface?.activate() }
     override func setHighlighted(_ highlighted:Bool, at point:CGPoint, animated:Bool) {
         guard let surface else { return }
-        surface.highlight(highlighted,point:CGPoint(x:point.x-surface.frame.minX,y:point.y-surface.frame.minY))
+        super.setHighlighted(highlighted, at: point, animated: animated)
+        surface.highlight(highlighted, point: CGPoint(x: point.x - surface.frame.minX, y: point.y - surface.frame.minY), animated: animated)
     }
     override func updateAbsoluteRect(_ rect:CGRect, within containerSize:CGSize) {
         surface?.light(rect.midY/max(1,containerSize.height))

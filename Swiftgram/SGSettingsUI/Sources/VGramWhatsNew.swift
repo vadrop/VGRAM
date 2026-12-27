@@ -15,6 +15,11 @@ private struct VGWhatsNewEntry {
 }
 
 private let vgWhatsNewEntries: [VGWhatsNewEntry] = [
+    VGWhatsNewEntry(sinceBuild: 4108, ru: """
+• Вернули подсветку при нажатии во всём меню VGRAM. Кнопки, строки настроек и элементы выбора кратко выделяются цветом текущей темы, не дожидаясь второго тапа. Удержание по-прежнему раскрывает описание.
+""", en: """
+• Restored touch-down highlights throughout VGRAM settings. Buttons, rows and selection controls briefly highlight using the current theme, without waiting for a second tap. Holding a row still reveals its description.
+"""),
     VGWhatsNewEntry(sinceBuild: 4107, ru: """
 • Возврат основной иконки VGRAM и отображение выбранного призрака теперь учитывают подтверждённую системную иконку. При обновлении устаревшая иконка восстанавливается при первом активном запуске, если iOS разрешает смену.
 • Один тап сразу выполняет действие, удержание раскрывает описание. Избранное — отдельная звезда в описании.
@@ -443,7 +448,8 @@ private final class VGWhatsNewCardController: UIViewController {
         separator.translatesAutoresizingMaskIntoConstraints = false
         card.addSubview(separator)
 
-        let button = UIButton(type: .system)
+        let button = VGSettingsPressButton(frame: .zero)
+        button.pressBackgroundColor = self.theme.actionSheet.itemHighlightedBackgroundColor
         button.setTitle(self.okTitle, for: .normal)
         button.titleLabel?.font = UIFont.systemFont(ofSize: 17.0, weight: .semibold)
         button.setTitleColor(self.theme.actionSheet.controlAccentColor, for: .normal)

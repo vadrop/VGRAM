@@ -33,9 +33,9 @@ private final class VGEqualizerViewController: UIViewController {
     private let enabledSwitch = UISwitch()
     private var sliders: [UISlider] = []
     private var valueLabels: [UILabel] = []
-    private let presetsScroll = UIScrollView()
+    private let presetsScroll = VGSettingsPressScrollView(frame: .zero)
     private let presetsStack = UIStackView()
-    private let previewButton = UIButton(type: .system)
+    private let previewButton = VGSettingsPressButton(frame: .zero)
     private let statusLabel = UILabel()
     private let bandsStack = UIStackView()
 
@@ -142,6 +142,12 @@ private final class VGEqualizerViewController: UIViewController {
             configuration.background.backgroundColor = UIColor.label.withAlphaComponent(0.08)
             configuration.background.cornerRadius = 15.0
             let button = UIButton(configuration: configuration)
+            button.configurationUpdateHandler = { button in
+                guard var updated = button.configuration else { return }
+                // Keep content insets, title/font and original corner radius.
+                updated.background.backgroundColor = UIColor.label.withAlphaComponent(button.isHighlighted ? 0.20 : 0.08)
+                button.configuration = updated
+            }
             button.tag = index
             button.addTarget(self, action: #selector(self.presetPressed(_:)), for: .touchUpInside)
             self.presetsStack.addArrangedSubview(button)
