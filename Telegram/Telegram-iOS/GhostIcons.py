@@ -18,6 +18,8 @@ from zipfile import ZipFile, ZipInfo, ZIP_STORED
 
 PRIMARY = "VGRAMGhost"
 BASE = "VGQuartz"
+NAMED_PRIMARY = "VGPrimaryGhost"
+LEGACY_PRIMARY_STEMS = ["AppIcon", "AppIconLLC"]
 VISIBLE_IDS = [BASE, "VGShade1", "VGShade8", "VGShade2", "VGShade3", "VGShade6", "VGShade7"]
 LEGACY_WHITE_IDS = ["VGShade4", "VGShade9", "VGShade5", "VGShade10", "VGShade11", "VGShade12", "VGShade13"]
 # Earlier releases also declared these colored app icons. Keep their selected
@@ -36,7 +38,12 @@ LEGACY_COLOR_IDS = [
 # colored aliases reference the primary's new files rather than adding copies.
 PHYSICAL_ALIASES = dict(zip(LEGACY_WHITE_IDS, VISIBLE_IDS))
 PHYSICAL_ALIASES["SGDefault"] = BASE
-ALIASES = {**{name: BASE for name in LEGACY_COLOR_IDS}, **PHYSICAL_ALIASES}
+# A newly named actual alternate gives SpringBoard a fresh identifier even
+# if a sideloaded upgrade has kept the old default (airplane) icon cached.
+PHYSICAL_ALIASES[NAMED_PRIMARY] = BASE
+LEGACY_TELEGRAM_IDS = ["Black", "BlackClassic", "BlackFilled", "Blue", "BlueClassic",
+                       "BlueFilled", "WhiteFilled", "New1", "New2"]
+ALIASES = {**{name: BASE for name in LEGACY_COLOR_IDS + LEGACY_TELEGRAM_IDS}, **PHYSICAL_ALIASES}
 CHARACTERS = ["Ghost", "Channel", "Chat", "Pilot", "Wink", "Beat", "Moon"]
 RUSSIAN = ["Призрак", "Канал", "Чат", "Пилот", "Миг", "Ритм", "Луна"]
 SIZES = {"@2x": 120, "@3x": 180, "Pad76~ipad": 76, "Pad76@2x~ipad": 152, "Pad83@2x~ipad": 167}
@@ -140,12 +147,14 @@ def artwork(path):
     for alias, canonical in PHYSICAL_ALIASES.items():
         for suffix in SIZES:
             result[alias + suffix + ".png"] = result[canonical + suffix + ".png"]
-    # Re-signers can keep a legacy primary filename or dismiss the catalog.
-    for target, source in {
-        "60x60@2x": "@2x", "60x60@3x": "@3x",
-        "76x76~ipad": "Pad76~ipad", "76x76@2x~ipad": "Pad76@2x~ipad", "83.5x83.5@2x~ipad": "Pad83@2x~ipad"
-    }.items():
-        result[PRIMARY + target + ".png"] = result[BASE + source + ".png"]
+    # Some re-signers preserve old primary file stems while changing the
+    # plist. All of these compatibility files use the identical ghost pixels.
+    for stem in [PRIMARY] + LEGACY_PRIMARY_STEMS:
+        for target, source in {
+            "60x60@2x": "@2x", "60x60@3x": "@3x",
+            "76x76~ipad": "Pad76~ipad", "76x76@2x~ipad": "Pad76@2x~ipad", "83.5x83.5@2x~ipad": "Pad83@2x~ipad"
+        }.items():
+            result[stem + target + ".png"] = result[BASE + source + ".png"]
     return result
 
 
@@ -173,7 +182,7 @@ def refresh_source_assets(archive):
     for key in [BASE, "VGShade4"]:
         for suffix in ("@2x", "@3x"):
             files[here / (key + suffix + ".png")] = expected[key + suffix + ".png"]
-    for key in VISIBLE_IDS[1:] + ["VGShade5", "SGDefault"]:
+    for key in VISIBLE_IDS[1:] + [NAMED_PRIMARY, "VGShade5", "SGDefault"]:
         for suffix in ("@2x", "@3x"):
             files[here / (key + ".alticon") / (key + suffix + ".png")] = expected[key + suffix + ".png"]
     for path, blob in files.items():
@@ -197,7 +206,7 @@ def primary_files(ipad):
 def alternate_files(name, ipad):
     # The historical colored IDs refer to the new primary's files. The old
     # ghost/SGDefault file names remain on disk for cached/re-signed installs.
-    resource = BASE if name in LEGACY_COLOR_IDS else name
+    resource = BASE if name in LEGACY_COLOR_IDS + LEGACY_TELEGRAM_IDS else name
     return [resource] + ([resource + "Pad76", resource + "Pad83"] if ipad else [])
 
 
@@ -239,7 +248,7 @@ def install(stage):
     for key, ipad in (("CFBundleIcons", False), ("CFBundleIcons~ipad", True)):
         family = info.setdefault(key, {})
         primary = family.setdefault("CFBundlePrimaryIcon", {})
-        primary.update(CFBundleIconName=PRIMARY, CFBundleIconFiles=primary_files(ipad))
+        primary.update(CFBundleIconName=PRIMARY, CFBundleIconFiles=primary_files(ipad), UIPrerenderedIcon=True)
         # Do not preserve actool's retired alternates. Every remaining
         # identifier is either one of the seven current choices or a
         # compatibility alias mapped to current artwork.

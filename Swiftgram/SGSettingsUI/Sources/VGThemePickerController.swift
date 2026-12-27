@@ -151,6 +151,9 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
     var favoriteFocus: String?
     private weak var favoriteView: UIView?
     private weak var favoriteScroll: UIScrollView?
+    private var iconRowsRendered = false
+    private var renderedIconID: String?
+    private var iconChangePending = false
 
     private func allowFavorite(_ view: UIView, _ key: String, _ title: String) {
         let item = VGFavorite("theme/\(mode)/" + key, title, self.title ?? "VGRAM")
@@ -163,6 +166,7 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        if mode == 1 { refreshIconRows() }
         if let link = incomingLink {
             // Opening a shared URL is not consent to replace the saved theme.
             incomingLink = nil
@@ -258,8 +262,13 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
             stack.topAnchor.constraint(equalTo:scroll.contentLayoutGuide.topAnchor,constant:12),
             stack.bottomAnchor.constraint(equalTo:scroll.contentLayoutGuide.bottomAnchor,constant:-36)
         ])
-        if mode == 1 { icons() } else if mode == 2 { tools() } else { themes() }
+        if mode == 1 {
+            refreshIconRows(force: true)
+            NotificationCenter.default.addObserver(self, selector: #selector(appIconDidChange(_:)), name: VGramAppIconPolicy.didChange, object: nil)
+            NotificationCenter.default.addObserver(self, selector: #selector(appIconDidChange(_:)), name: UIApplication.didBecomeActiveNotification, object: nil)
+        } else if mode == 2 { tools() } else { themes() }
     }
+    deinit { NotificationCenter.default.removeObserver(self) }
     @objc private func confirmSelection() { done() }
 
     override func viewWillDisappear(_ animated: Bool) {
@@ -300,24 +309,46 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
         a.addAction(UIAlertAction(title:"OK",style:.default))
         present(a,animated:true)
     }
+    @objc private func appIconDidChange(_ notification: Notification) {
+        refreshIconRows()
+        // The system may finish its icon transition just after foregrounding.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in self?.refreshIconRows() }
+    }
+    private func refreshIconRows(force: Bool = false) {
+        guard mode == 1, isViewLoaded else { return }
+        let selected = VGramGhostIcon.selected(UIApplication.shared.alternateIconName)
+        let id = selected?.id
+        guard force || !iconRowsRendered || renderedIconID != id else { return }
+        iconRowsRendered = true
+        renderedIconID = id
+        for view in stack.arrangedSubviews {
+            stack.removeArrangedSubview(view)
+            view.removeFromSuperview()
+        }
+        // The same authoritative icon supplies the hero, border, label and
+        // accessibility selection; no optimistic or separately saved state.
+        icons(selected: selected)
+    }
     private func changeIcon(_ id: String?) {
+        guard !iconChangePending else { return }
+        iconChangePending = true
         self.stack.isUserInteractionEnabled = false
         self.context.sharedContext.applicationBindings.requestSetAlternateIconName(id, { [weak self] ok in
             guard let self else { return }
+            self.iconChangePending = false
             self.stack.isUserInteractionEnabled = true
-            guard ok else { return }
-            self.stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
-            self.icons()
+            self.refreshIconRows(force: true)
+            if ok, let scroll = self.favoriteScroll {
+                scroll.setContentOffset(CGPoint(x: 0, y: -scroll.adjustedContentInset.top), animated: true)
+            }
         })
     }
-    private func icons() {
-        let current = UIApplication.shared.alternateIconName
-        let selected = VGramGhostIcon.selected(current)
+    private func icons(selected: VGramGhostIcon?) {
         button(t("Вернуть основную иконку", "Restore primary icon"), "arrow.counterclockwise") { c in
-            c.changeIcon(nil)
+            c.changeIcon(VGramAppIconPolicy.primaryID)
         }
         button(t("Экспорт иконки в PNG", "Export icon as PNG"), "square.and.arrow.up") { c in
-            guard let icon = selected, let original = icon.originalURL else {
+            guard let icon = VGramGhostIcon.selected(UIApplication.shared.alternateIconName), let original = icon.originalURL else {
                 c.message(c.t("Оригинал этой иконки недоступен.", "This icon's original is unavailable."))
                 return
             }
@@ -342,11 +373,13 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
         let palette = context.sharedContext.currentPresentationData.with { $0.theme.list }
         func addTile(_ icon: VGramGhostIcon, to row: UIStackView, hero: Bool) {
             let key = icon.id
-            let id: String? = icon.isPrimary ? nil : key
+            let id: String? = key
             let title = icon.isPrimary ? "VGRAM" : t(icon.ru, icon.name)
             let background = icon.light ? t("белый фон", "white background") : t("чёрный фон", "black background")
             let b = VGStoneButton(frame:.zero)
+            b.isAccessibilityElement = true
             b.accessibilityLabel = title + ", " + background
+            b.isSelected = hero
             b.layer.cornerRadius = hero ? 30 : 21
             b.layer.cornerCurve = .continuous
             b.backgroundColor = hero ? UIColor(white:0.045,alpha:1) : palette.itemBlocksBackgroundColor
@@ -362,6 +395,7 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
             image.translatesAutoresizingMaskIntoConstraints = false
             b.addSubview(image)
             let label = UILabel()
+            label.isAccessibilityElement = false
             label.text = hero ? title + t("  ·  Выбрано","  ·  Selected") : title
             label.textColor = hero ? .white : palette.itemPrimaryTextColor
             label.font = .systemFont(ofSize:hero ? 17 : 14,weight:.semibold)
@@ -372,7 +406,7 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
                 image.heightAnchor.constraint(equalToConstant:hero ? 128 : 72),image.widthAnchor.constraint(equalTo:image.heightAnchor),
                 label.centerXAnchor.constraint(equalTo:b.centerXAnchor),label.bottomAnchor.constraint(equalTo:b.bottomAnchor,constant:hero ? -19 : -13)
             ])
-            if hero { b.accessibilityTraits.insert(.selected) }
+            if hero { b.accessibilityTraits.insert(.selected) } else { b.accessibilityTraits.remove(.selected) }
             b.addAction(UIAction { [weak self] _ in
                 guard let self, !hero else { return }
                 self.changeIcon(id)

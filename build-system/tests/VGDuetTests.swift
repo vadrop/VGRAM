@@ -66,6 +66,31 @@ struct VGDuetTests {
             precondition(VGPlaylistLayout.height(empty: false) >= VGPlaylistLayout.height(empty: true) + 48)
         }
         print("Playlist header layout checks passed")
+        // Initial selection preserves the selected playlist's message order, not the song
+        // browser's date ordering. Duplicate references are ignored, but separate recordings
+        // with distinct IDs are kept. Both peers decode the full queue from one range.
+        let selectedIds = [31, 5, 92, 5, 17, 31]
+        let uniqueIds = VGDuetSelection.orderedUnique(selectedIds, key: { $0 })
+        precondition(uniqueIds == [31, 5, 92, 17])
+        precondition(!VGDuetSelection.canInvite(count: 0))
+        precondition(VGDuetSelection.canInvite(count: 1))
+        precondition(VGDuetSelection.canInvite(count: 5000))
+        precondition(!VGDuetSelection.canInvite(count: 5001))
+        var selected = VGDuetState(code: "123456")
+        precondition(selected.order.insert(.init(first: 1, last: uniqueIds.count, name: "Playlist"), .end))
+        selected.set(true, at: 0, host: true)
+        var receivedNames: [Int: String] = [:]
+        let remote = VGDuetState(text: selected.status([:]), code: selected.code, fromHost: true, names: &receivedNames)!
+        precondition(remote.order.keys == selected.order.keys)
+        precondition(remote.order.keys.map { uniqueIds[$0 - 1] } == uniqueIds)
+        let wholePlaylist = Array((1...5000).reversed())
+        var largeSelection = VGDuetState(code: "123456")
+        precondition(largeSelection.order.insert(.init(first: 1, last: wholePlaylist.count, name: "Full playlist"), .end))
+        largeSelection.set(true, at: 0, host: true)
+        let largeRemote = VGDuetState(text: largeSelection.status([:]), code: largeSelection.code, fromHost: true, names: &receivedNames)!
+        precondition(largeRemote.order.count == 5000)
+        precondition(largeRemote.order.keys.map { wholePlaylist[$0 - 1] } == wholePlaylist)
+        print("Mixed picker selection, ordered deduplication, complete playlist wire queue and limits passed")
         var queue = VGDuetOrder()
         precondition(queue.insert(.init(first:1,last:4,name:"Лето"),.end))
         precondition(queue.insert(.init(first:-1,last:-1,name:"Гость"),.next))

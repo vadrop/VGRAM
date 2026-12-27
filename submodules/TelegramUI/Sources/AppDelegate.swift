@@ -263,6 +263,8 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     private let isActivePromise = ValuePromise<Bool>(false, ignoreRepeated: true)
     private var isActiveValue = false
     private let chatReadHold = ApplicationChatReadHold()
+    private var vgIconChangeInFlight = false
+    private var vgIconRepairAttemptedThisLaunch = false
     let hasActiveAudioSession = Promise<Bool>(false)
     
     private let sharedContextPromise = Promise<SharedApplicationContext>()
@@ -1101,46 +1103,13 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         }, getAlternateIconName: {
             let current = VGramGhostIcon.canonicalID(application.alternateIconName)
             return current == "VGQuartz" ? nil : current
-        }, requestSetAlternateIconName: { name, completion in
+        }, requestSetAlternateIconName: { [weak self] name, completion in
             Queue.mainQueue().async {
-                let ru = Locale.preferredLanguages.first?.hasPrefix("ru") == true
-                func fail(_ reason: String) {
-                    completion(false)
-                    guard application.applicationState == .active else { return }
-                    var top = application.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap { $0.windows }.first(where: { $0.isKeyWindow })?.rootViewController
-                    while let presented = top?.presentedViewController { top = presented }
-                    let alert = UIAlertController(title: ru ? "Иконка не изменена" : "Icon unchanged", message: reason, preferredStyle: .alert)
-                    alert.addAction(UIAlertAction(title: "OK", style: .default))
-                    top?.present(alert, animated: true)
-                }
+                guard let self else { completion(false); return }
+                self.vgIconRepairAttemptedThisLaunch = true
+                UserDefaults.standard.set(true, forKey: VGramAppIconPolicy.migrationKey)
                 let canonical = VGramGhostIcon.canonicalID(name)
-                let requested: String? = canonical == "VGQuartz" ? nil : canonical
-                guard requested != application.alternateIconName else { completion(true); return }
-                guard application.applicationState == .active else { completion(false); return }
-                let unavailable = ru ? "iOS не разрешила смену иконки. При переподписи сохрани иконки приложения и CFBundleIcons." : "iOS could not switch icons. Keep the app icons and CFBundleIcons when re-signing."
-                guard application.supportsAlternateIcons else { fail(unavailable); return }
-                let key = UIDevice.current.userInterfaceIdiom == .pad ? "CFBundleIcons~ipad" : "CFBundleIcons"
-                let family = (Bundle.main.object(forInfoDictionaryKey: key) ?? Bundle.main.object(forInfoDictionaryKey: "CFBundleIcons")) as? [String: Any]
-                let variants = family?["CFBundleAlternateIcons"] as? [String: Any]
-                if let requested, variants?[requested] == nil { fail(unavailable); return }
-                func applyIcon(_ target: String?, allowFallback: Bool) {
-                    application.setAlternateIconName(target) { error in
-                        Queue.mainQueue().async {
-                            if error == nil && application.alternateIconName == target {
-                                completion(true)
-                            } else if allowFallback, variants?["VGQuartz"] != nil, application.applicationState == .active {
-                                // The exact primary artwork is also bundled as a named alternative.
-                                applyIcon("VGQuartz", allowFallback: false)
-                            } else if let error {
-                                let ns = error as NSError
-                                fail(unavailable + "\n\n\(ns.domain) · \(ns.code)")
-                            } else {
-                                fail(ru ? "iOS не подтвердила смену иконки. Попробуй ещё раз." : "iOS did not confirm the icon change. Please retry.")
-                            }
-                        }
-                    }
-                }
-                applyIcon(requested, allowFallback: requested == nil && application.alternateIconName != "VGQuartz")
+                self.vgApplyAppIcon(application: application, canonical: canonical, automatic: false, completion: completion)
             }
         }, forceOrientation: { orientation in
             let value = orientation.rawValue
@@ -2402,6 +2371,105 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         })
     }
 
+    private func vgDeclaredAppIconNames() -> Set<String> {
+        let key = UIDevice.current.userInterfaceIdiom == .pad ? "CFBundleIcons~ipad" : "CFBundleIcons"
+        let family = (Bundle.main.object(forInfoDictionaryKey: key) ?? Bundle.main.object(forInfoDictionaryKey: "CFBundleIcons")) as? [String: Any]
+        let variants = family?["CFBundleAlternateIcons"] as? [String: Any] ?? [:]
+        return Set(variants.keys)
+    }
+
+    private func vgApplyAppIcon(application: UIApplication, canonical: String, automatic: Bool, completion: @escaping (Bool) -> Void) {
+        let ru = Locale.preferredLanguages.first?.hasPrefix("ru") == true
+        let unavailable = ru ? "iOS не разрешила смену иконки. При переподписи сохрани иконки приложения и CFBundleIcons." : "iOS could not switch icons. Keep the app icons and CFBundleIcons when re-signing."
+        func reportFailure(_ reason: String) {
+            NotificationCenter.default.post(name: VGramAppIconPolicy.didChange, object: nil)
+            completion(false)
+            if automatic {
+                Logger.shared.log("VGRAM App Icon", reason)
+                return
+            }
+            guard application.applicationState == .active else { return }
+            var top = application.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap { $0.windows }.first(where: { $0.isKeyWindow })?.rootViewController
+            while let presented = top?.presentedViewController { top = presented }
+            let alert = UIAlertController(title: ru ? "Иконка не изменена" : "Icon unchanged", message: reason, preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "OK", style: .default))
+            top?.present(alert, animated: true)
+        }
+        guard !self.vgIconChangeInFlight else {
+            reportFailure(ru ? "Смена иконки уже выполняется. Попробуй ещё раз после завершения." : "An icon change is already in progress. Please retry when it completes.")
+            return
+        }
+        guard application.applicationState == .active, application.supportsAlternateIcons else {
+            reportFailure(unavailable)
+            return
+        }
+        let current = application.alternateIconName
+        let targets = VGramAppIconPolicy.targets(canonicalRequested: canonical, current: current, available: self.vgDeclaredAppIconNames())
+        guard let target = targets.first else {
+            reportFailure(unavailable)
+            return
+        }
+        // A non-default named choice which is already active is harmless.
+        // The default path always selects a different named ID when available.
+        if target == current {
+            NotificationCenter.default.post(name: VGramAppIconPolicy.didChange, object: nil)
+            completion(true)
+            return
+        }
+        self.vgIconChangeInFlight = true
+        func applyIcon(_ index: Int) {
+            let requested = targets[index]
+            application.setAlternateIconName(requested) { [weak self] error in
+                Queue.mainQueue().async {
+                    guard let self else { completion(false); return }
+                    // SpringBoard can finish refreshing its cached icon after
+                    // the UIKit callback. Wait briefly for the authoritative
+                    // system name, never display an optimistic selection.
+                    func confirm(_ remaining: Int) {
+                        if application.alternateIconName == requested {
+                            self.vgIconChangeInFlight = false
+                            NotificationCenter.default.post(name: VGramAppIconPolicy.didChange, object: nil)
+                            completion(true)
+                        } else if error == nil, remaining > 0 {
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { confirm(remaining - 1) }
+                        } else if !automatic, index + 1 < targets.count, application.applicationState == .active, application.alternateIconName == current {
+                            // A signer may keep only the older named fallback,
+                            // or iOS may not accept the new name. Never use nil.
+                            applyIcon(index + 1)
+                        } else {
+                            self.vgIconChangeInFlight = false
+                            if let error {
+                                let ns = error as NSError
+                                reportFailure(unavailable + "\n\n\(ns.domain) · \(ns.code)")
+                            } else {
+                                reportFailure(ru ? "iOS не подтвердила смену иконки. Попробуй ещё раз." : "iOS did not confirm the icon change. Please retry.")
+                            }
+                        }
+                    }
+                    confirm(4)
+                }
+            }
+        }
+        applyIcon(0)
+    }
+
+    private func vgRepairPrimaryIconIfNeeded() {
+        let application = UIApplication.shared
+        guard application.applicationState == .active, !self.vgIconChangeInFlight,
+              !self.vgIconRepairAttemptedThisLaunch,
+              !UserDefaults.standard.bool(forKey: VGramAppIconPolicy.migrationKey) else { return }
+        let visibleIDs = Set(VGramGhostIcon.all.map { $0.id })
+        guard visibleIDs.contains(VGramAppIconPolicy.primaryID) else { return }
+        let current = application.alternateIconName
+        let canonical = VGramGhostIcon.canonicalID(current)
+        // One foreground attempt per upgrade; no repeating system prompts.
+        // Any manual choice, success or preserved current ghost ends migration.
+        self.vgIconRepairAttemptedThisLaunch = true
+        UserDefaults.standard.set(true, forKey: VGramAppIconPolicy.migrationKey)
+        guard VGramAppIconPolicy.needsInitialRepair(current: current, canonicalCurrent: canonical, visibleIDs: visibleIDs) else { return }
+        self.vgApplyAppIcon(application: application, canonical: VGramAppIconPolicy.primaryID, automatic: true, completion: { _ in })
+    }
+
     func handleDidBecomeActive() {
         self.ayuSwitcherBlur.hide()
         self.isInForegroundValue = true
@@ -2409,6 +2477,12 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         self.isActiveValue = true
         self.isActivePromise.set(true)
         self.chatReadHold.didBecomeActive()
+
+        // UIKit only allows an alternate icon request while fully active.
+        // Wait one run-loop turn; the OS owns the Home Screen and confirmation.
+        Queue.mainQueue().async { [weak self] in
+            self?.vgRepairPrimaryIconIfNeeded()
+        }
 
         self.resetBadge()
         

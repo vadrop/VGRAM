@@ -327,6 +327,7 @@ filegroup(
 # Only the current ghosts are compiled. The pre-signing installer maps older
 # alternate IDs to the new artwork for users upgrading without a reset.
 alternate_icon_folders = [
+    "VGPrimaryGhost", # Named default (same ghost; refreshes cached legacy primary).
     "VGShade1",
     "VGShade8",
     "VGShade2",
@@ -1028,7 +1029,7 @@ sh_binary(
     name = "AddAlternateIcons",
     data = [
         "Telegram-iOS/VGQuartz@2x.png", "Telegram-iOS/VGQuartz@3x.png",
-        ":VGShade1", ":VGShade8", ":VGShade2", ":VGShade3", ":VGShade6", ":VGShade7",
+        ":VGPrimaryGhost", ":VGShade1", ":VGShade8", ":VGShade2", ":VGShade3", ":VGShade6", ":VGShade7",
     ],
     srcs = [":GenerateAddAlternateIcons"],
 )

@@ -440,14 +440,15 @@ private struct VGSettingsDisplayEntry: ItemListNodeEntry {
     let helpExpanded: Bool
     let toggleHelp: (() -> Void)?
     let disclosureLabel: String
+    let favorite: VGRowFavoriteAction?
     var section: ItemListSectionId { self.entry.section }
     var stableId: Int { self.entry.stableId }
     static func < (lhs: Self, rhs: Self) -> Bool { lhs.entry < rhs.entry }
     static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.entry == rhs.entry && lhs.helpExpanded == rhs.helpExpanded && lhs.disclosureLabel == rhs.disclosureLabel
+        lhs.entry == rhs.entry && lhs.helpExpanded == rhs.helpExpanded && lhs.disclosureLabel == rhs.disclosureLabel && lhs.favorite?.id == rhs.favorite?.id
     }
     func item(presentationData: ItemListPresentationData, arguments: Any) -> ListViewItem {
-        return self.entry.item(presentationData: presentationData, arguments: arguments, helpExpanded: self.helpExpanded, toggleHelp: self.toggleHelp, disclosureLabel: self.disclosureLabel)
+        return self.entry.item(presentationData: presentationData, arguments: arguments, helpExpanded: self.helpExpanded, toggleHelp: self.toggleHelp, disclosureLabel: self.disclosureLabel, favorite: self.favorite)
     }
 }
 
@@ -2539,6 +2540,7 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
         let displayEntries = entries.map { entry -> VGSettingsDisplayEntry in
             let key = vgRowKey(entry)
             let disclosureLabel = key == .link(.ghostSchedule) ? vgGhostScheduleShortStatus(lang: presentationData.strings.baseLanguageCode) : ""
+            let favorite = page == .search ? nil : vgFavoriteForEntry(entry, page: page, lang: presentationData.strings.baseLanguageCode)?.rowAction(ru: presentationData.strings.baseLanguageCode.hasPrefix("ru"))
             return VGSettingsDisplayEntry(entry: entry, helpExpanded: key != nil && state.expandedHelp == key, toggleHelp: key.map { key in
                 return {
                     updateState { previous in
@@ -2547,7 +2549,7 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
                         return next
                     }
                 }
-            }, disclosureLabel: disclosureLabel)
+            }, disclosureLabel: disclosureLabel, favorite: favorite)
         }
         let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: displayEntries, style: .blocks, ensureVisibleItemTag: /*focusOnItemTag*/ nil, initialScrollToItem: scrollToItem)
         

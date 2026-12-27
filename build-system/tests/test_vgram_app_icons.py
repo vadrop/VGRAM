@@ -69,12 +69,18 @@ class GhostIconTests(unittest.TestCase):
             alternate = result[family]["CFBundleAlternateIcons"]
             self.assertEqual(alternate, icons.alternate_mapping(ipad))
             self.assertNotIn("stale-icon", alternate)
-            for alias in icons.LEGACY_COLOR_IDS:
+            for alias in icons.LEGACY_COLOR_IDS + icons.LEGACY_TELEGRAM_IDS:
                 self.assertEqual(alternate[alias], alternate[icons.BASE])
+            self.assertIn(icons.NAMED_PRIMARY, alternate)
+            self.assertEqual(alternate[icons.NAMED_PRIMARY]["CFBundleIconFiles"][0], icons.NAMED_PRIMARY)
         for alias, target in icons.PHYSICAL_ALIASES.items():
             for suffix in icons.SIZES:
                 self.assertEqual((self.app / (alias + suffix + ".png")).read_bytes(),
                                  (self.app / (target + suffix + ".png")).read_bytes())
+        for stem in icons.LEGACY_PRIMARY_STEMS:
+            for suffix in ["60x60@2x", "60x60@3x", "76x76~ipad", "76x76@2x~ipad", "83.5x83.5@2x~ipad"]:
+                self.assertEqual((self.app / (stem + suffix + ".png")).read_bytes(),
+                                 (self.app / (icons.PRIMARY + suffix + ".png")).read_bytes())
 
     def test_reject_old_catalog(self):
         source = plistlib.loads(self.info.read_bytes())
@@ -123,19 +129,43 @@ class GhostIconTests(unittest.TestCase):
         build = (ROOT / "Telegram/BUILD").read_text()
         alternates = re.search(r"(?m)^alternate_icon_folders = \[(.*?)^\]", build, re.S | re.M)
         self.assertIsNotNone(alternates)
-        self.assertEqual(re.findall(r'"([^"]+)"', alternates.group(1)), icons.VISIBLE_IDS[1:])
+        self.assertEqual(re.findall(r'"([^"]+)"', alternates.group(1)), [icons.NAMED_PRIMARY] + icons.VISIBLE_IDS[1:])
         self.assertIn('composer_icon_folders = ["VGRAMGhost"]', build)
         self.assertNotIn('"Telegram-iOS/VGShade4@2x.png"', build)
         picker = (ROOT / "Swiftgram/SGSettingsUI/Sources/VGThemePickerController.swift").read_text()
         self.assertNotIn("for light in [false, true]", picker)
         self.assertIn("VGramGhostIcon.all.filter { $0.id != selected?.id }", picker)
         self.assertIn("copyItem(at: original, to: file)", picker)
+        self.assertIn("let selected = VGramGhostIcon.selected(UIApplication.shared.alternateIconName)", picker)
+        self.assertIn("icons(selected: selected)", picker)
+        self.assertIn("self.refreshIconRows(force: true)", picker)
+        self.assertIn("UIApplication.didBecomeActiveNotification", picker)
+        self.assertIn("name: VGramAppIconPolicy.didChange", picker)
+        self.assertIn("b.isSelected = hero", picker)
+        self.assertIn("b.accessibilityTraits.remove(.selected)", picker)
+        self.assertNotIn("guard ok else { return }", picker.split("private func changeIcon", 1)[1].split("private func icons(", 1)[0])
         helper = (ROOT / "submodules/Display/Source/VGramGhostIcon.swift").read_text()
         self.assertIn('forResource: "Aliases"', helper)
         self.assertIn("let id = canonicalID(systemName)", helper)
         app = (ROOT / "submodules/TelegramUI/Sources/AppDelegate.swift").read_text()
         self.assertIn("VGramGhostIcon.canonicalID(application.alternateIconName)", app)
         self.assertIn("VGramGhostIcon.canonicalID(name)", app)
+        self.assertIn("c.changeIcon(VGramAppIconPolicy.primaryID)", picker)
+        self.assertIn("self?.vgRepairPrimaryIconIfNeeded()", app)
+        request = app.split("private func vgApplyAppIcon(", 1)[1].split("func handleDidBecomeActive()", 1)[0]
+        self.assertIn("VGramAppIconPolicy.targets(", request)
+        self.assertIn("application.setAlternateIconName(requested)", request)
+        self.assertNotIn("setAlternateIconName(nil)", request)
+        self.assertIn("application.alternateIconName == requested", request)
+        self.assertIn("!automatic, index + 1 < targets.count", request)
+        self.assertIn("VGramAppIconPolicy.needsInitialRepair", request)
+        self.assertIn("bool(forKey: VGramAppIconPolicy.migrationKey)", request)
+        # The new, hidden default refresh ID uses the exact same pixels as
+        # the seven-choice catalog's primary ghost and is a true build input.
+        for suffix in ("@2x", "@3x"):
+            name=icons.NAMED_PRIMARY + suffix + ".png"
+            path=TOOLS / (icons.NAMED_PRIMARY + ".alticon") / name
+            self.assertEqual(path.read_bytes(), (TOOLS / (icons.BASE + suffix + ".png")).read_bytes())
 
 
 if __name__ == "__main__":

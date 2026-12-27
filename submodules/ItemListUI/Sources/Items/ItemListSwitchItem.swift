@@ -127,9 +127,10 @@ public class ItemListSwitchItem: ListViewItem, ItemListItem {
     let action: (() -> Void)?
     let vgHelp: (() -> Void)?
     let vgCompact: Bool
+    let vgFavorite: VGRowFavoriteAction?
     public let tag: ItemListItemTag?
     
-    public init(presentationData: ItemListPresentationData, systemStyle: ItemListSystemStyle = .legacy, icon: UIImage? = nil, title: String, text: String? = nil, textColor: TextColor = .primary, titleBadgeComponent: AnyComponent<Empty>? = nil, value: Bool, type: ItemListSwitchItemNodeType = .regular, enableInteractiveChanges: Bool = true, enabled: Bool = true, displayLocked: Bool = false, disableLeadingInset: Bool = false, maximumNumberOfLines: Int = 1, noCorners: Bool = false, sectionId: ItemListSectionId, style: ItemListStyle, updated: @escaping (Bool) -> Void, activatedWhileDisabled: @escaping () -> Void = {}, action: (() -> Void)? = nil, tag: ItemListItemTag? = nil, vgHelp: (() -> Void)? = nil, vgCompact: Bool = false) {
+    public init(presentationData: ItemListPresentationData, systemStyle: ItemListSystemStyle = .legacy, icon: UIImage? = nil, title: String, text: String? = nil, textColor: TextColor = .primary, titleBadgeComponent: AnyComponent<Empty>? = nil, value: Bool, type: ItemListSwitchItemNodeType = .regular, enableInteractiveChanges: Bool = true, enabled: Bool = true, displayLocked: Bool = false, disableLeadingInset: Bool = false, maximumNumberOfLines: Int = 1, noCorners: Bool = false, sectionId: ItemListSectionId, style: ItemListStyle, updated: @escaping (Bool) -> Void, activatedWhileDisabled: @escaping () -> Void = {}, action: (() -> Void)? = nil, tag: ItemListItemTag? = nil, vgHelp: (() -> Void)? = nil, vgCompact: Bool = false, vgFavorite: VGRowFavoriteAction? = nil) {
         self.presentationData = presentationData
         self.systemStyle = systemStyle
         self.icon = icon
@@ -152,6 +153,7 @@ public class ItemListSwitchItem: ListViewItem, ItemListItem {
         self.action = action
         self.vgHelp = vgHelp
         self.vgCompact = vgCompact
+        self.vgFavorite = vgFavorite
         self.tag = tag
     }
     
@@ -474,6 +476,9 @@ public class ItemListSwitchItemNode: ListViewItemNode, ItemListItemNode {
                 currentDisabledOverlayNode = nil
             }
             
+            let primaryHeight = contentSize.height
+            let favoriteHeight: CGFloat = item.vgHelp != nil && item.text != nil && item.vgFavorite != nil ? 44.0 : 0.0
+            contentSize.height += favoriteHeight
             let layout = ListViewItemNodeLayout(contentSize: contentSize, insets: insets)
             let layoutSize = layout.size
             
@@ -504,9 +509,9 @@ public class ItemListSwitchItemNode: ListViewItemNode, ItemListItemNode {
                     }
                     strongSelf.activateArea.accessibilityTraits = accessibilityTraits
                     if strongSelf.vgHelpTap == nil && item.vgHelp != nil { strongSelf.vgHelpTap = VGRowHelpTap() }
-                    strongSelf.vgHelpTap?.update(view: strongSelf.view, area: strongSelf.activateArea.view, key: item.title, primary: { [weak strongSelf] in
+                    strongSelf.vgHelpTap?.update(view: strongSelf.view, area: strongSelf.activateArea.view, key: item.vgFavorite?.id ?? item.title, primary: { [weak strongSelf] in
                         _ = strongSelf?.activateArea.activate?()
-                    }, help: item.enabled ? item.vgHelp : nil, accessibilityName: item.text == nil ? item.presentationData.strings.VoiceOver_Common_Expand : item.presentationData.strings.VoiceOver_Common_Collapse)
+                    }, help: item.vgHelp, accessibilityName: item.text == nil ? item.presentationData.strings.VoiceOver_Common_Expand : item.presentationData.strings.VoiceOver_Common_Collapse, favorite: item.vgFavorite, favoriteFrame: favoriteHeight > 0.0 ? CGRect(x: leftInset, y: primaryHeight, width: max(1.0, params.width - leftInset - params.rightInset - 16.0), height: favoriteHeight) : nil, tintColor: item.presentationData.theme.list.itemAccentColor)
                     
                     if let icon = item.icon {
                         var iconTransition = transition
@@ -535,9 +540,9 @@ public class ItemListSwitchItemNode: ListViewItemNode, ItemListItemNode {
                             strongSelf.insertSubnode(currentDisabledOverlayNode, belowSubnode: strongSelf.switchGestureNode)
                             currentDisabledOverlayNode.alpha = 0.0
                             transition.updateAlpha(node: currentDisabledOverlayNode, alpha: 1.0)
-                            currentDisabledOverlayNode.frame = CGRect(origin: CGPoint(), size: CGSize(width: layout.contentSize.width, height: layout.contentSize.height - separatorHeight))
+                            currentDisabledOverlayNode.frame = CGRect(origin: CGPoint(), size: CGSize(width: layout.contentSize.width, height: primaryHeight - separatorHeight))
                         } else {
-                            transition.updateFrame(node: currentDisabledOverlayNode, frame: CGRect(origin: CGPoint(), size: CGSize(width: layout.contentSize.width, height: layout.contentSize.height - separatorHeight)))
+                            transition.updateFrame(node: currentDisabledOverlayNode, frame: CGRect(origin: CGPoint(), size: CGSize(width: layout.contentSize.width, height: primaryHeight - separatorHeight)))
                         }
                         currentDisabledOverlayNode.backgroundColor = itemBackgroundColor.withAlphaComponent(0.6)
                     } else if let disabledOverlayNode = strongSelf.disabledOverlayNode {
@@ -633,7 +638,7 @@ public class ItemListSwitchItemNode: ListViewItemNode, ItemListItemNode {
                             transition.updateFrame(node: strongSelf.bottomStripeNode, frame: CGRect(origin: CGPoint(x: bottomStripeInset, y: contentSize.height - separatorHeight), size: CGSize(width: layoutSize.width - params.rightInset - bottomStripeInset - separatorRightInset, height: separatorHeight)))
                     }
                     
-                    var titleOriginY = floorToScreenPixels((contentSize.height - titleLayout.size.height) / 2.0) + 1.0
+                    var titleOriginY = floorToScreenPixels((primaryHeight - titleLayout.size.height) / 2.0) + 1.0
                     if textLayoutAndApply != nil {
                         titleOriginY = topInset + 1.0
                     }
@@ -671,7 +676,7 @@ public class ItemListSwitchItemNode: ListViewItemNode, ItemListItemNode {
                         }
                         let switchSize = switchView.bounds.size
                         
-                        transition.updateFrame(node: strongSelf.switchNode, frame: CGRect(origin: CGPoint(x: params.width - params.rightInset - switchSize.width - 15.0, y: floor((contentSize.height - switchSize.height) / 2.0)), size: switchSize))
+                        transition.updateFrame(node: strongSelf.switchNode, frame: CGRect(origin: CGPoint(x: params.width - params.rightInset - switchSize.width - 15.0, y: floor((primaryHeight - switchSize.height) / 2.0)), size: switchSize))
                         strongSelf.switchGestureNode.frame = strongSelf.switchNode.frame
                         if switchView.isOn != item.value {
                             switchView.setOn(item.value, animated: animated)
@@ -680,7 +685,7 @@ public class ItemListSwitchItemNode: ListViewItemNode, ItemListItemNode {
                     }
                     if let pillNode = strongSelf.switchNode as? VGPillSwitchNode {
                         let pillSize = VGPillSwitchNode.size
-                        transition.updateFrame(node: pillNode, frame: CGRect(origin: CGPoint(x: params.width - params.rightInset - pillSize.width - 15.0, y: floor((contentSize.height - pillSize.height) / 2.0)), size: pillSize))
+                        transition.updateFrame(node: pillNode, frame: CGRect(origin: CGPoint(x: params.width - params.rightInset - pillSize.width - 15.0, y: floor((primaryHeight - pillSize.height) / 2.0)), size: pillSize))
                         if pillNode.isOn != item.value {
                             pillNode.setOn(item.value, animated: animated)
                         }
@@ -758,7 +763,7 @@ public class ItemListSwitchItemNode: ListViewItemNode, ItemListItemNode {
                                 titleBadgeTransition = .immediate
                                 strongSelf.view.addSubview(view)
                             }
-                            titleBadgeTransition.updateFrame(view: view, frame: CGRect(origin: CGPoint(x: strongSelf.titleNode.frame.maxX + 7.0, y: floor((contentSize.height - badgeSize.height) / 2.0)), size: badgeSize))
+                            titleBadgeTransition.updateFrame(view: view, frame: CGRect(origin: CGPoint(x: strongSelf.titleNode.frame.maxX + 7.0, y: floor((primaryHeight - badgeSize.height) / 2.0)), size: badgeSize))
                         }
                     } else if let componentView = strongSelf.titleBadgeComponentView {
                         strongSelf.titleBadgeComponentView = nil

@@ -66,6 +66,7 @@ private struct VadoGramListEntry: ItemListNodeEntry {
     let foldId: String?
     let expanded: Bool?
     let helpExpanded: Bool
+    let favorite: VGRowFavoriteAction?
 
     var section: ItemListSectionId {
         return self.sectionIndex
@@ -80,7 +81,7 @@ private struct VadoGramListEntry: ItemListNodeEntry {
     }
 
     static func == (lhs: VadoGramListEntry, rhs: VadoGramListEntry) -> Bool {
-        guard lhs.foldId == rhs.foldId, lhs.expanded == rhs.expanded, lhs.helpExpanded == rhs.helpExpanded, lhs.index == rhs.index, lhs.sectionIndex == rhs.sectionIndex, lhs.showIcons == rhs.showIcons else {
+        guard lhs.foldId == rhs.foldId, lhs.expanded == rhs.expanded, lhs.helpExpanded == rhs.helpExpanded, lhs.favorite?.id == rhs.favorite?.id, lhs.index == rhs.index, lhs.sectionIndex == rhs.sectionIndex, lhs.showIcons == rhs.showIcons else {
             return false
         }
         switch (lhs.row, rhs.row) {
@@ -131,7 +132,9 @@ private struct VadoGramListEntry: ItemListNodeEntry {
         case let .toggle(id, title, value):
             return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: title, value: value, type: .regular, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { updated in
                 args.toggle(id, updated)
-            })
+            }, action: {
+                args.toggle(id, !value)
+            }, vgCompact: true)
         case let .footer(text):
             return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
         case .logo:
@@ -142,7 +145,7 @@ private struct VadoGramListEntry: ItemListNodeEntry {
             let image = self.showIcons ? vadoGramIcon(icon, dark: presentationData.theme.overallDarkAppearance) : nil
             return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: image, title: title, attributedTitle: id == "search" ? NSAttributedString(string: title, font: Font.regular(presentationData.fontSize.itemListBaseFontSize), textColor: presentationData.theme.list.itemSecondaryTextColor) : nil, label: shortLabel, labelStyle: .coloredText(presentationData.theme.list.itemAccentColor), additionalDetailLabel: hasHelp && self.helpExpanded ? subtitle : nil, sectionId: self.section, style: .blocks, disclosureStyle: .none, action: {
                 args.tap(id)
-            }, vgMultilineDetail: true, vgDetailAction: hasHelp ? { args.help(id) } : nil, vgCompact: true)
+            }, vgMultilineDetail: true, vgDetailAction: hasHelp ? { args.help(id) } : nil, vgCompact: true, vgFavorite: self.favorite)
         }
     }
 }
@@ -244,7 +247,8 @@ public func vadoGramListController(context: AccountContext, title: @escaping (St
                 if visible {
                     let showHelp: Bool
                     if case let .richLink(id, _, _, _) = row { showHelp = id == openHelp } else { showHelp = false }
-                    entries.append(VadoGramListEntry(index:index, sectionIndex:Int32(sectionIndex), row:row, showIcons:showIcons, foldId:foldId, expanded:expanded, helpExpanded:showHelp))
+                    let favorite = row.favorite(scope: favoriteScope, section: title(locale), locale: locale)?.rowAction(ru: locale.hasPrefix("ru"))
+                    entries.append(VadoGramListEntry(index:index, sectionIndex:Int32(sectionIndex), row:row, showIcons:showIcons, foldId:foldId, expanded:expanded, helpExpanded:showHelp, favorite:favorite))
                 }
                 if expanded == false { visible = false }
             }

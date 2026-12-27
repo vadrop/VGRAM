@@ -48,6 +48,22 @@ struct VGFavorite {
         return adding
     }
 
+    func rowAction(ru: Bool) -> VGRowFavoriteAction {
+        return VGRowFavoriteAction(id: id, name: {
+            if Self.ids.contains(id) {
+                return ru ? "Убрать из избранного" : "Remove from favorites"
+            } else {
+                return ru ? "В избранное" : "Add to favorites"
+            }
+        }, isPinned: {
+            return Self.ids.contains(id)
+        }, toggle: {
+            let added = self.toggle()
+            UISelectionFeedbackGenerator().selectionChanged()
+            UIAccessibility.post(notification: .announcement, argument: added ? (ru ? "Добавлено в избранное" : "Added to favorites") : (ru ? "Убрано из избранного" : "Removed from favorites"))
+        })
+    }
+
     func toggle(in view: UIView, ru: Bool) {
         let added = toggle()
         UISelectionFeedbackGenerator().selectionChanged()
@@ -125,6 +141,9 @@ final class VGFavoriteList {
                 controller?.forEachItemNode { node in
                     guard let index = node.index, self.rows.indices.contains(index), node.isNodeLoaded,
                           node.bounds.contains(press.location(in: node.view)) else { return }
+                    // Help rows own their hold. Their expanded details contain the
+                    // explicit star button, and their Actions rotor exposes it too.
+                    if vgRowHasDescriptionGesture(node.view) { return }
                     result = self.rows[index]
                 }
                 return result

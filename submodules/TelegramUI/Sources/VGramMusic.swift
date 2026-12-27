@@ -769,9 +769,7 @@ func vgStartTogether(context: AccountContext, message: EngineRawMessage? = nil) 
         vgDuetInvite(context, songs: [message], title: vgTrackTitle(message).0)
         return
     }
-    let playlists = VGPlaylistStore.load(context.account.peerId.toInt64())
-    let hasSongs = playlists.contains { !$0.ids.isEmpty || $0.chatPeerId != nil }
-    context.sharedContext.presentGlobalController(VGDuetPicker(context, hasSongs ? .lists : .tracks), nil)
+    context.sharedContext.presentGlobalController(VGDuetPicker(context, .library), nil)
 }
 
 // MARK: VGRAM — the music section looks like Apple Music's Library (item 195): a large title with search and add
@@ -3885,8 +3883,18 @@ private func vgRoomMusicActions(context: AccountContext, message: EngineRawMessa
 private final class VGDuetPicker: VGLibraryListScreen, UISearchBarDelegate {
     enum Source {
         case contacts([EngineRawMessage],String)
+        case library
         case tracks
         case lists
+    }
+    private enum Row {
+        case contact(EnginePeer)
+        case track(VGSong)
+        case playlist(VGPlaylist)
+    }
+    private struct Section {
+        let title: String?
+        let rows: [Row]
     }
     private let source: Source
     private weak var session: VGDuet?
@@ -3894,7 +3902,8 @@ private final class VGDuetPicker: VGLibraryListScreen, UISearchBarDelegate {
     private var people: [EnginePeer] = []
     private var lists: [VGPlaylist] = []
     private var tracks: [VGSong] = []
-    private var rows: [Int] = []
+    private var sections: [Section] = []
+    private var tracksLoading = false
     private let data = MetaDisposable()
     private let load = MetaDisposable()
     private let bar = UISearchBar()
@@ -3907,9 +3916,9 @@ private final class VGDuetPicker: VGLibraryListScreen, UISearchBarDelegate {
         self.starting = room == nil
         super.init(context:context)
         switch source {
-        case .contacts: largeTitle = "Слушать вместе"
-        case .tracks: largeTitle = starting ? "Выбери песню" : "Добавить песню"
-        case .lists: largeTitle = starting ? "Выбери плейлист" : "Добавить плейлист"
+        case .contacts, .library: largeTitle = ru ? "Слушать вместе" : "Listen together"
+        case .tracks: largeTitle = ru ? "Добавить песню" : "Add a song"
+        case .lists: largeTitle = ru ? "Добавить плейлист" : "Add a playlist"
         }
     }
     required init(coder: NSCoder) { fatalError() }
@@ -3935,7 +3944,7 @@ private final class VGDuetPicker: VGLibraryListScreen, UISearchBarDelegate {
         if case let .contacts(songs, title) = source {
             note.text = ru ? "«\(VGDuetOrder.clean(title,24))» · \(songs.count) треков. Для совместного прослушивания VGRAM нужен обоим. После согласия в чат отправятся очередь и аудио." : "«\(VGDuetOrder.clean(title,24))» · \(songs.count) tracks. Both listeners need VGRAM. Once accepted, the queue and audio are sent to the chat."
         } else if starting {
-            note.text = "Выбери музыку, затем контакт. Приглашение отправится только после выбора контакта."
+            note.text = ru ? "Выбери плейлист или песню, затем контакт. Приглашение отправится только после подтверждения." : "Choose a playlist or a song, then a contact. Confirm before sending the invitation."
         } else {
             note.text = "Трек станет доступен собеседнику в чате, когда начнёт играть."
         }
@@ -3974,28 +3983,55 @@ private final class VGDuetPicker: VGLibraryListScreen, UISearchBarDelegate {
                 }
                 self.filterRows()
             }))
+        case .library:
+            loadPlaylists()
+            loadTracks()
         case .tracks:
-            data.set((vgLibrarySongs(context:context,ru:ru) |> take(1) |> deliverOnMainQueue).start(next:{ [weak self] value in
-                self?.tracks = value.filter { VGDuet.track($0.message) != nil }
-                self?.filterRows()
-            }))
+            loadTracks()
         case .lists:
-            lists = VGPlaylistStore.load(accountId).filter { !$0.ids.isEmpty || $0.chatPeerId != nil }
-            filterRows()
+            loadPlaylists()
         }
+    }
+    private func loadPlaylists() {
+        let refresh: () -> Void = { [weak self] in
+            guard let self else { return }
+            self.lists = VGPlaylistStore.load(self.accountId).filter { !$0.ids.isEmpty || $0.chatPeerId != nil }
+            self.filterRows()
+        }
+        observers.append(NotificationCenter.default.addObserver(forName: VGPlaylistStore.changed, object: nil, queue: .main) { _ in refresh() })
+        refresh()
+    }
+    private func loadTracks() {
+        tracksLoading = true
+        filterRows()
+        data.set((vgLibrarySongs(context: context, ru: ru) |> take(1) |> deliverOnMainQueue).start(next: { [weak self] value in
+            guard let self else { return }
+            self.tracksLoading = false
+            self.tracks = value.filter { VGDuet.track($0.message) != nil }
+            self.filterRows()
+        }))
     }
     func searchBar(_ searchBar: UISearchBar, textDidChange searchText: String) { filterRows() }
     func searchBarSearchButtonClicked(_ searchBar: UISearchBar) { searchBar.resignFirstResponder() }
     private func filterRows() {
-        let query = bar.text ?? ""
-        let titles: [String]
+        let query = (bar.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        func matches(_ title: String) -> Bool { query.isEmpty || title.localizedCaseInsensitiveContains(query) }
+        let playlistRows = lists.filter { matches($0.displayName(ru: ru)) }.map { Row.playlist($0) }
+        let trackRows = tracks.filter { matches($0.title + " " + $0.artist) }.map { Row.track($0) }
         switch source {
-        case .contacts: titles = people.map { VGDuet.name($0) }
-        case .tracks: titles = tracks.map { $0.title+" "+$0.artist }
-        case .lists: titles = lists.map { $0.displayName(ru:ru) }
+        case .contacts:
+            sections = [Section(title: nil, rows: people.filter { matches(VGDuet.name($0)) }.map { Row.contact($0) })]
+        case .library:
+            sections = [
+                Section(title: ru ? "Плейлисты" : "Playlists", rows: playlistRows),
+                Section(title: ru ? "Песни" : "Songs", rows: trackRows)
+            ].filter { !$0.rows.isEmpty }
+        case .tracks: sections = [Section(title: nil, rows: trackRows)]
+        case .lists: sections = [Section(title: nil, rows: playlistRows)]
         }
-        rows = titles.indices.filter { query.isEmpty || titles[$0].localizedCaseInsensitiveContains(query) }
-        tableView.backgroundView = rows.isEmpty ? vgEmptyStateView(icon:"magnifyingglass",title:"Ничего не найдено",theme:presentationData.theme) : nil
+        let empty = sections.allSatisfy { $0.rows.isEmpty }
+        let title = tracksLoading ? (ru ? "Загрузка песен…" : "Loading songs…") : (ru ? "Ничего не найдено" : "Nothing found")
+        tableView.backgroundView = empty ? vgEmptyStateView(icon: "magnifyingglass", title: title, theme: presentationData.theme) : nil
         tableView.reloadData()
     }
     @objc private func cancelPicker() {
@@ -4003,12 +4039,14 @@ private final class VGDuetPicker: VGLibraryListScreen, UISearchBarDelegate {
         dismiss()
         session?.presentPanel()
     }
-    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { rows.count }
+    override func numberOfSections(in tableView: UITableView) -> Int { sections.count }
+    override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? { sections[safe: section]?.title }
+    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { sections[safe: section]?.rows.count ?? 0 }
+    private func row(at path: IndexPath) -> Row? { sections[safe: path.section]?.rows[safe: path.row] }
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        let i = rows[indexPath.row]
-        if case .contacts = source {
+        guard let row = row(at: indexPath) else { return UITableViewCell() }
+        if case let .contact(peer) = row {
             let cell = tableView.dequeueReusableCell(withIdentifier:"person",for:indexPath) as! VGDuetCell
-            let peer = people[i]
             cell.bind(peer,context:context)
             cell.options.isHidden = true
             cell.headline.text = VGDuet.name(peer)
@@ -4021,52 +4059,70 @@ private final class VGDuetPicker: VGLibraryListScreen, UISearchBarDelegate {
         let cell = tableView.dequeueReusableCell(withIdentifier:"song",for:indexPath) as! VGSongCell
         styleCell(cell)
         cell.showsMore = false
-        if case .lists = source {
-            cell.titleLabel.text = lists[i].displayName(ru:ru)
-            cell.artistLabel.text = "Плейлист"
-            cell.glyph.image = UIImage(systemName:"music.note.list")
-        } else {
-            cell.titleLabel.text = tracks[i].title
-            cell.artistLabel.text = tracks[i].artist
-            loadCover(cell,message:tracks[i].message)
+        switch row {
+        case let .playlist(list):
+            cell.disposable?.dispose()
+            cell.disposable = nil
+            cell.token = ""
+            cell.cover.image = nil
+            cell.titleLabel.text = list.displayName(ru: ru)
+            cell.artistLabel.text = list.chatPeerId == nil
+                ? (ru ? "Треков: \(Set(list.ids).count)" : "\(Set(list.ids).count) tracks")
+                : (ru ? "Совместный плейлист" : "Joint playlist")
+            cell.glyph.image = UIImage(systemName: list.isFavorites ? "star.fill" : "music.note.list")
+        case let .track(song):
+            cell.titleLabel.text = song.title
+            cell.artistLabel.text = song.artist
+            loadCover(cell, message: song.message)
+        case .contact: break
         }
         cell.setNeedsLayout()
         return cell
     }
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at:indexPath,animated:true)
-        guard !busy, rows.indices.contains(indexPath.row) else { return }
+        guard !busy, let row = row(at: indexPath) else { return }
         bar.resignFirstResponder()
-        let i = rows[indexPath.row]
-        switch source {
-        case let .contacts(songs,title):
-            guard let window = view.window, VGDuet.active == nil else { cancelPicker(); return }
-            let peer = people[i]
+        switch row {
+        case let .contact(peer):
+            guard case let .contacts(songs, title) = source, let window = view.window, VGDuet.active == nil else { cancelPicker(); return }
             busy = true
             let warning = ru ? "У тебя и у \(VGDuet.name(peer)) должен быть обновлённый VGRAM. Обычный Telegram не сможет подключиться. Отправить приглашение?" : "Both you and \(VGDuet.name(peer)) need updated VGRAM. Regular Telegram cannot join. Send an invitation?"
+            var confirmed = false
             let alert = textAlertController(context:context,title:ru ? "Для обоих нужен VGRAM" : "VGRAM required for both",text:warning,actions:[
                 TextAlertAction(type:.genericAction,title:ru ? "Отмена" : "Cancel",action:{ [weak self] in self?.busy = false }),
                 TextAlertAction(type:.defaultAction,title:ru ? "Пригласить" : "Invite",action:{ [weak self, weak window] in
                     guard let self, let window, VGDuet.active == nil else { self?.busy = false; return }
-                    self.busy = false
-                    VGDuet.start(context:self.context,peer:peer,songs:songs,title:title,window:window)
-                    self.dismiss()
+                    confirmed = true
+                    self.busy = true
+                    self.load.set((self.context.sharedContext.activeAccountContexts |> take(1) |> deliverOnMainQueue).start(next: { [weak self, weak window] accounts in
+                        guard let self, let window, VGDuet.active == nil,
+                              accounts.primary?.account.id == self.context.account.id else {
+                            self?.cancelPicker()
+                            return
+                        }
+                        self.busy = false
+                        VGDuet.start(context:self.context,peer:peer,songs:songs,title:title,window:window)
+                        self.dismiss()
+                    }))
                 })
             ],dismissOnOutsideTap:false)
-            (alert as? AlertScreen)?.dismissed = { [weak self] _ in self?.busy = false }
+            (alert as? AlertScreen)?.dismissed = { [weak self] _ in if !confirmed { self?.busy = false } }
             presentController(alert)
-        case .tracks: offer([tracks[i].message],title:tracks[i].title,playlist:false)
-        case .lists:
-            let list = lists[i]
+        case let .track(song): offer([song.message], title: song.title, playlist: false)
+        case let .playlist(list):
             busy = true
-            let own = vgMessagesByIds(context:context,ids:list.ids.compactMap(VGPlaylistStore.messageId),localOnly:false)
+            // Resolve every stored id in list order, not just the recently visible library songs.
+            let own = vgMessagesByIds(context: context, ids: list.ids.compactMap(VGPlaylistStore.messageId), localOnly: false)
             var signal = own
+            let ru = self.ru
             if let peer = list.chatPeerId, peer != accountId {
                 let chat = context.engine.messages.searchMessages(location:.peer(peerId:EnginePeer.Id(peer),fromId:nil,tags:.music,reactions:nil,threadId:nil,minDate:nil,maxDate:nil),query:"",state:nil,limit:400)
                 signal = combineLatest(own,chat) |> map { local,result -> [EngineRawMessage] in
-                    let remote = result.0.messages
-                    let seen = Set(remote.map { $0.id })
-                    return remote + local.filter { !seen.contains($0.id) }
+                    // Match the existing joint-playlist browsing order: chat songs newest first,
+                    // then local playlist entries not already represented by the same message.
+                    let remote = vgUniqueSongs(result.0.messages.sorted { $0.timestamp > $1.timestamp }, ru: ru).map { $0.message }
+                    return VGDuetSelection.orderedUnique(remote + local, key: { $0.id })
                 }
             }
             load.set((signal |> take(1) |> deliverOnMainQueue).start(next:{ [weak self] messages in
@@ -4078,8 +4134,17 @@ private final class VGDuetPicker: VGLibraryListScreen, UISearchBarDelegate {
     }
     private func offer(_ songs: [EngineRawMessage], title: String, playlist: Bool) {
         if starting {
+            let valid = VGDuetSelection.orderedUnique(songs.filter { VGDuet.track($0) != nil }, key: { $0.id })
+            guard VGDuetSelection.canInvite(count: valid.count) else {
+                // Stay in this picker when a playlist has no accessible music or exceeds the existing limit.
+                let text = ru ? "Выбери от 1 до 5000 доступных песен. Голосовые и защищённые файлы исключены." : "Choose 1–5000 available songs. Voice messages and protected files are excluded."
+                presentController(textAlertController(context: context, title: nil, text: text, actions: [
+                    TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})
+                ]))
+                return
+            }
             let context = self.context
-            dismiss(completion: { vgDuetInvite(context, songs: songs, title: title) })
+            dismiss(completion: { vgDuetInvite(context, songs: valid, title: title) })
             return
         }
         guard let room = session, room === VGDuet.active else { cancelPicker(); return }
@@ -4114,7 +4179,7 @@ private func vgDuetNotice(_ context: AccountContext, _ title: String) {
     context.sharedContext.presentGlobalController(textAlertController(context:context,title:nil,text:title,actions:[TextAlertAction(type:.defaultAction,title:"OK",action:{})]),nil)
 }
 private func vgDuetInvite(_ context: AccountContext, songs: [EngineRawMessage], title: String) {
-    let tracks = songs.filter { VGDuet.track($0) != nil }
-    guard !tracks.isEmpty, tracks.count <= 5000 else { vgDuetNotice(context,"Выбери от 1 до 5000 доступных песен. Голосовые и защищённые файлы исключены."); return }
+    let tracks = VGDuetSelection.orderedUnique(songs.filter { VGDuet.track($0) != nil }, key: { $0.id })
+    guard VGDuetSelection.canInvite(count: tracks.count) else { vgDuetNotice(context,"Выбери от 1 до 5000 доступных песен. Голосовые и защищённые файлы исключены."); return }
     context.sharedContext.presentGlobalController(VGDuetPicker(context,.contacts(tracks,title)),nil)
 }

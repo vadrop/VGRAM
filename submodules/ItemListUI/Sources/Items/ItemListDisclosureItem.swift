@@ -78,9 +78,10 @@ public class ItemListDisclosureItem: ListViewItem, ItemListItem, ListItemCompone
     public let shimmeringIndex: Int?
     /// MARK: VGRAM — the description under the title wraps onto as many lines as it needs
     public let vgMultilineDetail: Bool
-    // VGRAM: secondary action for a double tap anywhere on this row.
+    // VGRAM: secondary action for a hold anywhere on this row.
     let vgCompact: Bool
     public let vgDetailAction: (() -> Void)?
+    let vgFavorite: VGRowFavoriteAction?
     
     public init(
         presentationData: ItemListPresentationData,
@@ -111,7 +112,8 @@ public class ItemListDisclosureItem: ListViewItem, ItemListItem, ListItemCompone
         shimmeringIndex: Int? = nil,
         vgMultilineDetail: Bool = false,
         vgDetailAction: (() -> Void)? = nil,
-        vgCompact: Bool = false
+        vgCompact: Bool = false,
+        vgFavorite: VGRowFavoriteAction? = nil
     ) {
         self.presentationData = presentationData
         self.systemStyle = systemStyle
@@ -144,6 +146,7 @@ public class ItemListDisclosureItem: ListViewItem, ItemListItem, ListItemCompone
         self.vgMultilineDetail = vgMultilineDetail
         self.vgDetailAction = vgDetailAction
         self.vgCompact = vgCompact
+        self.vgFavorite = vgFavorite
         if vgDetailAction != nil { self.selectable = false }
     }
     
@@ -587,6 +590,10 @@ public class ItemListDisclosureItemNode: ListViewItemNode, ItemListItemNode {
                 height = max(height, 40.0 + verticalInset * 2.0)
             }
             
+            let favoriteHeight: CGFloat = item.vgDetailAction != nil && item.additionalDetailLabel != nil && item.vgFavorite != nil ? 44.0 : 0.0
+            let primaryHeight = height
+            height += favoriteHeight
+
             switch item.style {
             case .plain:
                 itemBackgroundColor = item.presentationData.theme.list.plainBackgroundColor
@@ -627,10 +634,10 @@ public class ItemListDisclosureItemNode: ListViewItemNode, ItemListItemNode {
                         strongSelf.activateArea.activate = nil
                     }
                     if strongSelf.vgHelpTap == nil && item.vgDetailAction != nil { strongSelf.vgHelpTap = VGRowHelpTap() }
-                    strongSelf.vgHelpTap?.update(view: strongSelf.view, area: strongSelf.activateArea.view, key: item.title, primary: { [weak strongSelf] in
+                    strongSelf.vgHelpTap?.update(view: strongSelf.view, area: strongSelf.activateArea.view, key: item.vgFavorite?.id ?? item.title, primary: { [weak strongSelf] in
                         guard let item = strongSelf?.item, item.enabled else { return }
                         item.action?()
-                    }, help: item.enabled ? item.vgDetailAction : nil, accessibilityName: item.additionalDetailLabel == nil ? item.presentationData.strings.VoiceOver_Common_Expand : item.presentationData.strings.VoiceOver_Common_Collapse)
+                    }, help: item.vgDetailAction, accessibilityName: item.additionalDetailLabel == nil ? item.presentationData.strings.VoiceOver_Common_Expand : item.presentationData.strings.VoiceOver_Common_Collapse, favorite: item.vgFavorite, favoriteFrame: favoriteHeight > 0.0 ? CGRect(x: leftInset, y: primaryHeight, width: max(1.0, params.width - leftInset - params.rightInset - 16.0), height: favoriteHeight) : nil, tintColor: item.presentationData.theme.list.itemAccentColor)
                     if item.enabled {
                         strongSelf.activateArea.accessibilityTraits = [.button]
                     } else {
@@ -648,7 +655,7 @@ public class ItemListDisclosureItemNode: ListViewItemNode, ItemListItemNode {
                         if case .multilineDetailText = item.labelStyle {
                             iconY = 14.0
                         } else {
-                            iconY = floor((layout.contentSize.height - icon.size.height) / 2.0)
+                            iconY = floor((primaryHeight - icon.size.height) / 2.0)
                         }
                         strongSelf.iconNode.frame = CGRect(origin: CGPoint(x: params.leftInset + floor((leftInset - params.leftInset - icon.size.width) / 2.0), y: iconY), size: icon.size)
                     } else if strongSelf.iconNode.supernode != nil {
@@ -666,7 +673,7 @@ public class ItemListDisclosureItemNode: ListViewItemNode, ItemListItemNode {
                             strongSelf.addSubnode(avatarNode)
                         }
                         let avatarSize: CGFloat = 40.0
-                        avatarNode.frame = CGRect(origin: CGPoint(x: params.leftInset + floor((leftInset - params.leftInset - avatarSize) / 2.0), y: floor((height - avatarSize) / 2.0)), size: CGSize(width: avatarSize, height: avatarSize))
+                        avatarNode.frame = CGRect(origin: CGPoint(x: params.leftInset + floor((leftInset - params.leftInset - avatarSize) / 2.0), y: floor((primaryHeight - avatarSize) / 2.0)), size: CGSize(width: avatarSize, height: avatarSize))
                         var clipStyle: AvatarNodeClipStyle = .round
                         if case let .channel(channel) = iconPeer, channel.isForumOrMonoForum {
                             clipStyle = .roundedRect
@@ -781,7 +788,7 @@ public class ItemListDisclosureItemNode: ListViewItemNode, ItemListItemNode {
                         centralContentHeight += additionalDetailLabelInfo.0.size.height
                     }
                     
-                    let titleFrame = CGRect(origin: CGPoint(x: leftInset, y: floorToScreenPixels((height - centralContentHeight) / 2.0) + 1.0), size: titleLayout.size)
+                    let titleFrame = CGRect(origin: CGPoint(x: leftInset, y: floorToScreenPixels((primaryHeight - centralContentHeight) / 2.0) + 1.0), size: titleLayout.size)
                     strongSelf.titleNode.textNode.frame = titleFrame
                     
                     if let updateBadgeImage = updatedLabelBadgeImage {
@@ -799,7 +806,7 @@ public class ItemListDisclosureItemNode: ListViewItemNode, ItemListItemNode {
                     if case .semitransparentBadge = item.labelStyle {
                         badgeWidth += 2.0
                     }
-                    let badgeFrame = CGRect(origin: CGPoint(x: item.centerLabelAlignment ? floor((params.width - badgeWidth) / 2.0) : params.width - rightInset - badgeWidth, y: floor((contentSize.height - badgeDiameter) / 2.0)), size: CGSize(width: badgeWidth, height: badgeDiameter))
+                    let badgeFrame = CGRect(origin: CGPoint(x: item.centerLabelAlignment ? floor((params.width - badgeWidth) / 2.0) : params.width - rightInset - badgeWidth, y: floor((primaryHeight - badgeDiameter) / 2.0)), size: CGSize(width: badgeWidth, height: badgeDiameter))
                     strongSelf.labelBadgeNode.frame = badgeFrame
                     
                     let labelFrame: CGRect
@@ -811,7 +818,7 @@ public class ItemListDisclosureItemNode: ListViewItemNode, ItemListItemNode {
                     case .detailText, .multilineDetailText:
                         labelFrame = CGRect(origin: CGPoint(x: leftInset, y: titleFrame.maxY + titleSpacing), size: labelLayout.size)
                     default:
-                        labelFrame = CGRect(origin: CGPoint(x: params.width - rightInset - labelLayout.size.width, y: floorToScreenPixels((height - labelLayout.size.height) / 2.0) + 1.0), size: labelLayout.size)
+                        labelFrame = CGRect(origin: CGPoint(x: params.width - rightInset - labelLayout.size.width, y: floorToScreenPixels((primaryHeight - labelLayout.size.height) / 2.0) + 1.0), size: labelLayout.size)
                     }
                     strongSelf.labelNode.frame = labelFrame
                     
@@ -872,7 +879,7 @@ public class ItemListDisclosureItemNode: ListViewItemNode, ItemListItemNode {
                         }
                         
                         strongSelf.titleIconNode.image = titleIcon
-                        strongSelf.titleIconNode.frame = CGRect(origin: CGPoint(x: titleFrame.maxX + 5.0, y: floor((layout.contentSize.height - titleIcon.size.height) / 2.0) - 1.0), size: titleIcon.size)
+                        strongSelf.titleIconNode.frame = CGRect(origin: CGPoint(x: titleFrame.maxX + 5.0, y: floor((primaryHeight - titleIcon.size.height) / 2.0) - 1.0), size: titleIcon.size)
                     } else {
                         if strongSelf.titleIconNode.supernode != nil {
                             strongSelf.titleIconNode.removeFromSupernode()
@@ -888,7 +895,7 @@ public class ItemListDisclosureItemNode: ListViewItemNode, ItemListItemNode {
                         }
                         
                         if let size = strongSelf.labelImageNode.image?.size {
-                            strongSelf.labelImageNode.frame = CGRect(origin: CGPoint(x: labelFrame.minX - size.width - 5.0, y: floor((layout.contentSize.height - size.height) / 2.0) - 1.0), size: size)
+                            strongSelf.labelImageNode.frame = CGRect(origin: CGPoint(x: labelFrame.minX - size.width - 5.0, y: floor((primaryHeight - size.height) / 2.0) - 1.0), size: size)
                         }
                     } else if case let .image(_, size) = item.labelStyle {
                         if let updatedLabelImage = updatedLabelImage {
@@ -898,7 +905,7 @@ public class ItemListDisclosureItemNode: ListViewItemNode, ItemListItemNode {
                             strongSelf.addSubnode(strongSelf.labelImageNode)
                         }
                         
-                        strongSelf.labelImageNode.frame = CGRect(origin: CGPoint(x: params.width - params.rightInset - size.width - 30.0, y: floor((layout.contentSize.height - size.height) / 2.0)), size: size)
+                        strongSelf.labelImageNode.frame = CGRect(origin: CGPoint(x: params.width - params.rightInset - size.width - 30.0, y: floor((primaryHeight - size.height) / 2.0)), size: size)
                     } else if case .color = item.labelStyle {
                         if let updatedLabelImage = updatedLabelImage {
                             strongSelf.labelImageNode.image = updatedLabelImage
@@ -907,7 +914,7 @@ public class ItemListDisclosureItemNode: ListViewItemNode, ItemListItemNode {
                             strongSelf.addSubnode(strongSelf.labelImageNode)
                         }
                         if let image = strongSelf.labelImageNode.image {
-                            strongSelf.labelImageNode.frame = CGRect(origin: CGPoint(x: params.width - params.rightInset - 50.0, y: floor((layout.contentSize.height - image.size.height) / 2.0)), size: image.size)
+                            strongSelf.labelImageNode.frame = CGRect(origin: CGPoint(x: params.width - params.rightInset - 50.0, y: floor((primaryHeight - image.size.height) / 2.0)), size: image.size)
                         }
                     } else if strongSelf.labelImageNode.supernode != nil {
                         strongSelf.labelImageNode.removeFromSupernode()
@@ -922,7 +929,7 @@ public class ItemListDisclosureItemNode: ListViewItemNode, ItemListItemNode {
                         case .none, .arrow:
                             arrowRightOffset = 7.0
                         }
-                        strongSelf.arrowNode.frame = CGRect(origin: CGPoint(x: params.width - params.rightInset - arrowRightOffset - arrowImage.size.width, y: floorToScreenPixels((height - arrowImage.size.height) / 2.0)), size: arrowImage.size)
+                        strongSelf.arrowNode.frame = CGRect(origin: CGPoint(x: params.width - params.rightInset - arrowRightOffset - arrowImage.size.width, y: floorToScreenPixels((primaryHeight - arrowImage.size.height) / 2.0)), size: arrowImage.size)
                     }
                     
                     switch item.disclosureStyle {

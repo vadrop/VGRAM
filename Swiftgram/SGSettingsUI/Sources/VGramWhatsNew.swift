@@ -15,6 +15,17 @@ private struct VGWhatsNewEntry {
 }
 
 private let vgWhatsNewEntries: [VGWhatsNewEntry] = [
+    VGWhatsNewEntry(sinceBuild: 4107, ru: """
+• Возврат основной иконки VGRAM и отображение выбранного призрака теперь учитывают подтверждённую системную иконку. При обновлении устаревшая иконка восстанавливается при первом активном запуске, если iOS разрешает смену.
+• Один тап сразу выполняет действие, удержание раскрывает описание. Избранное — отдельная звезда в описании.
+• В «Слушать вместе» сначала показаны плейлисты, ниже песни; выбранный плейлист отправляется целиком в исходном порядке.
+• Ссылка на официальный канал называется «Обновления VGRAM».
+""", en: """
+• Restore the VGRAM default and show the selected icon from the confirmed system choice. Legacy icons are repaired on the first active launch after upgrading if iOS permits the change.
+• A single tap acts immediately. Hold to reveal the description; use the separate star to pin that setting.
+• Listen Together shows playlists above tracks; invite with the selected playlist in its original order.
+• The official channel link is now called VGRAM Updates.
+"""),
     VGWhatsNewEntry(sinceBuild: 4106, ru: """
 • Все иконки VGRAM заменены: семь новых белых призраков на чёрном фоне. Если раньше был выбран вариант на белом фоне, при обновлении сохраняется персонаж с новым оформлением.
 """, en: """

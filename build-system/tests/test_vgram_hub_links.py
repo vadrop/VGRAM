@@ -7,6 +7,16 @@ SETTINGS = ROOT / "Swiftgram/SGSettingsUI/Sources"
 
 
 class HubLinksTests(unittest.TestCase):
+    def test_official_vgram_updates_label_and_route(self):
+        strings = ROOT / "Swiftgram/SGStrings/Strings"
+        ru = (strings / "ru.lproj/SGLocalizable.strings").read_text(encoding="utf-8")
+        en = (strings / "en.lproj/SGLocalizable.strings").read_text(encoding="utf-8")
+        self.assertIn('"VadoGram.Hub.Channel" = "Обновления VGRAM";', ru)
+        self.assertIn('"VadoGram.Hub.Channel" = "VGRAM Updates";', en)
+        hub = (SETTINGS / "VadoGramHub.swift").read_text(encoding="utf-8")
+        self.assertIn('title: i18n("VadoGram.Hub.Channel", locale)', hub)
+        self.assertIn('case "channel":\n            openTelegram(vgOfficialNewsChannelURL)', hub)
+
     def test_only_connect_row_retired(self):
         hub = (SETTINGS / "VadoGramHub.swift").read_text(encoding="utf-8")
         controller = (SETTINGS / "SGSettingsController.swift").read_text(encoding="utf-8")

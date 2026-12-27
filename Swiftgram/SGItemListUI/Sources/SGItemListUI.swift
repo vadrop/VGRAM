@@ -195,7 +195,7 @@ public enum SGItemListUIEntry<Section: SGItemListSection, BoolSetting: Hashable,
         return self.item(presentationData: presentationData, arguments: arguments, helpExpanded: false, toggleHelp: nil)
     }
 
-    public func item(presentationData: ItemListPresentationData, arguments: Any, helpExpanded: Bool, toggleHelp: (() -> Void)?, disclosureLabel: String = "") -> ListViewItem {
+    public func item(presentationData: ItemListPresentationData, arguments: Any, helpExpanded: Bool, toggleHelp: (() -> Void)?, disclosureLabel: String = "", favorite: VGRowFavoriteAction? = nil) -> ListViewItem {
         let arguments = arguments as! SGItemListArguments<BoolSetting, SliderSetting, OneFromManySetting, DisclosureLink, ActionType>
         switch self {
         case let .header(_, _, string, badge):
@@ -212,14 +212,14 @@ public enum SGItemListUIEntry<Section: SGItemListSection, BoolSetting: Hashable,
                 arguments.setBoolValue(setting, value)
             }, action: {
                 arguments.setBoolValue(setting, !value)
-            }, vgHelp: description == nil ? nil : toggleHelp, vgCompact: true)
+            }, vgHelp: description == nil ? nil : toggleHelp, vgCompact: true, vgFavorite: favorite)
         case let .notice(_, _, string):
             return ItemListTextItem(presentationData: presentationData, text: .markdown(string), sectionId: self.section)
         case let .disclosure(_, _, link, text):
             let (title, description) = sgSplitRowText(text)
             return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: vgRowIcon(for: title, dark: presentationData.theme.overallDarkAppearance), title: title, titleFont: .regular, label: disclosureLabel, additionalDetailLabel: helpExpanded ? description : nil, sectionId: self.section, style: .blocks, action: {
                 arguments.openDisclosureLink(link)
-            }, vgMultilineDetail: true, vgDetailAction: description == nil ? nil : toggleHelp, vgCompact: true)
+            }, vgMultilineDetail: true, vgDetailAction: description == nil ? nil : toggleHelp, vgCompact: true, vgFavorite: favorite)
         case let .percentageSlider(_, _, setting, value):
             return SliderPercentageItem(
                 theme: presentationData.theme,
@@ -241,7 +241,7 @@ public enum SGItemListUIEntry<Section: SGItemListSection, BoolSetting: Hashable,
             return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: vgRowIcon(for: title, dark: presentationData.theme.overallDarkAppearance), title: title, enabled: enabled, titleFont: .regular, label: value, sgLabelMaximumNumberOfLines: 2, additionalDetailLabel: helpExpanded ? description : nil, sectionId: self.section, style: .blocks, disclosureStyle: .optionArrows, action: {
                 UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) // Closing search keyboard if active
                 arguments.setOneFromManyValue(settingName)
-            }, tag: SGOneFromManyTag(setting: settingName), vgMultilineDetail: true, vgDetailAction: description == nil ? nil : toggleHelp, vgCompact: true)
+            }, tag: SGOneFromManyTag(setting: settingName), vgMultilineDetail: true, vgDetailAction: description == nil ? nil : toggleHelp, vgCompact: true, vgFavorite: favorite)
         case let .action(_, _, actionType, text, kind):
             return ItemListActionItem(presentationData: presentationData, systemStyle: .glass, title: text, kind: kind, alignment: .natural, sectionId: self.section, style: .blocks, action: {
                 UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) // Closing search keyboard if active

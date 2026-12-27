@@ -286,3 +286,14 @@ enum VGDuetPanelLayout {
         defaults.set([Double(anchor.x), Double(anchor.y)], forKey: key)
     }
 }
+
+// Selection uses stable message identity; distinct recordings remain distinct.
+// The queue's existing wire format accepts the full ordered playlist as one part.
+enum VGDuetSelection {
+    static func orderedUnique<Element, Key: Hashable>(_ items: [Element], key: (Element) -> Key) -> [Element] {
+        var seen = Set<Key>()
+        return items.filter { seen.insert(key($0)).inserted }
+    }
+
+    static func canInvite(count: Int) -> Bool { (1...5000).contains(count) }
+}
