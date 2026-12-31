@@ -530,7 +530,14 @@ public struct PresentationThemeAccentColor: EnginePostboxCoding, Equatable {
         }
     }
     
+    // Region 3 is a VGRAM AMOLED preset. Its low RGB bits identify the saved
+    // swatch/wallpaper, not the color to draw in monochrome mode.
+    public var vgIsAmoled: Bool {
+        return self.baseColor == .preset && UInt32(bitPattern: self.index) >> 24 == 3
+    }
+
     public var color: UIColor {
+        if self.vgIsAmoled { return .white }
         if let value = self.accentColor {
             return UIColor(rgb: UInt32(bitPattern: value))
         } else {
@@ -539,6 +546,7 @@ public struct PresentationThemeAccentColor: EnginePostboxCoding, Equatable {
     }
     
     public func colorFor(baseTheme: TelegramBaseTheme) -> UIColor {
+        if self.vgIsAmoled { return .white }
         if let value = self.accentColor {
             return UIColor(rgb: UInt32(bitPattern: value))
         } else {
@@ -551,6 +559,7 @@ public struct PresentationThemeAccentColor: EnginePostboxCoding, Equatable {
     }
     
     public var customBubbleColors: [UInt32] {
+        if self.vgIsAmoled { return PresentationThemeSettings.vgAmoledBubbleColors }
         // Older VGRAM custom-black dark presets saved black bubbles on a black wallpaper.
         // Resolve only that exact generated pair at presentation time, preserving custom colors.
         let region = UInt32(bitPattern: self.index) >> 24
@@ -776,6 +785,12 @@ public struct PresentationThemeSettings: Codable {
         return [vgMix(color, 0xffffffff, 0.45), vgMix(color, 0xffffffff, 0.75), vgMix(color, 0xffffffff, 0.6), vgMix(color, 0xffffffff, 0.9)]
     }
 
+    // Explicit white selects Telegram Night's monochrome paths (including reaction text).
+    // Keep its true black background independent of the swatch selected for other modes.
+    public static let vgAmoledSurfaceColors: (canvas: UInt32, panel: UInt32, accent: UInt32, ink: UInt32, muted: UInt32) =
+        (0xff000000, 0xff161616, 0xffffffff, 0xfff5f5f5, 0xffb5b5b5)
+    public static let vgAmoledBubbleColors: [UInt32] = [0xff303030, 0xff242424]
+
     public static func vgSurfaceColors(_ color: UInt32, dark: Bool) -> (canvas: UInt32, panel: UInt32, accent: UInt32, ink: UInt32, muted: UInt32) {
         if dark && color == 0xffdce2ed { return (0xff07080a,0xff131419,0xfff0f3ff,0xffffffff,0xffb2b5bf) }
         if dark && color == 0xff34f5c5 { return (0xff060a14,0xff101e30,0xffa5f8ee,0xffffffff,0xffc2ccda) }
@@ -844,8 +859,8 @@ public struct PresentationThemeSettings: Codable {
             // replacing the black wallpaper when switching between modes.
             index: (amoled ? 0x03000000 : 0x02000000) | rgb,
             baseColor: .preset,
-            accentColor: PresentationThemeSettings.vgSurfaceColors(color, dark: true).accent,
-            bubbleColors: PresentationThemeSettings.vgMessageColors(color, dark: true),
+            accentColor: amoled ? Self.vgAmoledSurfaceColors.accent : Self.vgSurfaceColors(color, dark: true).accent,
+            bubbleColors: amoled ? Self.vgAmoledBubbleColors : Self.vgMessageColors(color, dark: true),
             wallpaper: amoled ? .color(0x000000) : .gradient(TelegramWallpaper.Gradient(id: nil, colors: PresentationThemeSettings.vgThemePreviewColors(color, dark: true), settings: WallpaperSettings(rotation: 0)))
         )
         var accents = self.themeSpecificAccentColors
@@ -869,8 +884,10 @@ public struct PresentationThemeSettings: Codable {
             let gray = ((oldRGB >> 16) & 255) == ((oldRGB >> 8) & 255) && ((oldRGB >> 8) & 255) == (oldRGB & 255)
             let currentAccent = PresentationThemeSettings.vgSurfaceColors(oldRGB, dark: wasDark).accent
             let legacyGrayAccent = PresentationThemeSettings.vgMix(oldRGB, wasDark ? 0xffffffff : 0xff000000, wasDark ? 0.38 : 0.47)
-            guard old.accentColor == currentAccent || (gray && oldRGB != 0xff808080 && old.accentColor == legacyGrayAccent),
-                  old.bubbleColors == PresentationThemeSettings.vgMessageColors(oldRGB, dark: wasDark) || (wasDark && oldRGB == 0xff000000 && old.bubbleColors == [0xff000000, 0xff000000]) else { continue }
+            let canonicalAmoled = old.vgIsAmoled && old.accentColor == Self.vgAmoledSurfaceColors.accent && old.bubbleColors == Self.vgAmoledBubbleColors
+            let generatedAccent = old.accentColor == currentAccent || (gray && oldRGB != 0xff808080 && old.accentColor == legacyGrayAccent)
+            let generatedBubbles = old.bubbleColors == Self.vgMessageColors(oldRGB, dark: wasDark) || (wasDark && oldRGB == 0xff000000 && old.bubbleColors == [0xff000000, 0xff000000])
+            guard canonicalAmoled || (generatedAccent && generatedBubbles) else { continue }
             let key = coloredThemeIndex(reference: reference, accentColor: old)
             if !currentKeys.contains(key), wallpapers[key] == generated {
                 wallpapers.removeValue(forKey: key)

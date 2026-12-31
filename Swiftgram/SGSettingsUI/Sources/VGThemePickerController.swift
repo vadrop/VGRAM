@@ -770,10 +770,11 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
         if let i = vgPalette.firstIndex(where: { $0.1 == color }) {
             glassTitle.text = ru ? ["Моно","Аметист","Роза","Лаванда","Графит","Лёд","Мята"][i] : vgPalette[i].0
         } else { glassTitle.text = t("Свой цвет","Custom color") }
-        let p = PresentationThemeSettings.vgSurfaceColors(color,dark:dark)
+        let amoled = appearance == 3
+        let p = amoled ? PresentationThemeSettings.vgAmoledSurfaceColors : PresentationThemeSettings.vgSurfaceColors(color,dark:dark)
         let accent = vgColor(p.accent)
         backdrop?.dark = dark
-        for material in [previewBar, previewIncoming, previewOutgoing] { material.previewColor = color }
+        for material in [previewBar, previewIncoming, previewOutgoing] { material.previewColor = amoled ? 0xff000000 : color }
         view.setNeedsLayout()
         mesh.zPosition = -1
         view.backgroundColor = appearance == 3 ? .black : vgColor(p.canvas)
@@ -781,7 +782,7 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
         glassTitle.textColor = vgColor(p.ink)
         incoming.backgroundColor = vgColor(p.panel)
         incoming.textColor = vgColor(p.ink)
-        outgoing.backgroundColor = vgColor(PresentationThemeSettings.vgMessageColors(color,dark:dark)[0])
+        outgoing.backgroundColor = vgColor((amoled ? PresentationThemeSettings.vgAmoledBubbleColors : PresentationThemeSettings.vgMessageColors(color,dark:dark))[0])
         outgoing.textColor = vgColor(p.ink)
         for v in stack.arrangedSubviews {
             if let b = v as? UIButton {

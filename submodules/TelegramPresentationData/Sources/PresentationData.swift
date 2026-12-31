@@ -912,7 +912,11 @@ public func updatedPresentationData(accountManager: AccountManager<TelegramAccou
 // The presentation data with bubble mode off: the bubble-free theme on its plain page. Strings, formats, font sizes and
 // corners as with bubbles; no wallpaper or service colour is read.
 private func bubblelessPresentationData(mediaBox: MediaBox, themeSettings: PresentationThemeSettings, autoNightModeTriggered: Bool, localizationSettings: LocalizationSettings?, nameDisplayOrder: PresentationPersonNameOrder) -> PresentationData {
-    let theme = vgAppPalette(makeBubblelessPresentationTheme(mediaBox: mediaBox, themeSettings: themeSettings, autoNightModeTriggered: autoNightModeTriggered),nil)
+    let reference = autoNightModeTriggered ? themeSettings.currentModeAutomaticThemeSwitchSetting.theme : themeSettings.currentModeTheme
+    let colors = themeSettings.themeSpecificAccentColors[reference.index]
+    let baseTheme = makeBubblelessPresentationTheme(mediaBox: mediaBox, themeSettings: themeSettings, autoNightModeTriggered: autoNightModeTriggered)
+    let amoled = baseTheme.overallDarkAppearance && (colors?.vgIsAmoled == true)
+    let theme = vgAppPalette(baseTheme, amoled ? colors : nil)
     
     let dateTimeFormat = currentDateTimeFormat()
     let stringsValue: PresentationStrings
@@ -927,7 +931,7 @@ private func bubblelessPresentationData(mediaBox: MediaBox, themeSettings: Prese
     
     let chatBubbleCorners = PresentationChatBubbleCorners(settings: themeSettings.chatBubbleSettings)
     
-    return PresentationData(strings: stringsValue, theme: theme, autoNightModeTriggered: autoNightModeTriggered, chatWallpaper: bubblelessChatWallpaper(theme: theme), chatFontSize: chatFontSize, chatBubbleCorners: chatBubbleCorners, listsFontSize: listsFontSize, dateTimeFormat: dateTimeFormat, nameDisplayOrder: nameDisplayOrder, nameSortOrder: nameSortOrder, reduceMotion: themeSettings.reduceMotion, largeEmoji: themeSettings.largeEmoji)
+    return PresentationData(strings: stringsValue, theme: theme, autoNightModeTriggered: autoNightModeTriggered, chatWallpaper: amoled ? .color(0x000000) : bubblelessChatWallpaper(theme: theme), chatFontSize: chatFontSize, chatBubbleCorners: chatBubbleCorners, listsFontSize: listsFontSize, dateTimeFormat: dateTimeFormat, nameDisplayOrder: nameDisplayOrder, nameSortOrder: nameSortOrder, reduceMotion: themeSettings.reduceMotion, largeEmoji: themeSettings.largeEmoji)
 }
 
 private func resolveFontSize(settings: PresentationThemeSettings) -> (chat: PresentationFontSize, lists: PresentationFontSize) {
@@ -1005,8 +1009,12 @@ public func themeDisplayName(strings: PresentationStrings, reference: Presentati
 // Quartz is a reversible presentation layer. Do not rewrite the account's
 // previous theme or per-chat wallpaper when the app is upgraded.
 private func vgAppPalette(_ original: PresentationTheme, _ selected: PresentationThemeAccentColor?) -> PresentationTheme {
+    let dark = original.overallDarkAppearance
+    let amoled = dark && (selected?.vgIsAmoled == true)
     let color:UInt32
-    if VGQuartz.enabled {
+    if amoled {
+        color = 0xff000000
+    } else if VGQuartz.enabled {
         color = VGQuartz.color
     } else {
         guard let selected else { return original }
@@ -1015,13 +1023,11 @@ private func vgAppPalette(_ original: PresentationTheme, _ selected: Presentatio
         guard region == 1 || region == 2 || region == 3 else { return original }
         color = 0xff000000 | (index & 0x00ffffff)
     }
-    let dark = original.overallDarkAppearance
-    let material = VGMaterial.current
+    let material = amoled ? nil : VGMaterial.current
     let rgb = color & 0x00ffffff
     let neutral = ((rgb >> 16) & 255) == ((rgb >> 8) & 255) && ((rgb >> 8) & 255) == (rgb & 255)
     let badgeGlass = UIColor(rgb: neutral ? 0x303030 : (material == .aurora ? 0x254967 : 0x2d3038))
-    let amoled = dark && selected.map { UInt32(bitPattern: $0.index) >> 24 == 3 } == true
-    let palette = PresentationThemeSettings.vgSurfaceColors(color, dark:dark)
+    let palette = amoled ? PresentationThemeSettings.vgAmoledSurfaceColors : PresentationThemeSettings.vgSurfaceColors(color, dark:dark)
     let accent = UIColor(rgb:palette.accent)
     let surface = amoled ? UIColor.black : UIColor(rgb:palette.canvas)
     let panel = amoled ? UIColor(rgb:0x161616) : UIColor(rgb:palette.panel)
@@ -1030,12 +1036,10 @@ private func vgAppPalette(_ original: PresentationTheme, _ selected: Presentatio
     let muted = UIColor(rgb:palette.muted)
     let separator = ink.withAlphaComponent(material != nil ? 0.14 : (dark ? 0.17 : 0.14))
     let highlight = UIColor(rgb:PresentationThemeSettings.vgMix(palette.panel,palette.accent,0.16))
-    // Ordinary chat rows are transparent over this canvas; derive every list surface
-    // from that same color instead of the unrelated settings panel. A black canvas
-    // needs a small near-black lift to keep the pinned rows visibly darker.
-    let blackFloor = dark && (amoled || (palette.canvas & 0x00ffffff) == 0)
-    let chatCanvas = blackFloor ? PresentationThemeSettings.vgMix(0xff000000, palette.accent, 0.06) : palette.canvas
-    let chatPinned = dark && (neutral || blackFloor) ? 0xff000000 : PresentationThemeSettings.vgMix(chatCanvas, dark ? 0xff000000 : palette.accent, dark ? 0.40 : 0.075)
+    // Ordinary chat rows sit directly on this canvas. Pinned rows use a
+    // lighter shade of the same palette; AMOLED keeps ordinary rows truly black.
+    let chatCanvas: UInt32 = amoled ? 0xff000000 : (dark ? palette.canvas : PresentationThemeSettings.vgMix(palette.canvas, palette.accent, 0.075))
+    let chatPinned: UInt32 = amoled ? 0xff181818 : (dark ? PresentationThemeSettings.vgMix(chatCanvas, palette.accent, 0.10) : palette.canvas)
     let chatSeparator = accent.withAlphaComponent(dark ? 0.16 : 0.13)
     let chatHighlight = UIColor(rgb: PresentationThemeSettings.vgMix(chatCanvas, palette.accent, dark ? 0.15 : 0.12))
     let chatSearch = UIColor(rgb: PresentationThemeSettings.vgMix(chatCanvas, palette.accent, dark ? 0.12 : 0.10))
@@ -1059,8 +1063,8 @@ private func vgAppPalette(_ original: PresentationTheme, _ selected: Presentatio
         backgroundColor: UIColor(rgb: chatCanvas),
         itemSeparatorColor: chatSeparator,
         itemBackgroundColor: UIColor(rgb: chatCanvas),
-        // Preserve the material world under the list; shade it rather than covering it.
-        pinnedItemBackgroundColor: material != nil && !(dark && neutral) ? UIColor.black.withAlphaComponent(dark ? 0.40 : 0.075) : UIColor(rgb: chatPinned),
+        // Preserve a material background by adding a light translucent pinned surface.
+        pinnedItemBackgroundColor: material != nil && !amoled ? UIColor.white.withAlphaComponent(dark ? 0.10 : 0.40) : UIColor(rgb: chatPinned),
         itemHighlightedBackgroundColor: chatHighlight,
         pinnedItemHighlightedBackgroundColor: chatHighlight,
         itemSelectedBackgroundColor: chatHighlight,
