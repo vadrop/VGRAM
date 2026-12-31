@@ -1812,6 +1812,14 @@ public extension TelegramEngine {
             }
         }
         
+        /// Use the same thread → conversation → category policy as server pushes.
+        public func vgNotificationSound(for id: EngineMessage.Id) -> Signal<PeerMessageSound, NoError> {
+            return self.account.postbox.transaction { transaction -> PeerMessageSound in
+                let settings = messagesForNotification(transaction: transaction, id: id, alwaysReturnMessage: true)
+                return settings.messages.isEmpty ? .none : settings.sound
+            }
+        }
+
         /// All subscribed stories, including archive and placeholders, independent of
         /// the first-ten preview window. Reading this snapshot never marks a story seen.
         public func vgArchiveSnapshot(includeMessages: Bool) -> Signal<([StoryPreloadInfo], [PeerId: [Int32]], [EngineMessage]), NoError> {

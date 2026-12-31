@@ -631,7 +631,14 @@ final class AyuGramBackgroundNotifier {
                     }
                     let primary = messages.first(where: { !$0.text.isEmpty }) ?? first
                     let pictureMessage = messages.first(where: { AyuGramBackgroundNotifier.picture(in: $0) != nil })
-                    self.post(account: account, accountId: id, accountPeerId: accountPeerId, message: primary, pictureMessage: pictureMessage, count: messages.count)
+                    let _ = (TelegramEngine(account: account).messages.vgNotificationSound(for: primary.id)
+                    |> mapToSignal { sound -> Signal<AyuGramNotificationSound, NoError> in
+                        return AyuGramNotificationSound.resolve(account: account, sound: sound)
+                    }
+                    |> deliverOnMainQueue).startStandalone(next: { [weak self] resolved in
+                        guard let self, self.accounts[id] != nil, AyuGramBackgroundNotifier.isEnabled || id != self.primaryId else { return }
+                        self.post(account: account, accountId: id, accountPeerId: accountPeerId, message: primary, pictureMessage: pictureMessage, count: messages.count, sound: resolved.notificationSound)
+                    })
                 }
             }), forKey: id)
         }
@@ -653,7 +660,7 @@ final class AyuGramBackgroundNotifier {
         return nil
     }
 
-    private func post(account: Account, accountId: AccountRecordId, accountPeerId: EnginePeer.Id, message: EngineMessage, pictureMessage: EngineMessage?, count: Int) {
+    private func post(account: Account, accountId: AccountRecordId, accountPeerId: EnginePeer.Id, message: EngineMessage, pictureMessage: EngineMessage?, count: Int, sound: UNNotificationSound?) {
         // MARK: VGram — a hidden account sends no banners while another account is open.
         if accountId != self.primaryId && VGHiddenAccounts.isHidden(accountId.int64) {
             return
@@ -726,7 +733,7 @@ final class AyuGramBackgroundNotifier {
             return false
         })
         if !isSilent {
-            content.sound = .default
+            content.sound = sound
         }
         let identifier = "m\(message.id.peerId.toInt64()):\(message.id.namespace):\(message.id.id)_\(accountId.int64)"
         self.track(accountId: accountId, peerId: message.id.peerId, identifier: identifier, index: message.index)

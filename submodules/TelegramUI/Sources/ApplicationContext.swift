@@ -405,17 +405,8 @@ final class AuthorizedApplicationContext {
                                 if firstMessage.id.peerId == context.account.peerId, !firstMessage.flags.contains(.WasScheduled) {
                                 } else {
                                     if inAppNotificationSettings.playSounds {
-                                        let message = firstMessage
-                                        let global = context.engine.data.get(TelegramEngine.EngineData.Item.NotificationSettings.Global())
-                                        strongSelf.incomingSoundDisposable.set((global |> deliverOnMainQueue).startStrict(next: { [weak strongSelf] settings in
-                                            let sound: PeerMessageSound
-                                            if let channel = message.peers[message.id.peerId] as? TelegramChannel, case .broadcast = channel.info {
-                                                sound = settings.channels.sound._asMessageSound()
-                                            } else if message.id.peerId.namespace == Namespaces.Peer.CloudUser || message.id.peerId.namespace == Namespaces.Peer.SecretChat {
-                                                sound = settings.privateChats.sound._asMessageSound()
-                                            } else {
-                                                sound = settings.groupChats.sound._asMessageSound()
-                                            }
+                                        let selected = context.engine.messages.vgNotificationSound(for: firstMessage.id)
+                                        strongSelf.incomingSoundDisposable.set((selected |> deliverOnMainQueue).startStrict(next: { [weak strongSelf] sound in
                                             strongSelf?.playIncomingSound(sound, lock: appLockContext)
                                         }))
                                     }
