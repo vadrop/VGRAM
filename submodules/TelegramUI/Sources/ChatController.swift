@@ -532,8 +532,14 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
     // has stopped the history's reads, except while such a hold finds it covered (`historyReadsSuspendedWhileCovered`).
     private var isAppeared = false
     private(set) var vgLeavingChat = false
-    private var vgRestoreFocusOnCancel = false
     private var vgInputGeneration = 0
+
+    private func vgSuspendChatInput() {
+        self.vgLeavingChat = true
+        self.vgInputGeneration &+= 1
+        self.scheduledActivateInput = nil
+        self.chatDisplayNode.textInputPanelNode?.vgInputSuspended = true
+    }
 
     private func vgResumeChatInput() {
         guard self.vgLeavingChat else { return }
@@ -7789,7 +7795,6 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
     
     override public func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        self.vgResumeChatInput()
         self.forwardSideListAppearance(.willAppear, animated: animated)
         self.vadoGramCheckChatLock() // MARK: VadoGram — chat lock (covers the chat before it shows)
 
@@ -7833,21 +7838,6 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
             if self.keepSavedMessagesSyncrhonizedDisposable == nil {
                 self.keepSavedMessagesSyncrhonizedDisposable = self.context.engine.stickers.refreshSavedMessageTags(subPeerId: self.chatLocation.threadId.flatMap(PeerId.init)).startStrict()
             }
-        }
-        
-        if let scheduledActivateInput = scheduledActivateInput, case .text = scheduledActivateInput {
-            self.scheduledActivateInput = nil
-            
-            self.updateChatPresentationInterfaceState(animated: true, interactive: true, { state in
-                return state.updatedInputMode({ _ in
-                    switch scheduledActivateInput {
-                    case .text:
-                        return .text
-                    case .entityInput:
-                        return .media(mode: .other, expanded: nil, focused: false)
-                    }
-                })
-            })
         }
         
         var chatNavigationStack: [ChatNavigationStackItem] = self.chatNavigationStack
@@ -8054,13 +8044,6 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
             }))
         }
         self.vgResumeChatInput()
-        if self.vgRestoreFocusOnCancel {
-            self.vgRestoreFocusOnCancel = false
-            self.updateChatPresentationInterfaceState(animated: false, interactive: true, { state in
-                return state.updatedInputMode { _ in .text }
-            })
-            self.chatDisplayNode.ensureInputViewFocused()
-        }
         self.forwardSideListAppearance(.didAppear, animated: animated)
         self.vgSetupGestures()
         self.vgBeatBubbles.start(context: self.context, historyNode: self.chatDisplayNode.historyNode)
@@ -8457,19 +8440,9 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
             }))
         }
         
-        if let scheduledActivateInput = self.scheduledActivateInput {
+        if self.scheduledActivateInput != nil {
             self.scheduledActivateInput = nil
-            
-            switch scheduledActivateInput {
-            case .text:
-                self.updateChatPresentationInterfaceState(animated: true, interactive: true, { state in
-                    return state.updatedInputMode({ _ in
-                        return .text
-                    })
-                })
-            case .entityInput:
-                self.chatDisplayNode.openStickers(beginWithEmoji: true)
-            }
+            self.chatDisplayNode.openStickers(beginWithEmoji: true)
         }
 
         if let snapshotState = self.storedAnimateFromSnapshotState {
@@ -8546,7 +8519,8 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         self.chatDisplayNode.companionIsVisible = false
         // The navigation controller can remain attached after a pop. Restrict
         // cleanup to the old chat, never the field of a newly opened screen.
-        self.vgRestoreFocusOnCancel = false
+        // A cancelled interactive pop can hide the underlying chat without willDisappear.
+        self.vgSuspendChatInput()
         self.chatDisplayNode.vgEndChatEditing()
         let generation = self.vgInputGeneration
         for delay in [0.0, 0.30] {
@@ -8564,15 +8538,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         self.vgSeenChanges.set(nil)
         self.forwardSideListAppearance(.willDisappear, animated: animated)
         self.vgBeatBubbles.stop()
-        if !self.vgLeavingChat {
-            self.vgRestoreFocusOnCancel = self.chatDisplayNode.isInputViewFocused && {
-                if case .text = self.presentationInterfaceState.inputMode { return true }
-                return false
-            }()
-        }
-        self.vgLeavingChat = true
-        self.vgInputGeneration &+= 1
-        self.chatDisplayNode.textInputPanelNode?.vgInputSuspended = true
+        self.vgSuspendChatInput()
         // MARK: VadoGram — JS plugins: onChatClose
         if let peerId = self.chatLocation.peerId {
             NotificationCenter.default.post(name: Notification.Name("AyuGramChatClosed"), object: nil, userInfo: ["peerId": peerId])
@@ -11115,28 +11081,15 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
     }
     
     public func activateInput(type: ChatControllerActivateInput) {
-        guard !self.vgLeavingChat else { return }
+        // Drafts and navigation requests may populate the composer, but only a tap starts typing.
+        guard !self.vgLeavingChat, case .entityInput = type else { return }
         if self.didAppear {
-            switch type {
-            case .text:
-                self.updateChatPresentationInterfaceState(animated: true, interactive: true, { state in
-                    return state.updatedInputMode({ _ in
-                        switch type {
-                        case .text:
-                            return .text
-                        case .entityInput:
-                            return .media(mode: .other, expanded: nil, focused: false)
-                        }
-                    })
-                })
-            case .entityInput:
-                self.chatDisplayNode.openStickers(beginWithEmoji: true)
-            }
+            self.chatDisplayNode.openStickers(beginWithEmoji: true)
         } else {
             self.scheduledActivateInput = type
         }
     }
-    
+
     func clearInputText() {
         self.updateChatPresentationInterfaceState(animated: true, interactive: true, { state in
             if !state.interfaceState.effectiveInputState.isEmpty {

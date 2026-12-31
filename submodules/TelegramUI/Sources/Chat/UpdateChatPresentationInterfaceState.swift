@@ -102,12 +102,15 @@ func updateChatPresentationInterfaceStateImpl(
     
     if selfController.presentationInterfaceState.keyboardButtonsMessage?.visibleButtonKeyboardMarkup != temporaryChatPresentationInterfaceState.keyboardButtonsMessage?.visibleButtonKeyboardMarkup || selfController.presentationInterfaceState.keyboardButtonsMessage?.id != temporaryChatPresentationInterfaceState.keyboardButtonsMessage?.id {
         if let keyboardButtonsMessage = temporaryChatPresentationInterfaceState.keyboardButtonsMessage, let keyboardMarkup = keyboardButtonsMessage.visibleButtonKeyboardMarkup {
-            if selfController.presentationInterfaceState.interfaceState.editMessage == nil && selfController.presentationInterfaceState.interfaceState.composeInputState.isEmpty && keyboardButtonsMessage.id != temporaryChatPresentationInterfaceState.interfaceState.messageActionsState.closedButtonKeyboardMessageId && keyboardButtonsMessage.id != temporaryChatPresentationInterfaceState.interfaceState.messageActionsState.dismissedButtonKeyboardMessageId && temporaryChatPresentationInterfaceState.botStartPayload == nil {
-                temporaryChatPresentationInterfaceState = temporaryChatPresentationInterfaceState.updatedInputMode({ _ in
+            // Only refresh an explicitly opened bot panel. New / fallback markup is data, not a tap.
+            if case .inputButtons = temporaryChatPresentationInterfaceState.inputMode {
+                let previousId = selfController.presentationInterfaceState.keyboardButtonsMessage?.id
+                temporaryChatPresentationInterfaceState = temporaryChatPresentationInterfaceState.updatedInputMode { _ in
+                    guard previousId == keyboardButtonsMessage.id else { return .none }
                     return .inputButtons(persistent: keyboardMarkup.flags.contains(.persistent))
-                })
+                }
             }
-            
+
             if case let .peer(peerId) = selfController.chatLocation, peerId.namespace == Namespaces.Peer.CloudChannel || peerId.namespace == Namespaces.Peer.CloudGroup {
                 if temporaryChatPresentationInterfaceState.interfaceState.replyMessageSubject == nil && temporaryChatPresentationInterfaceState.interfaceState.messageActionsState.processedSetupReplyMessageId != keyboardButtonsMessage.id  {
                     temporaryChatPresentationInterfaceState = temporaryChatPresentationInterfaceState.updatedInterfaceState({
@@ -149,6 +152,12 @@ func updateChatPresentationInterfaceStateImpl(
     }
     
     if selfController.vgLeavingChat {
+        temporaryChatPresentationInterfaceState = temporaryChatPresentationInterfaceState
+            .updatedFocusedPollAddOptionMessageId(nil)
+            .updatedInputMode { _ in .none }
+    } else if case .text = temporaryChatPresentationInterfaceState.inputMode,
+              temporaryChatPresentationInterfaceState.focusedPollAddOptionMessageId == nil,
+              !selfController.isNodeLoaded || selfController.chatDisplayNode.textInputPanelNode?.vgCanFocusText != true {
         temporaryChatPresentationInterfaceState = temporaryChatPresentationInterfaceState.updatedInputMode { _ in .none }
     }
     let inputTextPanelState = inputTextPanelStateForChatPresentationInterfaceState(temporaryChatPresentationInterfaceState, context: selfController.context, controller: selfController)

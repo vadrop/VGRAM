@@ -1238,7 +1238,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
                     
                     strongSelf.interfaceInteraction?.displayUndo(.universal(animation: "premium_unlock", scale: 1.0, colors: ["__allcolors__": UIColor(white: 1.0, alpha: 1.0)], title: nil, text: controller.restrictedSendingContentsText(), customUndoText: nil, timeout: nil))
                 } else {
-                    strongSelf.ensureFocused()
+                    strongSelf.ensureFocusedOnTap()
                 }
             }
         }
@@ -1525,6 +1525,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         richTextInputNode.inputView.disablesInteractiveTransitionGestureRecognizer = true
         richTextInputNode.inputIsUserInteractionEnabled = !self.sendingTextDisabled
         self.richTextInputNode = richTextInputNode
+        (richTextInputNode.inputView as? ChatInputTextView)?.vgInputSuspended = self.vgInputSuspended
         richTextInputNode.emojiViewProvider = { [weak self] emoji in
             return self?.emojiViewProvider?(emoji)
         }
@@ -1624,8 +1625,10 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         let recognizer = TouchDownGestureRecognizer(target: self, action: #selector(self.textInputBackgroundViewTap(_:)))
         recognizer.touchDown = { [weak self] in
             if let strongSelf = self {
+                let generation = strongSelf.vgTapGeneration
                 if strongSelf.richTextInputNode?.isInputFirstResponder == true {
-                    Queue.mainQueue().after(0.05) {
+                    Queue.mainQueue().after(0.05) { [weak strongSelf] in
+                        guard let strongSelf, strongSelf.vgTapGeneration == generation, strongSelf.isFocused else { return }
                         strongSelf.ensureFocusedOnTap()
                     }
                 } else if strongSelf.richTextInputNode?.usesNativeRichTextEngine == true {
@@ -1637,7 +1640,8 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
                     // caret and raise Paste / Select / Select All. Deferring one turn was not enough:
                     // the multi-tap action arrives in a later event. So this only catches a tap the
                     // editor did not take.
-                    Queue.mainQueue().after(0.3) {
+                    Queue.mainQueue().after(0.3) { [weak strongSelf] in
+                        guard let strongSelf, strongSelf.vgTapGeneration == generation else { return }
                         if strongSelf.richTextInputNode?.isInputFirstResponder != true {
                             strongSelf.ensureFocusedOnTap()
                         }
@@ -1727,20 +1731,13 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
                 break
             }
         }
-        var textFieldMinHeight: CGFloat = 35.0
-        var textInputViewRealInsets = UIEdgeInsets()
-        if let presentationInterfaceState = self.presentationInterfaceState {
-            textFieldMinHeight = calclulateTextFieldMinHeight(presentationInterfaceState, metrics: metrics)
-        }
-        
-        if let presentationInterfaceState = self.presentationInterfaceState {
-            if self.isAgentLayout {
-                textInputViewRealInsets = calculateTextFieldRealInsets(presentationInterfaceState: presentationInterfaceState, accessoryButtonsWidth: 0.0, actionControlsWidth: self.agentTextRightReserve)
-            } else {
-                textInputViewRealInsets = calculateTextFieldRealInsets(presentationInterfaceState: presentationInterfaceState, accessoryButtonsWidth: accessoryButtonsWidth, actionControlsWidth: sendActionControlsWidth)
-            }
-        }
-        
+        let textFieldMinHeight = calclulateTextFieldMinHeight(interfaceState, metrics: metrics)
+        let textInputViewRealInsets = calculateTextFieldRealInsets(
+            presentationInterfaceState: interfaceState,
+            accessoryButtonsWidth: self.isAgentLayout ? 0.0 : accessoryButtonsWidth,
+            actionControlsWidth: self.isAgentLayout ? self.agentTextRightReserve : sendActionControlsWidth
+        )
+
         var hasSendAsButton = false
         if let sendAsPeers = interfaceState.sendAsPeers, !sendAsPeers.isEmpty && interfaceState.editMessageState == nil {
             hasSendAsButton = true
@@ -1756,7 +1753,9 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         
         var textFieldHeight: CGFloat
         var isOverflow = false
-        if let richTextInputNode = self.richTextInputNode {
+        // An empty editor measures a synthetic “A” in the selected font. Loading
+        // it after the push must not change the empty composer's first-frame size.
+        if let richTextInputNode = self.richTextInputNode, !richTextInputNode.inputContentIsEmpty || self.dictationStorage?.textFieldHeightFloor != nil {
             let maxTextWidth = width - textFieldInsets.left - textFieldInsets.right - actualTextInputViewInternalInsets.left - actualTextInputViewInternalInsets.right
             let measuredHeight = richTextInputNode.textHeightForWidth(maxTextWidth, rightInset: textInputViewRealInsets.right)
             
@@ -2869,10 +2868,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
             }
         }
         
-        var textFieldMinHeight: CGFloat = 33.0
-        if let presentationInterfaceState = self.presentationInterfaceState {
-            textFieldMinHeight = calclulateTextFieldMinHeight(presentationInterfaceState, metrics: metrics)
-        }
+        let textFieldMinHeight = calclulateTextFieldMinHeight(interfaceState, metrics: metrics)
         let minimalHeight: CGFloat = self.textInputViewInternalInsets.top + self.textInputViewInternalInsets.bottom + textFieldMinHeight
         let minimalInputHeight: CGFloat = self.textInputViewInternalInsets.top + self.textInputViewInternalInsets.bottom + textFieldMinHeight
         
@@ -5779,7 +5775,11 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
             }
 
             let baseFontSize = chatTextInputBaseFontSize(for: presentationInterfaceState.fontSize)
-            richTextInputNode.refreshTextInputTypingAttributes(textColor: presentationInterfaceState.theme.chat.inputPanel.primaryTextColor, baseFontSize: baseFontSize)
+            // Changing typing attributes while a word is selected invalidates
+            // the keyboard's pending correction on the legacy UITextView.
+            if richTextInputNode.usesNativeRichTextEngine || (richTextInputNode.selectedRange.length == 0 && (richTextInputNode.inputView as? UITextView)?.markedTextRange == nil) {
+                richTextInputNode.refreshTextInputTypingAttributes(textColor: presentationInterfaceState.theme.chat.inputPanel.primaryTextColor, baseFontSize: baseFontSize)
+            }
 
             // The node owns the spoiler-reveal flow now; the panel just hands it the live theme inputs.
             if let context = self.context {
@@ -5826,9 +5826,21 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
     
     // Exit is stronger than a persistent bot keyboard, including during a
     // legacy/native editor handoff and a delayed menu dismissal callback.
-    public var vgInputSuspended = false
+    public var vgRequiresInputTap = false
+    private var vgTapGeneration = 0
+    public var vgInputSuspended = false {
+        didSet {
+            if self.vgInputSuspended { self.vgTapGeneration &+= 1 }
+            (self.richTextInputNode?.inputView as? ChatInputTextView)?.vgInputSuspended = self.vgInputSuspended
+        }
+    }
+    public var vgCanFocusText: Bool {
+        return !self.vgInputSuspended && (!self.vgRequiresInputTap || self.switching || self.isFocused)
+    }
+
     public var skipPresentationInterfaceStateUpdate = false
     public func chatInputTextNodeDidFinishEditing() {
+        self.vgTapGeneration &+= 1
         guard let richTextInputNode = self.richTextInputNode else {
             return
         }
@@ -5839,7 +5851,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         self.dismissedEmojiSuggestionPosition = nil
         
         if let presentationInterfaceState = self.presentationInterfaceState, !self.skipPresentationInterfaceStateUpdate, !self.vgInputSuspended {
-            if let peer = presentationInterfaceState.renderedPeer?.peer as? TelegramUser, peer.botInfo != nil, let keyboardButtonsMessage = presentationInterfaceState.keyboardButtonsMessage, let keyboardMarkup = keyboardButtonsMessage.visibleButtonKeyboardMarkup, keyboardMarkup.flags.contains(.persistent) {
+            if !self.vgRequiresInputTap, let peer = presentationInterfaceState.renderedPeer?.peer as? TelegramUser, peer.botInfo != nil, let keyboardButtonsMessage = presentationInterfaceState.keyboardButtonsMessage, let keyboardMarkup = keyboardButtonsMessage.visibleButtonKeyboardMarkup, keyboardMarkup.flags.contains(.persistent) {
                 self.interfaceInteraction?.updateInputModeAndDismissedButtonKeyboardMessageId { current in
                     let actions = current.interfaceState.messageActionsState
                     guard current.keyboardButtonsMessage?.id == keyboardButtonsMessage.id,
@@ -5970,16 +5982,8 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         
         var actions = suggestedActions
         
-        if #available(iOS 16.0, *) {
-            if let index = actions.firstIndex(where: { $0.description.contains("identifier = com.apple.menu.replace;") }), let subMenu = actions[index] as? UIMenu {
-                var filteredChildren = subMenu.children
-                if let subIndex = filteredChildren.firstIndex(where: { $0.description.contains("identifier = com.apple.menu.autofill;") }) {
-                    filteredChildren.remove(at: subIndex)
-                }
-                actions[index] = UIMenu(title: subMenu.title, subtitle: subMenu.subtitle, image: subMenu.image, identifier: subMenu.identifier, options: subMenu.options, children: filteredChildren)
-            }
-        }
-        
+        // Preserve UIKit's original spelling and replacement actions, including
+        // their selection context. Append Telegram formatting separately.
         if richTextInputNode.attributedText == nil || richTextInputNode.attributedText!.length == 0 || richTextInputNode.selectedRange.length == 0 {
         } else {
             var children: [UIAction] = []
@@ -7269,7 +7273,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
     
     @objc public func textInputBackgroundViewTap(_ recognizer: UITapGestureRecognizer) {
         if case .ended = recognizer.state {
-            self.ensureFocused()
+            self.ensureFocusedOnTap()
         }
     }
     
@@ -7291,7 +7295,16 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
     }
     
     public func ensureFocused() {
-        guard !self.vgInputSuspended else { self.ensureUnfocused(); return }
+        guard self.vgCanFocusText else { return }
+        self.focusEditor()
+    }
+
+    public func vgFocusMediaInput() {
+        guard !self.vgInputSuspended, self.richTextInputNode?.keyboardInputView != nil else { return }
+        self.focusEditor()
+    }
+
+    private func focusEditor() {
         if self.sendingTextDisabled {
             return
         }
@@ -7307,7 +7320,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
     
     private var switching = false
     public func ensureFocusedOnTap() {
-        guard !self.vgInputSuspended else { self.ensureUnfocused(); return }
+        guard !self.vgInputSuspended, !self.sendingTextDisabled else { return }
         if self.richTextInputNode == nil {
             self.loadTextInputNode(useNative: self.alwaysUseNativeInput)
         }
@@ -7346,6 +7359,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
                             if let customSwitchToKeyboard = self.customSwitchToKeyboard {
                                 customSwitchToKeyboard()
                             } else {
+                                if self.vgRequiresInputTap { self.ensureFocusedOnTap() }
                                 self.interfaceInteraction?.updateInputModeAndDismissedButtonKeyboardMessageId({ state in
                                     return (.text, state.keyboardButtonsMessage?.id)
                                 })

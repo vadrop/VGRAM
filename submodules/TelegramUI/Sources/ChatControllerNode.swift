@@ -1310,6 +1310,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
             self?.dismissInput()
         }
         
+        self.textInputPanelNode?.vgRequiresInputTap = true
         self.textInputPanelNode?.switchToTextInputIfNeeded = { [weak self] in
             guard let strongSelf = self, let interfaceInteraction = strongSelf.interfaceInteraction else {
                 return
@@ -4540,7 +4541,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                 if case let .customChatContents(contents) = self.chatPresentationInterfaceState.subject, case .hashTagSearch = contents.kind {
                     activate = false
                 }
-                if activate {
+                if activate && self.textInputPanelNode?.vgInputSuspended != true {
                     self.searchNavigationNode?.activate()
                 }
             } else if let _ = self.searchNavigationNode {
@@ -4571,8 +4572,15 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                         }
                     }
                     if richTextInputNode.keyboardInputView !== updatedInputView {
+                        // Resign before replacing the custom input view. Reloading it with nil
+                        // while still focused can bring up the system keyboard during dismissal.
+                        if !self.chatPresentationInterfaceStateRequiresInputFocus(chatPresentationInterfaceState) && richTextInputNode.isInputFirstResponder {
+                            self.textInputPanelNode?.skipPresentationInterfaceStateUpdate = true
+                            self.textInputPanelNode?.ensureUnfocused()
+                            self.textInputPanelNode?.skipPresentationInterfaceStateUpdate = false
+                        }
                         richTextInputNode.keyboardInputView = updatedInputView
-                        if richTextInputNode.isInputFirstResponder {
+                        if richTextInputNode.isInputFirstResponder && self.textInputPanelNode?.vgInputSuspended != true {
                             if self.chatPresentationInterfaceStateRequiresInputFocus(chatPresentationInterfaceState), let validLayout = self.validLayout {
                                 if case .compact = validLayout.0.metrics.widthClass {
                                     waitForKeyboardLayout = true
@@ -4665,21 +4673,45 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
         }
     }
     
+    private weak var vgDepartingResponder: UIView?
+
     func vgEndChatEditing() {
         let panel = self.textInputPanelNode
+        // Keep a weak reference across a bot replacing/removing the input panel mid-pop.
+        // Never resign an unrelated responder belonging to the next chat.
+        if self.isNodeLoaded, let owned = self.view.findFirstResponder() {
+            self.vgDepartingResponder = owned
+            (owned.window as? WindowHost)?.cancelInteractiveKeyboardGestures()
+        }
+        self.upperInputPositionBound = nil
+        if self.keyboardGestureBeginLocation != nil {
+            self.cancelInteractiveKeyboardGestures()
+        }
+        self.searchNavigationNode?.deactivate()
+        self.chatPresentationInterfaceStateTextFieldView(self.chatPresentationInterfaceState)?.deactivateInput()
         panel?.ensureUnfocused()
         if let active = self.inputPanelNode as? ChatTextInputPanelNode, active !== panel {
             active.ensureUnfocused()
         }
         if let panel, panel.isNodeLoaded { panel.view.endEditing(true) }
         if self.isNodeLoaded { self.view.endEditing(true) }
+        if let owned = self.vgDepartingResponder, owned.isFirstResponder {
+            owned.resignFirstResponder()
+            if let window = owned.window, owned.isFirstResponder, window.findFirstResponder() === owned {
+                window.endEditing(true)
+            }
+        }
     }
 
     @discardableResult func ensureInputViewFocused() -> Bool {
         guard self.textInputPanelNode?.vgInputSuspended != true else { return false }
         if let inputPanelNode = self.inputPanelNode as? ChatTextInputPanelNode {
-            inputPanelNode.ensureFocused()
-            return true
+            if case .media = self.chatPresentationInterfaceState.inputMode {
+                inputPanelNode.vgFocusMediaInput()
+            } else {
+                inputPanelNode.ensureFocused()
+            }
+            return inputPanelNode.isFocused
         } else {
             return false
         }
@@ -4990,7 +5022,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
     
     func animateInAsOverlay(from fromNode: ASDisplayNode?, completion: @escaping () -> Void) {
         if let inputPanelNode = self.inputPanelNode as? ChatTextInputPanelNode, let fromNode = fromNode {
-            if inputPanelNode.isFocused {
+            if inputPanelNode.isFocused || inputPanelNode.vgRequiresInputTap {
                 self.performAnimateInAsOverlay(from: fromNode, transition: .animated(duration: 0.4, curve: .spring))
                 completion()
             } else {

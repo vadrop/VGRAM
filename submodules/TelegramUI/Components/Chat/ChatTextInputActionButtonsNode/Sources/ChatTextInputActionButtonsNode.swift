@@ -163,7 +163,7 @@ public final class ChatTextInputActionButtonsNode: ASDisplayNode, ChatSendMessag
         }
         return container.convert(container.bounds, to: self.view)
     }
-    private var sendButtonGlassIconCache: (source: UIImage, image: UIImage)?
+    private var sendButtonGlassIconCache: (source: UIImage, color: UIColor, image: UIImage)?
     private var sendButtonBackgroundImageDiameter: CGFloat?
     private var sendButtonBackgroundEffectLayer: StarsParticleEffectLayer?
     public let sendButton: HighlightTrackingButtonNode
@@ -393,22 +393,17 @@ public final class ChatTextInputActionButtonsNode: ASDisplayNode, ChatSendMessag
         glassView.update(size: params.size, cornerRadius: min(params.size.width, params.size.height) * 0.5, isDark: params.isDark, tintColor: params.tintColor, isInteractive: false, isVisible: params.isEnabled && self.sendButtonGlassIsVisible, transition: transition)
     }
     
-    /// The send glyph drawn white on the blue glass (a theme's glyph is dark when its accent is white).
     public func sendButtonGlassIcon(_ image: UIImage?, interfaceState: ChatPresentationInterfaceState) -> UIImage? {
-        // MARK: VGRAM — the send button keeps Telegram's own blue whatever the VGRAM theme, so its glyph is white too
-        guard let image, self.usesSendButtonGlass(interfaceState: interfaceState) || self.customSendColor == nil else {
-            return image
-        }
-        if let cache = self.sendButtonGlassIconCache, cache.source === image {
+        guard let image else { return nil }
+        let color = vgSendGlyphColor(on: self.customSendColor ?? vgTelegramSendColor(interfaceState))
+        if let cache = self.sendButtonGlassIconCache, cache.source === image, cache.color.isEqual(color) {
             return cache.image
         }
-        guard let tinted = generateTintedImage(image: image, color: .white) else {
-            return image
-        }
-        self.sendButtonGlassIconCache = (image, tinted)
+        guard let tinted = generateTintedImage(image: image, color: color) else { return image }
+        self.sendButtonGlassIconCache = (image, color, tinted)
         return tinted
     }
-    
+
     public func updateLayout(size: CGSize, isMediaInputExpanded: Bool, showTitle: Bool, currentMessageEffectId: Int64?, transition: ContainedViewLayoutTransition, interfaceState: ChatPresentationInterfaceState) -> CGSize {
         self.validLayout = size
         
@@ -446,7 +441,7 @@ public final class ChatTextInputActionButtonsNode: ASDisplayNode, ChatSendMessag
             self.textNode.isHidden = false
             let text = "\(amount)"
             let font = Font.with(size: 17.0, design: .round, weight: .semibold, traits: .monospacedNumbers)
-            let badgeString = NSMutableAttributedString(string: "⭐️ ", font: font, textColor: interfaceState.theme.chat.inputPanel.actionControlForegroundColor)
+            let badgeString = NSMutableAttributedString(string: "⭐️ ", font: font, textColor: vgSendGlyphColor(on: self.customSendColor ?? vgTelegramSendColor(interfaceState)))
             if let range = badgeString.string.range(of: "⭐️") {
                 badgeString.addAttribute(.attachment, value: PresentationResourcesChat.chatPlaceholderStarIcon(interfaceState.theme)!, range: NSRange(range, in: badgeString.string))
                 badgeString.addAttribute(.baselineOffset, value: 1.0, range: NSRange(range, in: badgeString.string))
@@ -455,7 +450,7 @@ public final class ChatTextInputActionButtonsNode: ASDisplayNode, ChatSendMessag
             segments.append(.text(0, badgeString))
             for char in text {
                 if let intValue = Int(String(char)) {
-                    segments.append(.number(intValue, NSAttributedString(string: String(char), font: font, textColor: interfaceState.theme.chat.inputPanel.actionControlForegroundColor)))
+                    segments.append(.number(intValue, NSAttributedString(string: String(char), font: font, textColor: vgSendGlyphColor(on: self.customSendColor ?? vgTelegramSendColor(interfaceState)))))
                 }
             }
             self.textNode.segments = segments
@@ -633,7 +628,7 @@ public final class ChatTextInputActionButtonsNode: ASDisplayNode, ChatSendMessag
                 glassTintColor = defaultGlassTintColor
                 self.sendButtonGlassTintColor = nil
             } else {
-                let accentColor = bubblelessSendButtonGlassColor(accentColor: vgTelegramSendColor(interfaceState), dark: interfaceState.theme.overallDarkAppearance)
+                let accentColor = bubblelessSendButtonGlassColor(accentColor: self.customSendColor ?? vgTelegramSendColor(interfaceState), dark: interfaceState.theme.overallDarkAppearance)
                 glassTintColor = .init(kind: .custom(style: .default, color: accentColor))
                 self.sendButtonGlassTintColor = accentColor
             }
@@ -779,26 +774,26 @@ public final class ChatTextInputActionButtonsNode: ASDisplayNode, ChatSendMessag
     }
 }
 
-/// The send button's glass: its frame, or 4pt inside it in slow mode, as the flat disc shrinks, so that the countdown
-/// ring around it stands on the page.
-/// MARK: VGRAM — the send button in Telegram's own blue (light and dark), not in the theme's accent: VGRAM's black-and-white
-/// and colour themes turned it white, grey or black, and the arrow could vanish on it
-func vgTelegramSendColor(_ interfaceState: ChatPresentationInterfaceState) -> UIColor {
-    return interfaceState.theme.overallDarkAppearance ? UIColor(rgb: 0x0091ff) : UIColor(rgb: 0x0088ff)
+private func vgTelegramSendColor(_ interfaceState: ChatPresentationInterfaceState) -> UIColor {
+    return interfaceState.theme.list.itemAccentColor
+}
+
+/// Pick the foreground with the greater contrast against the actual disc.
+public func vgSendGlyphColor(on fill: UIColor) -> UIColor {
+    let rgb = fill.rgb
+    func channel(_ byte: UInt32) -> Double {
+        let value = Double(byte & 255) / 255
+        return value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+    }
+    let luminance = 0.2126 * channel(rgb >> 16) + 0.7152 * channel(rgb >> 8) + 0.0722 * channel(rgb)
+    return (luminance + 0.05) / 0.05 >= 1.05 / (luminance + 0.05) ? .black : .white
 }
 
 public func bubblelessSendButtonGlassFrame(backgroundFrame: CGRect, hasSlowmodeTimer: Bool) -> CGRect {
     return hasSlowmodeTimer ? backgroundFrame.insetBy(dx: 4.0, dy: 4.0) : backgroundFrame
 }
 
-/// Bubble mode off: the send button's glass is the accent the user picked, or the system blue as iOS draws it (0088FF
-/// light, 0091FF dark) for the built-in blues (0088FF, 3E88F7, 2EA6FF) and for a black or white accent.
+/// Preserve monochrome and custom accents when switching between glass and bubbles.
 public func bubblelessSendButtonGlassColor(accentColor: UIColor, dark: Bool) -> UIColor {
-    var saturation: CGFloat = 0.0
-    accentColor.getHue(nil, saturation: &saturation, brightness: nil, alpha: nil)
-    let builtInBlues: [UInt32] = [0x0088ff, 0x3e88f7, 0x2ea6ff]
-    if saturation < 0.2 || builtInBlues.contains(accentColor.rgb) {
-        return UIColor.systemBlue.resolvedColor(with: UITraitCollection(userInterfaceStyle: dark ? .dark : .light))
-    }
     return accentColor
 }

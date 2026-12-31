@@ -14,6 +14,7 @@ import ChatInterfaceState
 import ChatInputDictation
 import UndoUI
 import ChatTextInputMediaRecordingButton
+import ChatTextInputActionButtonsNode
 import ContextUI
 import GlassBackgroundComponent
 import EmojiTextAttachmentView
@@ -1471,9 +1472,7 @@ func chatInputDictationFadeOutText(of textView: UIView, duration: Double = 0.22)
 
 /// The color the send button draws its glyph in (`PresentationResourcesChat.chatInputPanelSendIconImage`).
 func chatInputDictationSendGlyphColor(theme: PresentationTheme) -> UIColor {
-    // MARK: VGRAM — the send button is Telegram's blue whatever the theme, with a white glyph
-    let _ = theme
-    return .white
+    return vgSendGlyphColor(on: theme.list.itemAccentColor)
 }
 
 /// One glyph replacing another in place: the outgoing one shrinks out of focus and is removed, the incoming one comes

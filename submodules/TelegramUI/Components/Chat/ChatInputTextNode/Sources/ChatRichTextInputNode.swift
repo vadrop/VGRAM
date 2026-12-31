@@ -964,16 +964,14 @@ final class ChatRichTextInputNodeImpl: ASDisplayNode, ChatRichTextInputNode {
     }
 
     func setInputContent(_ content: ChatInputContent, selection: ChatInputSelection) {
-        // MARK: VGRAM — item 311: every keystroke comes back here from the chat with the very text already in the field.
-        // Setting it again rewrote the field under the keyboard while it was typing, so iOS lost the word it was
-        // correcting and a tapped correction or prediction did not go in. While the field is being typed in and the text
-        // is the same, only the caret and the decoration are brought up to date. The field looks the same either way.
-        if self.textInputNodeImpl.textView.isFirstResponder, self.textInputNodeImpl.textView.markedTextRange == nil, self.attributedText != nil, self.currentInputContent().content == content {
+        // UIKit owns an in-progress correction or marked composition. An identical
+        // state echoed by the chat must not touch the selection or TextKit storage.
+        let view = self.textInputNodeImpl.textView
+        if view.isFirstResponder, self.attributedText != nil, self.currentInputContent().content == content {
             let range = selection.nsRange(in: content)
-            if self.selectedRange != range {
+            if view.markedTextRange == nil && self.selectedRange != range {
                 self.selectedRange = range
             }
-            self.refreshDecorationFromStoredConfig()
             return
         }
         // Convert the model to its display-neutral string, then decorate it exactly as the host used to

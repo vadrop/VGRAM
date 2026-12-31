@@ -1029,6 +1029,12 @@ public final class ChatInputTextCollapsedQuoteAttachmentImpl: NSTextAttachment, 
 }
 
 public final class ChatInputTextView: ChatInputTextViewImpl, UITextViewDelegate, NSLayoutManagerDelegate, NSTextStorageDelegate {
+    public var vgInputSuspended = false
+
+    public override var canBecomeFirstResponder: Bool {
+        return !self.vgInputSuspended && super.canBecomeFirstResponder
+    }
+
     public final class Theme: Equatable {
         public final class Quote: Equatable {
             public enum LineStyle: Equatable {

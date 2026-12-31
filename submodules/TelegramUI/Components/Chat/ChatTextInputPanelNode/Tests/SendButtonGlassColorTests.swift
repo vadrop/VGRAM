@@ -3,17 +3,17 @@ import UIKit
 import Display
 import ChatTextInputActionButtonsNode
 
-// Without bubbles the send button is glass in the accent the user picked, or in the system blue as iOS draws it when
-// the accent is one of the built-in blues, or black or white.
 final class SendButtonGlassColorTests: XCTestCase {
-    func testBuiltInBluesAndNeutralAccentsTakeTheSystemBlue() {
-        let lightBlue = UIColor.systemBlue.resolvedColor(with: UITraitCollection(userInterfaceStyle: .light))
-        let darkBlue = UIColor.systemBlue.resolvedColor(with: UITraitCollection(userInterfaceStyle: .dark))
-        XCTAssertEqual(bubblelessSendButtonGlassColor(accentColor: UIColor(rgb: 0x0088ff), dark: false).argb, lightBlue.argb)
-        XCTAssertEqual(bubblelessSendButtonGlassColor(accentColor: UIColor(rgb: 0x3e88f7), dark: true).argb, darkBlue.argb)
-        XCTAssertEqual(bubblelessSendButtonGlassColor(accentColor: UIColor(rgb: 0x2ea6ff), dark: true).argb, darkBlue.argb)
-        XCTAssertEqual(bubblelessSendButtonGlassColor(accentColor: .white, dark: true).argb, darkBlue.argb)
-        XCTAssertEqual(bubblelessSendButtonGlassColor(accentColor: .black, dark: false).argb, lightBlue.argb)
+    func testThemeAccentsSurviveGlassAndHaveContrastingGlyphs() {
+        for dark in [true, false] {
+            for color in [UIColor.white, .black, UIColor(rgb: 0x0088ff), UIColor(rgb: 0x3e88f7), UIColor(rgb: 0x2ea6ff)] {
+                XCTAssertEqual(bubblelessSendButtonGlassColor(accentColor: color, dark: dark).argb, color.argb)
+            }
+        }
+        XCTAssertEqual(vgSendGlyphColor(on: .white).rgb, UIColor.black.rgb)
+        XCTAssertEqual(vgSendGlyphColor(on: .black).rgb, UIColor.white.rgb)
+        XCTAssertEqual(vgSendGlyphColor(on: UIColor(rgb: 0xfff185)).rgb, UIColor.black.rgb)
+        XCTAssertEqual(vgSendGlyphColor(on: UIColor(rgb: 0x19203d)).rgb, UIColor.white.rgb)
     }
 
     // In slow mode the countdown is a ring just inside the button's frame: the glass stands 4pt in, as master's disc
