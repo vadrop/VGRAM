@@ -56,21 +56,23 @@ struct VGRAMSettingsSchemaTests {
 
         let icons = VGRAMSettingsSchema.cleanedSnapshot([
             "vadogram.quickPins": ["theme/1/VGShade4", "theme/1/VGQuartz", "theme/1/VGShade9",
-                                 "list/hub/icons", "theme/1/VGShade5", "theme/1/VGShade8", "theme/1/future"],
+                                 "list/hub/icons", "theme/1/VGShade5", "theme/1/VGShade8", "theme/1/VGOrbBlack", "theme/1/future"],
             "vadogram.quickPinLabels": ["theme/1/VGShade4": ["Призрак · белый фон", "Иконки"],
                                         "theme/1/VGShade9": ["Channel · white background", "Icons"],
                                         "theme/1/VGShade5": ["Chat · white background", "Icons"],
                                         "theme/1/VGShade8": ["Chat · black background", "Icons"],
+                                        "theme/1/VGOrbBlack": ["Чёрный шарик · белый фон", "Иконки"],
                                         "theme/1/future": ["Future", "Icons"]],
             "vg.appearance": "dark"
         ])
         precondition(icons["vadogram.quickPins"] as? [String] == [
-            "theme/1/VGQuartz", "theme/1/VGShade1", "list/hub/icons", "theme/1/VGShade8", "theme/1/future"])
+            "theme/1/VGQuartz", "theme/1/VGShade1", "list/hub/icons", "theme/1/VGShade8", "theme/1/VGOrbBlack", "theme/1/future"])
         let iconLabels = icons["vadogram.quickPinLabels"] as? [String: [String]]
         precondition(iconLabels?["theme/1/VGQuartz"] == ["Призрак · чёрный фон", "Иконки"])
         precondition(iconLabels?["theme/1/VGShade1"] == ["Channel · black background", "Icons"])
         precondition(iconLabels?["theme/1/VGShade8"] == ["Chat · black background", "Icons"])
         precondition(iconLabels?["theme/1/VGShade4"] == nil && iconLabels?["theme/1/VGShade5"] == nil)
+        precondition(iconLabels?["theme/1/VGOrbBlack"] == ["Чёрный шарик · белый фон", "Иконки"])
         precondition(iconLabels?["theme/1/future"] == ["Future", "Icons"])
         precondition(icons["vg.appearance"] as? String == "dark")
         precondition(NSDictionary(dictionary: icons).isEqual(to: VGRAMSettingsSchema.cleanedSnapshot(icons)))

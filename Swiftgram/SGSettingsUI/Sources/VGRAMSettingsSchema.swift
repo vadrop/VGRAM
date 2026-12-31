@@ -138,7 +138,7 @@ public enum VGRAMSettingsSchema {
                 }
                 map.removeValue(forKey: oldID)
             }
-            for canonical in iconPinIDs {
+            for canonical in iconPinIDs where canonical != "VGOrbBlack" {
                 let id = iconPinPrefix + canonical
                 if let previous = map[id] as? [String] {
                     map[id] = previous.map {

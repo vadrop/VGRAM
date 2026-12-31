@@ -402,6 +402,9 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
             b.addSubview(image)
             let label = UILabel()
             label.isAccessibilityElement = false
+            label.adjustsFontSizeToFitWidth = true
+            label.minimumScaleFactor = 0.72
+            label.textAlignment = .center
             label.text = hero ? title + t("  ·  Выбрано","  ·  Selected") : title
             label.textColor = hero ? .white : palette.itemPrimaryTextColor
             label.font = .systemFont(ofSize:hero ? 17 : 14,weight:.semibold)
@@ -410,7 +413,9 @@ final class VGThemePickerController: UIViewController, UIScrollViewDelegate {
             NSLayoutConstraint.activate([
                 image.centerXAnchor.constraint(equalTo:b.centerXAnchor), image.topAnchor.constraint(equalTo:b.topAnchor,constant:hero ? 16 : 13),
                 image.heightAnchor.constraint(equalToConstant:hero ? 128 : 72),image.widthAnchor.constraint(equalTo:image.heightAnchor),
-                label.centerXAnchor.constraint(equalTo:b.centerXAnchor),label.bottomAnchor.constraint(equalTo:b.bottomAnchor,constant:hero ? -19 : -13)
+                label.leadingAnchor.constraint(equalTo:b.leadingAnchor,constant:4),
+                label.trailingAnchor.constraint(equalTo:b.trailingAnchor,constant:-4),
+                label.bottomAnchor.constraint(equalTo:b.bottomAnchor,constant:hero ? -19 : -13)
             ])
             if hero { b.accessibilityTraits.insert(.selected) } else { b.accessibilityTraits.remove(.selected) }
             b.addAction(UIAction { [weak self] _ in
