@@ -1072,6 +1072,7 @@ final class VGPlayerViewController: UIViewController {
     private let moreButton = VGPlayerButton(type: .system)
 
     private let lyricsScroll = UIScrollView()
+    private var vgLyricsViewport = CGSize.zero
     private let statusLabel = UILabel()
     private var lineLabels: [UILabel] = []
     private let hintLabel = UILabel()
@@ -1245,7 +1246,7 @@ final class VGPlayerViewController: UIViewController {
         self.lyricsScroll.delegate = self
         self.view.addSubview(self.lyricsScroll)
         self.lyricFade.colors = [UIColor.clear.cgColor, UIColor.black.cgColor, UIColor.black.cgColor, UIColor.clear.cgColor]
-        self.lyricFade.locations = [0, 0.075, 0.87, 1]
+        self.lyricFade.locations = [0, 0.14, 0.78, 1]
         self.lyricsScroll.layer.mask = self.lyricFade
         self.statusLabel.font = .systemFont(ofSize: 20.0, weight: .semibold)
         self.statusLabel.textColor = UIColor(white: 1.0, alpha: 0.55)
@@ -1580,7 +1581,8 @@ final class VGPlayerViewController: UIViewController {
         super.viewDidLayoutSubviews()
         let bounds = self.view.bounds
         let safe = self.view.safeAreaInsets
-        self.backgroundImageView.frame = bounds
+        self.backgroundImageView.bounds = bounds
+        self.backgroundImageView.center = CGPoint(x: bounds.midX, y: bounds.midY)
         self.backgroundBlur.frame = bounds
         self.tintLayer.frame = bounds
         // The volume slider's own AirPlay button is hidden: AirPlay has its own button at the bottom
@@ -1595,29 +1597,37 @@ final class VGPlayerViewController: UIViewController {
         self.grabber.frame = CGRect(x: (bounds.width - 40.0) / 2.0, y: max(safe.top, 8.0) + 4.0, width: 40.0, height: 5.0)
 
         let side: CGFloat = 24.0
-        let leftWidth = landscape ? floor(bounds.width * 0.46) : bounds.width
-        let leftX = landscape ? safe.left + 8.0 : 0.0
-        let contentLeft = leftX + side
-        let contentWidth = (landscape ? leftWidth - 16.0 : bounds.width) - side * 2.0
+        let usableWidth = bounds.width - safe.left - safe.right
+        let splitX = safe.left + floor(usableWidth * 0.48)
+        let railX = safe.left + 2
+        let columnStart = railX + 46
+        let contentWidth = landscape ? min(400, splitX - columnStart - 20) : bounds.width - side * 2
+        let contentLeft = landscape ? columnStart + (splitX - columnStart - contentWidth) * 0.5 : side
+        self.titleLabel.textAlignment = landscape ? .center : .left
+        self.artistLabel.textAlignment = landscape ? .center : .left
+        self.titleLabel.font = .systemFont(ofSize: landscape ? 15 : 17, weight: .semibold)
+        self.artistLabel.font = .systemFont(ofSize: landscape ? 13 : 15)
+        self.bigCover.layer.cornerRadius = landscape ? 8 : 14
 
         // Controls, from the bottom up
         let bottom = bounds.height - max(safe.bottom, 16.0)
         let controls: [UIView] = [self.shuffleButton, self.lyricsButton, self.routeButton, self.queueButton, self.repeatButton]
-        let spacing = max(44.0, contentWidth / CGFloat(controls.count))
+        let spacing = contentWidth / CGFloat(controls.count)
         for (index, button) in controls.enumerated() {
             let x = contentLeft + contentWidth / 2.0 + (CGFloat(index) - 2.0) * spacing
             button.frame = CGRect(x: x - 22.0, y: bottom - 44.0, width: 44.0, height: 44.0)
         }
-        let volumeY = bottom - 44.0 - (landscape ? 30.0 : 44.0)
+        let volumeY = bottom - 44.0 - (landscape ? 24.0 : 44.0)
         self.volumeLow.frame = CGRect(x: contentLeft, y: volumeY + 4.0, width: 14.0, height: 14.0)
         self.volumeHigh.frame = CGRect(x: contentLeft + contentWidth - 20.0, y: volumeY + 3.0, width: 20.0, height: 16.0)
         self.volumeView.frame = CGRect(x: contentLeft + 26.0, y: volumeY, width: contentWidth - 56.0, height: 24.0)
-        let transportY = volumeY - (landscape ? 58.0 : 86.0)
+        let transportY = volumeY - (landscape ? 48.0 : 86.0)
+        let transportHeight: CGFloat = landscape ? 48 : 64
         let center = contentLeft + contentWidth / 2.0
-        self.playButton.frame = CGRect(x: center - 36.0, y: transportY, width: 72.0, height: 64.0)
-        self.previousButton.frame = CGRect(x: center - contentWidth * 0.3 - 32.0, y: transportY, width: 64.0, height: 64.0)
-        self.nextButton.frame = CGRect(x: center + contentWidth * 0.3 - 32.0, y: transportY, width: 64.0, height: 64.0)
-        let progressY = transportY - (landscape ? 44.0 : 56.0)
+        self.playButton.frame = CGRect(x: center - 36.0, y: transportY, width: 72.0, height: transportHeight)
+        self.previousButton.frame = CGRect(x: center - contentWidth * 0.3 - 32.0, y: transportY, width: 64.0, height: transportHeight)
+        self.nextButton.frame = CGRect(x: center + contentWidth * 0.3 - 32.0, y: transportY, width: 64.0, height: transportHeight)
+        let progressY = transportY - (landscape ? 42.0 : 56.0)
         self.progressSlider.frame = CGRect(x: contentLeft, y: progressY, width: contentWidth, height: 24.0)
         self.elapsedLabel.frame = CGRect(x: contentLeft, y: progressY + 24.0, width: 80.0, height: 16.0)
         self.remainingLabel.frame = CGRect(x: contentLeft + contentWidth - 80.0, y: progressY + 24.0, width: 80.0, height: 16.0)
@@ -1631,18 +1641,22 @@ final class VGPlayerViewController: UIViewController {
         let showSmall = landscape ? false : (self.lyricsMode || self.queueMode)
         let coverTop = headerY
         if landscape {
-            // Big cover on the left above the controls, title under it
-            let available = progressY - headerY - 64.0
-            let coverSide = max(60.0, min(contentWidth, available))
-            self.bigCover.frame = CGRect(x: contentLeft + (contentWidth - coverSide) / 2.0, y: headerY, width: coverSide, height: coverSide)
-            let titleY = self.bigCover.frame.maxY + 10.0
-            self.titleLabel.frame = CGRect(x: contentLeft, y: titleY, width: contentWidth - 172.0, height: 22.0)
-            self.artistLabel.frame = CGRect(x: contentLeft, y: titleY + 22.0, width: contentWidth - 172.0, height: 20.0)
-            self.starButton.frame = CGRect(x: contentLeft + contentWidth - 80.0, y: titleY + 2.0, width: 36.0, height: 36.0)
-            self.moreButton.frame = CGRect(x: contentLeft + contentWidth - 36.0, y: titleY + 2.0, width: 36.0, height: 36.0)
-            self.downloadButton.frame = self.starButton.frame.offsetBy(dx: -44.0, dy: 0.0)
-            let lyricsX = leftX + leftWidth + 8.0
-            self.lyricsScroll.frame = CGRect(x: lyricsX, y: safe.top + 8.0, width: bounds.width - lyricsX - max(safe.right, 16.0), height: bounds.height - safe.top - 8.0)
+            // Keep the artwork, titles and transport on one axis. The side
+            // buttons never consume the title's width, even on a small phone.
+            let top = safe.top + 10
+            let available = max(40, progressY - top - 44)
+            let coverSide = min(contentWidth, available)
+            let coverY = top + floor((available - coverSide) * 0.5)
+            self.bigCover.frame = CGRect(x: center - coverSide / 2, y: coverY, width: coverSide, height: coverSide)
+            let titleY = progressY - 40
+            self.titleLabel.frame = CGRect(x: contentLeft, y: titleY, width: contentWidth, height: 20)
+            self.artistLabel.frame = CGRect(x: contentLeft, y: titleY + 20, width: contentWidth, height: 18)
+            let rail = [self.starButton, self.downloadButton, self.karaokeButton, self.moreButton]
+            let railTop = max(top, (bottom + top - 176) / 2)
+            for (i, button) in rail.enumerated() {
+                button.frame = CGRect(x: railX, y: railTop + CGFloat(i) * 44, width: 40, height: 40)
+            }
+            self.lyricsScroll.frame = CGRect(x: splitX, y: safe.top, width: bounds.width - safe.right - splitX, height: bottom - safe.top)
         } else if showSmall {
             self.smallCover.frame = CGRect(x: contentLeft, y: coverTop, width: 60.0, height: 60.0)
             let textX = contentLeft + 72.0
@@ -1670,12 +1684,7 @@ final class VGPlayerViewController: UIViewController {
         self.lyricsScroll.isHidden = self.queueMode || !(landscape || self.lyricsMode)
         self.queueTable.frame = self.lyricsScroll.frame.width > 0.0 && self.lyricsScroll.frame.height > 0.0 ? self.lyricsScroll.frame : CGRect(x: 0.0, y: headerY, width: bounds.width, height: 0.0)
         self.queueTable.isHidden = !self.queueMode
-        if landscape {
-            // MARK: VGRAM — item 299: in landscape the title row is where the karaoke button stood, so it sat on top of
-            // the "⋯" button; it goes into the row, left of the download button.
-            let rowButton = self.downloadButton.isHidden ? self.starButton.frame : self.downloadButton.frame
-            self.karaokeButton.frame = CGRect(x: rowButton.minX - 46.0, y: rowButton.midY - 20.0, width: 40.0, height: 40.0)
-        } else {
+        if !landscape {
             self.karaokeButton.frame = CGRect(x: contentLeft + contentWidth - 40.0, y: progressY - 52.0, width: 40.0, height: 40.0)
         }
         self.karaokeButton.isHidden = !(self.lyricsMode || landscape) || self.queueMode || self.lines.isEmpty
@@ -1684,6 +1693,10 @@ final class VGPlayerViewController: UIViewController {
         self.updateLyricFade()
         self.spectrum.frame = CGRect(x:self.progressSlider.frame.midX-44,y:self.progressSlider.frame.maxY-2,width:88,height:14)
         self.decoratePlayer()
+        if self.vgLyricsViewport != self.lyricsScroll.bounds.size {
+            self.vgLyricsViewport = self.lyricsScroll.bounds.size
+            self.followLine = true
+        }
         self.layoutLines()
     }
 
@@ -1855,7 +1868,7 @@ final class VGPlayerViewController: UIViewController {
         guard bounds.width > 0.0 else {
             return
         }
-        let side = max(bounds.width, bounds.height) * 0.92
+        let side = max(bounds.width, bounds.height) * 1.14
         let anchors: [CGPoint] = [CGPoint(x: 0.15, y: 0.15), CGPoint(x: 0.9, y: 0.25), CGPoint(x: 0.2, y: 0.8), CGPoint(x: 0.85, y: 0.9), CGPoint(x: 0.5, y: 0.5)]
         for (i, blob) in self.blobLayers.enumerated() {
             let anchor = anchors[i % anchors.count]
@@ -1864,7 +1877,7 @@ final class VGPlayerViewController: UIViewController {
             blob.removeAnimation(forKey: "drift")
             guard !UIAccessibility.isReduceMotionEnabled else { continue }
             let drift = CAKeyframeAnimation(keyPath: "position")
-            let radius = side * 0.14
+            let radius = side * 0.24
             var points: [NSValue] = []
             for step in 0 ... 4 {
                 let angle = Double(step) / 4.0 * Double.pi * 2.0 + Double(i) * 1.3
@@ -1872,7 +1885,7 @@ final class VGPlayerViewController: UIViewController {
             }
             drift.values = points
             drift.calculationMode = .cubicPaced
-            drift.duration = 18.0 + Double(i) * 4.0
+            drift.duration = 13.0 + Double(i) * 2.3
             drift.repeatCount = .infinity
             drift.isRemovedOnCompletion = false
             blob.add(drift, forKey: "drift")
@@ -2172,7 +2185,7 @@ final class VGPlayerViewController: UIViewController {
 
     private func lineFont(landscape: Bool) -> UIFont {
         let width = self.lyricsScroll.bounds.width
-        let size: CGFloat = landscape || (width > 0 && width < 360) ? 25 : 30
+        let size: CGFloat = landscape ? min(36, max(20, floor(width * 0.065))) : (width > 0 && width < 360 ? 25 : 30)
         return .systemFont(ofSize: size, weight: .bold)
     }
 
@@ -2229,7 +2242,7 @@ final class VGPlayerViewController: UIViewController {
         guard width > 0.0 else {
             return
         }
-        var y: CGFloat = 16.0
+        var y: CGFloat = self.isSynced ? self.lyricsScroll.bounds.height * 0.32 : 16
         for (index, label) in self.lineLabels.enumerated() {
             if self.isSynced {
                 let font = self.lineFont(landscape: self.view.bounds.width > self.view.bounds.height)
@@ -2248,14 +2261,14 @@ final class VGPlayerViewController: UIViewController {
                 subLabel.frame = CGRect(x: 24.0, y: y + 4.0, width: width, height: ceil(subSize.height))
                 y += ceil(subSize.height) + 4.0
             }
-            y += 22.0
+            y += self.view.bounds.width > self.view.bounds.height ? 14 : 20
         }
         if self.hintLabel.superview != nil {
             let size = self.hintLabel.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
             self.hintLabel.frame = CGRect(x: 24.0, y: y + 8.0, width: width, height: ceil(size.height))
             y += ceil(size.height) + 34.0
         }
-        self.lyricsScroll.contentSize = CGSize(width: self.lyricsScroll.bounds.width, height: y + self.lyricsScroll.bounds.height * 0.6)
+        self.lyricsScroll.contentSize = CGSize(width: self.lyricsScroll.bounds.width, height: y + self.lyricsScroll.bounds.height * (self.isSynced ? 0.68 : 0.15))
     }
 
     private func currentTime() -> Double? {
@@ -2318,7 +2331,7 @@ final class VGPlayerViewController: UIViewController {
                     label.layer.shadowOpacity = 0.32
                     if motion {
                         let lift = CAKeyframeAnimation(keyPath:"transform.scale")
-                        lift.values = [0.966, 1.009, 1.0]
+                        lift.values = [0.982, 0.997, 1.0]
                         lift.keyTimes = [0, 0.64, 1]
                         lift.duration = 0.32
                         label.layer.add(lift, forKey:"vgLine")
@@ -2329,7 +2342,13 @@ final class VGPlayerViewController: UIViewController {
                     label.layer.removeAnimation(forKey:"vgLine")
                 }
                 label.textColor = .white
-                let opacity: CGFloat = index < 0 ? 0.52 : (active ? 1 : (abs(i - index) == 1 ? 0.57 : 0.37))
+                let distance = abs(i - index)
+                let opacity: CGFloat = index < 0 ? 0.56 : (active ? 1 : (distance == 1 ? 0.54 : 0.36))
+                // Only cache the neighbouring rows. A low-resolution backing
+                // softens inactive lyrics without a live blur over the player.
+                let soften = !active && index >= 0 && distance <= 6 && !UIAccessibility.isReduceTransparencyEnabled
+                label.layer.shouldRasterize = soften
+                label.layer.rasterizationScale = soften ? (distance == 1 ? 0.9 : 0.65) : UIScreen.main.scale
                 let update: () -> Void = {
                     label.alpha = opacity
                     self.subLabels[i]?.alpha = active || index < 0 ? 1 : 0.6
@@ -2345,7 +2364,7 @@ final class VGPlayerViewController: UIViewController {
         if self.followLine, !self.lyricsScroll.isTracking, !self.lyricsScroll.isDecelerating,
            CACurrentMediaTime() - self.userScrolledAt > 3.0 {
             self.followLine = false
-            let top = index < 0 ? 0.0 : self.lineLabels[index].frame.minY - self.lyricsScroll.bounds.height * 0.23
+            let top = index < 0 ? 0.0 : self.lineLabels[index].frame.minY - self.lyricsScroll.bounds.height * 0.32
             let last = max(0.0, self.lyricsScroll.contentSize.height - self.lyricsScroll.bounds.height)
             let animate = !self.isScrubbing && !UIAccessibility.isReduceMotionEnabled
             self.lyricsScroll.setContentOffset(CGPoint(x: 0.0, y: min(last, max(0.0, top))), animated: animate)

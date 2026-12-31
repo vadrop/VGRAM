@@ -5,9 +5,9 @@ import UIKit
 // colour can be changed in VGram settings, or the label turned off.
 public let vgIslandLabelChangedNotification = Notification.Name("vadogram.islandLabelChanged")
 
-// MARK: VGRAM — always on: the user asked that the label can only be changed, never turned off
+// The branding is part of the mod UI and never an exception to its mask.
 func vgIslandLabelEnabled() -> Bool {
-    return true
+    return !UserDefaults.standard.bool(forKey: "vadogram.hideModButton")
 }
 
 /// `darkText`: the screen under the label is light (dark status bar). MARK: VGRAM — the label sits on its own plate

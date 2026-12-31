@@ -7,15 +7,15 @@ struct VGRAMHiddenModPresentationTests {
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         let surfaces = VGRAMHiddenModPresentation.allCases
-        precondition(Set(surfaces.map(\.rawValue)).count == 3)
+        precondition(Set(surfaces.map(\.rawValue)).count == 7)
         // Missing preferences on existing installations preserve the original mask behaviour.
         for surface in surfaces {
             precondition(!surface.isKept(defaults: defaults))
             precondition(surface.allowsPresentation(whenHidden: false, defaults: defaults))
             precondition(!surface.allowsPresentation(whenHidden: true, defaults: defaults))
         }
-        // All 8 independent exception combinations, both mask states, and both baseline feature states.
-        for bits in 0..<8 {
+        // All independent exception combinations, both mask states, and both baseline feature states.
+        for bits in 0..<(1 << surfaces.count) {
             for (index, surface) in surfaces.enumerated() {
                 defaults.set(bits & (1 << index) != 0, forKey: surface.rawValue)
             }

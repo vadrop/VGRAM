@@ -1812,6 +1812,49 @@ public extension TelegramEngine {
             }
         }
         
+        /// All subscribed stories, including archive and placeholders, independent of
+        /// the first-ten preview window. Reading this snapshot never marks a story seen.
+        public func vgArchiveSnapshot(includeMessages: Bool) -> Signal<([StoryPreloadInfo], [PeerId: [Int32]], [EngineMessage]), NoError> {
+            return self.account.postbox.transaction { transaction -> ([StoryPreloadInfo], [PeerId: [Int32]], [EngineMessage]) in
+                var stories: [StoryPreloadInfo] = []
+                var missing: [PeerId: [Int32]] = [:]
+                var messages: [EngineMessage] = []
+                if VadoGramSettings.keepExpiredStories || VadoGramSettings.keepDeletedStories || VadoGramSettings.keepHiddenStories {
+                    let peers = transaction.getAllStorySubscriptions(key: .filtered).peerIds + transaction.getAllStorySubscriptions(key: .hidden).peerIds
+                    for id in Set(peers) where id != self.account.peerId {
+                        guard let peer = transaction.getPeer(id), let reference = PeerReference(peer) else { continue }
+                        for entry in transaction.getStoryItems(peerId: id) {
+                            guard let stored = entry.value.get(Stories.StoredItem.self), !stored.isLiveStream else { continue }
+                            switch stored {
+                            case .placeholder:
+                                missing[id, default: []].append(entry.id)
+                            case let .item(item):
+                                guard !item.isMy, let media = item.media, media is TelegramMediaImage || media is TelegramMediaFile else { continue }
+                                stories.append(StoryPreloadInfo(peer: reference, storyId: item.id, media: EngineMedia(media), reactions: [], priority: .next(position: stories.count)))
+                            }
+                        }
+                    }
+                }
+                // Recover recent attachments missed while suspended, including muted chats.
+                if includeMessages && VadoGramSettings.prefetchAllMedia && SGSimpleSettings.shared.keepDeletedMessages {
+                    for group in [PeerGroupId.root, Namespaces.PeerGroup.archive] {
+                        let peers = transaction.getUnreadChatListPeerIds(groupId: group, filterPredicate: nil, additionalFilter: nil, stopOnFirstMatch: false)
+                        for id in peers where id.namespace != Namespaces.Peer.SecretChat {
+                            guard vgKeepsDeletedMessages(transaction: transaction, peerId: id), let read = transaction.getCombinedPeerReadState(id) else { continue }
+                            transaction.scanTopMessages(peerId: id, namespace: Namespaces.Message.Cloud, limit: 64, { message in
+                                if read.isIncomingMessageIndexRead(message.index) { return false }
+                                if message.flags.contains(.Incoming), message.media.contains(where: { $0 is TelegramMediaFile || $0 is TelegramMediaImage }) {
+                                    messages.append(EngineMessage(message))
+                                }
+                                return true
+                            })
+                        }
+                    }
+                }
+                return (stories, missing, messages)
+            }
+        }
+
         public func preloadStorySubscriptions(isHidden: Bool, preferHighQuality: Signal<Bool, NoError>) -> Signal<[EngineMedia.Id: StoryPreloadInfo], NoError> {
             let basicPeerKey = PostboxViewKey.basicPeer(self.account.peerId)
             let subscriptionsKey: PostboxStorySubscriptionsKey = isHidden ? .hidden : .filtered
@@ -2098,7 +2141,21 @@ public extension TelegramEngine {
         public func markStoryAsSeen(peerId: EnginePeer.Id, id: Int32, asPinned: Bool) -> Signal<Never, NoError> {
             // Finish without queuing a read or incrementing a pinned story's view count.
             if SGSimpleSettings.shared.isStealthModeEnabled || UserDefaults.standard.bool(forKey: "vg.hideStory.\(self.account.peerId.toInt64()).\(peerId.toInt64())") {
-                return .complete()
+                guard !asPinned else { return .complete() }
+                // Local read cursor only. No synchronizeViewStories operation or view increment.
+                let account = self.account
+                return account.postbox.transaction { transaction -> Bool in
+                    let previous = transaction.getPeerStoryState(peerId: peerId)?.maxSeenId ?? 0
+                    guard id > previous else { return false }
+                    transaction.setPeerStoryState(peerId: peerId, state: Stories.PeerState(maxReadId: id).postboxRepresentation)
+                    return true
+                }
+                |> mapToSignal { changed -> Signal<Never, NoError> in
+                    if changed {
+                        account.stateManager.injectStoryUpdates(updates: [.read(peerId: peerId, maxId: id)])
+                    }
+                    return .complete()
+                }
             }
             return _internal_markStoryAsSeen(account: self.account, peerId: peerId, id: id, asPinned: asPinned)
         }

@@ -391,7 +391,7 @@ private func vgAppFont(size: CGFloat, weight: UIFont.Weight) -> UIFont? {
         return cached
     }
     vgAppFontLock.unlock()
-    let font = vgMakeAppFont(size: size, weight: weight)
+    let font = vgMakeAppFont(choice: vgAppFontChoice, size: size, weight: weight)
     if let font {
         vgAppFontLock.lock()
         vgAppFontCache[key] = font
@@ -400,7 +400,7 @@ private func vgAppFont(size: CGFloat, weight: UIFont.Weight) -> UIFont? {
     return font
 }
 
-private func vgMakeAppFont(size: CGFloat, weight: UIFont.Weight) -> UIFont? {
+public func vgMakeAppFont(choice: Int, size: CGFloat, weight: UIFont.Weight) -> UIFont? {
     let isBold = weight.rawValue >= UIFont.Weight.semibold.rawValue
     let isMedium = !isBold && weight.rawValue >= UIFont.Weight.medium.rawValue
     func design(_ design: UIFontDescriptor.SystemDesign) -> UIFont? {
@@ -410,7 +410,7 @@ private func vgMakeAppFont(size: CGFloat, weight: UIFont.Weight) -> UIFont? {
         }
         return UIFont(descriptor: descriptor, size: size)
     }
-    switch vgAppFontChoice {
+    switch choice {
     case 1:
         return design(.rounded)
     case 2:

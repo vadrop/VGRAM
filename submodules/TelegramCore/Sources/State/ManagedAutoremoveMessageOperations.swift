@@ -1,4 +1,5 @@
 import Foundation
+import SGSimpleSettings
 import Postbox
 import SwiftSignalKit
 internal import TelegramApi
@@ -91,7 +92,16 @@ func managedAutoremoveMessageOperations(network: Network, postbox: Postbox, isRe
                             }
                             return false
                         })
-                        if message.id.peerId.namespace == Namespaces.Peer.SecretChat || isRemove {
+                        if isRemove, message.id.namespace == Namespaces.Message.Cloud,
+                           message.id.peerId.namespace != Namespaces.Peer.SecretChat,
+                           SGSimpleSettings.shared.keepDeletedMessages, VadoGramSettings.keepDeletedChats,
+                           vgKeepsDeletedMessages(transaction: transaction, peerId: message.id.peerId),
+                           !message.media.contains(where: { $0 is TelegramMediaAction }),
+                           !message.attributes.contains(where: { $0 is SGDeletedMessageAttribute }) {
+                            // The marker removes the timer in the same transaction so
+                            // the scheduler can advance to the next expiring message.
+                            sgMarkMessagesAsDeleted(transaction: transaction, ids: [message.id])
+                        } else if message.id.peerId.namespace == Namespaces.Peer.SecretChat || isRemove {
                             _internal_deleteMessages(transaction: transaction, mediaBox: postbox.mediaBox, ids: [entry.messageId])
                         } else if message.flags.contains(.Incoming), vgHasKeepableMedia, vgKeepExpiredMediaEnabled() {
                             // MARK: VGram — the expired photo or video stays (the timer is taken off) and goes into the bin

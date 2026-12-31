@@ -7,6 +7,10 @@ public enum VGRAMHiddenModPresentation: String, CaseIterable {
     case deletedMessages = "vadogram.keepDeletedMessagesWhenHidden"
     case editIndicators = "vadogram.keepEditIndicatorsWhenHidden"
 
+    case notesTab = "vadogram.keepNotesTabWhenHidden"
+    case remindersTab = "vadogram.keepRemindersTabWhenHidden"
+    case spotifyTab = "vadogram.keepSpotifyTabWhenHidden"
+    case newsTab = "vadogram.keepNewsTabWhenHidden"
     public func isKept(defaults: UserDefaults = .standard) -> Bool {
         return defaults.object(forKey: self.rawValue) as? Bool ?? false
     }

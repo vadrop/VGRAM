@@ -267,12 +267,10 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
                 pairs.append(("other", controller))
             }
         }
-        if !VadoGramSettings.hideModButton {
-            for (id, isOn) in [("notes", VadoGramSettings.notesTab), ("reminders", VadoGramSettings.remindersTab), ("spotify", VadoGramSettings.spotifyTab)] where isOn {
-                if let controller = self.vgExtraTab(id) {
-                    let chatsIndex = pairs.firstIndex(where: { $0.0 == "chats" }) ?? pairs.count
-                    pairs.insert((id, controller), at: chatsIndex)
-                }
+        for (id, isOn) in [("notes", VadoGramSettings.visibleNotesTab), ("reminders", VadoGramSettings.visibleRemindersTab), ("spotify", VadoGramSettings.visibleSpotifyTab)] where isOn {
+            if let controller = self.vgExtraTab(id) {
+                let chatsIndex = pairs.firstIndex(where: { $0.0 == "chats" }) ?? pairs.count
+                pairs.insert((id, controller), at: chatsIndex)
             }
         }
         let order = VadoGramSettings.tabOrder
@@ -325,7 +323,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         self.vgMusicTabController = musicTab
         self.vgMusicTabShown = self.vgMusicTabEnabled
         self.vgShownHidden = VadoGramSettings.hideModButton
-        let showNewsTab = showNewsTab && VadoGramSettings.newsTab && !VadoGramSettings.hideModButton // MARK: VGRAM — the News tab is not in Telegram
+        let showNewsTab = showNewsTab && VadoGramSettings.visibleNewsTab
         self.vgObserveMusicTab()
         
         let contactsController = ContactsController(context: self.context)
@@ -402,7 +400,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         var controllers: [ViewController] = []
         self.vgMusicTabShown = self.vgMusicTabEnabled
         self.vgShownHidden = VadoGramSettings.hideModButton
-        let showNewsTab = showNewsTab && VadoGramSettings.newsTab && !VadoGramSettings.hideModButton // MARK: VGRAM — the News tab is not in Telegram
+        let showNewsTab = showNewsTab && VadoGramSettings.visibleNewsTab
         if showContactsTab, let contactsController = self.contactsController { // MARK: Swiftgram — the Contacts tab follows the setting
             controllers.append(contactsController)
         }
@@ -1143,5 +1141,5 @@ extension MediaEditorScreenImpl.Result: @retroactive MediaEditorScreenResult {
 
 // MARK: VGRAM — what decides the tab bar besides Telegram's own switches
 private func vgCurrentTabsSignature() -> String {
-    return "\(VadoGramSettings.notesTab)\(VadoGramSettings.remindersTab)\(VadoGramSettings.spotifyTab)\(VadoGramSettings.newsTab)" + VadoGramSettings.tabOrder.joined(separator: ",")
+    return "\(VadoGramSettings.visibleNotesTab)\(VadoGramSettings.visibleRemindersTab)\(VadoGramSettings.visibleSpotifyTab)\(VadoGramSettings.visibleNewsTab)" + VadoGramSettings.tabOrder.joined(separator: ",")
 }

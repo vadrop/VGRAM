@@ -753,7 +753,8 @@ extension ChatControllerImpl {
         repeatPeriod: Int32? = nil,
         viewOnce: Bool = false,
         messageEffect: ChatSendMessageEffect? = nil,
-        postpone: Bool = false
+        postpone: Bool = false,
+        vgRenderedAudio: ChatInterfaceMediaDraftState.Audio? = nil
     ) {
         self.chatDisplayNode.updateRecordedMediaDeleted(false)
         
@@ -762,7 +763,37 @@ extension ChatControllerImpl {
         }
         
         switch recordedMediaPreview {
-        case let .audio(audio):
+        case let .audio(original):
+            let audio = vgRenderedAudio ?? original
+            if vgRenderedAudio == nil, let interaction = self.interfaceInteraction,
+               let choice = interaction.vgVoiceSpeed, choice.fileId == original.resource.fileId, choice.rate > 1 {
+                guard interaction.vgRenderingVoice == nil else { return }
+                let ru = self.presentationData.strings.baseLanguageCode.hasPrefix("ru")
+                let failed = { [weak self] in
+                    guard let self else { return }
+                    self.present(UndoOverlayController(presentationData: self.presentationData, content: .info(title: nil, text: ru ? "Не удалось ускорить голосовое. Запись не отправлена." : "Could not speed up voice message. Recording not sent.", timeout: nil, customUndoText: nil), elevatedLayout: false, action: { _ in false }), in: .current)
+                }
+                guard let path = self.context.engine.resources.completedResourcePath(id: EngineMediaResource.Id(original.resource.id)) else {
+                    failed()
+                    return
+                }
+                interaction.vgRenderingVoice = choice.fileId
+                let progress = OverlayStatusController(theme: self.presentationData.theme, type: .loading(cancelled: nil))
+                self.present(progress, in: .window(.root))
+                let _ = (AyuGramVoiceEffects.renderVoice(path: path, rate: choice.rate, trim: original.trimRange)
+                |> deliverOnMainQueue).startStandalone(next: { [weak self, weak interaction] result in
+                    progress.dismiss()
+                    interaction?.vgRenderingVoice = nil
+                    guard let self, self.presentationInterfaceState.interfaceState.mediaDraftState == recordedMediaPreview,
+                          interaction?.vgVoiceSpeed?.rate == choice.rate else { return }
+                    guard let (data, waveform, duration) = result else { failed(); return }
+                    let resource = LocalFileMediaResource(fileId: Int64.random(in: Int64.min ... Int64.max), size: Int64(data.count))
+                    self.context.engine.resources.storeResourceData(id: EngineMediaResource.Id(resource.id), data: data)
+                    let rendered = ChatInterfaceMediaDraftState.Audio(resource: resource, fileSize: Int32(data.count), duration: duration, waveform: AudioWaveform(bitstream: waveform, bitsPerSample: 5), trimRange: nil, resumeData: nil)
+                    self.sendMediaRecording(silentPosting: silentPosting, scheduleTime: scheduleTime, repeatPeriod: repeatPeriod, viewOnce: viewOnce, messageEffect: messageEffect, postpone: postpone, vgRenderedAudio: rendered)
+                })
+                return
+            }
             self.audioRecorder.set(.single(nil))
             
             var isScheduledMessages = false
@@ -799,7 +830,7 @@ extension ChatControllerImpl {
             
             let resource: TelegramMediaResource
             var waveform = audio.waveform
-            var finalDuration: Int = Int(audio.duration)
+            var finalDuration: Int = max(1, Int(audio.duration))
             if let trimRange = audio.trimRange, trimRange.lowerBound > 0.0 || trimRange.upperBound < Double(audio.duration)  {
                 let randomId = Int64.random(in: Int64.min ... Int64.max)
                 let tempPath = NSTemporaryDirectory() + "\(Int64.random(in: 0 ..< .max)).ogg"

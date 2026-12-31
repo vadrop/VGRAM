@@ -269,11 +269,35 @@ public enum AyuGramVoiceEffects {
         return AudioWaveform(samples: scaled, peak: 31).makeBitstream()
     }
 
-    private static func pitchShift(_ samples: [Float], cents: Float) -> [Float]? {
+    /// Render the trimmed preview once, preserving pitch. Never fall back to sending
+    /// the unmodified recording when the offline audio engine fails.
+    public static func renderVoice(path: String, rate: Double, trim: Range<Double>?) -> Signal<(Data, Data, Double)?, NoError> {
+        return Signal { subscriber in
+            queue.async {
+                let result: (Data, Data, Double)? = autoreleasepool {
+                    guard [1.5, 2.0, 3.0].contains(rate),
+                          let data = try? Data(contentsOf: URL(fileURLWithPath: path)),
+                          let samples = decode(data) else { return nil }
+                    let start = max(0, Int((trim?.lowerBound ?? 0) * sampleRate))
+                    let end = min(samples.count, trim.map { Int($0.upperBound * sampleRate) } ?? samples.count)
+                    guard start < end,
+                          let rendered = pitchShift(Array(samples[start ..< end]), cents: 0, rate: Float(rate)),
+                          let encoded = encode(rendered), let waveform = makeWaveform(rendered) else { return nil }
+                    return (encoded, waveform, Double(rendered.count) / sampleRate)
+                }
+                subscriber.putNext(result)
+                subscriber.putCompletion()
+            }
+            return EmptyDisposable
+        }
+    }
+
+    private static func pitchShift(_ samples: [Float], cents: Float, rate: Float = 1.0) -> [Float]? {
         guard let format = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1) else {
             return nil
         }
         let tail = Int(sampleRate / 2.0)
+        let outputCount = max(1, Int((Double(samples.count) / Double(rate)).rounded()))
         let total = samples.count + tail
         guard let input = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(total)), let channel = input.floatChannelData?[0] else {
             return nil
@@ -287,7 +311,7 @@ public enum AyuGramVoiceEffects {
         let player = AVAudioPlayerNode()
         let pitch = AVAudioUnitTimePitch()
         pitch.pitch = cents
-        pitch.rate = 1.0
+        pitch.rate = rate
         engine.attach(player)
         engine.attach(pitch)
         engine.connect(player, to: pitch, format: format)
@@ -312,7 +336,7 @@ public enum AyuGramVoiceEffects {
         var rendered: [Float] = []
         rendered.reserveCapacity(total)
         var stalls = 0
-        while rendered.count < total {
+        while rendered.count < outputCount + Int(Double(tail) / Double(rate)) {
             let frames = AVAudioFrameCount(min(Int(maximumFrames), total - rendered.count))
             let status: AVAudioEngineManualRenderingStatus
             do {
@@ -341,8 +365,8 @@ public enum AyuGramVoiceEffects {
             }
         }
         let latency = max(0, Int((pitch.auAudioUnit.latency * sampleRate).rounded()))
-        var result = [Float](repeating: 0.0, count: samples.count)
-        for i in 0 ..< samples.count {
+        var result = [Float](repeating: 0.0, count: outputCount)
+        for i in 0 ..< outputCount {
             let index = i + latency
             if index < rendered.count {
                 result[i] = rendered[index]

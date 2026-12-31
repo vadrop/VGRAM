@@ -433,10 +433,7 @@ public enum VadoGramSettings {
         set { set("vadogram.alwaysSilentSend", newValue) }
     }
 
-    public static var updateCheck: Bool {
-        get { return bool("vadogram.updateCheck", true) }
-        set { set("vadogram.updateCheck", newValue) }
-    }
+    public static let updateCheck = true
 
     public static var particlesChatList: Bool {
         get { return bool("vadogram.particlesChatList", true) }
@@ -557,7 +554,7 @@ public enum VadoGramSettings {
     }
 
     public static var keepDeletedStories: Bool {
-        get { return bool("vadogram.keepDeletedStories", false) }
+        get { return bool("vadogram.keepDeletedStories", true) }
         set { set("vadogram.keepDeletedStories", newValue) }
     }
 
@@ -730,10 +727,41 @@ public enum VadoGramSettings {
 
     public static var hideModButton: Bool {
         get { return bool("vadogram.hideModButton", false) }
-        set { set("vadogram.hideModButton", newValue) }
+        set {
+            set("vadogram.hideModButton", newValue)
+            NotificationCenter.default.post(name: Notification.Name("vadogram.islandLabelChanged"), object: nil)
+        }
     }
 
     // UI-only exceptions: they do not enable the original feature or change archival settings.
+    public static var keepNotesTabWhenHidden: Bool {
+        get { return VGRAMHiddenModPresentation.notesTab.isKept() }
+        set { set(VGRAMHiddenModPresentation.notesTab.rawValue, newValue) }
+    }
+    public static var visibleNotesTab: Bool {
+        return VGRAMHiddenModPresentation.notesTab.isVisible(ifPreviouslyVisible: notesTab, whenHidden: hideModButton)
+    }
+    public static var keepRemindersTabWhenHidden: Bool {
+        get { return VGRAMHiddenModPresentation.remindersTab.isKept() }
+        set { set(VGRAMHiddenModPresentation.remindersTab.rawValue, newValue) }
+    }
+    public static var visibleRemindersTab: Bool {
+        return VGRAMHiddenModPresentation.remindersTab.isVisible(ifPreviouslyVisible: remindersTab, whenHidden: hideModButton)
+    }
+    public static var keepSpotifyTabWhenHidden: Bool {
+        get { return VGRAMHiddenModPresentation.spotifyTab.isKept() }
+        set { set(VGRAMHiddenModPresentation.spotifyTab.rawValue, newValue) }
+    }
+    public static var visibleSpotifyTab: Bool {
+        return VGRAMHiddenModPresentation.spotifyTab.isVisible(ifPreviouslyVisible: spotifyTab, whenHidden: hideModButton)
+    }
+    public static var keepNewsTabWhenHidden: Bool {
+        get { return VGRAMHiddenModPresentation.newsTab.isKept() }
+        set { set(VGRAMHiddenModPresentation.newsTab.rawValue, newValue) }
+    }
+    public static var visibleNewsTab: Bool {
+        return VGRAMHiddenModPresentation.newsTab.isVisible(ifPreviouslyVisible: newsTab, whenHidden: hideModButton)
+    }
     public static var keepMusicTabWhenHidden: Bool {
         get { return VGRAMHiddenModPresentation.musicTab.isKept() }
         set { set(VGRAMHiddenModPresentation.musicTab.rawValue, newValue) }
@@ -1387,6 +1415,10 @@ public extension VadoGramSettings {
         "vadogram.keepMusicTabWhenHidden",
         "vadogram.keepDeletedMessagesWhenHidden",
         "vadogram.keepEditIndicatorsWhenHidden",
+        "vadogram.keepNewsTabWhenHidden",
+        "vadogram.keepSpotifyTabWhenHidden",
+        "vadogram.keepRemindersTabWhenHidden",
+        "vadogram.keepNotesTabWhenHidden",
         "vadogram.hideOnScreenRecording",
         "vadogram.hideOnlineDots",
         "vadogram.hidePaidReactions",
@@ -1522,6 +1554,7 @@ public extension VadoGramSettings {
         "vadogram.defaultTextStyle",
         "vadogram.bubbleOpacity",
         "vadogram.appFont",
+        "vadogram.chatFont",
         "vadogram.deletedLogLimit",
         "vadogram.beatBubblesStrength",
         "vadogram.musicBot",

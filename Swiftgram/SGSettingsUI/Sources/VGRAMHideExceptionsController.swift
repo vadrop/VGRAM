@@ -13,6 +13,10 @@ public func vgramHideExceptionsController(context: AccountContext) -> ViewContro
                 .toggle(id: "music", title: ru ? "Вкладка «Музыка»" : "Music tab", value: VadoGramSettings.keepMusicTabWhenHidden),
                 .toggle(id: "deleted", title: ru ? "Удалённые сообщения" : "Deleted messages", value: VadoGramSettings.keepDeletedMessagesWhenHidden),
                 .toggle(id: "edited", title: ru ? "Индикаторы правок" : "Edit indicators", value: VadoGramSettings.keepEditIndicatorsWhenHidden),
+                .toggle(id: "notes", title: ru ? "Вкладка «Заметки»" : "Notes tab", value: VadoGramSettings.keepNotesTabWhenHidden),
+                .toggle(id: "reminders", title: ru ? "Вкладка «Напоминания»" : "Reminders tab", value: VadoGramSettings.keepRemindersTabWhenHidden),
+                .toggle(id: "spotify", title: ru ? "Вкладка «Spotify»" : "Spotify tab", value: VadoGramSettings.keepSpotifyTabWhenHidden),
+                .toggle(id: "news", title: ru ? "Вкладка «Новости»" : "News tab", value: VadoGramSettings.keepNewsTabWhenHidden),
                 .footer(ru ? "Оставляет выбранное видимым, если оно уже включено в VGRAM. Не включает сами функции и не меняет сохранённые данные." : "Keeps selected items visible if they are already enabled in VGRAM. Does not enable the features themselves or change saved data.")
             ])
         ]
@@ -21,6 +25,10 @@ public func vgramHideExceptionsController(context: AccountContext) -> ViewContro
         case "music": VadoGramSettings.keepMusicTabWhenHidden = value
         case "deleted": VadoGramSettings.keepDeletedMessagesWhenHidden = value
         case "edited": VadoGramSettings.keepEditIndicatorsWhenHidden = value
+        case "notes": VadoGramSettings.keepNotesTabWhenHidden = value
+        case "reminders": VadoGramSettings.keepRemindersTabWhenHidden = value
+        case "spotify": VadoGramSettings.keepSpotifyTabWhenHidden = value
+        case "news": VadoGramSettings.keepNewsTabWhenHidden = value
         default: break
         }
     })

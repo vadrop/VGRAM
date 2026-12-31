@@ -1049,7 +1049,7 @@ private func vgAppPalette(_ original: PresentationTheme, _ selected: Presentatio
         backgroundColor: surface,
         itemSeparatorColor: separator,
         itemBackgroundColor: background,
-        pinnedItemBackgroundColor: material == nil ? pinned : surface.withAlphaComponent(0.10),
+        pinnedItemBackgroundColor: amoled ? UIColor(rgb: 0x080808) : (material == nil ? pinned : surface.withAlphaComponent(0.10)),
         itemHighlightedBackgroundColor: highlight,
         pinnedItemHighlightedBackgroundColor: highlight,
         itemSelectedBackgroundColor: highlight,

@@ -3513,7 +3513,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
         contextController.pushItems(items: .single(ContextController.Items(content: .list(subItems))))
     }
     
-    private func editingOpenSoundSettings() {
+    func editingOpenSoundSettings() {
         let _ = (self.context.engine.data.get(
             TelegramEngine.EngineData.Item.Peer.NotificationSettings(id: self.peerId),
             TelegramEngine.EngineData.Item.NotificationSettings.Global()
@@ -3523,7 +3523,21 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                 return
             }
             
-            let soundController = notificationSoundSelectionController(context: strongSelf.context, updatedPresentationData: strongSelf.controller?.updatedPresentationData, isModal: true, currentSound: peerSettings.messageSound._asMessageSound(), defaultSound: globalSettings.groupChats.sound._asMessageSound(), completion: { sound in
+            let fallback: PeerMessageSound
+            switch strongSelf.data?.peer {
+            case .user?, .secretChat?:
+                fallback = globalSettings.privateChats.sound._asMessageSound()
+            case let .channel(channel)?:
+                if case .broadcast = channel.info {
+                    fallback = globalSettings.channels.sound._asMessageSound()
+                } else {
+                    fallback = globalSettings.groupChats.sound._asMessageSound()
+                }
+            default:
+                fallback = globalSettings.groupChats.sound._asMessageSound()
+            }
+            let current = strongSelf.data?.threadNotificationSettings?.messageSound ?? peerSettings.messageSound._asMessageSound()
+            let soundController = notificationSoundSelectionController(context: strongSelf.context, updatedPresentationData: strongSelf.controller?.updatedPresentationData, isModal: true, currentSound: current, defaultSound: fallback, completion: { sound in
                 guard let strongSelf = self else {
                     return
                 }

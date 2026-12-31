@@ -261,7 +261,6 @@ private enum SGBoolSetting: String {
     case vgActivityButton
     case vgParticlesChats
     case vgParticlesChatList
-    case vgUpdateCheck
     case vgAlwaysSilentSend
     case vgHideForeignAgentLabel
     case vgBubbleGlow
@@ -704,8 +703,6 @@ private func SGControllerEntries(presentationData: PresentationData, callListSet
     entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.HideForeignAgentLabel.Notice", lang)))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgAlwaysSilentSend, value: VadoGramSettings.alwaysSilentSend, text: i18n("VGram.AlwaysSilentSend", lang), enabled: true))
     entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.AlwaysSilentSend.Notice", lang)))
-    entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgUpdateCheck, value: VadoGramSettings.updateCheck, text: i18n("VGram.UpdateCheck", lang), enabled: true))
-    entries.append(.notice(id: id.count, section: .vgSending, text: i18n("VGram.UpdateCheck.Notice", lang)))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgParticlesChatList, value: VadoGramSettings.particlesChatList, text: i18n("VGram.ParticlesChatList", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgParticlesChats, value: VadoGramSettings.particlesChats, text: i18n("VGram.ParticlesChats", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgSending, settingName: .vgActivityButton, value: VadoGramSettings.activityButton, text: i18n("VGram.ActivityButton", lang), enabled: true))
@@ -1539,9 +1536,6 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
             VadoGramSettings.hideForeignAgentLabel = value
         case .vgAlwaysSilentSend:
             VadoGramSettings.alwaysSilentSend = value
-        case .vgUpdateCheck:
-            VadoGramSettings.updateCheck = value
-            vgRefreshUpdateSuggestion()
         case .vgParticlesChatList:
             VadoGramSettings.particlesChatList = value
             askForRestart?() // MARK: VGRAM — applies after a restart (item 199)
@@ -2142,6 +2136,7 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
                 for value in vgLookValues(setting) {
                     options.append(SGOneFromManyOption(title: vgLookTitle(setting, value, lang), isSelected: current == value, action: {
                         vgApplyLook(setting, value, context: context)
+                        if case .vgChatFont = setting { askForRestart?() }
                         simplePromise.set(true)
                     }))
                 }
@@ -2810,8 +2805,7 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
         ]
     case .backup:
         return [
-            VGBlock(vgT("Резервная копия и сброс", "Backup and reset"), [.link(.backup), .link(.vgResetSettings)]),
-            VGBlock(vgT("Новости VGRAM", "VGRAM news"), [.bool(.vgUpdateCheck)])
+            VGBlock(vgT("Резервная копия и сброс", "Backup and reset"), [.link(.backup), .link(.vgResetSettings)])
         ]
     }
 }
@@ -3764,7 +3758,9 @@ private func vgLookValues(_ setting: SGOneFromManySetting) -> [String] {
     switch setting {
     case .vgBubbleRadius:
         return ["4", "10", "16", "22"]
-    case .vgBubbleTails, .vgChatFont:
+    case .vgChatFont:
+        return (-1 ... 7).map { String($0) }
+    case .vgBubbleTails:
         return ["0", "1"]
     case .vgBubbleOpacity:
         return ["100", "85", "70", "55"]
@@ -3801,7 +3797,7 @@ private func vgLookCurrent(_ setting: SGOneFromManySetting, _ presentationData: 
     case .vgMenuTextSize:
         return String(presentationData.listsFontSize.rawValue)
     case .vgChatFont:
-        return presentationData.chatBubbleCorners.serifMessageText ? "1" : "0"
+        return String(UserDefaults.standard.object(forKey: "vadogram.chatFont") as? Int ?? (presentationData.chatBubbleCorners.serifMessageText ? 2 : -1))
     default:
         return ""
     }
@@ -3836,7 +3832,7 @@ private func vgLookTitle(_ setting: SGOneFromManySetting, _ value: String, _ lan
         case .extraLargeX2: return ru ? "Огромный" : "Huge"
         }
     case .vgChatFont:
-        return value == "1" ? (ru ? "С засечками (New York)" : "Serif (New York)") : (ru ? "Как в меню" : "Same as menus")
+        return value == "-1" ? (ru ? "Как в меню" : "Same as menus") : i18n("VGram.AppFont.\(value)", lang)
     default:
         return value
     }
@@ -3884,7 +3880,8 @@ private func vgApplyLook(_ setting: SGOneFromManySetting, _ value: String, conte
             return settings
         }).start()
     case .vgChatFont:
-        let serif = value == "1"
+        UserDefaults.standard.set(Int(value) ?? -1, forKey: "vadogram.chatFont")
+        let serif = value == "2"
         let _ = updatePresentationThemeSettingsInteractively(accountManager: accountManager, { settings in
             var settings = settings
             settings.chatBubbleSettings.serifMessageFont = serif

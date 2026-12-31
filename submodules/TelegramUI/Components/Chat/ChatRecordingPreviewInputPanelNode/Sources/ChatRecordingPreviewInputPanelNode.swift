@@ -293,6 +293,32 @@ public final class ChatRecordingPreviewInputPanelNodeImpl: ChatInputPanelNode {
     
     private var presentationInterfaceState: ChatPresentationInterfaceState?
     
+    private let vgSpeedButton = UIButton(type: .system)
+    private var vgPreviewRate: Double {
+        guard case let .audio(audio)? = self.presentationInterfaceState?.interfaceState.mediaDraftState,
+              let choice = self.interfaceInteraction?.vgVoiceSpeed, choice.fileId == audio.resource.fileId else { return 1 }
+        return choice.rate
+    }
+
+    private func vgShowRate() {
+        let rate = self.vgPreviewRate
+        let ru = self.presentationInterfaceState?.strings.baseLanguageCode.hasPrefix("ru") == true
+        let title = rate == 1.5 ? (ru ? "1,5×" : "1.5×") : "\(Int(rate))×"
+        self.vgSpeedButton.setTitle(title, for: .normal)
+        self.vgSpeedButton.accessibilityLabel = ru ? "Скорость отправки голосового" : "Outgoing voice speed"
+        self.vgSpeedButton.accessibilityValue = title
+        self.mediaPlayer?.setBaseRate(rate)
+    }
+
+    @objc private func vgNextRate() {
+        guard case let .audio(audio)? = self.presentationInterfaceState?.interfaceState.mediaDraftState,
+              let interaction = self.interfaceInteraction, interaction.vgRenderingVoice == nil else { return }
+        let rates = [1.0, 1.5, 2.0, 3.0]
+        let index = rates.firstIndex(of: self.vgPreviewRate) ?? 0
+        interaction.vgVoiceSpeed = (audio.resource.fileId, rates[(index + 1) % rates.count])
+        self.vgShowRate()
+    }
+
     private var mediaPlayer: MediaPlayer?
     
     private var statusValue: MediaPlayerStatus?
@@ -355,6 +381,9 @@ public final class ChatRecordingPreviewInputPanelNodeImpl: ChatInputPanelNode {
         
         self.view.addSubview(self.trimViewImpl)
         self.addSubnode(self.playButtonNodeImpl)
+        self.vgSpeedButton.titleLabel?.font = UIFont.monospacedDigitSystemFont(ofSize: 13, weight: .bold)
+        self.vgSpeedButton.addTarget(self, action: #selector(self.vgNextRate), for: .touchUpInside)
+        self.view.addSubview(self.vgSpeedButton)
         
         self.playButtonNodeImpl.pressed = { [weak self] in
             guard let self else {
@@ -451,7 +480,16 @@ public final class ChatRecordingPreviewInputPanelNodeImpl: ChatInputPanelNode {
     }
     
     override public func updateLayout(width: CGFloat, leftInset: CGFloat, rightInset: CGFloat, bottomInset: CGFloat, additionalSideInsets: UIEdgeInsets, maxHeight: CGFloat, maxOverlayHeight: CGFloat, isSecondary: Bool, transition: ContainedViewLayoutTransition, interfaceState: ChatPresentationInterfaceState, metrics: LayoutMetrics, deviceMetrics: DeviceMetrics, isMediaInputExpanded: Bool) -> CGFloat {
-        let waveformBackgroundFrame = CGRect(origin: CGPoint(x: 3.0, y: 3.0), size: CGSize(width: width - 3.0 * 2.0, height: 40.0 - 3.0 * 2.0))
+        let reserve: CGFloat
+        if case .audio? = interfaceState.interfaceState.mediaDraftState, self.interfaceInteraction != nil {
+            reserve = 44
+        } else {
+            reserve = 0
+        }
+        self.vgSpeedButton.isHidden = reserve == 0
+        self.vgSpeedButton.tintColor = interfaceState.theme.list.itemAccentColor
+        self.vgSpeedButton.frame = CGRect(x: width - reserve, y: 0, width: reserve, height: 40)
+        let waveformBackgroundFrame = CGRect(origin: CGPoint(x: 3.0, y: 3.0), size: CGSize(width: width - reserve - 3.0 * 2.0, height: 40.0 - 3.0 * 2.0))
         
         if self.presentationInterfaceState != interfaceState {
             let themeUpdated = self.presentationInterfaceState?.theme !== interfaceState.theme
@@ -510,6 +548,7 @@ public final class ChatRecordingPreviewInputPanelNodeImpl: ChatInputPanelNode {
                             }
                         }
                         self.mediaPlayer = mediaPlayer
+                        self.vgShowRate()
                         self.playButtonNodeImpl.durationLabel.defaultDuration = Double(audio.duration)
                         self.playButtonNodeImpl.durationLabel.status = mediaPlayer.status
                         self.playButtonNodeImpl.durationLabel.trimRange = audio.trimRange
@@ -654,7 +693,7 @@ public final class ChatRecordingPreviewInputPanelNodeImpl: ChatInputPanelNode {
         
         transition.updateFrame(node: self.waveformButton, frame: waveformBackgroundFrame)
         
-        let waveformScrubberFrame = CGRect(origin: CGPoint(x: 21.0, y: floor((40.0 - 13.0) / 2.0)), size: CGSize(width: width - 21.0 * 2.0, height: 13.0))
+        let waveformScrubberFrame = CGRect(origin: CGPoint(x: 21.0, y: floor((40.0 - 13.0) / 2.0)), size: CGSize(width: width - reserve - 21.0 * 2.0, height: 13.0))
         transition.updateFrame(node: self.waveformScrubberNodeImpl, frame: waveformScrubberFrame)
         transition.updateFrame(node: self.tintWaveformNode, frame: waveformScrubberFrame)
         

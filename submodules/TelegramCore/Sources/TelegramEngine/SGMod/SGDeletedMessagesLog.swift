@@ -30,14 +30,14 @@ public struct SGDeletedMessageLogEntry: Codable, Equatable {
     let attachments: [Data]
     let incoming: Bool?
 
-    init(messageId: MessageId, authorId: PeerId?, text: String, mediaKind: String, date: Int32, deletedDate: Int32, chatTitle: String = "", authorTitle: String = "", source: Message? = nil) {
+    init(messageId: MessageId, authorId: PeerId?, text: String, mediaKind: String, date: Int32, deletedDate: Int32, chatTitle: String = "", authorTitle: String = "", source: Message? = nil, story: Media? = nil) {
         self.incoming = source?.flags.contains(.Incoming)
-        self.attachments = source?.media.compactMap { media -> Data? in
+        self.attachments = (source?.media ?? story.map { [$0] } ?? []).compactMap { media -> Data? in
             guard media is TelegramMediaImage || media is TelegramMediaFile else { return nil }
             let encoder = PostboxEncoder()
             encoder.encodeRootObject(media)
             return encoder.makeData()
-        } ?? []
+        }
         self.messageId = messageId
         self.authorId = authorId
         self.text = text
@@ -133,6 +133,36 @@ private func sgDeletedMessageMediaKind(_ message: Message) -> String {
     return ""
 }
 
+// Postbox scopes these entries to the account and notifies the list even
+// when the deleted message wasn't the last preview in the conversation.
+private func vgDeletionKey(_ peerId: PeerId) -> ValueBoxKey {
+    return ValueBoxKey("vg.unseenDeletes.\(peerId.toInt64())")
+}
+
+func vgRecordDeletions(_ transaction: Transaction, indices: [MessageIndex]) {
+    for (peerId, batch) in Dictionary(grouping: indices, by: { $0.id.peerId }) {
+        transaction.updatePreferencesEntry(key: vgDeletionKey(peerId)) { old in
+            var indices = old?.get([MessageIndex].self) ?? []
+            var known = Set(indices.map { $0.id })
+            indices.append(contentsOf: batch.filter { known.insert($0.id).inserted })
+            return PreferencesEntry(Array(indices.suffix(1000)))
+        }
+    }
+}
+
+public func vgPendingDeletions(account: Account, peerId: PeerId) -> Signal<[MessageIndex], NoError> {
+    let key = vgDeletionKey(peerId)
+    return account.postbox.preferencesView(keys: [key])
+    |> map { $0.values[key]?.get([MessageIndex].self) ?? [] }
+    |> distinctUntilChanged
+}
+
+public func vgAcknowledgeDeletions(account: Account, peerId: PeerId) -> Signal<Never, NoError> {
+    return account.postbox.transaction { transaction -> Void in
+        transaction.setPreferencesEntry(key: vgDeletionKey(peerId), value: nil)
+    } |> ignoreValues
+}
+
 func vgLogDeletedBatch(transaction: Transaction, ids: [MessageId], timestamp: Int32) {
     var batch: [(Int32, Int32, OrderedItemListEntry)] = []
     for id in ids {
@@ -173,6 +203,7 @@ func sgAddDeletedMessagesLogEntry(transaction: Transaction, message: Message, de
 func vgAddPushDeletedLogEntry(transaction: Transaction, id: MessageId, text: String, date: Int32, deletedDate: Int32, chatTitle: String = "") {
     // A late push must never replace a complete snapshot with notification text.
     guard transaction.getOrderedItemListItem(collectionId: sgDeletedMessagesLogCollectionId, itemId: sgDeletedMessagesLogItemId(id)) == nil else { return }
+    vgRecordDeletions(transaction, indices: [MessageIndex(id: id, timestamp: date)])
     let entry = SGDeletedMessageLogEntry(
         messageId: id,
         authorId: nil,
@@ -207,7 +238,7 @@ func vgAddExpiredMediaLogEntry(transaction: Transaction, message: Message, expir
         date: message.timestamp,
         deletedDate: expiredDate,
         chatTitle: message.peers[message.id.peerId]?.debugDisplayTitle ?? "",
-        authorTitle: message.author?.debugDisplayTitle ?? ""
+        authorTitle: message.author?.debugDisplayTitle ?? "", source: message
     )
     if let contents = CodableEntry(entry) {
         transaction.addOrMoveToFirstPositionOrderedItemListItem(collectionId: sgDeletedMessagesLogCollectionId, item: OrderedItemListEntry(id: sgDeletedMessagesLogItemId(message.id), contents: contents), removeTailIfCountExceeds: sgDeletedMessagesLogMaxCount())
@@ -631,12 +662,9 @@ private func vgMergeDeletedBatch(transaction: Transaction, batch: inout [(Int32,
 // MARK: VGram — a story kept as a local message in the author's chat and logged: an expired one as «Истекло: История»,
 // one its author deleted (item 249) as a deleted story.
 func vgKeepStoryInChat(transaction: Transaction, peerId: PeerId, item: Stories.Item, media: Media, header: String, date: Int32, deleted: Bool) {
-    // MARK: VGRAM — with «Спрятать следы мода» on, no marked story goes into the chat: it would show in the chat list
-    if UserDefaults.standard.bool(forKey: "vadogram.hideModButton") {
-        return
-    }
     // item 277: a story is kept once, whichever way it went (deleted, hidden, blocked, expired)
-    let keptKey = "\(peerId.toInt64()).\(item.id)"
+    let owner = (transaction.getState() as? AuthorizedAccountState)?.peerId.toInt64() ?? 0
+    let keptKey = "\(owner).\(peerId.toInt64()).\(item.id)"
     var kept = UserDefaults.standard.stringArray(forKey: "vadogram.keptStoryKeys") ?? []
     if kept.contains(keptKey) {
         return
@@ -648,6 +676,18 @@ func vgKeepStoryInChat(transaction: Transaction, peerId: PeerId, item: Stories.I
     UserDefaults.standard.set(kept, forKey: "vadogram.keptStoryKeys")
     let globallyUniqueId = Int64.random(in: Int64.min ... Int64.max)
     let text = item.text.isEmpty ? header : header + "\n" + item.text
+    if !VadoGramSettings.allowsDeletedMessagePresentation {
+        // Keep the journal snapshot without putting a VGRAM label in the chat preview.
+        let id = MessageId(peerId: peerId, namespace: Namespaces.Message.Local, id: -item.id)
+        let snapshot = SGDeletedMessageLogEntry(messageId: id, authorId: item.authorId ?? peerId, text: text,
+            mediaKind: deleted ? "story" : "expired_story", date: item.timestamp, deletedDate: date,
+            chatTitle: transaction.getPeer(peerId)?.debugDisplayTitle ?? "", story: media)
+        if let contents = CodableEntry(snapshot) {
+            let record = OrderedItemListEntry(id: sgDeletedMessagesLogItemId(id), contents: contents)
+            transaction.addOrMoveToFirstPositionOrderedItemListItem(collectionId: sgDeletedMessagesLogCollectionId, item: record, removeTailIfCountExceeds: sgDeletedMessagesLogMaxCount())
+        }
+        return
+    }
     // MARK: VGRAM — item 315: the mark («Удалённая история», «Истёкшая история») is set apart as a quote; the story's own
     // caption stays plain under it, with its own formatting
     var entities: [MessageTextEntity] = [MessageTextEntity(range: 0 ..< (header as NSString).length, type: .BlockQuote(isCollapsed: false))]
@@ -673,7 +713,7 @@ func vgKeepStoryInChat(transaction: Transaction, peerId: PeerId, item: Stories.I
 
 /// MARK: VGram — item 249: someone else's story that its author deleted, if this phone had loaded it.
 func vgKeepDeletedStory(transaction: Transaction, peerId: PeerId, storyId: Int32) {
-    guard UserDefaults.standard.bool(forKey: "vadogram.keepDeletedStories") else {
+    guard VadoGramSettings.keepDeletedStories else {
         return
     }
     guard peerId.namespace == Namespaces.Peer.CloudUser || peerId.namespace == Namespaces.Peer.CloudChannel, transaction.getPeer(peerId) != nil else {

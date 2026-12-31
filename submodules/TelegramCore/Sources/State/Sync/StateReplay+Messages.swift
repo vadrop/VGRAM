@@ -721,6 +721,7 @@ func sgMarkMessagesAsDeleted(transaction: Transaction, ids: [MessageId]) {
         return
     }
     let timestamp = Int32(CFAbsoluteTimeGetCurrent() + NSTimeIntervalSince1970)
+    var deletedIncoming: [MessageIndex] = []
     let batched = ids.count >= 16
     if batched {
         vgLogDeletedBatch(transaction: transaction, ids: ids, timestamp: timestamp)
@@ -732,6 +733,9 @@ func sgMarkMessagesAsDeleted(transaction: Transaction, ids: [MessageId]) {
         if message.attributes.contains(where: { $0 is SGDeletedMessageAttribute }) {
             continue
         }
+        if message.flags.contains(.Incoming), !message.media.contains(where: { $0 is TelegramMediaAction }) {
+            deletedIncoming.append(message.index)
+        }
         if !batched {
             sgAddDeletedMessagesLogEntry(transaction: transaction, message: message, deletedDate: timestamp)
         }
@@ -740,9 +744,10 @@ func sgMarkMessagesAsDeleted(transaction: Transaction, ids: [MessageId]) {
             if let forwardInfo = current.forwardInfo {
                 storeForwardInfo = StoreMessageForwardInfo(authorId: forwardInfo.author?.id, sourceId: forwardInfo.source?.id, sourceMessageId: forwardInfo.sourceMessageId, date: forwardInfo.date, authorSignature: forwardInfo.authorSignature, psaType: forwardInfo.psaType, flags: forwardInfo.flags)
             }
-            return .update(StoreMessage(id: current.id, customStableId: nil, globallyUniqueId: current.globallyUniqueId, groupingKey: current.groupingKey, threadId: current.threadId, timestamp: current.timestamp, flags: StoreMessageFlags(current.flags), tags: current.tags, globalTags: current.globalTags, localTags: current.localTags, forwardInfo: storeForwardInfo, authorId: current.author?.id, text: current.text, attributes: current.attributes + [SGDeletedMessageAttribute(timestamp: timestamp)], media: current.media))
+            return .update(StoreMessage(id: current.id, customStableId: nil, globallyUniqueId: current.globallyUniqueId, groupingKey: current.groupingKey, threadId: current.threadId, timestamp: current.timestamp, flags: StoreMessageFlags(current.flags), tags: current.tags, globalTags: current.globalTags, localTags: current.localTags, forwardInfo: storeForwardInfo, authorId: current.author?.id, text: current.text, attributes: current.attributes.filter { !($0 is AutoremoveTimeoutMessageAttribute) } + [SGDeletedMessageAttribute(timestamp: timestamp)], media: current.media))
         })
     }
+    vgRecordDeletions(transaction, indices: deletedIncoming)
 }
 
 // MARK: VGram — deletions that arrive as a push while the app is closed. The notification extension used to

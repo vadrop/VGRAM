@@ -73,10 +73,19 @@ public final class ChatPresentationData {
     }
 
     public static func messageTextFonts(serif: Bool, baseFontSize: CGFloat) -> ChatMessageTextFonts? {
-        if !serif {
-            return nil
+        let choice = UserDefaults.standard.object(forKey: "vadogram.chatFont") as? Int ?? (serif ? 2 : -1)
+        guard (0 ... 7).contains(choice) else { return nil }
+        if choice == 2 { return ChatMessageTextFonts.newYork(baseFontSize: baseFontSize) }
+        func face(_ weight: UIFont.Weight, italic: Bool = false) -> UIFont {
+            let font = vgMakeAppFont(choice: choice, size: baseFontSize, weight: weight) ?? UIFont.systemFont(ofSize: baseFontSize, weight: weight)
+            guard italic else { return font }
+            let descriptor = font.fontDescriptor
+            if let slanted = descriptor.withSymbolicTraits(descriptor.symbolicTraits.union(.traitItalic)) {
+                return UIFont(descriptor: slanted, size: baseFontSize)
+            }
+            return UIFont(descriptor: descriptor.withMatrix(CGAffineTransform(a: 1, b: 0, c: 0.2, d: 1, tx: 0, ty: 0)), size: baseFontSize)
         }
-        return ChatMessageTextFonts.newYork(baseFontSize: baseFontSize)
+        return ChatMessageTextFonts(regular: face(.regular), bold: face(.bold), italic: face(.regular, italic: true), boldItalic: face(.semibold, italic: true))
     }
 
     /// The body font message text is drawn in (New York when picked), which every bubble-free measurement of an incoming

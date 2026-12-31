@@ -201,6 +201,9 @@ public final class ChatPanelInterfaceInteraction {
     public let toggleChatSidebarMode: () -> Void
     public let updateDisplayHistoryFilterAsList: (Bool) -> Void
     public let openBoostToUnrestrict: () -> Void
+    // Scoped to one recording in this chat. Never change the global listening rate.
+    public var vgVoiceSpeed: (fileId: Int64, rate: Double)?
+    public var vgRenderingVoice: Int64?
     public let updateRecordingTrimRange: (Double, Double, Bool, Bool) -> Void
     public let dismissAllTooltips: () -> Void
     public let editTodoMessage: (EngineMessage.Id, Int32?, Bool) -> Void

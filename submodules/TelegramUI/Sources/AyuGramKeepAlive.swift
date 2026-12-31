@@ -412,7 +412,126 @@ final class AyuGramKeepAlive {
     }
 }
 
+/// A small per-account queue, independent from the visible chat-list preloader.
+/// A completed request uses Telegram's full resource cache, never a video prefix.
+private final class VGArchiveDownloads {
+    private let account: Account
+    private let snapshot = MetaDisposable()
+    private var pending: [(String, Signal<Never, NoError>)] = []
+    private var running: [String: Disposable] = [:]
+    private var known = Set<String>()
+    private var pass = 0
+
+    init(account: Account) {
+        self.account = account
+        self.scan()
+    }
+
+    deinit {
+        self.snapshot.dispose()
+        for item in self.running.values { item.dispose() }
+    }
+
+    private func scan() {
+        let engine = TelegramEngine(account: self.account)
+        self.snapshot.set((engine.messages.vgArchiveSnapshot(includeMessages: self.pass % 5 == 0)
+        |> deliverOnMainQueue).start(next: { [weak self] stories, missing, messages in
+            guard let self else { return }
+            self.pass += 1
+            for (peerId, ids) in missing {
+                for offset in stride(from: 0, to: ids.count, by: 50) {
+                    let chunk = Array(ids[offset ..< min(offset + 50, ids.count)])
+                    self.enqueue("refresh:\(peerId):\(chunk)", engine.messages.refreshStories(peerId: peerId, ids: chunk))
+                }
+            }
+            for info in stories {
+                let media = info.media._asMedia()
+                let reference: MediaResourceReference
+                switch info.media {
+                case let .image(image):
+                    guard let best = largestImageRepresentation(image.representations) else { continue }
+                    reference = .media(media: .story(peer: info.peer, id: info.storyId, media: media), resource: best.resource)
+                case let .file(file):
+                    reference = .media(media: .story(peer: info.peer, id: info.storyId, media: media), resource: file.resource)
+                default: continue
+                }
+                if engine.resources.completedResourcePath(id: EngineMediaResource.Id(reference.resource.id)) != nil { continue }
+                let fetch = engine.resources.fetch(reference: reference, userLocation: .peer(info.peer.id), userContentType: .story, range: nil, continueInBackground: true)
+                |> ignoreValues
+                |> `catch` { _ -> Signal<Never, NoError> in .complete() }
+                self.enqueue("story:\(info.peer.id):\(info.storyId):\(reference.resource.id)", fetch)
+            }
+            self.vgPrefetchMedia(messages: messages)
+            self.pump()
+            Queue.mainQueue().after(missing.isEmpty ? 60.0 : 15.0) { [weak self] in self?.scan() }
+        }))
+    }
+
+    func vgPrefetchMedia(messages: [EngineMessage]) {
+        let account = self.account
+        guard SGSimpleSettings.shared.keepDeletedMessages, VadoGramSettings.prefetchAllMedia else {
+            return
+        }
+        let engine = TelegramEngine(account: account)
+        for message in messages where message.flags.contains(.Incoming) && message.id.peerId.namespace != Namespaces.Peer.SecretChat {
+            for (mediaIndex, media) in message.media.enumerated() {
+                var reference: MediaResourceReference?
+                var contentType: MediaResourceUserContentType = .other
+                if let image = media as? TelegramMediaImage, let representation = largestImageRepresentation(image.representations) {
+                    reference = AnyMediaReference.message(message: MessageReference(message._asMessage()), media: image).resourceReference(representation.resource)
+                    contentType = .image
+                } else if let file = media as? TelegramMediaFile {
+                    reference = AnyMediaReference.message(message: MessageReference(message._asMessage()), media: file).resourceReference(file.resource)
+                    if file.isVoice || file.isInstantVideo {
+                        contentType = .audioVideoMessage
+                    } else if file.isVideo {
+                        contentType = .video
+                    } else if file.isMusic {
+                        contentType = .audio
+                    } else if file.isSticker || file.isAnimatedSticker {
+                        contentType = .sticker
+                    } else {
+                        contentType = .file
+                    }
+                }
+                guard let reference, engine.resources.completedResourcePath(id: EngineMediaResource.Id(reference.resource.id)) == nil else {
+                    continue
+                }
+                let key = "\(account.id.int64):\(message.id.peerId.toInt64()):\(message.id.namespace):\(message.id.id):\(mediaIndex)"
+                let request = engine.resources.fetch(reference: reference, userLocation: .peer(message.id.peerId), userContentType: contentType, continueInBackground: true)
+                |> ignoreValues
+                let fetch = request
+                |> `catch` { _ -> Signal<Never, NoError> in
+                    let retry = request |> `catch` { _ -> Signal<Never, NoError> in .complete() }
+                    return (Signal<Never, NoError>.complete() |> delay(8.0, queue: .mainQueue())) |> then(retry)
+                }
+                self.enqueue(key, fetch)
+            }
+        }
+        self.pump()
+    }
+
+    private func enqueue(_ key: String, _ signal: Signal<Never, NoError>) {
+        if self.known.insert(key).inserted { self.pending.append((key, signal)) }
+    }
+
+    private func pump() {
+        while self.running.count < 3, !self.pending.isEmpty {
+            let (key, signal) = self.pending.removeFirst()
+            self.running[key] = signal.start(completed: { [weak self] in
+                Queue.mainQueue().async { [weak self] in
+                    guard let self else { return }
+                    self.known.remove(key)
+                    self.running.removeValue(forKey: key)?.dispose()
+                    self.pump()
+                }
+            })
+        }
+    }
+}
+
 final class AyuGramBackgroundNotifier {
+    private var vgArchive: [AccountRecordId: VGArchiveDownloads] = [:]
     static let terminatedIdentifier = "ayu-terminated"
     private(set) static weak var current: AyuGramBackgroundNotifier?
 
@@ -471,11 +590,13 @@ final class AyuGramBackgroundNotifier {
         for id in self.accountIds.subtracting(ids) {
             self.disposables.set(nil, forKey: id)
             self.readDisposables.set(nil, forKey: id)
+            self.vgArchive[id] = nil
             self.accounts[id] = nil
             self.pending[id] = nil
         }
         for (id, account) in accounts {
             self.accounts[id] = account
+            if self.vgArchive[id] == nil { self.vgArchive[id] = VGArchiveDownloads(account: account) }
         }
         for (id, account) in accounts where !self.accountIds.contains(id) {
             let accountPeerId = account.peerId
@@ -487,7 +608,7 @@ final class AyuGramBackgroundNotifier {
                 let enabled = AyuGramBackgroundNotifier.isEnabled || id != self.primaryId
                 for (rawMessages, _, notify, _) in list {
                     let messages = rawMessages.map { EngineMessage($0) }
-                    AyuGramBackgroundNotifier.vgPrefetchMedia(account: account, messages: messages) // MARK: VGram
+                    self.vgArchive[id]?.vgPrefetchMedia(messages: messages) // MARK: VGram
                     guard notify, let first = messages.first else {
                         continue
                     }
@@ -515,59 +636,6 @@ final class AyuGramBackgroundNotifier {
             }), forKey: id)
         }
         self.accountIds = ids
-    }
-
-    // MARK: VGram — download incoming media right away, whole and of any size (photos, videos, round videos, voice,
-    // music, files, GIFs, stickers), so a message deleted later still has it when "keep deleted" is on. The user
-    // clears space himself (Storage or the deleted messages journal). Each download runs until it finishes.
-    private static var vgPrefetchDisposables: [String: Disposable] = [:]
-
-    static func vgPrefetchMedia(account: Account, messages: [EngineMessage]) {
-        guard SGSimpleSettings.shared.keepDeletedMessages, UIApplication.shared.applicationState != .active || VadoGramSettings.prefetchAllMedia else {
-            return
-        }
-        let engine = TelegramEngine(account: account)
-        for message in messages where message.flags.contains(.Incoming) && message.id.peerId.namespace != Namespaces.Peer.SecretChat {
-            for (mediaIndex, media) in message.media.enumerated() {
-                var reference: MediaResourceReference?
-                var contentType: MediaResourceUserContentType = .other
-                if let image = media as? TelegramMediaImage, let representation = largestImageRepresentation(image.representations) {
-                    reference = AnyMediaReference.message(message: MessageReference(message._asMessage()), media: image).resourceReference(representation.resource)
-                    contentType = .image
-                } else if let file = media as? TelegramMediaFile {
-                    reference = AnyMediaReference.message(message: MessageReference(message._asMessage()), media: file).resourceReference(file.resource)
-                    if file.isVoice || file.isInstantVideo {
-                        contentType = .audioVideoMessage
-                    } else if file.isVideo {
-                        contentType = .video
-                    } else if file.isMusic {
-                        contentType = .audio
-                    } else if file.isSticker || file.isAnimatedSticker {
-                        contentType = .sticker
-                    } else {
-                        contentType = .file
-                    }
-                }
-                guard let reference else {
-                    continue
-                }
-                let key = "\(account.id.int64):\(message.id.peerId.toInt64()):\(message.id.namespace):\(message.id.id):\(mediaIndex)"
-                if AyuGramBackgroundNotifier.vgPrefetchDisposables[key] != nil {
-                    continue
-                }
-                let finish = {
-                    Queue.mainQueue().async {
-                        AyuGramBackgroundNotifier.vgPrefetchDisposables.removeValue(forKey: key)?.dispose()
-                    }
-                }
-                let disposable = engine.resources.fetch(reference: reference, userLocation: .peer(message.id.peerId), userContentType: contentType, continueInBackground: true).start(error: { _ in
-                    finish()
-                }, completed: {
-                    finish()
-                })
-                AyuGramBackgroundNotifier.vgPrefetchDisposables[key] = disposable
-            }
-        }
     }
 
     private static func picture(in message: EngineMessage) -> TelegramMediaImage? {

@@ -184,6 +184,13 @@ extension PeerInfoScreenNode {
                 }
                 
                 let context = self.context
+                let soundTitle = self.presentationData.strings.baseLanguageCode.hasPrefix("ru") ? "Звук уведомлений" : "Notification sound"
+                items.append(.action(ContextMenuActionItem(text: soundTitle, icon: { theme in
+                    return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/SoundOn"), color: theme.contextMenu.primaryColor)
+                }, action: { [weak self] _, finish in
+                    finish(.dismissWithoutContent)
+                    self?.editingOpenSoundSettings()
+                })))
                 items.append(.action(ContextMenuActionItem(text: self.presentationData.strings.PeerInfo_NotificationsCustomize, icon: { theme in
                     return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Customize"), color: theme.contextMenu.primaryColor)
                 }, action: { [weak self] _, f in
