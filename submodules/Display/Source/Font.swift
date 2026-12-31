@@ -400,6 +400,43 @@ private func vgAppFont(size: CGFloat, weight: UIFont.Weight) -> UIFont? {
     return font
 }
 
+// Positions are persisted in settings and backups. Append new families only.
+private let vgExtraFaces: [(name: String, regular: String, bold: String)] = [
+    ("Avenir", "Avenir-Book", "Avenir-Heavy"),
+    ("Avenir Next Condensed", "AvenirNextCondensed-Regular", "AvenirNextCondensed-DemiBold"),
+    ("Helvetica", "Helvetica", "Helvetica-Bold"),
+    ("Arial", "ArialMT", "Arial-BoldMT"),
+    ("Verdana", "Verdana", "Verdana-Bold"),
+    ("Trebuchet MS", "TrebuchetMS", "TrebuchetMS-Bold"),
+    ("Times New Roman", "TimesNewRomanPSMT", "TimesNewRomanPS-BoldMT"),
+    ("Palatino", "Palatino-Roman", "Palatino-Bold"),
+    ("Baskerville", "Baskerville", "Baskerville-Bold"),
+    ("Iowan Old Style", "IowanOldStyle-Roman", "IowanOldStyle-Bold"),
+    ("Charter", "Charter-Roman", "Charter-Bold"),
+    ("Menlo", "Menlo-Regular", "Menlo-Bold"),
+    ("Courier New", "CourierNewPSMT", "CourierNewPS-BoldMT"),
+    ("Courier", "Courier", "Courier-Bold"),
+    ("Gill Sans", "GillSans", "GillSans-Bold"),
+    ("Optima", "Optima-Regular", "Optima-Bold"),
+    ("Futura", "Futura-Medium", "Futura-Bold"),
+    ("Didot", "Didot", "Didot-Bold"),
+    ("American Typewriter", "AmericanTypewriter", "AmericanTypewriter-Bold"),
+    ("Hoefler Text", "HoeflerText-Regular", "HoeflerText-Black"),
+    ("Chalkboard SE", "ChalkboardSE-Regular", "ChalkboardSE-Bold"),
+    ("Noteworthy", "Noteworthy-Light", "Noteworthy-Bold"),
+    ("Marker Felt", "MarkerFelt-Thin", "MarkerFelt-Wide"),
+    ("Snell Roundhand", "SnellRoundhand", "SnellRoundhand-Bold"),
+    ("PT Sans", "PTSans-Regular", "PTSans-Bold"),
+    ("PT Serif", "PTSerif-Regular", "PTSerif-Bold")
+]
+private let vgSystemFaces = ["SF Pro · Apple", "SF Rounded", "New York", "SF Mono", "Avenir Next", "Georgia", "Helvetica Neue", "Arial Rounded", "SF Pro Condensed", "SF Pro Expanded", "SF Pro Compressed"]
+private let vgFontNames = vgSystemFaces + vgExtraFaces.map { $0.name }
+public let vgAvailableFonts = vgFontNames.indices.filter { $0 == 0 || vgMakeAppFont(choice: $0, size: 17, weight: .regular) != nil }
+
+public func vgFontTitle(_ choice: Int) -> String {
+    return vgFontNames.indices.contains(choice) ? vgFontNames[choice] : vgFontNames[0]
+}
+
 public func vgMakeAppFont(choice: Int, size: CGFloat, weight: UIFont.Weight) -> UIFont? {
     let isBold = weight.rawValue >= UIFont.Weight.semibold.rawValue
     let isMedium = !isBold && weight.rawValue >= UIFont.Weight.medium.rawValue
@@ -425,7 +462,16 @@ public func vgMakeAppFont(choice: Int, size: CGFloat, weight: UIFont.Weight) -> 
         return UIFont(name: isBold ? "HelveticaNeue-Bold" : (isMedium ? "HelveticaNeue-Medium" : "HelveticaNeue"), size: size)
     case 7:
         return UIFont(name: "ArialRoundedMTBold", size: size)
-    default:
+    case 8 ... 10:
+        if #available(iOS 16.0, *) {
+            let widths: [UIFont.Width] = [.condensed, .expanded, .compressed]
+            return UIFont.systemFont(ofSize: size, weight: weight, width: widths[choice - 8])
+        }
         return nil
+    default:
+        guard choice >= vgSystemFaces.count, vgFontNames.indices.contains(choice) else { return nil }
+        let face = vgExtraFaces[choice - vgSystemFaces.count]
+        if isBold, let bold = UIFont(name: face.bold, size: size) { return bold }
+        return UIFont(name: face.regular, size: size)
     }
 }

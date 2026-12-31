@@ -141,6 +141,12 @@ private func vgDeletionKey(_ peerId: PeerId) -> ValueBoxKey {
 
 func vgRecordDeletions(_ transaction: Transaction, indices: [MessageIndex]) {
     for (peerId, batch) in Dictionary(grouping: indices, by: { $0.id.peerId }) {
+        let removed = Set(batch.map { $0.id })
+        transaction.updatePreferencesEntry(key: vgEditKey(peerId)) { old in
+            guard let ids = old?.get([MessageId].self) else { return old }
+            let rest = ids.filter { !removed.contains($0) }
+            return rest.isEmpty ? nil : PreferencesEntry(rest)
+        }
         transaction.updatePreferencesEntry(key: vgDeletionKey(peerId)) { old in
             var indices = old?.get([MessageIndex].self) ?? []
             var known = Set(indices.map { $0.id })
@@ -150,16 +156,44 @@ func vgRecordDeletions(_ transaction: Transaction, indices: [MessageIndex]) {
     }
 }
 
-public func vgPendingDeletions(account: Account, peerId: PeerId) -> Signal<[MessageIndex], NoError> {
-    let key = vgDeletionKey(peerId)
-    return account.postbox.preferencesView(keys: [key])
-    |> map { $0.values[key]?.get([MessageIndex].self) ?? [] }
+private func vgEditKey(_ peerId: PeerId) -> ValueBoxKey {
+    return ValueBoxKey("vg.unseenEdits.\(peerId.toInt64())")
+}
+
+public struct VGPendingChanges: Equatable {
+    public let deleted: [MessageIndex]
+    public let edited: [MessageId]
+}
+
+public func vgPendingChanges(account: Account, peerId: PeerId) -> Signal<VGPendingChanges, NoError> {
+    let deletes = vgDeletionKey(peerId)
+    let edits = vgEditKey(peerId)
+    return account.postbox.preferencesView(keys: [deletes, edits])
+    |> map { view -> VGPendingChanges in
+        let deleted = view.values[deletes]?.get([MessageIndex].self) ?? []
+        let edited = view.values[edits]?.get([MessageId].self) ?? []
+        return VGPendingChanges(deleted: deleted, edited: edited)
+    }
     |> distinctUntilChanged
 }
 
-public func vgAcknowledgeDeletions(account: Account, peerId: PeerId) -> Signal<Never, NoError> {
+// Only clear observed IDs. Another update may have arrived since the view emitted.
+public func vgAcknowledgeChanges(account: Account, peerId: PeerId, deleted: [MessageIndex], edited: [MessageId]) -> Signal<Never, NoError> {
     return account.postbox.transaction { transaction -> Void in
-        transaction.setPreferencesEntry(key: vgDeletionKey(peerId), value: nil)
+        if !deleted.isEmpty {
+            let seen = Set(deleted.map { $0.id })
+            transaction.updatePreferencesEntry(key: vgDeletionKey(peerId)) { old in
+                let rest = (old?.get([MessageIndex].self) ?? []).filter { !seen.contains($0.id) }
+                return rest.isEmpty ? nil : PreferencesEntry(rest)
+            }
+        }
+        if !edited.isEmpty {
+            let seen = Set(edited)
+            transaction.updatePreferencesEntry(key: vgEditKey(peerId)) { old in
+                let rest = (old?.get([MessageId].self) ?? []).filter { !seen.contains($0) }
+                return rest.isEmpty ? nil : PreferencesEntry(rest)
+            }
+        }
     } |> ignoreValues
 }
 
@@ -390,6 +424,12 @@ private struct VGStoredRevision: Codable {
 func vgAddEditLogEntry(transaction: Transaction, previous: Message, newText: String, date: Int32) {
     let id = previous.id
     guard previous.text != newText, previous.flags.contains(.Incoming), SGSimpleSettings.shared.saveEditHistory else { return }
+    transaction.updatePreferencesEntry(key: vgEditKey(id.peerId)) { old in
+        var ids = old?.get([MessageId].self) ?? []
+        guard !ids.contains(id) else { return old }
+        ids.append(id)
+        return PreferencesEntry(Array(ids.suffix(1000)))
+    }
     let row = VGStoredRevision(uuid: UUID().uuidString, peer: id.peerId.toInt64(), namespace: id.namespace,
         number: id.id, author: previous.author?.id.toInt64() ?? 0, before: previous.text, after: newText,
         timestamp: date, chatTitle: previous.peers[id.peerId]?.debugDisplayTitle ?? "", authorTitle: previous.author?.debugDisplayTitle ?? "")

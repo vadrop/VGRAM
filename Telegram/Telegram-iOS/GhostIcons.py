@@ -1,8 +1,8 @@
-"""Build/validate VGRAM's seven soft ghost SpringBoard icons before signing.
+"""Build/validate VGRAM's ghost and orb SpringBoard icons before signing.
 
 To regenerate from the approved original PNGs, place them in Black/01-Ghost.png
-through Black/07-Moon.png in VGRAM-7-Avatars.zip, then run:
-  python GhostIcons.py pack VGRAM-7-Avatars.zip VGRAMArtwork.vgi
+through Black/07-Moon.png, Black/08-White Orb.png and White/09-Black Orb.png in VGRAM-Avatars.zip, then run:
+  python GhostIcons.py pack VGRAM-Avatars.zip VGRAMArtwork.vgi
   python GhostIcons.py refresh-source-assets VGRAMArtwork.vgi
 Only offline asset preparation needs Pillow. The exported 1254px originals
 are stored byte-for-byte; the compiler/phone artwork is resized from them.
@@ -20,7 +20,7 @@ PRIMARY = "VGRAMGhost"
 BASE = "VGQuartz"
 NAMED_PRIMARY = "VGPrimaryGhost"
 LEGACY_PRIMARY_STEMS = ["AppIcon", "AppIconLLC"]
-VISIBLE_IDS = [BASE, "VGShade1", "VGShade8", "VGShade2", "VGShade3", "VGShade6", "VGShade7"]
+VISIBLE_IDS = [BASE, "VGShade1", "VGShade8", "VGShade2", "VGShade3", "VGShade6", "VGShade7", "VGOrbWhite", "VGOrbBlack"]
 LEGACY_WHITE_IDS = ["VGShade4", "VGShade9", "VGShade5", "VGShade10", "VGShade11", "VGShade12", "VGShade13"]
 # Earlier releases also declared these colored app icons. Keep their selected
 # identifiers working without compiling or displaying any of the old art.
@@ -44,11 +44,11 @@ PHYSICAL_ALIASES[NAMED_PRIMARY] = BASE
 LEGACY_TELEGRAM_IDS = ["Black", "BlackClassic", "BlackFilled", "Blue", "BlueClassic",
                        "BlueFilled", "WhiteFilled", "New1", "New2"]
 ALIASES = {**{name: BASE for name in LEGACY_COLOR_IDS + LEGACY_TELEGRAM_IDS}, **PHYSICAL_ALIASES}
-CHARACTERS = ["Ghost", "Channel", "Chat", "Pilot", "Wink", "Beat", "Moon"]
-RUSSIAN = ["Призрак", "Канал", "Чат", "Пилот", "Миг", "Ритм", "Луна"]
+CHARACTERS = ["Ghost", "Channel", "Chat", "Pilot", "Wink", "Beat", "Moon", "White Orb", "Black Orb"]
+RUSSIAN = ["Призрак", "Канал", "Чат", "Пилот", "Миг", "Ритм", "Луна", "Белый шарик", "Чёрный шарик"]
 SIZES = {"@2x": 120, "@3x": 180, "Pad76~ipad": 76, "Pad76@2x~ipad": 152, "Pad83@2x~ipad": 167}
 ORIGINAL_SIZE = (1254, 1254)
-# SHA-256 of the user's seven exact, newly generated source files. Keeps
+# SHA-256 of the nine approved source files. Keeps
 # older artwork from accidentally being used when regenerating the archive.
 SOURCE_HASHES = {
     BASE: "91d67859a686ccc8f62f02c1cbe6c98b508e8f47edac23cb4e982c4808757554",
@@ -58,6 +58,8 @@ SOURCE_HASHES = {
     "VGShade3": "8129800349cf70063239a0d22cfae5d8cafc6f7f179d5231d09aeb43568af9a6",
     "VGShade6": "7f640cd7631359f0207a42044c34604b7922468d73e9cc184ed17caf4894fc1a",
     "VGShade7": "b4f4c338c87d73aa787901056a7e746c5c7363cc398aaad0ce4c9f8d057a3511",
+    "VGOrbWhite": "5825e8542af816de1cc7603eab1ead678f71e83f4226a2051af395755067ac78",
+    "VGOrbBlack": "eb0f467e02cebfded1f118013805ea3b7b32a61252b62b21bcd9880069daf1f6",
 }
 CATALOG = "VGRAMIcons/Catalog.plist"
 ALIAS_CATALOG = "VGRAMIcons/Aliases.plist"
@@ -71,7 +73,7 @@ def ensure(value, message):
 
 def entries():
     for n, key in enumerate(VISIBLE_IDS):
-        yield dict(id=key, name=CHARACTERS[n], ru=RUSSIAN[n], light=False), "Black/%02d-%s.png" % (n + 1, CHARACTERS[n])
+        yield dict(id=key, name=CHARACTERS[n], ru=RUSSIAN[n], light=key == "VGOrbBlack"), "%s/%02d-%s.png" % ("White" if key == "VGOrbBlack" else "Black", n + 1, CHARACTERS[n])
 
 
 def sha256(data):
@@ -143,7 +145,7 @@ def artwork(path):
         for suffix in SIZES:
             ensure(len({result[key + suffix + ".png"] for key in VISIBLE_IDS}) == len(VISIBLE_IDS), "Repeated visible icon artwork")
     # Keep the previous 4099/4105 ghost aliases usable on upgrades. Every
-    # duplicate is an exact copy of one of the seven NEW visible images.
+    # duplicate is an exact copy of one of the nine visible images.
     for alias, canonical in PHYSICAL_ALIASES.items():
         for suffix in SIZES:
             result[alias + suffix + ".png"] = result[canonical + suffix + ".png"]
@@ -176,7 +178,7 @@ def refresh_source_assets(archive):
         root / "Telegram/Watch/App/Assets.xcassets/AppIcon.appiconset/Swiftgram.png": primary,
         root / "Telegram/WatchApp/tgwatch Watch App/Assets.xcassets/AppIcon.appiconset/Swiftgram.png": primary,
     }
-    # Root primary and old Shade4, plus the six canonical compiled alternate
+    # Root primary and old Shade4, plus the eight canonical compiled alternate
     # folders. The old Shade5 and SGDefault source files are compatibility
     # fallbacks only, not compiled as alternate choices.
     for key in [BASE, "VGShade4"]:
@@ -250,7 +252,7 @@ def install(stage):
         primary = family.setdefault("CFBundlePrimaryIcon", {})
         primary.update(CFBundleIconName=PRIMARY, CFBundleIconFiles=primary_files(ipad), UIPrerenderedIcon=True)
         # Do not preserve actool's retired alternates. Every remaining
-        # identifier is either one of the seven current choices or a
+        # identifier is either one of the nine current choices or a
         # compatibility alias mapped to current artwork.
         family["CFBundleAlternateIcons"] = alternate_mapping(ipad)
     info["CFBundleIconFiles"] = primary_files(False)
@@ -260,7 +262,7 @@ def install(stage):
     tmp.replace(path)
     verify(plistlib.loads(path.read_bytes()), lambda f: (app / f).read_bytes(), expected)
     archive.unlink()
-    print("VGRAM: seven approved original icons and legacy aliases installed and verified before signing")
+    print("VGRAM: nine approved original icons and legacy aliases installed and verified before signing")
 
 
 def verify_ipa(filename):
@@ -272,7 +274,7 @@ def verify_ipa(filename):
         root = path[:-len("Info.plist")]
         ensure(root + "Assets.car" in z.namelist(), "Missing archived catalog")
         verify(plistlib.loads(z.read(path)), lambda n: z.read(root + n), canonical)
-    print("Verified compiled primary, seven exact bundled ghost originals, invisible upgrade aliases and iPhone/iPad artwork in final IPA")
+    print("Verified compiled primary, nine exact bundled originals, invisible upgrade aliases and iPhone/iPad artwork in final IPA")
 
 
 if __name__ == "__main__":

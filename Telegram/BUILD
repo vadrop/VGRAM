@@ -334,6 +334,8 @@ alternate_icon_folders = [
     "VGShade3",
     "VGShade6",
     "VGShade7",
+    "VGOrbWhite",
+    "VGOrbBlack",
 ]
 #
 
@@ -1029,7 +1031,7 @@ sh_binary(
     name = "AddAlternateIcons",
     data = [
         "Telegram-iOS/VGQuartz@2x.png", "Telegram-iOS/VGQuartz@3x.png",
-        ":VGPrimaryGhost", ":VGShade1", ":VGShade8", ":VGShade2", ":VGShade3", ":VGShade6", ":VGShade7",
+        ":VGPrimaryGhost", ":VGShade1", ":VGShade8", ":VGShade2", ":VGShade3", ":VGShade6", ":VGShade7", ":VGOrbWhite", ":VGOrbBlack",
     ],
     srcs = [":GenerateAddAlternateIcons"],
 )

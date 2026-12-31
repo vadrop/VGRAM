@@ -397,6 +397,8 @@ class ThemeSettingsAppIconItemNode: ListViewItemNode, ItemListItemNode {
                                 case "VGShade5": name = "Chat"
                                 case "VGShade6": name = "Beat"
                                 case "VGShade7": name = "Moon"
+                                case "VGOrbWhite": name = "White Orb"
+                                case "VGOrbBlack": name = "Black Orb"
                                 case "SGBlack":
                                     name = "Black"
                                     bordered = false

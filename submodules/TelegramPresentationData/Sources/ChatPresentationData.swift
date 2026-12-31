@@ -74,7 +74,7 @@ public final class ChatPresentationData {
 
     public static func messageTextFonts(serif: Bool, baseFontSize: CGFloat) -> ChatMessageTextFonts? {
         let choice = UserDefaults.standard.object(forKey: "vadogram.chatFont") as? Int ?? (serif ? 2 : -1)
-        guard (0 ... 7).contains(choice) else { return nil }
+        guard vgAvailableFonts.contains(choice) else { return nil }
         if choice == 2 { return ChatMessageTextFonts.newYork(baseFontSize: baseFontSize) }
         func face(_ weight: UIFont.Weight, italic: Bool = false) -> UIFont {
             let font = vgMakeAppFont(choice: choice, size: baseFontSize, weight: weight) ?? UIFont.systemFont(ofSize: baseFontSize, weight: weight)

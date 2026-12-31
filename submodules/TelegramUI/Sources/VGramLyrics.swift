@@ -1048,6 +1048,10 @@ final class VGPlayerViewController: UIViewController {
             let cut = cuts[key] ?? VGQuartz()
             cuts[key] = cut
             let cover = control is UIImageView
+            if cover && self.coverImage == nil {
+                cut.layer.removeFromSuperlayer()
+                continue
+            }
             let radius = cover ? control.layer.cornerRadius : min(control.bounds.width, control.bounds.height) / 2
             cut.attach(control.layer, size:control.bounds.size, radius:radius, dark:true, weight:control === playButton ? 1.16 : 1, surface:cover ? .media : .control)
             cut.layer.zPosition = cover ? 1 : 0
@@ -1072,6 +1076,47 @@ final class VGPlayerViewController: UIViewController {
     private let moreButton = VGPlayerButton(type: .system)
 
     private let lyricsScroll = UIScrollView()
+    private let focusButton = VGPlayerButton(type: .system)
+    private var lyricsOnly = false
+    override var prefersStatusBarHidden: Bool { return self.lyricsOnly }
+
+    @objc private func toggleLyricsOnly() {
+        self.setLyricsOnly(!self.lyricsOnly)
+    }
+
+    private func configureFocusButton() {
+        let collapse = self.lyricsOnly
+        self.symbolButton(self.focusButton, collapse ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right", size: 16)
+        self.focusButton.accessibilityLabel = collapse ? (self.ru ? "Показать плеер" : "Show player") : (self.ru ? "Только текст" : "Lyrics only")
+    }
+
+    private func setLyricsOnly(_ enabled: Bool) {
+        guard enabled != self.lyricsOnly, !enabled || (!self.lines.isEmpty && !self.lyricsScroll.isHidden) else { return }
+        let scroll = self.lyricsScroll
+        let anchor = self.lineLabels.min { abs($0.center.y - scroll.bounds.midY) < abs($1.center.y - scroll.bounds.midY) }
+        let oldY = anchor.map { scroll.convert($0.center, to: self.view).y }
+        self.lyricsOnly = enabled
+        self.configureFocusButton()
+        self.hintLabel.isHidden = enabled
+        self.setNeedsStatusBarAppearanceUpdate()
+        self.view.setNeedsLayout()
+        self.view.layoutIfNeeded()
+        if let anchor, let oldY {
+            let y = scroll.contentOffset.y + scroll.convert(anchor.center, to: self.view).y - oldY
+            scroll.contentOffset.y = max(0, min(y, scroll.contentSize.height - scroll.bounds.height))
+        }
+        let chrome: [UIView] = [grabber, smallCover, bigCover, titleLabel, artistLabel, starButton, moreButton,
+            downloadButton, statusLabel, queueTable, progressSlider, spectrum, elapsedLabel, remainingLabel,
+            losslessLabel, previousButton, playButton, nextButton, shuffleButton, repeatButton, volumeView,
+            volumeLow, volumeHigh, lyricsButton, routeButton, queueButton, karaokeButton, hapticsButton]
+        UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.18, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction], animations: {
+            for control in chrome {
+                control.alpha = enabled ? 0 : 1
+                control.accessibilityElementsHidden = enabled
+            }
+        })
+    }
+
     private var vgLyricsViewport = CGSize.zero
     private let statusLabel = UILabel()
     private var lineLabels: [UILabel] = []
@@ -1339,6 +1384,11 @@ final class VGPlayerViewController: UIViewController {
         self.karaokeButton.backgroundColor = UIColor(white: 1.0, alpha: 0.18)
         self.karaokeButton.addTarget(self, action: #selector(self.karaokePressed), for: .touchUpInside)
         self.view.addSubview(self.karaokeButton)
+        self.configureFocusButton()
+        self.focusButton.backgroundColor = UIColor(white: 1, alpha: 0.16)
+        self.focusButton.layer.cornerRadius = 20
+        self.focusButton.addTarget(self, action: #selector(self.toggleLyricsOnly), for: .touchUpInside)
+        self.view.addSubview(self.focusButton)
         self.updateKaraokeButton()
 
         // MARK: VGRAM — vibration to the beat switched right in the player, like Music Haptics (item 201)
@@ -1688,6 +1738,16 @@ final class VGPlayerViewController: UIViewController {
             self.karaokeButton.frame = CGRect(x: contentLeft + contentWidth - 40.0, y: progressY - 52.0, width: 40.0, height: 40.0)
         }
         self.karaokeButton.isHidden = !(self.lyricsMode || landscape) || self.queueMode || self.lines.isEmpty
+        self.focusButton.isHidden = !self.lyricsOnly && self.karaokeButton.isHidden
+        if self.lyricsOnly {
+            self.lyricsScroll.isHidden = false
+            self.lyricsScroll.frame = CGRect(x: safe.left, y: safe.top, width: usableWidth, height: bottom - safe.top)
+        }
+        if self.lyricsOnly || landscape {
+            self.focusButton.frame = CGRect(x: bounds.width - safe.right - 52, y: safe.top + 6, width: 40, height: 40)
+        } else {
+            self.focusButton.frame = self.karaokeButton.frame.offsetBy(dx: -50, dy: 0)
+        }
         self.statusLabel.frame = CGRect(x: self.lyricsScroll.frame.minX + side, y: self.lyricsScroll.frame.minY + 20.0, width: max(0.0, self.lyricsScroll.frame.width - side * 2.0), height: 60.0)
         self.statusLabel.isHidden = self.lyricsScroll.isHidden || self.statusLabel.text == nil
         self.updateLyricFade()
@@ -1743,11 +1803,17 @@ final class VGPlayerViewController: UIViewController {
 
     private func applyArt(_ image: UIImage?, seed: String) {
         self.coverImage = image
+        self.view.setNeedsLayout()
         self.smallCover.image = image
         self.bigCover.image = image
         // MARK: VGRAM — the cover behind is blurred once here, as a tiny picture stretched soft (item 218), instead
         // of a live blur that worked every frame
-        if VGQuartz.enabled {
+        if image == nil {
+            let accent = self.context.sharedContext.currentPresentationData.with { $0.theme.list.itemAccentColor }
+            self.backgroundImageView.image = nil
+            self.view.backgroundColor = UIColor(white: 0.05, alpha: 1)
+            self.applyPalette([CGFloat(0.53), 0.76, 0.65, 0.87].map { accent.mixedWith(.black, alpha: $0) })
+        } else if VGQuartz.enabled {
             self.backgroundImageView.image = nil
             self.view.backgroundColor = UIColor(white: 0.045, alpha: 1)
             let tint = VGQuartz.tint(VGQuartz.color, dark:true)
@@ -1757,7 +1823,7 @@ final class VGPlayerViewController: UIViewController {
             self.applyPalette(shades.map { UIColor(hue:h, saturation:sat, brightness:$0, alpha:1) })
         } else {
             self.backgroundImageView.image = image.flatMap(vgSoftBackdrop)
-            // Without a cover: a gradient of two colours picked from the song's name
+            // Fallback palette for covers without enough distinct samples.
             var hash: UInt32 = 5381
             for scalar in seed.unicodeScalars {
                 hash = (hash &* 33) &+ scalar.value
@@ -1773,10 +1839,12 @@ final class VGPlayerViewController: UIViewController {
             self.applyPalette(palette)
         }
         if image == nil {
-            self.bigCover.image = vgCrystalNote(138)
-            self.bigCover.contentMode = .center
-            self.smallCover.image = vgCrystalNote(42)
-            self.smallCover.contentMode = .center
+            let accent = self.context.sharedContext.currentPresentationData.with { $0.theme.list.itemAccentColor }
+            let ink = accent.mixedWith(.white, alpha: 0.35)
+            self.bigCover.image = vgMusicNote(320, accent: ink)
+            self.bigCover.contentMode = .scaleAspectFit
+            self.smallCover.image = vgMusicNote(64, accent: ink)
+            self.smallCover.contentMode = .scaleAspectFit
         } else {
             self.bigCover.contentMode = .scaleAspectFill
             self.smallCover.contentMode = .scaleAspectFill
@@ -1991,6 +2059,7 @@ final class VGPlayerViewController: UIViewController {
         self.songArtist = artist
         self.userScrolledAt = 0.0
         self.lyricsScroll.setContentOffset(.zero, animated: false)
+        self.setLyricsOnly(false)
         self.lines = []
         if let fileId = self.currentFileId { VGRAMLiveLyricsRuntime.shared.prepared(accountId: self.accountId, fileId: fileId, lines: []) }
         self.recognitionDisposable?.dispose()
@@ -2171,6 +2240,7 @@ final class VGPlayerViewController: UIViewController {
             })
         }
         self.statusLabel.text = lines.isEmpty ? (self.ru ? "Текст этой песни не нашёлся" : "No lyrics found for this song") : nil
+        if lines.isEmpty { self.setLyricsOnly(false) }
         if lines.isEmpty && self.lyricsMode && self.view.bounds.width <= self.view.bounds.height {
             self.lyricsMode = false
             self.updateLyricsMode(animated: true)
@@ -2242,7 +2312,7 @@ final class VGPlayerViewController: UIViewController {
         guard width > 0.0 else {
             return
         }
-        var y: CGFloat = self.isSynced ? self.lyricsScroll.bounds.height * 0.32 : 16
+        var y: CGFloat = self.isSynced ? ceil(self.lyricsScroll.bounds.height * 0.32) : (self.lyricsOnly ? 56 : 16)
         for (index, label) in self.lineLabels.enumerated() {
             if self.isSynced {
                 let font = self.lineFont(landscape: self.view.bounds.width > self.view.bounds.height)
@@ -2263,7 +2333,7 @@ final class VGPlayerViewController: UIViewController {
             }
             y += self.view.bounds.width > self.view.bounds.height ? 14 : 20
         }
-        if self.hintLabel.superview != nil {
+        if !self.lyricsOnly, self.hintLabel.superview != nil {
             let size = self.hintLabel.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
             self.hintLabel.frame = CGRect(x: 24.0, y: y + 8.0, width: width, height: ceil(size.height))
             y += ceil(size.height) + 34.0
@@ -2343,12 +2413,8 @@ final class VGPlayerViewController: UIViewController {
                 }
                 label.textColor = .white
                 let distance = abs(i - index)
-                let opacity: CGFloat = index < 0 ? 0.56 : (active ? 1 : (distance == 1 ? 0.54 : 0.36))
-                // Only cache the neighbouring rows. A low-resolution backing
-                // softens inactive lyrics without a live blur over the player.
-                let soften = !active && index >= 0 && distance <= 6 && !UIAccessibility.isReduceTransparencyEnabled
-                label.layer.shouldRasterize = soften
-                label.layer.rasterizationScale = soften ? (distance == 1 ? 0.9 : 0.65) : UIScreen.main.scale
+                // Let UILabel render at native resolution, varying only the emphasis.
+                let opacity: CGFloat = index < 0 ? 0.68 : (active ? 1 : (distance == 1 ? 0.68 : 0.50))
                 let update: () -> Void = {
                     label.alpha = opacity
                     self.subLabels[i]?.alpha = active || index < 0 ? 1 : 0.6
@@ -3394,10 +3460,13 @@ extension VGPlayerViewController: UIScrollViewDelegate, UIGestureRecognizerDeleg
     }
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        guard scrollView === self.lyricsScroll else { return }
         self.userScrolledAt = CACurrentMediaTime()
+        self.setLyricsOnly(true)
     }
 
     func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
+        guard scrollView === self.lyricsScroll else { return }
         self.userScrolledAt = CACurrentMediaTime()
         self.followLine = true
     }

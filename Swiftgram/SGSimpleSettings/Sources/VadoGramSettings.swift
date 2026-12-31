@@ -1026,6 +1026,24 @@ public enum VadoGramSettings {
         set { UserDefaults.standard.set(newValue, forKey: "vadogram.deletedMarkStyle"); NotificationCenter.default.post(name: AyuGramSettings.didChange, object: nil) }
     }
     /// MARK: VGram — how edited messages are marked: 0 text, 1 pencil icon, 2 icon and text.
+    public static func changeBadgeColors(edited: Bool) -> (rgb: UInt32, darkText: Bool) {
+        let key = edited ? "vadogram.editedCounter" : "vadogram.deletedCounter"
+        let hex = UserDefaults.standard.string(forKey: key) ?? ""
+        let fallback: UInt32 = edited ? 0x248a3d : 0xff3b30
+        let rgb = hex.count == 6 ? (UInt32(hex, radix: 16) ?? fallback) : fallback
+        func linear(_ value: UInt32) -> Double {
+            let c = Double(value & 255) / 255
+            return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
+        }
+        let light = 0.2126 * linear(rgb >> 16) + 0.7152 * linear(rgb >> 8) + 0.0722 * linear(rgb)
+        return (rgb, (light + 0.05) / 0.05 >= 1.05 / (light + 0.05))
+    }
+
+    public static func setChangeBadgeColor(edited: Bool, hex: String?) {
+        UserDefaults.standard.set(hex, forKey: edited ? "vadogram.editedCounter" : "vadogram.deletedCounter")
+        NotificationCenter.default.post(name: AyuGramSettings.didChange, object: nil)
+    }
+
     public static var appFont: Int {
         get { return UserDefaults.standard.integer(forKey: "vadogram.appFont") }
         set { UserDefaults.standard.set(newValue, forKey: "vadogram.appFont"); NotificationCenter.default.post(name: AyuGramSettings.didChange, object: nil) }
@@ -1536,6 +1554,8 @@ public extension VadoGramSettings {
         "vadogram.lyricsModel",
         "vadogram.storyRingColor",
         "vadogram.itemGlowColor",
+        "vadogram.editedCounter",
+        "vadogram.deletedCounter",
         "vadogram.islandLabelColor",
         "vadogram.giftStyle",
         "vadogram.giftShell",

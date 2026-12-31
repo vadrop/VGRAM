@@ -62,8 +62,8 @@ class GhostIconTests(unittest.TestCase):
         result = plistlib.loads(self.info.read_bytes())
         catalog = plistlib.loads((self.app / icons.CATALOG).read_bytes())
         self.assertEqual([e["id"] for e in catalog], icons.VISIBLE_IDS)
-        self.assertTrue(all(not e["light"] for e in catalog))
-        self.assertEqual(len(list((self.app / "VGRAMIcons").glob("*.png"))), 7)
+        self.assertEqual([e["id"] for e in catalog if e["light"]], ["VGOrbBlack"])
+        self.assertEqual(len(list((self.app / "VGRAMIcons").glob("*.png"))), 9)
         self.assertEqual(plistlib.loads((self.app / icons.ALIAS_CATALOG).read_bytes()), icons.ALIASES)
         for family, ipad in [("CFBundleIcons", False), ("CFBundleIcons~ipad", True)]:
             alternate = result[family]["CFBundleAlternateIcons"]
@@ -161,7 +161,7 @@ class GhostIconTests(unittest.TestCase):
         self.assertIn("VGramAppIconPolicy.needsInitialRepair", request)
         self.assertIn("bool(forKey: VGramAppIconPolicy.migrationKey)", request)
         # The new, hidden default refresh ID uses the exact same pixels as
-        # the seven-choice catalog's primary ghost and is a true build input.
+        # the nine-choice catalog's primary ghost and is a true build input.
         for suffix in ("@2x", "@3x"):
             name=icons.NAMED_PRIMARY + suffix + ".png"
             path=TOOLS / (icons.NAMED_PRIMARY + ".alticon") / name

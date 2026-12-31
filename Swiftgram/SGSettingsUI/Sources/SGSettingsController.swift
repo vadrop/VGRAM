@@ -365,6 +365,8 @@ private enum SGOneFromManySetting: String {
     case vgChatTextSize
     case vgMenuTextSize
     case vgChatFont
+    case vgDeletedCounter
+    case vgEditedCounter
     case vgItemGlowColor
     case vgParticlesKind
     case vgParticlesDensity
@@ -834,6 +836,11 @@ private func SGControllerEntries(presentationData: PresentationData, callListSet
     for setting in vgLookSelectors where setting != .vgBubbleOpacity {
         entries.append(.oneFromManySelector(id: id.count, section: .vgSending, settingName: setting, text: i18n("VGram.Look." + setting.rawValue, lang), value: vgLookTitle(setting, vgLookCurrent(setting, presentationData), lang), enabled: true))
     }
+    for edited in [false, true] {
+        let label = edited ? vgT("Изменённые сообщения", "Edited messages") : vgT("Удалённые сообщения", "Deleted messages")
+        let rgb = VadoGramSettings.changeBadgeColors(edited: edited).rgb
+        entries.append(.oneFromManySelector(id: id.count, section: .vgSending, settingName: edited ? .vgEditedCounter : .vgDeletedCounter, text: label.string(lang), value: String(format: "#%06X", rgb), enabled: true))
+    }
     entries.append(.oneFromManySelector(id: id.count, section: .vgSending, settingName: .vgItemGlowColor, text: i18n("VGram.ItemGlowColor", lang), value: vgItemGlowColorTitle(UserDefaults.standard.string(forKey: "vadogram.itemGlowColor") ?? "theme", lang), enabled: true))
     entries.append(.oneFromManySelector(id: id.count, section: .vgSending, settingName: .vgBubbleAccentColor, text: i18n("VGram.BubbleAccentColor", lang), value: vgGlowColorTitle(UserDefaults.standard.string(forKey: "vadogram.bubbleAccentColor") ?? "theme", lang), enabled: true))
     entries.append(.oneFromManySelector(id: id.count, section: .vgSending, settingName: .vgIslandLabelColor, text: i18n("VGram.IslandLabel.Color", lang), value: vgIslandColorTitle(UserDefaults.standard.string(forKey: "vadogram.islandLabelColor") ?? "auto", lang), enabled: true))
@@ -1100,7 +1107,7 @@ private func SGControllerEntries(presentationData: PresentationData, callListSet
     
     id.increment(10000)
     entries.append(.header(id: id.count, section: .other, text: strings.Appearance_Other.uppercased(), badge: nil))
-    entries.append(.oneFromManySelector(id: id.count, section: .other, settingName: .vgAppFont, text: i18n("VGram.AppFont", lang), value: i18n("VGram.AppFont.\(VadoGramSettings.appFont)", lang), enabled: true)) // MARK: VGram
+    entries.append(.oneFromManySelector(id: id.count, section: .other, settingName: .vgAppFont, text: i18n("VGram.AppFont", lang), value: vgFontTitle(VadoGramSettings.appFont), enabled: true)) // MARK: VGram
     entries.append(.toggle(id: id.count, section: .other, settingName: .combinedMediaViewer, value: SGSimpleSettings.shared.combinedMediaViewer, text: i18n("Settings.CombinedMediaViewer", lang), enabled: true))
     entries.append(.notice(id: id.count, section: .other, text: i18n("Settings.CombinedMediaViewer.Notice", lang)))
     entries.append(.toggle(id: id.count, section: .other, settingName: .videoControlsInFooter, value: SGSimpleSettings.shared.videoControlsInFooter, text: i18n("Settings.videoControlsInFooter", lang), enabled: true))
@@ -2001,14 +2008,19 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
                     }))
                 }
             // MARK: VGram — app font, applies after a restart
-            case .vgAppFont:
-                for value in 0 ... 7 {
-                    options.append(SGOneFromManyOption(title: i18n("VGram.AppFont.\(value)", presentationData.strings.baseLanguageCode), isSelected: VadoGramSettings.appFont == value, action: {
+            case .vgAppFont, .vgChatFont:
+                let chat = setting == .vgChatFont
+                let current = chat ? (Int(vgLookCurrent(setting, presentationData)) ?? -1) : VadoGramSettings.appFont
+                pushControllerImpl?(VGFontPicker(data: presentationData, chat: chat, current: current, select: { value in
+                    if chat {
+                        vgApplyLook(.vgChatFont, String(value), context: context)
+                    } else {
                         VadoGramSettings.appFont = value
-                        simplePromise.set(true)
-                        askForRestart?()
-                    }))
-                }
+                    }
+                    simplePromise.set(true)
+                    askForRestart?()
+                }))
+                return
             // MARK: VGram — where the avatar glow takes its colour from
             case .vgGiftShell:
                 let current = UserDefaults.standard.string(forKey: "vadogram.giftShell") ?? "glass"
@@ -2130,17 +2142,34 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
                     }))
                 }
             // MARK: VGram — bubble shape and text sizes
-            case .vgBubbleRadius, .vgBubbleTails, .vgBubbleOpacity, .vgChatTextSize, .vgMenuTextSize, .vgChatFont:
+            case .vgBubbleRadius, .vgBubbleTails, .vgBubbleOpacity, .vgChatTextSize, .vgMenuTextSize:
                 let lang = presentationData.strings.baseLanguageCode
                 let current = vgLookCurrent(setting, presentationData)
                 for value in vgLookValues(setting) {
                     options.append(SGOneFromManyOption(title: vgLookTitle(setting, value, lang), isSelected: current == value, action: {
                         vgApplyLook(setting, value, context: context)
-                        if case .vgChatFont = setting { askForRestart?() }
                         simplePromise.set(true)
                     }))
                 }
             // MARK: VGram — colour of the glow around interface blocks
+            case .vgDeletedCounter, .vgEditedCounter:
+                let edited = setting == .vgEditedCounter
+                let lang = presentationData.strings.baseLanguageCode
+                let current = String(format: "%06x", VadoGramSettings.changeBadgeColors(edited: edited).rgb)
+                let preset = edited ? "248a3d" : "ff3b30"
+                let choices = [(preset, vgT("По умолчанию", "Default")), ("ffffff", vgT("Белый", "White")), ("000000", vgT("Чёрный", "Black"))]
+                for (hex, name) in choices {
+                    options.append(SGOneFromManyOption(title: name.string(lang), isSelected: current == hex, action: {
+                        VadoGramSettings.setChangeBadgeColor(edited: edited, hex: hex == preset ? nil : hex)
+                        simplePromise.set(true)
+                    }))
+                }
+                options.append(SGOneFromManyOption(title: vgT("Свой цвет…", "Custom color…").string(lang), isSelected: !choices.contains(where: { $0.0 == current }), action: {
+                    VGColorPickerHelper.present(initialHex: current, completion: { hex in
+                        VadoGramSettings.setChangeBadgeColor(edited: edited, hex: hex)
+                        simplePromise.set(true)
+                    })
+                }))
             case .vgItemGlowColor:
                 let lang = presentationData.strings.baseLanguageCode
                 let current = UserDefaults.standard.string(forKey: "vadogram.itemGlowColor") ?? "theme"
@@ -2791,6 +2820,7 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
             VGBlock(vgT("Пузыри", "Bubbles"), [.bool(.vgBubbleGradient), .bool(.vgBubbleGlow), .bool(.vgBubbleOutline), .many(.vgBubbleAccentColor), .many(.vgBubbleRadius), .many(.vgBubbleTails)]),
             VGBlock(vgT("Прозрачность пузырей", "Bubble opacity"), [.slider(.vgBubbleOpacitySlider)]),
             VGBlock(vgT("Плотность стекла интерфейса", "Interface glass density"), [.slider(.vgGlassOpacitySlider)], footer: vgT("Насколько плотное стекло у нижней панели, шапки, кнопок и поля ввода: середина — как в Telegram, влево — почти прозрачное, вправо — плотное. Применяется к экранам по мере их обновления.", "How dense the glass of the tab bar, header, buttons and input field is: the middle is Telegram's look, left is almost clear, right is dense. Applies as screens refresh.")),
+            VGBlock(vgT("Счётчики в списке чатов", "Chat list counters"), [.many(.vgDeletedCounter), .many(.vgEditedCounter)]),
             VGBlock(vgT("Свечение интерфейса", "Interface glow"), [.bool(.vgItemGlow), .many(.vgItemGlowColor)]),
             VGBlock(vgT("Аватарки", "Avatars"), [.bool(.vgSquareAvatars), .bool(.vgAvatarAccentPlaceholder), .bool(.vgAvatarGlow), .many(.vgAvatarGlowColor), .many(.vgStoryRingColor)]),
             VGBlock(vgT("Под Dynamic Island", "Under the Dynamic Island"), [.many(.vgIslandLabelColor)]),
@@ -3759,7 +3789,7 @@ private func vgLookValues(_ setting: SGOneFromManySetting) -> [String] {
     case .vgBubbleRadius:
         return ["4", "10", "16", "22"]
     case .vgChatFont:
-        return (-1 ... 7).map { String($0) }
+        return ([-1] + vgAvailableFonts).map { String($0) }
     case .vgBubbleTails:
         return ["0", "1"]
     case .vgBubbleOpacity:
@@ -3832,7 +3862,7 @@ private func vgLookTitle(_ setting: SGOneFromManySetting, _ value: String, _ lan
         case .extraLargeX2: return ru ? "Огромный" : "Huge"
         }
     case .vgChatFont:
-        return value == "-1" ? (ru ? "Как в меню" : "Same as menus") : i18n("VGram.AppFont.\(value)", lang)
+        return value == "-1" ? (ru ? "Как в меню" : "Same as menus") : vgFontTitle(Int(value) ?? 0)
     default:
         return value
     }
@@ -4058,6 +4088,77 @@ public func vgSettingsSearchController(context: AccountContext, favorites: Bool 
     let index = vgBuildSearchIndex(context: context, lang: lang)
     let telegramItems: Signal<[VGTelegramSearchItem], NoError> = vgTelegramSettingsSearchProvider?(context) ?? .single([])
     return VGSettingsSearchScreen(context: context, index: index, telegramItems: telegramItems, lang: lang, favorites: favorites)
+}
+
+private final class VGFontPicker: ViewController, UITableViewDataSource, UITableViewDelegate {
+    private let data: PresentationData
+    private let choices: [Int]
+    private let current: Int
+    private let select: (Int) -> Void
+    private let list = UITableView(frame: .zero, style: .insetGrouped)
+
+    init(data: PresentationData, chat: Bool, current: Int, select: @escaping (Int) -> Void) {
+        self.data = vadoGramMonochrome(data)
+        self.choices = (chat ? [-1] : []) + vgAvailableFonts
+        self.current = current
+        self.select = select
+        super.init(navigationBarPresentationData: NavigationBarPresentationData(presentationData: self.data))
+        self.title = (chat ? vgT("Шрифт чатов", "Chat font") : vgT("Шрифт приложения", "App font")).string(data.strings.baseLanguageCode)
+        self.statusBar.statusBarStyle = self.data.theme.rootController.statusBarStyle.style
+    }
+
+    required init(coder aDecoder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func loadDisplayNode() {
+        self.displayNode = ASDisplayNode()
+        self.displayNode.backgroundColor = self.data.theme.list.blocksBackgroundColor
+        self.displayNodeDidLoad()
+        self.list.backgroundColor = .clear
+        self.list.tintColor = self.data.theme.list.itemAccentColor
+        self.list.separatorColor = self.data.theme.list.itemBlocksSeparatorColor
+        self.list.rowHeight = 74
+        self.list.contentInsetAdjustmentBehavior = .never
+        self.list.dataSource = self
+        self.list.delegate = self
+        self.displayNode.view.addSubview(self.list)
+    }
+
+    override func containerLayoutUpdated(_ layout: ContainerViewLayout, transition: ContainedViewLayoutTransition) {
+        super.containerLayoutUpdated(layout, transition: transition)
+        let top = self.navigationLayout(layout: layout).navigationFrame.maxY
+        self.list.frame = CGRect(x: layout.safeInsets.left, y: top, width: layout.size.width - layout.safeInsets.left - layout.safeInsets.right, height: max(0, layout.size.height - top))
+        self.list.contentInset.bottom = layout.intrinsicInsets.bottom + 16
+    }
+
+    func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { return self.choices.count }
+
+    func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let cell = tableView.dequeueReusableCell(withIdentifier: "face") ?? UITableViewCell(style: .subtitle, reuseIdentifier: "face")
+        let choice = self.choices[indexPath.row]
+        let face = choice == -1 ? VadoGramSettings.appFont : choice
+        let lang = self.data.strings.baseLanguageCode
+        cell.backgroundColor = self.data.theme.list.itemBlocksBackgroundColor
+        cell.textLabel?.textColor = self.data.theme.list.itemPrimaryTextColor
+        cell.textLabel?.font = vgMakeAppFont(choice: face, size: 21, weight: .regular) ?? UIFont.systemFont(ofSize: 21)
+        cell.textLabel?.adjustsFontSizeToFitWidth = true
+        cell.textLabel?.minimumScaleFactor = 0.72
+        cell.textLabel?.text = vgT("Привет, мир! Aa 123", "Hello, world! Aa 123").string(lang)
+        cell.detailTextLabel?.textColor = self.data.theme.list.itemSecondaryTextColor
+        cell.detailTextLabel?.font = UIFont.systemFont(ofSize: 14)
+        cell.detailTextLabel?.text = vgLookTitle(.vgChatFont, String(choice), lang)
+        cell.accessoryType = choice == self.current ? .checkmark : .none
+        return cell
+    }
+
+    func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        let choice = self.choices[indexPath.row]
+        tableView.deselectRow(at: indexPath, animated: true)
+        self.navigationController?.popViewController(animated: true)
+        if choice != self.current {
+            let select = self.select
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { select(choice) }
+        }
+    }
 }
 
 private final class VGSettingsSearchScreen: ViewController, UITableViewDataSource, UITableViewDelegate, UITextFieldDelegate {

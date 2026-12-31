@@ -26,7 +26,7 @@ public enum VGRAMSettingsSchema {
         "VGShade10": "VGShade2", "VGShade11": "VGShade3", "VGShade12": "VGShade6",
         "VGShade13": "VGShade7", "SGDefault": "VGQuartz"
     ]
-    private static let iconPinIDs: Set<String> = ["VGQuartz", "VGShade1", "VGShade8", "VGShade2", "VGShade3", "VGShade6", "VGShade7"]
+    private static let iconPinIDs: Set<String> = ["VGQuartz", "VGShade1", "VGShade8", "VGShade2", "VGShade3", "VGShade6", "VGShade7", "VGOrbWhite", "VGOrbBlack"]
     private static let pins = "vadogram.quickPins"
     private static let labels = "vadogram.quickPinLabels"
 

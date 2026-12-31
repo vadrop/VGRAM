@@ -857,39 +857,16 @@ private func vgSongCoverUncached(context: AccountContext, message: EngineRawMess
     }
 }
 
+// A single scalable note in the active Telegram theme, including monochrome accents.
 private let vgNotes = NSCache<NSString, UIImage>()
-func vgCrystalNote(_ side: CGFloat) -> UIImage? {
-    let key = "\(VGQuartz.color):\(side)" as NSString
+func vgMusicNote(_ side: CGFloat, accent: UIColor) -> UIImage? {
+    let key = "\(accent.cgColor):\(side)" as NSString
     if let cached = vgNotes.object(forKey: key) { return cached }
-    guard let note = UIImage(systemName: "music.note", withConfiguration: UIImage.SymbolConfiguration(pointSize: side * 0.78, weight: .black)) else { return nil }
-    let size = CGSize(width: side, height: side)
-    let image = UIGraphicsImageRenderer(size: size).image { renderer in
-        let c = renderer.cgContext
-        let accent = VGQuartz.tint(VGQuartz.color, dark: true)
-        let shade = VGQuartz.tint(VGQuartz.color, dark: false)
-        let scale = 0.87 * side / max(note.size.width, note.size.height)
-        let frame = CGRect(x:(side - note.size.width * scale)/2, y:(side - note.size.height * scale)/2, width:note.size.width * scale, height:note.size.height * scale)
-        c.setShadow(offset:.zero, blur:side * 0.06, color:shade.cgColor)
-        note.withTintColor(.white, renderingMode:.alwaysOriginal).draw(in:frame)
-        c.setShadow(offset:.zero, blur:0, color:nil)
-        c.setBlendMode(.sourceAtop)
-        let stops = [UIColor.white.cgColor, shade.cgColor, accent.cgColor, UIColor.white.cgColor, shade.cgColor, accent.cgColor] as CFArray
-        if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors:stops, locations:nil) {
-            c.drawLinearGradient(gradient, start:.zero, end:CGPoint(x:side * 0.58, y:side), options:.drawsAfterEndLocation)
-        }
-        c.scaleBy(x:side, y:side)
-        for i in 0..<7 {
-            let y = CGFloat(i) / 7
-            c.move(to:CGPoint(x:0.04,y:y))
-            c.addLine(to:CGPoint(x:0.9,y:y - 0.19))
-            c.addLine(to:CGPoint(x:0.56,y:y + 0.16))
-            c.closePath()
-            c.setFillColor((i % 2 == 0 ? UIColor.white : shade).withAlphaComponent(0.47).cgColor)
-            c.setStrokeColor(UIColor.white.withAlphaComponent(0.75).cgColor)
-            c.setLineWidth(0.008)
-            c.drawPath(using:.fillStroke)
-        }
-    }.withRenderingMode(.alwaysOriginal)
+    let config = UIImage.SymbolConfiguration(pointSize: side * 0.52, weight: .medium)
+    guard let note = UIImage(systemName: "music.note", withConfiguration: config)?.withTintColor(accent, renderingMode: .alwaysOriginal) else { return nil }
+    let image = UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { _ in
+        note.draw(at: CGPoint(x: (side - note.size.width) * 0.5, y: (side - note.size.height) * 0.5))
+    }
     vgNotes.countLimit = 24
     vgNotes.setObject(image, forKey: key)
     return image
@@ -1226,7 +1203,8 @@ private final class VGMiniPlayerBinding: NSObject {
         let key = "\(title)|\(artist)"
         if key != self.key {
             self.key = key
-            self.view.cover.image = vgCrystalNote(40)
+            let placeholder = vgMusicNote(40, accent: self.context.sharedContext.currentPresentationData.with { $0.theme.list.itemAccentColor })
+            self.view.cover.image = placeholder
             var fileReference: FileMediaReference?
             if case let .telegramFile(reference, _, _) = value.item.playbackData?.source {
                 fileReference = reference
@@ -1242,7 +1220,7 @@ private final class VGMiniPlayerBinding: NSObject {
                     return generator(TransformImageArguments(corners: ImageCorners(), imageSize: size, boundingSize: size, intrinsicInsets: .zero))?.generateImage()
                 }
                 |> deliverOnMainQueue).start(next: { [weak self] image in
-                    self?.view.cover.image = image ?? vgCrystalNote(40)
+                    self?.view.cover.image = image ?? placeholder
                 })
             }
         }
@@ -1621,7 +1599,7 @@ final class VGMusicLibraryController: ViewController, UICollectionViewDataSource
             cell.title.textColor = theme.list.itemPrimaryTextColor
             cell.subtitle.textColor = theme.list.itemSecondaryTextColor
             cell.cover.backgroundColor = theme.list.itemAccentColor.withAlphaComponent(0.12)
-            cell.glyph.image = vgCrystalNote(72)
+            cell.glyph.image = vgMusicNote(72, accent: theme.list.itemAccentColor)
             cell.glyph.tintColor = theme.list.itemSecondaryTextColor
             let token = "\(message.id)"
             cell.token = token
@@ -1779,7 +1757,8 @@ final class VGMusicLibraryController: ViewController, UICollectionViewDataSource
         let key = "\(title)|\(artist)"
         if key != self.miniKey {
             self.miniKey = key
-            self.miniPlayer.cover.image = vgCrystalNote(40)
+            let placeholder = vgMusicNote(40, accent: self.context.sharedContext.currentPresentationData.with { $0.theme.list.itemAccentColor })
+            self.miniPlayer.cover.image = placeholder
             var fileReference: FileMediaReference?
             if case let .telegramFile(reference, _, _) = value.item.playbackData?.source {
                 fileReference = reference
@@ -1794,7 +1773,7 @@ final class VGMusicLibraryController: ViewController, UICollectionViewDataSource
                     return generator(TransformImageArguments(corners: ImageCorners(), imageSize: size, boundingSize: size, intrinsicInsets: .zero))?.generateImage()
                 }
                 |> deliverOnMainQueue).start(next: { [weak self] image in
-                    self?.miniPlayer.cover.image = image ?? vgCrystalNote(40)
+                    self?.miniPlayer.cover.image = image ?? placeholder
                 })
             }
         }
@@ -2432,7 +2411,7 @@ private class VGLibraryListScreen: ViewController, UITableViewDataSource, UITabl
         let token = "\(message.id)"
         cell.token = token
         cell.disposable?.dispose()
-        cell.glyph.image = vgCrystalNote(cell.coverSize * 0.74)
+        cell.glyph.image = vgMusicNote(cell.coverSize * 0.74, accent: self.context.sharedContext.currentPresentationData.with { $0.theme.list.itemAccentColor })
         cell.disposable = (vgSongCover(context: self.context, message: message, size: 160.0)
         |> deliverOnMainQueue).start(next: { [weak cell] image in
             guard let cell, cell.token == token, let image else {
@@ -3372,7 +3351,7 @@ private final class VGSongsScreen: VGLibraryListScreen, UITextFieldDelegate {
             cell.token = ""
             cell.cover.image = nil
             cell.mark.image = nil
-            cell.glyph.image = vgCrystalNote(26)
+            cell.glyph.image = vgMusicNote(26, accent: self.context.sharedContext.currentPresentationData.with { $0.theme.list.itemAccentColor })
             let (title, artist) = vgBotResultTitle(self.botResults[indexPath.row], ru: self.ru)
             cell.titleLabel.text = title
             cell.artistLabel.text = artist

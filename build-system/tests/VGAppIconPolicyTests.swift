@@ -5,7 +5,7 @@ struct VGAppIconPolicyTests {
     static func main() {
         let base = VGramAppIconPolicy.primaryID
         let named = VGramAppIconPolicy.namedPrimaryID
-        let visible: Set<String> = [base, "VGShade1", "VGShade8", "VGShade2", "VGShade3", "VGShade6", "VGShade7"]
+        let visible: Set<String> = [base, "VGShade1", "VGShade8", "VGShade2", "VGShade3", "VGShade6", "VGShade7", "VGOrbWhite", "VGOrbBlack"]
         let available = visible.union([named, "SGDefault", "VGShade5"])
 
         // Restore is a real named switch even if the OS currently reports nil.

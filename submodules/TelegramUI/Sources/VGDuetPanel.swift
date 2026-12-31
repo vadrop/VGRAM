@@ -121,7 +121,7 @@ final class VGDuetPanel: UIView, UITableViewDataSource, UITableViewDelegate {
     private let backdrop = UIImageView()
     private let glass = UIVisualEffectView(effect: UIBlurEffect(style: .systemMaterialDark))
     private let cover = UIImageView()
-    private let note = UIImageView(image: vgCrystalNote(30))
+    private let note = UIImageView()
     private let coverLoad = MetaDisposable()
     private var coverKey: Int64?
     private let avatar = AvatarNode(font: .systemFont(ofSize: 11, weight: .semibold))
@@ -618,6 +618,7 @@ final class VGDuetPanel: UIView, UITableViewDataSource, UITableViewDelegate {
         positionPanel()
         keys = room.state.order.keys
         let theme = room.context.sharedContext.currentPresentationData.with { $0 }.theme
+        note.image = vgMusicNote(30, accent: theme.list.itemAccentColor)
         let size = CGSize(width: 28, height: 28)
         avatar.setPeer(context: room.context, theme: theme, peer: room.contact, displayDimensions: size)
         myAvatar.setPeer(context: room.context, theme: theme, peer: room.ownPeer, displayDimensions: size)

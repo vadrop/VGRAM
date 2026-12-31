@@ -279,7 +279,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
     var pendingContentData: (contentData: ChatControllerImpl.ContentData, historyNode: ChatHistoryListNodeImpl)?
     var contentData: ChatControllerImpl.ContentData?
     let contentDataReady = ValuePromise<Bool>(false, ignoreRepeated: true)
-    private let vgSeenDeletions = MetaDisposable()
+    private let vgSeenChanges = MetaDisposable()
     var contentDataDisposable: Disposable?
     var newTopicEventsDisposable: Disposable?
     var didHandlePerformDismissAction: Bool = false
@@ -7140,7 +7140,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
     }
 
     deinit {
-        self.vgSeenDeletions.dispose()
+        self.vgSeenChanges.dispose()
         // MARK: Swiftgram
         if let observer = sgShowHiddenPinnedMessagesObserver { NotificationCenter.default.removeObserver(observer) }
         if let peerId = self.vgGhostOpenPeerId {
@@ -8041,13 +8041,15 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
     override public func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         if case .standard(.previewing) = self.mode {
-            // Peeking at a row does not acknowledge its deleted messages.
-        } else if case let .peer(peerId) = self.chatLocation, VadoGramSettings.allowsDeletedMessagePresentation {
+            // Peeking at a row does not acknowledge its changes.
+        } else if case let .peer(peerId) = self.chatLocation {
             let account = self.context.account
-            self.vgSeenDeletions.set((vgPendingDeletions(account: account, peerId: peerId)
-            |> deliverOnMainQueue).start(next: { indices in
-                if !indices.isEmpty, VadoGramSettings.allowsDeletedMessagePresentation {
-                    let _ = vgAcknowledgeDeletions(account: account, peerId: peerId).startStandalone()
+            self.vgSeenChanges.set((vgPendingChanges(account: account, peerId: peerId)
+            |> deliverOnMainQueue).start(next: { changes in
+                let deleted = VadoGramSettings.allowsDeletedMessagePresentation && SGSimpleSettings.shared.keepDeletedMessages ? changes.deleted : []
+                let edited = VadoGramSettings.allowsEditIndicatorPresentation && SGSimpleSettings.shared.saveEditHistory ? changes.edited : []
+                if !deleted.isEmpty || !edited.isEmpty {
+                    let _ = vgAcknowledgeChanges(account: account, peerId: peerId, deleted: deleted, edited: edited).startStandalone()
                 }
             }))
         }
@@ -8559,7 +8561,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
     
     override public func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
-        self.vgSeenDeletions.set(nil)
+        self.vgSeenChanges.set(nil)
         self.forwardSideListAppearance(.willDisappear, animated: animated)
         self.vgBeatBubbles.stop()
         if !self.vgLeavingChat {

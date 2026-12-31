@@ -1620,10 +1620,10 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
     private var compoundTextButtonNode: HighlightTrackingButtonNode?
     let measureNode: TextNode
     private var currentItemHeight: CGFloat?
-    private let vgDeletionDisposable = MetaDisposable()
-    private var vgDeletionPeer: EnginePeer.Id?
-    private var vgDeletionAccount: EnginePeer.Id?
-    private var vgDeletionIndices: [EngineMessage.Index] = []
+    private let vgChangeDisposable = MetaDisposable()
+    private var vgChangePeer: EnginePeer.Id?
+    private var vgChangeAccount: EnginePeer.Id?
+    private var vgChanges: VGPendingChanges?
     private var vgVisibilityObserver: NSObjectProtocol?
     private var swipeSettingsObserver: NSObjectProtocol?
     let forwardedIconNode: ASImageNode
@@ -1650,6 +1650,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
     let statusNode: ChatListStatusNode
     let badgeNode: ChatListBadgeNode
     let vgDeletedBadge = ChatListBadgeNode()
+    let vgEditedBadge = ChatListBadgeNode()
     let mentionBadgeNode: ChatListBadgeNode
     var avatarBadgeNode: ChatListBadgeNode?
     var avatarBadgeBackground: ASImageNode?
@@ -2071,6 +2072,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
         self.mainContentContainerNode.addSubnode(self.pinnedIconNode)
         self.mainContentContainerNode.addSubnode(self.badgeNode)
         self.mainContentContainerNode.addSubnode(self.vgDeletedBadge)
+        self.mainContentContainerNode.addSubnode(self.vgEditedBadge)
         self.mainContentContainerNode.addSubnode(self.mentionBadgeNode)
         self.mainContentContainerNode.addSubnode(self.hiddenPeerIconNode)
         self.mainContentContainerNode.addSubnode(self.mutedIconNode)
@@ -2078,7 +2080,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
         // Both the legacy list and the V2 CoreList adapter reuse this node.
         // Refresh the current item, never a peer captured when the node was created.
         self.vgVisibilityObserver = NotificationCenter.default.addObserver(forName: AyuGramSettings.didChange, object: nil, queue: .main) { [weak self] _ in
-            self?.vgRefreshDeletionBadge()
+            self?.vgRefreshChangeBadge()
         }
         self.swipeSettingsObserver = NotificationCenter.default.addObserver(forName: SGSimpleSettings.chatSwipeOptionsDidChange, object: nil, queue: .main) { [weak self] _ in
             guard let self, let p = self.layoutParams else { return }
@@ -2139,7 +2141,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
     }
 
     deinit {
-        self.vgDeletionDisposable.dispose()
+        self.vgChangeDisposable.dispose()
         if let observer = self.vgVisibilityObserver { NotificationCenter.default.removeObserver(observer) }
         if let observer = self.swipeSettingsObserver {
             NotificationCenter.default.removeObserver(observer)
@@ -2154,7 +2156,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
         item.interaction.activateChatPreview?(item, nil, self.contextContainer, nil, point)
     }
     
-    private func vgRefreshDeletionBadge() {
+    private func vgRefreshChangeBadge() {
         guard let p = self.layoutParams else { return }
         let (_, apply) = self.asyncLayout()(p.0, p.6, p.1, p.2, p.3, p.4, p.5)
         apply(false, false)
@@ -2166,17 +2168,17 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
             target = data.peer.peerId
         }
         let account = item.context.account
-        if target != self.vgDeletionPeer || account.peerId != self.vgDeletionAccount {
-            self.vgDeletionPeer = target
-            self.vgDeletionAccount = account.peerId
-            self.vgDeletionIndices = []
-            self.vgDeletionDisposable.set(nil)
+        if target != self.vgChangePeer || account.peerId != self.vgChangeAccount {
+            self.vgChangePeer = target
+            self.vgChangeAccount = account.peerId
+            self.vgChanges = nil
+            self.vgChangeDisposable.set(nil)
             if let target {
-                self.vgDeletionDisposable.set((vgPendingDeletions(account: account, peerId: target)
-                |> deliverOnMainQueue).start(next: { [weak self] indices in
-                    guard let self, self.vgDeletionPeer == target, self.vgDeletionAccount == account.peerId, self.vgDeletionIndices != indices else { return }
-                    self.vgDeletionIndices = indices
-                    self.vgRefreshDeletionBadge()
+                self.vgChangeDisposable.set((vgPendingChanges(account: account, peerId: target)
+                |> deliverOnMainQueue).start(next: { [weak self] changes in
+                    guard let self, self.vgChangePeer == target, self.vgChangeAccount == account.peerId, self.vgChanges != changes else { return }
+                    self.vgChanges = changes
+                    self.vgRefreshChangeBadge()
                 }))
             }
         }
@@ -2670,9 +2672,11 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
         let makeMeasureLayout = TextNode.asyncLayout(self.measureNode)
         let inputActivitiesLayout = self.inputActivitiesNode.asyncLayout()
         let vgLayout = self.vgDeletedBadge.asyncLayout()
-        let vgPeer = self.vgDeletionPeer
-        let vgAccount = self.vgDeletionAccount
-        let vgIndices = self.vgDeletionIndices
+        let vgEditLayout = self.vgEditedBadge.asyncLayout()
+        let vgPeer = self.vgChangePeer
+        let vgAccount = self.vgChangeAccount
+        let vgIndices = self.vgChanges?.deleted ?? []
+        let vgEditedCount = self.vgChanges?.edited.count ?? 0
         let badgeLayout = self.badgeNode.asyncLayout()
         let mentionBadgeLayout = self.mentionBadgeNode.asyncLayout()
         let onlineLayout = self.onlineNode.asyncLayout()
@@ -2708,6 +2712,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
             let contentPeer: ContentPeer
             let combinedReadState: EnginePeerReadCounters?
             var vgDeleted = 0
+            var vgEdited = 0
             let unreadCount: (count: Int32, unread: Bool, muted: Bool, mutedCount: Int32?, isProvisonal: Bool)
             let isRemovedFromTotalUnreadCount: Bool
             let peerPresence: EnginePeer.Presence?
@@ -2779,9 +2784,13 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                     messages = messagesValue
                     contentPeer = .chat(peerValue)
                     combinedReadState = combinedReadStateValue
-                    if vgPeer == peerValue.peerId, vgAccount == item.context.account.peerId, promoInfoValue == nil, !ignoreUnreadBadge,
-                       VadoGramSettings.allowsDeletedMessagePresentation, SGSimpleSettings.shared.keepDeletedMessages {
-                        vgDeleted = vgIndices.count
+                    if vgPeer == peerValue.peerId, vgAccount == item.context.account.peerId, promoInfoValue == nil, !ignoreUnreadBadge {
+                        if VadoGramSettings.allowsDeletedMessagePresentation && SGSimpleSettings.shared.keepDeletedMessages {
+                            vgDeleted = vgIndices.count
+                        }
+                        if VadoGramSettings.allowsEditIndicatorPresentation && SGSimpleSettings.shared.saveEditHistory {
+                            vgEdited = vgEditedCount
+                        }
                     }
                     if let combinedReadState = combinedReadState, promoInfoValue == nil && !ignoreUnreadBadge {
                         let removed = vgDeleted > 0 ? vgIndices.filter { !combinedReadState.isIncomingMessageIndexRead($0) }.count : 0
@@ -4179,10 +4188,16 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
             let (dateLayout, dateApply) = dateLayout(dateArguments)
             let dateTwinApply = item.tintsText && dateLayout.hasEmojiContent ? makeDateTwinLayout(TextNodeTint.twinArguments(dateArguments)).1 : nil
             
+            let vgColors = VadoGramSettings.changeBadgeColors(edited: false)
             let vgText = vgDeleted > 999 ? "999+" : String(vgDeleted)
-            let vgContent: ChatListBadgeContent = vgDeleted > 0 ? .text(NSAttributedString(string: vgText, font: badgeFont, textColor: .white)) : .none
-            let vgBackground = vgDeleted > 0 ? generateStretchableFilledCircleImage(diameter: badgeDiameter, color: UIColor(rgb: 0xff3b30)) : nil
+            let vgContent: ChatListBadgeContent = vgDeleted > 0 ? .text(NSAttributedString(string: vgText, font: badgeFont, textColor: vgColors.darkText ? .black : .white)) : .none
+            let vgBackground = vgDeleted > 0 ? generateStretchableFilledCircleImage(diameter: badgeDiameter, color: UIColor(rgb: vgColors.rgb)) : nil
             let (vgSize, vgApply) = vgLayout(CGSize(width: rawContentWidth, height: .greatestFiniteMagnitude), badgeDiameter, badgeFont, vgBackground, vgContent)
+            let vgEditColors = VadoGramSettings.changeBadgeColors(edited: true)
+            let vgEditText = vgEdited > 999 ? "999+" : String(vgEdited)
+            let vgEditContent: ChatListBadgeContent = vgEdited > 0 ? .text(NSAttributedString(string: vgEditText, font: badgeFont, textColor: vgEditColors.darkText ? .black : .white)) : .none
+            let vgEditBackground = vgEdited > 0 ? generateStretchableFilledCircleImage(diameter: badgeDiameter, color: UIColor(rgb: vgEditColors.rgb)) : nil
+            let (vgEditSize, vgEditApply) = vgEditLayout(CGSize(width: rawContentWidth, height: .greatestFiniteMagnitude), badgeDiameter, badgeFont, vgEditBackground, vgEditContent)
             let (badgeLayout, badgeApply) = badgeLayout(CGSize(width: rawContentWidth, height: CGFloat.greatestFiniteMagnitude), badgeDiameter, badgeFont, currentBadgeBackgroundImage, badgeContent)
             
             let (mentionBadgeLayout, mentionBadgeApply) = mentionBadgeLayout(CGSize(width: rawContentWidth, height: CGFloat.greatestFiniteMagnitude), badgeDiameter, badgeFont, currentMentionBadgeImage, mentionBadgeContent)
@@ -4205,6 +4220,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                 }
             }
             if vgBackground != nil { badgeSize += vgSize.width + 6.0 }
+            if vgEditBackground != nil { badgeSize += vgEditSize.width + 6.0 }
             let countersSize = badgeSize
             if let currentPinnedIconImage = currentPinnedIconImage {
                 if !badgeSize.isZero {
@@ -4632,6 +4648,11 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                     let tintTransition = strongSelf.pendingTintTransition ?? .immediate
                     strongSelf.pendingTintTransition = nil
                     strongSelf.layoutParams = (item, first, last, firstWithHeader, nextIsPinned, nextHasActiveRevealControls, params, countersSize)
+                    // A Postbox notification may race a background layout. Reconcile
+                    // after apply, once the node owns the newest item and its parameters.
+                    if (strongSelf.vgChanges?.deleted ?? []) != vgIndices || (strongSelf.vgChanges?.edited.count ?? 0) != vgEditedCount {
+                        Queue.mainQueue().async { [weak self] in self?.vgRefreshChangeBadge() }
+                    }
                     strongSelf.nextHasActiveRevealControls = nextHasActiveRevealControls
                     strongSelf.currentItemHeight = itemHeight
                     strongSelf.cachedChatListText = chatListText
@@ -4750,6 +4771,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                             }
                             transition.updateAlpha(node: strongSelf.badgeNode, alpha: 0.0)
                             transition.updateAlpha(node: strongSelf.vgDeletedBadge, alpha: 0.0)
+                            transition.updateAlpha(node: strongSelf.vgEditedBadge, alpha: 0.0)
                             transition.updateAlpha(node: strongSelf.mentionBadgeNode, alpha: 0.0)
                             transition.updateAlpha(node: strongSelf.pinnedIconNode, alpha: 0.0)
                             transition.updateAlpha(node: strongSelf.statusNode, alpha: 0.0)
@@ -4769,6 +4791,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                         }
                         transition.updateAlpha(node: strongSelf.badgeNode, alpha: 1.0)
                         transition.updateAlpha(node: strongSelf.vgDeletedBadge, alpha: 1.0)
+                        transition.updateAlpha(node: strongSelf.vgEditedBadge, alpha: 1.0)
                         transition.updateAlpha(node: strongSelf.mentionBadgeNode, alpha: 1.0)
                         transition.updateAlpha(node: strongSelf.pinnedIconNode, alpha: 1.0)
                         transition.updateAlpha(node: strongSelf.statusNode, alpha: 1.0)
@@ -5142,6 +5165,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                     let titleTwin = titleTwinApply?()
                     strongSelf.titleTint.apply(node: strongSelf.titleNode, twin: titleTwin, twinTextNode: titleTwin, enabled: item.tintsText, tint: tintedTitle.tint, size: titleLayout.size, transition: tintTransition)
                     let _ = vgApply(animateBadges, true)
+                    let _ = vgEditApply(animateBadges, true)
                     let _ = badgeApply(animateBadges, !isMuted)
                     let _ = mentionBadgeApply(animateBadges, true)
                     let _ = onlineApply(animateContent && animateOnline)
@@ -5242,6 +5266,11 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                         let y = contentRect.maxY - vgSize.height + rightAccessoryVerticalOffset + (sgCompactChatList ? 13.0 / sizeFactor : 0.0) - sgCompactMessagePreviewBadgeOffset
                         transition.updateFrame(node: strongSelf.vgDeletedBadge, frame: CGRect(origin: CGPoint(x: nextBadgeX - vgSize.width, y: y), size: vgSize))
                         nextBadgeX -= vgSize.width + 6.0
+                    }
+                    if vgEditBackground != nil {
+                        let y = contentRect.maxY - vgEditSize.height + rightAccessoryVerticalOffset + (sgCompactChatList ? 13.0 / sizeFactor : 0.0) - sgCompactMessagePreviewBadgeOffset
+                        transition.updateFrame(node: strongSelf.vgEditedBadge, frame: CGRect(origin: CGPoint(x: nextBadgeX - vgEditSize.width, y: y), size: vgEditSize))
+                        nextBadgeX -= vgEditSize.width + 6.0
                     }
                     if currentMentionBadgeImage != nil || currentBadgeBackgroundImage != nil {
                         let badgeFrame = CGRect(x: nextBadgeX - mentionBadgeLayout.width, y: contentRect.maxY - mentionBadgeLayout.height + rightAccessoryVerticalOffset + (sgCompactChatList ? 13.0 / sizeFactor : 0.0) - sgCompactMessagePreviewBadgeOffset, width: mentionBadgeLayout.width, height: mentionBadgeLayout.height) // MARK: Swiftgram
