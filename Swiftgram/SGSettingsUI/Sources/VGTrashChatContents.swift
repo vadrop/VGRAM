@@ -58,12 +58,13 @@ final class VGTrashChatContents: ChatCustomContentsProtocol, VGTitledChatContent
         self.journalEntries = [:]
         let lang = context.sharedContext.currentPresentationData.with { $0.strings.baseLanguageCode }
         let ru = lang.hasPrefix("ru")
-        self.vgSubtitle = ru ? "Архив сообщений" : "Message journal"
-        self.vgCanFilter = true
+        self.vgSubtitle = deletedOnly ? (ru ? "Удалённые сообщения" : "Deleted messages") : (ru ? "Архив сообщений" : "Message journal")
+        // The profile-specific Deleted Messages shortcut stays deletion-only; the full archive has all four filters.
+        self.vgCanFilter = !deletedOnly
         self.selectedFilter = deletedOnly ? .deleted : .all
         self.filter.set(self.selectedFilter)
         let first = Atomic<Bool>(value: true)
-        let bubbles = vgJournalBubbles(account: context.account, peerId: peerId, deletedOnly: false, ru: ru, mediaLabel: { kind in
+        let bubbles = vgJournalBubbles(account: context.account, peerId: peerId, deletedOnly: deletedOnly, ru: ru, mediaLabel: { kind in
             i18n(kind.isEmpty ? "DeletedLog.NoText" : "DeletedLog.Media.\(kind)", lang)
         })
         self.viewPromise.set(combineLatest(bubbles, self.filter.get())
