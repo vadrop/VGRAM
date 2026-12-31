@@ -72,6 +72,12 @@ public final class PreferencesEntry: Equatable {
         return result
     }
 
+    /// Reads a nonempty top-level array of Codable objects written by PreferencesEntry.
+    /// `get` reads a keyed object, not an ObjectArray. Callers may normalize nil to [].
+    public func getObjectArray<T: Decodable>(_ type: [T].Type) -> [T]? {
+        return PostboxDecoder(buffer: MemoryBuffer(data: self.data)).decodeArray(type, forKey: "_")
+    }
+
     public static func ==(lhs: PreferencesEntry, rhs: PreferencesEntry) -> Bool {
         return lhs.data == rhs.data
     }

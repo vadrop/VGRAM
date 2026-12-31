@@ -143,12 +143,12 @@ func vgRecordDeletions(_ transaction: Transaction, indices: [MessageIndex]) {
     for (peerId, batch) in Dictionary(grouping: indices, by: { $0.id.peerId }) {
         let removed = Set(batch.map { $0.id })
         transaction.updatePreferencesEntry(key: vgEditKey(peerId)) { old in
-            guard let ids = old?.get([MessageId].self) else { return old }
+            guard let ids = old?.getObjectArray([MessageId].self) else { return old }
             let rest = ids.filter { !removed.contains($0) }
             return rest.isEmpty ? nil : PreferencesEntry(rest)
         }
         transaction.updatePreferencesEntry(key: vgDeletionKey(peerId)) { old in
-            var indices = old?.get([MessageIndex].self) ?? []
+            var indices = old?.getObjectArray([MessageIndex].self) ?? []
             var known = Set(indices.map { $0.id })
             indices.append(contentsOf: batch.filter { known.insert($0.id).inserted })
             return PreferencesEntry(Array(indices.suffix(1000)))
@@ -170,8 +170,8 @@ public func vgPendingChanges(account: Account, peerId: PeerId) -> Signal<VGPendi
     let edits = vgEditKey(peerId)
     return account.postbox.preferencesView(keys: [deletes, edits])
     |> map { view -> VGPendingChanges in
-        let deleted = view.values[deletes]?.get([MessageIndex].self) ?? []
-        let edited = view.values[edits]?.get([MessageId].self) ?? []
+        let deleted = view.values[deletes]?.getObjectArray([MessageIndex].self) ?? []
+        let edited = view.values[edits]?.getObjectArray([MessageId].self) ?? []
         return VGPendingChanges(deleted: deleted, edited: edited)
     }
     |> distinctUntilChanged
@@ -183,14 +183,14 @@ public func vgAcknowledgeChanges(account: Account, peerId: PeerId, deleted: [Mes
         if !deleted.isEmpty {
             let seen = Set(deleted.map { $0.id })
             transaction.updatePreferencesEntry(key: vgDeletionKey(peerId)) { old in
-                let rest = (old?.get([MessageIndex].self) ?? []).filter { !seen.contains($0.id) }
+                let rest = (old?.getObjectArray([MessageIndex].self) ?? []).filter { !seen.contains($0.id) }
                 return rest.isEmpty ? nil : PreferencesEntry(rest)
             }
         }
         if !edited.isEmpty {
             let seen = Set(edited)
             transaction.updatePreferencesEntry(key: vgEditKey(peerId)) { old in
-                let rest = (old?.get([MessageId].self) ?? []).filter { !seen.contains($0) }
+                let rest = (old?.getObjectArray([MessageId].self) ?? []).filter { !seen.contains($0) }
                 return rest.isEmpty ? nil : PreferencesEntry(rest)
             }
         }
@@ -425,7 +425,7 @@ func vgAddEditLogEntry(transaction: Transaction, previous: Message, newText: Str
     let id = previous.id
     guard previous.text != newText, previous.flags.contains(.Incoming), SGSimpleSettings.shared.saveEditHistory else { return }
     transaction.updatePreferencesEntry(key: vgEditKey(id.peerId)) { old in
-        var ids = old?.get([MessageId].self) ?? []
+        var ids = old?.getObjectArray([MessageId].self) ?? []
         guard !ids.contains(id) else { return old }
         ids.append(id)
         return PreferencesEntry(Array(ids.suffix(1000)))

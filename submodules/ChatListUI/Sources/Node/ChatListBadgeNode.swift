@@ -69,11 +69,11 @@ final class ChatListBadgeNode: ASDisplayNode {
         self.containerNode.addSubnode(self.textNode)
     }
     
-    func asyncLayout() -> (CGSize, CGFloat, UIFont, UIImage?, ChatListBadgeContent) -> (CGSize, (Bool, Bool) -> Void) {
+    func asyncLayout(reconcileLiveContent: Bool = false) -> (CGSize, CGFloat, UIFont, UIImage?, ChatListBadgeContent) -> (CGSize, (Bool, Bool) -> Void) {
         let textLayout = TextNode.asyncLayout(self.textNode)
         let measureTextLayout = TextNode.asyncLayout(self.measureTextNode)
         
-        let currentContent = self.content
+        let capturedContent = self.content
         
         return { [weak self] boundingSize, imageWidth, badgeFont, backgroundImage, content in
             var badgeWidth: CGFloat = 0.0
@@ -94,7 +94,13 @@ final class ChatListBadgeNode: ASDisplayNode {
             
             return (CGSize(width: badgeWidth, height: imageWidth), { animated, bounce in
                 if let strongSelf = self {
+                    // Unseen-change badges may reconcile after an asynchronous row apply.
+                    // Use the content that actually reached this node, not an older plan.
+                    let currentContent = reconcileLiveContent ? strongSelf.content : capturedContent
                     strongSelf.content = content
+                    if reconcileLiveContent && !content.isEmpty && (currentContent?.isEmpty ?? true) {
+                        strongSelf.containerNode.layer.removeAnimation(forKey: "transform.scale")
+                    }
                     
                     if let backgroundImage = backgroundImage {
                         strongSelf.backgroundNode.image = backgroundImage
@@ -169,7 +175,7 @@ final class ChatListBadgeNode: ASDisplayNode {
                             strongSelf.isHiddenInternal = true
                             if !strongSelf.disableBounce {
                                 strongSelf.containerNode.layer.animateScale(from: 1.0, to: 0.0001, duration: 0.12, removeOnCompletion: false, completion: { [weak self] finished in
-                                    if let strongSelf = self {
+                                    if let strongSelf = self, !reconcileLiveContent || (finished && strongSelf.content?.isEmpty == true) {
                                         strongSelf.isHidden = true
                                         strongSelf.containerNode.layer.removeAnimation(forKey: "transform.scale")
                                     }

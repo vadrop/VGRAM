@@ -1017,7 +1017,9 @@ private func vgAppPalette(_ original: PresentationTheme, _ selected: Presentatio
     }
     let dark = original.overallDarkAppearance
     let material = VGMaterial.current
-    let badgeGlass = UIColor(rgb: material == .aurora ? 0x254967 : 0x2d3038)
+    let rgb = color & 0x00ffffff
+    let neutral = ((rgb >> 16) & 255) == ((rgb >> 8) & 255) && ((rgb >> 8) & 255) == (rgb & 255)
+    let badgeGlass = UIColor(rgb: neutral ? 0x303030 : (material == .aurora ? 0x254967 : 0x2d3038))
     let amoled = dark && selected.map { UInt32(bitPattern: $0.index) >> 24 == 3 } == true
     let palette = PresentationThemeSettings.vgSurfaceColors(color, dark:dark)
     let accent = UIColor(rgb:palette.accent)
@@ -1028,7 +1030,15 @@ private func vgAppPalette(_ original: PresentationTheme, _ selected: Presentatio
     let muted = UIColor(rgb:palette.muted)
     let separator = ink.withAlphaComponent(material != nil ? 0.14 : (dark ? 0.17 : 0.14))
     let highlight = UIColor(rgb:PresentationThemeSettings.vgMix(palette.panel,palette.accent,0.16))
-    let pinned = UIColor(rgb:PresentationThemeSettings.vgMix(palette.panel,palette.accent,0.078))
+    // Ordinary chat rows are transparent over this canvas; derive every list surface
+    // from that same color instead of the unrelated settings panel. A black canvas
+    // needs a small near-black lift to keep the pinned rows visibly darker.
+    let blackFloor = dark && (amoled || (palette.canvas & 0x00ffffff) == 0)
+    let chatCanvas = blackFloor ? PresentationThemeSettings.vgMix(0xff000000, palette.accent, 0.06) : palette.canvas
+    let chatPinned = dark && (neutral || blackFloor) ? 0xff000000 : PresentationThemeSettings.vgMix(chatCanvas, dark ? 0xff000000 : palette.accent, dark ? 0.40 : 0.075)
+    let chatSeparator = accent.withAlphaComponent(dark ? 0.16 : 0.13)
+    let chatHighlight = UIColor(rgb: PresentationThemeSettings.vgMix(chatCanvas, palette.accent, dark ? 0.15 : 0.12))
+    let chatSearch = UIColor(rgb: PresentationThemeSettings.vgMix(chatCanvas, palette.accent, dark ? 0.12 : 0.10))
     let badgeInk: UIColor = dark || material != nil ? .black : .white
     let switches = original.list.itemSwitchColors.withUpdated(handleColor:.white, contentColor:accent, positiveColor:accent)
     let list = original.list.withUpdated(blocksBackgroundColor:surface, modalBlocksBackgroundColor:surface,
@@ -1046,13 +1056,14 @@ private func vgAppPalette(_ original: PresentationTheme, _ selected: Presentatio
     let root = original.rootController.withUpdated(tabBar:tabs,navigationBar:bar)
     let old = original.chatList
     let chats = PresentationThemeChatList(
-        backgroundColor: surface,
-        itemSeparatorColor: separator,
-        itemBackgroundColor: background,
-        pinnedItemBackgroundColor: amoled ? UIColor(rgb: 0x080808) : (material == nil ? pinned : surface.withAlphaComponent(0.10)),
-        itemHighlightedBackgroundColor: highlight,
-        pinnedItemHighlightedBackgroundColor: highlight,
-        itemSelectedBackgroundColor: highlight,
+        backgroundColor: UIColor(rgb: chatCanvas),
+        itemSeparatorColor: chatSeparator,
+        itemBackgroundColor: UIColor(rgb: chatCanvas),
+        // Preserve the material world under the list; shade it rather than covering it.
+        pinnedItemBackgroundColor: material != nil && !(dark && neutral) ? UIColor.black.withAlphaComponent(dark ? 0.40 : 0.075) : UIColor(rgb: chatPinned),
+        itemHighlightedBackgroundColor: chatHighlight,
+        pinnedItemHighlightedBackgroundColor: chatHighlight,
+        itemSelectedBackgroundColor: chatHighlight,
         titleColor: ink,
         secretTitleColor: old.secretTitleColor,
         dateTextColor: muted,
@@ -1070,10 +1081,10 @@ private func vgAppPalette(_ original: PresentationTheme, _ selected: Presentatio
         unreadBadgeInactiveBackgroundColor: material == nil ? old.unreadBadgeInactiveBackgroundColor : badgeGlass.withAlphaComponent(0.75),
         unreadBadgeInactiveTextColor: material == nil ? old.unreadBadgeInactiveTextColor : .white,
         reactionBadgeActiveBackgroundColor: accent,
-        pinnedBadgeColor: VGQuartz.enabled ? accent : old.pinnedBadgeColor,
-        pinnedSearchBarColor: pinned,
-        regularSearchBarColor: pinned,
-        sectionHeaderFillColor: surface,
+        pinnedBadgeColor: muted,
+        pinnedSearchBarColor: chatSearch,
+        regularSearchBarColor: chatSearch,
+        sectionHeaderFillColor: UIColor(rgb: chatCanvas),
         sectionHeaderTextColor: muted,
         verifiedIconFillColor: accent,
         verifiedIconForegroundColor: badgeInk,

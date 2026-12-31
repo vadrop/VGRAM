@@ -773,6 +773,17 @@ public struct PresentationThemeSettings: Codable {
         if dark && color == 0xffdce2ed { return (0xff07080a,0xff131419,0xfff0f3ff,0xffffffff,0xffb2b5bf) }
         if dark && color == 0xff34f5c5 { return (0xff060a14,0xff101e30,0xffa5f8ee,0xffffffff,0xffc2ccda) }
         if color == 0xff808080 { return dark ? (0xff070707,0xff0b0b0b,0xfff3f3f3,0xfff9f9f9,0xffbbbbbb) : (0xffefefef,0xfffdfdfd,0xff222222,0xff111111,0xff505050) }
+        // Grayscale selections must never inherit the blue/violet cast of a colorful palette.
+        let rgb = color & 0x00ffffff
+        if rgb == 0 {
+            return dark ? (0xff0e0e0e,0xff181818,0xffededed,0xfff5f5f5,0xffb5b5b5) : (0xfff0f0f0,0xfffcfcfc,0xff202020,0xff111111,0xff555555)
+        }
+        let red = (rgb >> 16) & 255
+        let green = (rgb >> 8) & 255
+        let blue = rgb & 255
+        if red == green && green == blue {
+            return dark ? (vgMix(color, 0xff0e0e0e, 0.94), vgMix(color, 0xff181818, 0.94), vgMix(color, 0xffffffff, 0.82), 0xfff5f5f5, 0xffb5b5b5) : (vgMix(color, 0xfff6f6f6, 0.94), vgMix(color, 0xffffffff, 0.96), vgMix(color, 0xff000000, 0.76), 0xff111111, 0xff555555)
+        }
         let ink: UInt32 = dark ? 0xfff7f7fd : 0xff12141e
         let muted: UInt32 = dark ? 0xffafb3c4 : 0xff575f74
         switch color {
@@ -845,7 +856,12 @@ public struct PresentationThemeSettings: Codable {
                   (1...3).contains(old.index >> 24), let generated = old.wallpaper else { continue }
             let oldRGB = 0xff000000 | (UInt32(bitPattern: old.index) & 0x00ffffff)
             let wasDark = (old.index >> 24) != 1
-            guard old.accentColor == PresentationThemeSettings.vgSurfaceColors(oldRGB, dark: wasDark).accent,
+            // Older generated gray palettes stored a different (but still neutral) accent.
+            // Recognize that exact value as well, never a user-overridden wallpaper.
+            let gray = ((oldRGB >> 16) & 255) == ((oldRGB >> 8) & 255) && ((oldRGB >> 8) & 255) == (oldRGB & 255)
+            let currentAccent = PresentationThemeSettings.vgSurfaceColors(oldRGB, dark: wasDark).accent
+            let legacyGrayAccent = PresentationThemeSettings.vgMix(oldRGB, wasDark ? 0xffffffff : 0xff000000, wasDark ? 0.38 : 0.47)
+            guard old.accentColor == currentAccent || (gray && oldRGB != 0xff808080 && old.accentColor == legacyGrayAccent),
                   old.bubbleColors == PresentationThemeSettings.vgMessageColors(oldRGB, dark: wasDark) else { continue }
             let key = coloredThemeIndex(reference: reference, accentColor: old)
             if !currentKeys.contains(key), wallpapers[key] == generated {

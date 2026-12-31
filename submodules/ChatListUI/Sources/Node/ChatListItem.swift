@@ -2671,8 +2671,8 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
         let authorLayout = self.authorNode.asyncLayout()
         let makeMeasureLayout = TextNode.asyncLayout(self.measureNode)
         let inputActivitiesLayout = self.inputActivitiesNode.asyncLayout()
-        let vgLayout = self.vgDeletedBadge.asyncLayout()
-        let vgEditLayout = self.vgEditedBadge.asyncLayout()
+        let vgLayout = self.vgDeletedBadge.asyncLayout(reconcileLiveContent: true)
+        let vgEditLayout = self.vgEditedBadge.asyncLayout(reconcileLiveContent: true)
         let vgPeer = self.vgChangePeer
         let vgAccount = self.vgChangeAccount
         let vgIndices = self.vgChanges?.deleted ?? []
@@ -4651,7 +4651,9 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                     // A Postbox notification may race a background layout. Reconcile
                     // after apply, once the node owns the newest item and its parameters.
                     if (strongSelf.vgChanges?.deleted ?? []) != vgIndices || (strongSelf.vgChanges?.edited.count ?? 0) != vgEditedCount {
-                        Queue.mainQueue().async { [weak self] in self?.vgRefreshChangeBadge() }
+                        // Dispatch asynchronously: Queue.async can execute inline on its own queue.
+                        // The fresh layout must run after this stale apply finishes painting.
+                        DispatchQueue.main.async { [weak self] in self?.vgRefreshChangeBadge() }
                     }
                     strongSelf.nextHasActiveRevealControls = nextHasActiveRevealControls
                     strongSelf.currentItemHeight = itemHeight
