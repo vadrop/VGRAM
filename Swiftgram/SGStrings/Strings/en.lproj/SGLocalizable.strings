@@ -448,7 +448,7 @@
 "Ayu.AIModelChanged" = "Model changed to “%@”. Not happy with it? Tap to get your free Gemini API key";
 "VadoGram.AI.Footer" = "Requests go straight to the provider you pick, with your own key. Gemini, Groq and OpenRouter give free keys.";
 
-"Ayu.TerminatedNotice" = "AyuGram was closed and notifications are paused. Open it to turn them back on.";
+"Ayu.TerminatedNotice" = "VGRAM was closed and notifications are paused. Open it to turn them back on.";
 "Ayu.BackgroundMode.Header" = "BACKGROUND MODE";
 "Ayu.BackgroundMode" = "Keep alive";
 "Ayu.BackgroundMode.Audio" = "Silent audio";

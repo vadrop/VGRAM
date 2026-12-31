@@ -2761,8 +2761,12 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
             index += 1
         }
         
-        let topNodeMergeStatus: ChatMessageBubbleMergeStatus = mergedTop.merged ? (incoming ? .Left : .Right) : .None(incoming ? .Incoming : .Outgoing)
-        var bottomNodeMergeStatus: ChatMessageBubbleMergeStatus = mergedBottom.merged ? (incoming ? .Left : .Right) : .None(incoming ? .Incoming : .Outgoing)
+        // External media corners match ordinary round bubbles in a sender run. Internal
+        // media mosaic/content joins and action/reaction overrides below remain unchanged.
+        let usesRoundRunCorners = item.presentationData.chatBubbleCorners.bubbleMode
+        let tailsEnabled = incoming ? item.presentationData.chatBubbleCorners.hasTails : !item.presentationData.chatBubbleCorners.vgTailsTurnedOff
+        let topNodeMergeStatus: ChatMessageBubbleMergeStatus = mergedTop.merged ? (usesRoundRunCorners ? .None(.None) : (incoming ? .Left : .Right)) : .None(incoming ? .Incoming : .Outgoing)
+        var bottomNodeMergeStatus: ChatMessageBubbleMergeStatus = mergedBottom.merged ? (usesRoundRunCorners ? .None(.None) : (incoming ? .Left : .Right)) : (usesRoundRunCorners && !tailsEnabled ? .None(.None) : .None(incoming ? .Incoming : .Outgoing))
         
         let bubbleReactions: ReactionsMessageAttribute
         if needReactions || forceReactionsOutside {
@@ -4640,13 +4644,17 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
             forceBackgroundSide = true
         }
         let mergeType = ChatMessageBackgroundMergeType(top: updatedMergedTop == .fullyMerged, bottom: updatedMergedBottom == .fullyMerged, side: forceBackgroundSide)
+        // The tail-off style used Extracted (its small sender corner) for every row.
+        // Keep that terminal appearance only at the end of the real sender run.
+        let upperInRun = item.presentationData.chatBubbleCorners.bubbleMode && inputParams.mergedBottom.merged && !forceBackgroundSide && actionButtonsSizeAndApply == nil && reactionButtonsSizeAndApply == nil
+        let taillessRunMerge: ChatMessageBackgroundMergeType = upperInRun ? (inputParams.mergedTop.merged ? .Both : .Top(side: false)) : .Extracted
         let backgroundType: ChatMessageBackgroundType
         if hideBackground {
             backgroundType = .none
         } else if !incoming {
             // MARK: VGram — tails turned off: my own bubbles lose the tail too, with a soft rounded corner in its place
             if item.presentationData.chatBubbleCorners.vgTailsTurnedOff {
-                backgroundType = .outgoing(.Extracted)
+                backgroundType = .outgoing(taillessRunMerge)
             } else {
                 backgroundType = .outgoing(mergeType)
             }
@@ -4654,7 +4662,7 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
             if case let .messageOptions(_, _, info) = item.associatedData.subject, case let .link(link) = info, link.isCentered {
                 backgroundType = .incoming(.Extracted)
             } else if !item.presentationData.chatBubbleCorners.hasTails {
-                backgroundType = .incoming(.Extracted)
+                backgroundType = .incoming(taillessRunMerge)
             } else {
                 backgroundType = bubblelessCardTopInset != nil ? .incoming(.Extracted) : .incoming(mergeType)
             }

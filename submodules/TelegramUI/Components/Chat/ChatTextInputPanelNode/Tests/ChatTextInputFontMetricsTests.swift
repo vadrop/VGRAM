@@ -36,6 +36,18 @@ final class ChatTextInputFontMetricsTests: XCTestCase {
         }
     }
 
+    func testTallerTypefaceFitsOneLineWithoutClipping() {
+        let baseline = UIEdgeInsets(top: 4.5, left: 0, bottom: 5.5, right: 0)
+        let ordinary = chatTextInputFitOneLineInsets(baseline, lineHeight: 21, minimumHeight: 31)
+        XCTAssertEqual(ordinary, baseline)
+        let taller = chatTextInputFitOneLineInsets(baseline, lineHeight: 24, minimumHeight: 31)
+        XCTAssertEqual(taller.top + taller.bottom + 24, 31, accuracy: 0.001)
+        XCTAssertGreaterThan(taller.top, 0)
+        XCTAssertGreaterThan(taller.bottom, 0)
+        let veryTall = chatTextInputFitOneLineInsets(baseline, lineHeight: 35, minimumHeight: 31)
+        XCTAssertGreaterThan(veryTall.top + veryTall.bottom + 35, 31)
+    }
+
     /// The 17pt step is exactly today's geometry, so the regular case does not move.
     func testRegularStepIsUnchanged() {
         XCTAssertEqual(chatTextInputBaseFontSize(for: .regular), 17.0)

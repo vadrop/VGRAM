@@ -3,9 +3,31 @@ import SwiftSignalKit
 import TelegramCore
 import AccountContext
 import SGStrings
+import Display
+import PresentationDataUtils
+import TelegramPresentationData
 
 // The journal and its single-message previews share the native history renderer.
-final class VGTrashChatContents: ChatCustomContentsProtocol, VGTitledChatContents {
+final class VGTrashChatContents: ChatCustomContentsProtocol, VGTitledChatContents, VGJournalFilterableContents {
+    private enum Filter: Int, CaseIterable { case all, deleted, edited, expired }
+    private let filter = ValuePromise<Filter>(.all, ignoreRepeated: true)
+    private var selectedFilter: Filter = .all
+    private(set) var vgCanFilter = false
+
+    func vgPresentFilter(in controller: ViewController) {
+        guard self.vgCanFilter else { return }
+        let ru = context.sharedContext.currentPresentationData.with { $0.strings.baseLanguageCode.hasPrefix("ru") }
+        let titles = ru ? ["Все", "Удалённые", "Изменённые", "Истёкшие"] : ["All", "Deleted", "Edited", "Expired"]
+        var actions = Filter.allCases.map { option in
+            TextAlertAction(type: .genericAction, title: (self.selectedFilter == option ? "✓  " : "") + titles[option.rawValue], action: { [weak self] in
+                self?.selectedFilter = option
+                self?.filter.set(option)
+            })
+        }
+        actions.append(TextAlertAction(type: .genericAction, title: ru ? "Отмена" : "Cancel", action: {}))
+        controller.present(textAlertController(context: context, title: ru ? "Показать" : "Show", text: "", actions: actions, actionLayout: .vertical), in: .window(.root), with: nil)
+    }
+
     let kind: ChatCustomContentsKind = .hashTagSearch(publicPosts: false)
     let vgTitle: String
     let vgSubtitle: String?
@@ -36,16 +58,27 @@ final class VGTrashChatContents: ChatCustomContentsProtocol, VGTitledChatContent
         self.journalEntries = [:]
         let lang = context.sharedContext.currentPresentationData.with { $0.strings.baseLanguageCode }
         let ru = lang.hasPrefix("ru")
-        self.vgSubtitle = deletedOnly ? (ru ? "Удалённые сообщения" : "Deleted messages") : (ru ? "Удаления и правки" : "Deleted & edited")
+        self.vgSubtitle = ru ? "Архив сообщений" : "Message journal"
+        self.vgCanFilter = true
+        self.selectedFilter = deletedOnly ? .deleted : .all
+        self.filter.set(self.selectedFilter)
         let first = Atomic<Bool>(value: true)
-        let bubbles = vgJournalBubbles(account: context.account, peerId: peerId, deletedOnly: deletedOnly, ru: ru, mediaLabel: { kind in
+        let bubbles = vgJournalBubbles(account: context.account, peerId: peerId, deletedOnly: false, ru: ru, mediaLabel: { kind in
             i18n(kind.isEmpty ? "DeletedLog.NoText" : "DeletedLog.Media.\(kind)", lang)
         })
-        self.viewPromise.set(bubbles
+        self.viewPromise.set(combineLatest(bubbles, self.filter.get())
         |> deliverOnMainQueue
-        |> map { [weak self] items -> (EngineRawMessageHistoryView, EngineViewUpdateType) in
+        |> map { [weak self] items, filter -> (EngineRawMessageHistoryView, EngineViewUpdateType) in
+            let visible = items.filter { item in
+                switch filter {
+                case .all: return true
+                case .deleted: return item.kind == .deletionDetected
+                case .edited: return item.kind == .edited
+                case .expired: return item.kind == .expirationDetected
+                }
+            }
             var byId: [EngineMessage.Id: VGJournalBubble] = [:]
-            let entries = items.map { item -> EngineRawMessageHistoryEntry in
+            let entries = visible.map { item -> EngineRawMessageHistoryEntry in
                 byId[item.message.id] = item
                 return EngineRawMessageHistoryEntry(message: item.message, isRead: true, location: nil, monthLocation: nil, attributes: EngineRawMutableMessageHistoryEntryAttributes(authorIsContact: false))
             }

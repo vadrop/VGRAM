@@ -208,6 +208,12 @@ public enum VadoGramSettings {
         set { set("vadogram.hidePaidReactions", newValue) }
     }
 
+    /// Default privacy for new paid reactions on channel posts; does not send anything.
+    public static var anonymousPaidReactions: Bool {
+        get { return bool("vadogram.anonymousPaidReactions", false) }
+        set { set("vadogram.anonymousPaidReactions", newValue) }
+    }
+
     public static var ignoreChatWallpapers: Bool {
         get { return bool("vadogram.ignoreChatWallpapers", false) }
         set { set("vadogram.ignoreChatWallpapers", newValue) }
@@ -1440,6 +1446,7 @@ public extension VadoGramSettings {
         "vadogram.hideOnScreenRecording",
         "vadogram.hideOnlineDots",
         "vadogram.hidePaidReactions",
+        "vadogram.anonymousPaidReactions",
         "vadogram.hidePaymentRows",
         "vadogram.hidePinBar",
         "vadogram.hideProxySponsor",

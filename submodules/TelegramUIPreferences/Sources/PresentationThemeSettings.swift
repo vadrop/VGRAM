@@ -551,6 +551,13 @@ public struct PresentationThemeAccentColor: EnginePostboxCoding, Equatable {
     }
     
     public var customBubbleColors: [UInt32] {
+        // Older VGRAM custom-black dark presets saved black bubbles on a black wallpaper.
+        // Resolve only that exact generated pair at presentation time, preserving custom colors.
+        let region = UInt32(bitPattern: self.index) >> 24
+        if self.baseColor == .preset, (region == 2 || region == 3), (UInt32(bitPattern: self.index) & 0x00ffffff) == 0,
+           self.bubbleColors == [0xff000000, 0xff000000] {
+            return PresentationThemeSettings.vgMessageColors(0xff000000, dark: true)
+        }
         return self.bubbleColors
     }
     
@@ -801,6 +808,7 @@ public struct PresentationThemeSettings: Codable {
     }
 
     public static func vgMessageColors(_ color: UInt32, dark: Bool) -> [UInt32] {
+        if dark && (color & 0x00ffffff) == 0 { return [0xff303030, 0xff242424] }
         if dark && color == 0xffdce2ed { return [0xff424348,0xff2e2f34] }
         if dark && color == 0xff34f5c5 { return [0xff184955,0xff323a67] }
         if color == 0xff808080 { return dark ? [0xff464646,0xff303030] : [0xffe4e4e4,0xffd1d1d1] }
@@ -862,7 +870,7 @@ public struct PresentationThemeSettings: Codable {
             let currentAccent = PresentationThemeSettings.vgSurfaceColors(oldRGB, dark: wasDark).accent
             let legacyGrayAccent = PresentationThemeSettings.vgMix(oldRGB, wasDark ? 0xffffffff : 0xff000000, wasDark ? 0.38 : 0.47)
             guard old.accentColor == currentAccent || (gray && oldRGB != 0xff808080 && old.accentColor == legacyGrayAccent),
-                  old.bubbleColors == PresentationThemeSettings.vgMessageColors(oldRGB, dark: wasDark) else { continue }
+                  old.bubbleColors == PresentationThemeSettings.vgMessageColors(oldRGB, dark: wasDark) || (wasDark && oldRGB == 0xff000000 && old.bubbleColors == [0xff000000, 0xff000000]) else { continue }
             let key = coloredThemeIndex(reference: reference, accentColor: old)
             if !currentKeys.contains(key), wallpapers[key] == generated {
                 wallpapers.removeValue(forKey: key)

@@ -1296,12 +1296,19 @@ public final class WallpaperBackgroundNodeImpl: ASDisplayNode, WallpaperBackgrou
     private func vgUpdateLabel() {
         // The newspaper print is part of the VGRAM themes and can't be turned off (the user's wish, item 163).
         let enabled = true
+        let dark = self.bubbleTheme?.overallDarkAppearance ?? false
         var fits = false
         if let wallpaper = self.wallpaper {
             switch wallpaper {
             case let .gradient(gradient):
-                // MARK: VGRAM — 320: only on the VGRAM themes' own wallpapers; Telegram's classic themes stay as they are
-                fits = vgIsVGramWallpaper(gradient.colors)
+                // VGRAM's picker gained new colors, but the branding detector still knew only the legacy set.
+                // Recognize the active generated dark gradient without taking over unrelated custom wallpapers.
+                let generatedDark = TelegramWallpaper.gradient(TelegramWallpaper.Gradient(id: nil, colors: PresentationThemeSettings.vgThemePreviewColors(VGQuartz.color, dark: true), settings: WallpaperSettings(rotation: 0)))
+                let isActiveDefault = self.bubbleTheme?.chat.defaultWallpaper == wallpaper
+                fits = vgIsVGramWallpaper(gradient.colors) || (dark && isActiveDefault && gradient.id == nil && (vgVGramDarkPickerWallpaperColors.contains(gradient.colors) || wallpaper == generatedDark))
+            case let .color(color):
+                // Total black AMOLED still has a discreet brand motif; custom chat colors stay untouched.
+                fits = dark && color == 0x000000 && UserDefaults.standard.integer(forKey: "vg.appearance") == 3 && self.bubbleTheme?.chat.defaultWallpaper == wallpaper
             default:
                 fits = false
             }
@@ -1323,14 +1330,13 @@ public final class WallpaperBackgroundNodeImpl: ASDisplayNode, WallpaperBackgrou
             world.removeFromSuperview()
             vgWorld = nil
         }
-        let show = enabled && fits && vgWorld == nil
+        let show = enabled && fits && vgWorld == nil && VGMaterial.current == nil
         if self.vgLabelLayer.isHidden == show {
             self.vgLabelLayer.isHidden = !show
         }
         guard show else {
             return
         }
-        let dark = self.bubbleTheme?.overallDarkAppearance ?? false
         // MARK: VGRAM — a page of a book laid across the chat at an angle (item 213): one picture for the whole
         // background, drawn again only when the size or the theme's darkness changes
         if let (size, _) = self.validLayout, size.width > 1.0, size.height > 1.0, self.vgLabelDark != dark || self.vgLabelSize != size {
@@ -2231,6 +2237,10 @@ private let vgVGramWallpaperColors: Set<[UInt32]> = {
     return result
 }()
 
+private let vgVGramDarkPickerWallpaperColors: Set<[UInt32]> = Set([
+    UInt32(0xff808080), 0xffad70f5, 0xfff579a5, 0xffbabaff, 0xff939eae, 0xff59b7ff, 0xff48d4af, 0xffdce2ed, 0xff34f5c5, 0xff000000
+].map { PresentationThemeSettings.vgThemePreviewColors($0, dark: true) })
+
 private func vgIsVGramWallpaper(_ colors: [UInt32]) -> Bool {
     return vgVGramWallpaperColors.contains(colors)
 }
@@ -2250,8 +2260,8 @@ private func vgWallpaperBookPage(size: CGSize, dark: Bool) -> UIImage {
     // MARK: VGRAM — item 246: a little larger, smooth rounded letters without serifs, bold; the whole page muted and
     // slightly blurred, so it stays behind the messages instead of blending with their text.
     // MARK: VGRAM — item 272: the page darker and the print quieter, so the messages stand out from it
-    let ink = dark ? UIColor(white: 1.0, alpha: 0.24) : UIColor(white: 0.0, alpha: 0.2)
-    let shade = dark ? UIColor(white: 0.0, alpha: 0.5) : UIColor(white: 0.0, alpha: 0.14)
+    let ink = dark ? UIColor(white: 1.0, alpha: 0.10) : UIColor(white: 0.0, alpha: 0.2)
+    let shade = dark ? UIColor(white: 0.0, alpha: 0.90) : UIColor(white: 0.0, alpha: 0.14)
     let baseFont = UIFont.systemFont(ofSize: 30.0, weight: .bold)
     let font = baseFont.fontDescriptor.withDesign(.rounded).flatMap { UIFont(descriptor: $0, size: 30.0) } ?? baseFont
     let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: ink, .kern: 0.4]

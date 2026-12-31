@@ -183,6 +183,12 @@ func rightNavigationButtonForChatInterfaceState(context: AccountContext, present
     if case let .customChatContents(customChatContents) = presentationInterfaceState.subject {
         switch customChatContents.kind {
         case .hashTagSearch:
+            if let journal = customChatContents as? VGJournalFilterableContents, journal.vgCanFilter {
+                if let currentButton = currentButton, currentButton.action == .search(hasTags: false) { return currentButton }
+                let title = strings.baseLanguageCode.hasPrefix("ru") ? "Фильтр" : "Filter"
+                let button = UIBarButtonItem(title: title, style: .plain, target: target, action: selector)
+                return ChatNavigationButton(action: .search(hasTags: false), buttonItem: button)
+            }
             return nil
         case let .quickReplyMessageInput(_, shortcutType):
             switch shortcutType {

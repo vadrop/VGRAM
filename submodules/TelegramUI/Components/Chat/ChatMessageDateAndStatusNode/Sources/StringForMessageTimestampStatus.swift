@@ -137,6 +137,16 @@ public func stringForMessageTimestampStatus(
         }
     }
     
+    let ru = strings.baseLanguageCode.hasPrefix("ru")
+    if let event = message.attributes.compactMap({ $0 as? VGJournalEventAttribute }).last {
+        let label: String
+        switch event.kind {
+        case .deletionDetected: label = ru ? "Удаление обнаружено" : "Deletion detected"
+        case .expirationDetected: label = ru ? "Истечение обнаружено" : "Expiration detected"
+        case .edited: label = ru ? "Изменено" : "Edited"
+        }
+        return label + " · " + vgJournalTimestampText(event.timestamp, ru: ru)
+    }
     var format = format
     var timestamp: Int32
     var isFullEditedDate = false
@@ -261,20 +271,31 @@ public func stringForMessageTimestampStatus(
     
     // MARK: Swiftgram Mod — deleted-message marker: wrap the label in private-use sentinel
     // characters; ChatMessageDateAndStatusNode renders it as a colored prefix.
-    if associatedData.vgHideKeptDeletedMessages != true, SGSimpleSettings.shared.showDeletedBadge, message.attributes.contains(where: { $0 is SGDeletedMessageAttribute }) {
+    if associatedData.vgHideKeptDeletedMessages != true, SGSimpleSettings.shared.showDeletedBadge, let deletion = message.attributes.compactMap({ $0 as? SGDeletedMessageAttribute }).last {
         var label = SGSimpleSettings.shared.deletedBadgeText
         // MARK: VGram — your own message that you deleted yourself (kept on this phone)
         if !message.flags.contains(.Incoming) {
             label = strings.baseLanguageCode.hasPrefix("ru") ? "ты удалил" : "you deleted"
         }
         // MARK: VGram — text, a trash icon (\u{E003}) or both, as chosen in the settings
+        let detected = deletion.timestamp > 0 ? " · " + vgJournalTimestampText(deletion.timestamp, ru: ru, compact: true) : ""
         switch VadoGramSettings.deletedMarkStyle {
         case 0:
-            dateText = "\u{E000}\(label)\u{E001} \(dateText)"
+            dateText = "\u{E000}\(label)\(detected)\u{E001} \(dateText)"
         case 1:
-            dateText = "\u{E000}\u{E003}\u{E001} \(dateText)"
+            dateText = "\u{E000}\u{E003}\(detected)\u{E001} \(dateText)"
         default:
-            dateText = "\u{E000}\u{E003} \(label)\u{E001} \(dateText)"
+            dateText = "\u{E000}\u{E003} \(label)\(detected)\u{E001} \(dateText)"
+        }
+    }
+    if VadoGramSettings.allowsEditIndicatorPresentation, VadoGramSettings.editedMarkStyle != 3, let edited = message.editedTime, edited > 0 {
+        let stamp = vgJournalTimestampText(edited, ru: ru, compact: true)
+        if isFullEditedDate && !dateText.contains("\u{E000}") {
+            dateText = (ru ? "Изменено" : "Edited") + " · " + stamp
+        } else {
+            // A message may be both edited and deleted; never overwrite its deletion marker.
+            let prefix = isFullEditedDate ? (ru ? "Изменено · " : "Edited · ") : ""
+            dateText = prefix + stamp + " · " + dateText
         }
     }
     

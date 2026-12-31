@@ -189,6 +189,12 @@ func _internal_sendStarsReactionsInteractively(account: Account, messageId: Mess
             var mappedCount = Int32(count)
             var attributes = currentMessage.attributes
             var resolvedPrivacy = _internal_getStarsReactionDefaultPrivacy(transaction: transaction)
+            // The original one-star tap already authorizes the send. Change only the
+            // fallback for new channel reactions; existing/pending and explicit choices below win.
+            if privacy == nil, VadoGramSettings.anonymousPaidReactions,
+               let channel = transaction.getPeer(messageId.peerId) as? TelegramChannel, case .broadcast = channel.info {
+                resolvedPrivacy = .anonymous
+            }
             for attribute in attributes {
                 if let attribute = attribute as? ReactionsMessageAttribute {
                     if let myReaction = attribute.topPeers.first(where: { $0.isMy }) {

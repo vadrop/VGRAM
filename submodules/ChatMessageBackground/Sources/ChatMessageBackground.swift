@@ -150,7 +150,7 @@ public class ChatMessageBackground: ASDisplayNode {
         case let .incoming(merge), let .outgoing(merge):
             if case .outgoing = type { outgoing = true } else { outgoing = false }
             switch merge {
-            case .None, .Top: tail = true
+            case .None, .Bottom: tail = true
             default: tail = false
             }
         case .none:
@@ -549,7 +549,8 @@ public class ChatMessageBackground: ASDisplayNode {
         }
         
         let maxRadius = bubbleCorners.mainRadius
-        let minRadius = bubbleCorners.auxiliaryRadius
+        let minRadius = (bubbleCorners.mergeBubbleCorners && maxRadius >= 10.0) ? bubbleCorners.auxiliaryRadius : maxRadius
+        let runRadius = bubbleCorners.bubbleMode ? maxRadius : minRadius
         
         switch type {
         case .none:
@@ -559,11 +560,11 @@ public class ChatMessageBackground: ASDisplayNode {
             case .None:
                 return messageBubbleArguments(maxCornerRadius: maxRadius, minCornerRadius: minRadius, incoming: true, neighbors: .none)
             case let .Top(side):
-                return messageBubbleArguments(maxCornerRadius: maxRadius, minCornerRadius: minRadius, incoming: true, neighbors: .top(side: side))
+                return messageBubbleArguments(maxCornerRadius: maxRadius, minCornerRadius: side ? minRadius : runRadius, incoming: true, neighbors: .top(side: side))
             case .Bottom:
-                return messageBubbleArguments(maxCornerRadius: maxRadius, minCornerRadius: minRadius, incoming: true, neighbors: .bottom)
+                return messageBubbleArguments(maxCornerRadius: maxRadius, minCornerRadius: runRadius, incoming: true, neighbors: .bottom)
             case .Both:
-                return messageBubbleArguments(maxCornerRadius: maxRadius, minCornerRadius: minRadius, incoming: true, neighbors: .both)
+                return messageBubbleArguments(maxCornerRadius: maxRadius, minCornerRadius: runRadius, incoming: true, neighbors: .both)
             case .Side:
                 return messageBubbleArguments(maxCornerRadius: maxRadius, minCornerRadius: minRadius, incoming: true, neighbors: .side)
             case .Extracted:
@@ -574,11 +575,11 @@ public class ChatMessageBackground: ASDisplayNode {
             case .None:
                 return messageBubbleArguments(maxCornerRadius: maxRadius, minCornerRadius: minRadius, incoming: false, neighbors: .none)
             case let .Top(side):
-                return messageBubbleArguments(maxCornerRadius: maxRadius, minCornerRadius: minRadius, incoming: false, neighbors: .top(side: side))
+                return messageBubbleArguments(maxCornerRadius: maxRadius, minCornerRadius: side ? minRadius : runRadius, incoming: false, neighbors: .top(side: side))
             case .Bottom:
-                return messageBubbleArguments(maxCornerRadius: maxRadius, minCornerRadius: minRadius, incoming: false, neighbors: .bottom)
+                return messageBubbleArguments(maxCornerRadius: maxRadius, minCornerRadius: runRadius, incoming: false, neighbors: .bottom)
             case .Both:
-                return messageBubbleArguments(maxCornerRadius: maxRadius, minCornerRadius: minRadius, incoming: false, neighbors: .both)
+                return messageBubbleArguments(maxCornerRadius: maxRadius, minCornerRadius: runRadius, incoming: false, neighbors: .both)
             case .Side:
                 return messageBubbleArguments(maxCornerRadius: maxRadius, minCornerRadius: minRadius, incoming: false, neighbors: .side)
             case .Extracted:

@@ -137,6 +137,26 @@ final class HarnessLegacyAutocorrectFormattingTests: XCTestCase {
     }
 
     /// A word corrected inside a quote stays in it (a guard: UIKit keeps the quote's key; the fix must not change that).
+    func testKeyboardCorrectionOfSelectedWordSurvivesHostEcho() throws {
+        var arranged: HarnessLegacy.Arranged?
+        defer { HarnessLegacy.restore(arranged) }
+        let value = try HarnessLegacy.arrange(ChatInputContent(blocks: [HarnessEngine.paragraph("abc teh xyz")]))
+        arranged = value
+        HarnessLegacy.select(value, NSRange(location: 4, length: 3))
+        let textView = value.textView
+        XCTAssertTrue(textView.responds(to: Self.entryPoint))
+        let start = try XCTUnwrap(textView.position(from: textView.beginningOfDocument, offset: 4))
+        let end = try XCTUnwrap(textView.position(from: textView.beginningOfDocument, offset: 7))
+        let range = try XCTUnwrap(textView.textRange(from: start, to: end))
+        _ = textView.perform(Self.entryPoint, with: range, with: "there")
+        HarnessEngine.settle(value.root)
+        XCTAssertEqual(textView.text, "abc there xyz")
+        XCTAssertEqual(HarnessLegacy.content(value).plainText, "abc there xyz")
+        HarnessEngine.settle(value.root)
+        XCTAssertEqual(textView.text, "abc there xyz")
+        XCTAssertEqual(HarnessLegacy.content(value).plainText, "abc there xyz")
+    }
+
     func testTheKeyboardsCorrectionKeepsTheQuote() throws {
         let quote = ChatInputContent(blocks: [.blockQuote(ChatInputBlockQuote(content: ChatInputContent(blocks: [HarnessEngine.paragraph("abc teh")]), collapsed: false))])
         let content = try self.correctLastWord(in: quote, usingKeyboardEntryPoint: true)

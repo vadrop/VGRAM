@@ -384,9 +384,10 @@ public final class VGControlItem: ListViewItem, ItemListItem {
     let titleFont:UIFont
     let detailFont:UIFont
     let journal:Bool
+    let fullWidthArchive:Bool
     let foldExpanded:Bool?
     var journalHeader:Bool { journal && symbol == "calendar" && !showIcon && !selectable }
-    public init(data:ItemListPresentationData,sectionId:ItemListSectionId,title:String,subtitle:String = "",symbol:String? = nil,enabled:Bool = true,value:Bool? = nil,info:(() -> Void)? = nil,rowTag:ItemListItemTag? = nil,selectedValue:Bool = false,showIcon:Bool? = nil,destructive:Bool = false,journal:Bool = false,open:(() -> Void)? = nil,update:((Bool) -> Void)? = nil,foldExpanded:Bool? = nil) {
+    public init(data:ItemListPresentationData,sectionId:ItemListSectionId,title:String,subtitle:String = "",symbol:String? = nil,enabled:Bool = true,value:Bool? = nil,info:(() -> Void)? = nil,rowTag:ItemListItemTag? = nil,selectedValue:Bool = false,showIcon:Bool? = nil,destructive:Bool = false,journal:Bool = false,fullWidthArchive:Bool = false,open:(() -> Void)? = nil,update:((Bool) -> Void)? = nil,foldExpanded:Bool? = nil) {
         self.foldExpanded = foldExpanded
         self.data = data
         self.sectionId = sectionId
@@ -401,6 +402,7 @@ public final class VGControlItem: ListViewItem, ItemListItem {
         self.showIcon = symbol == "magnifyingglass" || (showIcon ?? vgRowIconsEnabled())
         self.destructive = destructive
         self.journal = journal
+        self.fullWidthArchive = fullWidthArchive
         self.open = open
         self.update = update
         let size = data.fontSize.itemListBaseFontSize
@@ -445,6 +447,7 @@ private final class VGControlSurface: UIView {
     private let glyph = UIImageView()
     private let arrow = UIImageView()
     private let infoMark = UIImageView()
+    private let archiveSeparator = UIView()
     private let track = UISwitch()
     private let finish = VGQuartz()
     private let iconCrystal = VGQuartz()
@@ -463,7 +466,7 @@ private final class VGControlSurface: UIView {
         layer.cornerCurve = .continuous
         layer.cornerRadius = 15
         clipsToBounds = true
-        for part in [caption,detail,glyph,arrow,infoMark,track] as [UIView] { addSubview(part) }
+        for part in [caption,detail,glyph,arrow,infoMark,track,archiveSeparator] as [UIView] { addSubview(part) }
         // ListView owns the gesture so a vertical drag over the switch still scrolls.
         track.isUserInteractionEnabled = false
         track.isAccessibilityElement = false
@@ -504,9 +507,11 @@ private final class VGControlSurface: UIView {
         let palette = item.data.theme.list
         let dark = item.data.theme.overallDarkAppearance
         let accent = item.foldExpanded != nil ? VGQuartz.tint(VGQuartz.color, dark: dark) : (item.destructive ? palette.itemDestructiveColor : palette.itemAccentColor)
-        backgroundColor = palette.itemBlocksBackgroundColor.withAlphaComponent(0.94)
+        backgroundColor = item.fullWidthArchive ? palette.plainBackgroundColor : palette.itemBlocksBackgroundColor.withAlphaComponent(0.94)
         alpha = item.enabled ? 1 : 0.5
-        layer.cornerRadius = item.journalHeader ? 9 : 15
+        layer.cornerRadius = item.fullWidthArchive ? 0 : (item.journalHeader ? 9 : 15)
+        archiveSeparator.backgroundColor = palette.itemPlainSeparatorColor
+        archiveSeparator.isHidden = !item.fullWidthArchive || item.foldExpanded != nil || item.journalHeader
         caption.textAlignment = item.journalHeader ? .center : .natural
         caption.font = item.titleFont
         caption.text = item.title
@@ -528,7 +533,7 @@ private final class VGControlSurface: UIView {
         }
         glyph.isHidden = !item.showIcon
         glyph.tintColor = accent
-        glyph.backgroundColor = accent.withAlphaComponent(dark ? 0.13 : 0.08)
+        glyph.backgroundColor = item.fullWidthArchive ? .clear : accent.withAlphaComponent(dark ? 0.13 : 0.08)
         let symbol: String
         if item.foldExpanded != nil {
             switch item.title.lowercased() {
@@ -632,6 +637,8 @@ private final class VGControlSurface: UIView {
         let w = max(1,bounds.width-left-right-(infoMark.isHidden ? 0 : 44))
         caption.frame = CGRect(x:left,y:journal ? 11 : floor(y-(th+dh+(dh>0 ? 1 : 0))/2),width:w,height:th)
         detail.frame = CGRect(x:left,y:caption.frame.maxY+(journal ? 5 : 1),width:w,height:dh)
+        let stripe = 1.0 / UIScreen.main.scale
+        archiveSeparator.frame = CGRect(x: left, y: bounds.height - stripe, width: max(0, bounds.width - left), height: stripe)
     }
 }
 
@@ -652,8 +659,9 @@ final class VGControlItemNode: ListViewItemNode, ItemListItemNode {
     }
     func asyncLayout() -> (VGControlItem,ListViewItemLayoutParams) -> (ListViewItemNodeLayout,()->Void) {
         return { [weak self] item,params in
-            let left = max(12,params.leftInset)
-            let width = max(1,params.width-left-max(12,params.rightInset))
+            let left = item.fullWidthArchive ? params.leftInset : max(12,params.leftInset)
+            let rightInset = item.fullWidthArchive ? params.rightInset : max(12,params.rightInset)
+            let width = max(1,params.width-left-rightInset)
             let inset:CGFloat = item.showIcon ? 49 : 13
             let right:CGFloat = item.value == nil ? 32 : 82
             let textWidth = max(1,width-inset-right-(item.info == nil ? 0 : 44))
@@ -665,9 +673,9 @@ final class VGControlItemNode: ListViewItemNode, ItemListItemNode {
                 dh = ceil((item.subtitle as NSString).boundingRect(with:CGSize(width:textWidth,height:100000),options:[.usesLineFragmentOrigin,.usesFontLeading],attributes:[.font:item.detailFont],context:nil).height)+2
             }
             let header = item.journalHeader
-            let chipWidth = header ? min(width,ceil((item.title as NSString).size(withAttributes:[.font:item.titleFont]).width)+28) : width
+            let chipWidth = header && !item.fullWidthArchive ? min(width,ceil((item.title as NSString).size(withAttributes:[.font:item.titleFont]).width)+28) : width
             let height:CGFloat = header ? max(27,th+10) : (item.journal ? max(54,th+dh+27) : max(44,th+dh+(dh>0 ? 12 : 14)))
-            let gap:CGFloat = item.foldExpanded != nil ? 0 : (header ? 9 : 3)
+            let gap:CGFloat = item.fullWidthArchive || item.foldExpanded != nil ? 0 : (header ? 9 : 3)
             let layout = ListViewItemNodeLayout(contentSize:CGSize(width:params.width,height:height+2*gap),insets:.zero)
             return (layout,{
                 guard let self else { return }

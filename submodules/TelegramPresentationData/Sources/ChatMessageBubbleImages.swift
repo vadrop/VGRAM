@@ -126,7 +126,8 @@ public func messageBubbleArguments(maxCornerRadius: CGFloat, minCornerRadius: CG
         topLeftRadius = maxCornerRadius
         topRightRadius = maxCornerRadius
         bottomLeftRadius = maxCornerRadius
-        bottomRightRadius = maxCornerRadius
+        // Match the bitmap's existing soft terminal corner when tails are disabled.
+        bottomRightRadius = (UserDefaults.standard.object(forKey: "vadogram.bubbleTails") as? Bool) == false ? min(maxCornerRadius, 5.0) : maxCornerRadius
         drawTail = false
     }
     
@@ -144,60 +145,14 @@ public func messageBubbleArguments(maxCornerRadius: CGFloat, minCornerRadius: CG
 }
 
 public func messageBubbleImage(maxCornerRadius: CGFloat, minCornerRadius: CGFloat, incoming: Bool, fillColor: UIColor, strokeColor: UIColor, neighbors: MessageBubbleImageNeighbors, shadow: PresentationThemeBubbleShadow?, wallpaper: TelegramWallpaper, knockout knockoutValue: Bool, mask: Bool = false, extendedEdges: Bool = false, onlyOutline: Bool = false, onlyShadow: Bool = false, alwaysFillColor: Bool = false, tail: Bool = true) -> UIImage {
-    let topLeftRadius: CGFloat
-    let topRightRadius: CGFloat
-    let bottomLeftRadius: CGFloat
-    let bottomRightRadius: CGFloat
-    var drawTail: Bool
-    
-    switch neighbors {
-    case .none:
-        topLeftRadius = maxCornerRadius
-        topRightRadius = maxCornerRadius
-        bottomLeftRadius = maxCornerRadius
-        bottomRightRadius = maxCornerRadius
-        drawTail = true
-    case .both:
-        topLeftRadius = maxCornerRadius
-        topRightRadius = minCornerRadius
-        bottomLeftRadius = maxCornerRadius
-        bottomRightRadius = minCornerRadius
-        drawTail = false
-    case .bottom:
-        topLeftRadius = maxCornerRadius
-        topRightRadius = minCornerRadius
-        bottomLeftRadius = maxCornerRadius
-        bottomRightRadius = maxCornerRadius
-        drawTail = true
-    case .side:
-        topLeftRadius = maxCornerRadius
-        topRightRadius = maxCornerRadius
-        bottomLeftRadius = minCornerRadius
-        bottomRightRadius = minCornerRadius
-        drawTail = false
-    case let .top(side):
-        topLeftRadius = maxCornerRadius
-        topRightRadius = maxCornerRadius
-        bottomLeftRadius = side ? minCornerRadius : maxCornerRadius
-        bottomRightRadius = minCornerRadius
-        drawTail = false
-    case .extracted:
-        topLeftRadius = maxCornerRadius
-        topRightRadius = maxCornerRadius
-        bottomLeftRadius = maxCornerRadius
-        // MARK: VGram — tails turned off (item 132): a soft square corner on the sender's side instead of the tail
-        if (UserDefaults.standard.object(forKey: "vadogram.bubbleTails") as? Bool) == false {
-            bottomRightRadius = min(maxCornerRadius, 5.0)
-        } else {
-            bottomRightRadius = maxCornerRadius
-        }
-        drawTail = false
-    }
-    // `tail: false` (bubble mode off) keeps the neighbor corner shapes and the tail's reserved column, and draws no tail.
-    if !tail {
-        drawTail = false
-    }
-    
+    // The bitmap is drawn as the outgoing silhouette and mirrored below for incoming.
+    let args = messageBubbleArguments(maxCornerRadius: maxCornerRadius, minCornerRadius: minCornerRadius, incoming: false, neighbors: neighbors)
+    let topLeftRadius = args.topLeftRadius
+    let topRightRadius = args.topRightRadius
+    let bottomLeftRadius = args.bottomLeftRadius
+    let bottomRightRadius = args.bottomRightRadius
+    let drawTail = args.drawTail && tail
+
     let fixedMainDiameter: CGFloat = 33.0
     let innerSize = CGSize(width: fixedMainDiameter + 6.0, height: fixedMainDiameter)
     let strokeInset: CGFloat = 1.0

@@ -20,4 +20,17 @@ final class TaillessBubbleImageTests: XCTestCase {
         // Merged corners stay as they are.
         XCTAssertNotEqual(self.bubble(neighbors: .bottom, tail: false), self.bubble(neighbors: .extracted, tail: true))
     }
+    func testRegularSenderRunHasEqualCornersAndTailOnlyAtEnd() {
+        for incoming in [false, true] {
+            for position: MessageBubbleImageNeighbors in [.top(side: false), .both] {
+                let shape = messageBubbleArguments(maxCornerRadius: 16, minCornerRadius: 16, incoming: incoming, neighbors: position)
+                XCTAssertEqual([shape.topLeftRadius, shape.topRightRadius, shape.bottomLeftRadius, shape.bottomRightRadius], [16,16,16,16])
+                XCTAssertFalse(shape.drawTail)
+            }
+            let terminal = messageBubbleArguments(maxCornerRadius: 16, minCornerRadius: 16, incoming: incoming, neighbors: .bottom)
+            XCTAssertTrue(terminal.drawTail)
+            XCTAssertEqual([terminal.topLeftRadius, terminal.topRightRadius, terminal.bottomLeftRadius, terminal.bottomRightRadius], [16,16,16,16])
+        }
+    }
+
 }

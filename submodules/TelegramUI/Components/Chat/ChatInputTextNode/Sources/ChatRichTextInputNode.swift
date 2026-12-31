@@ -934,13 +934,17 @@ final class ChatRichTextInputNodeImpl: ASDisplayNode, ChatRichTextInputNode {
         availableEmojis: Set<String>,
         emojiViewProvider: ((ChatTextInputTextCustomEmojiAttribute) -> UIView)?
     ) {
-        refreshChatTextInputAttributes(context: context, textView: self.textInputNodeImpl.textView, primaryTextColor: primaryTextColor, accentTextColor: accentTextColor, baseFontSize: baseFontSize, spoilersRevealed: spoilersRevealed, availableEmojis: availableEmojis, emojiViewProvider: emojiViewProvider, makeCollapsedQuoteAttachment: { text, attributes in
+        let view = self.textInputNodeImpl.textView
+        guard view.markedTextRange == nil else { return }
+        refreshChatTextInputAttributes(context: context, textView: view, primaryTextColor: primaryTextColor, accentTextColor: accentTextColor, baseFontSize: baseFontSize, spoilersRevealed: spoilersRevealed, availableEmojis: availableEmojis, emojiViewProvider: emojiViewProvider, makeCollapsedQuoteAttachment: { text, attributes in
             return ChatInputTextCollapsedQuoteAttachmentImpl(text: text, attributes: attributes)
         })
     }
 
     func refreshTextInputTypingAttributes(textColor: UIColor, baseFontSize: CGFloat) {
-        refreshChatTextInputTypingAttributes(self.textInputNodeImpl.textView, textColor: textColor, baseFontSize: baseFontSize)
+        let view = self.textInputNodeImpl.textView
+        guard !view.isFirstResponder || (view.selectedRange.length == 0 && view.markedTextRange == nil) else { return }
+        refreshChatTextInputTypingAttributes(view, textColor: textColor, baseFontSize: baseFontSize)
     }
 
     // MARK: - ChatInputContent model seam (legacy backend)
@@ -968,10 +972,8 @@ final class ChatRichTextInputNodeImpl: ASDisplayNode, ChatRichTextInputNode {
         // state echoed by the chat must not touch the selection or TextKit storage.
         let view = self.textInputNodeImpl.textView
         if view.isFirstResponder, self.attributedText != nil, self.currentInputContent().content == content {
-            let range = selection.nsRange(in: content)
-            if view.markedTextRange == nil && self.selectedRange != range {
-                self.selectedRange = range
-            }
+            // Same text means this is a host echo, not a new edit. UIKit owns the
+            // live caret/range while focused, including an outstanding correction.
             return
         }
         // Convert the model to its display-neutral string, then decorate it exactly as the host used to

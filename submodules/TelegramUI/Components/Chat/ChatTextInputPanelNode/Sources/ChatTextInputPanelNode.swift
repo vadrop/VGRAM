@@ -400,7 +400,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
     private var isAgentMenuActive = false
     private var agentMenuId = 0
     /// Whether the composer's glass was last laid out stretching under a finger.
-    private var isTextInputGlassInteractive = true
+    private var isTextInputGlassInteractive = false
     /// The last chip menu, which stays in the window until its close morph has let go of the chip.
     private weak var agentMenuController: ViewController?
     private var isAgentMenuOpenWaiting = false
@@ -1627,6 +1627,8 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
             if let strongSelf = self {
                 let generation = strongSelf.vgTapGeneration
                 if strongSelf.richTextInputNode?.isInputFirstResponder == true {
+                    // The active system keyboard owns its selection and correction gestures.
+                    guard let state = strongSelf.presentationInterfaceState, case .media = state.inputMode else { return }
                     Queue.mainQueue().after(0.05) { [weak strongSelf] in
                         guard let strongSelf, strongSelf.vgTapGeneration == generation, strongSelf.isFocused else { return }
                         strongSelf.ensureFocusedOnTap()
@@ -1757,9 +1759,19 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         // it after the push must not change the empty composer's first-frame size.
         if let richTextInputNode = self.richTextInputNode, !richTextInputNode.inputContentIsEmpty || self.dictationStorage?.textFieldHeightFloor != nil {
             let maxTextWidth = width - textFieldInsets.left - textFieldInsets.right - actualTextInputViewInternalInsets.left - actualTextInputViewInternalInsets.right
+            let oldInsets = richTextInputNode.textContainerInset
             let measuredHeight = richTextInputNode.textHeightForWidth(maxTextWidth, rightInset: textInputViewRealInsets.right)
-            
-            let unboundTextFieldHeight = max(textFieldMinHeight, ceil(measuredHeight))
+            // The first measure uses the live editor's prior vertical padding; account for
+            // the current layout's padding without touching TextKit or its selection.
+            let correctedHeight = ceil(measuredHeight + textInputViewRealInsets.top + textInputViewRealInsets.bottom - oldInsets.top - oldInsets.bottom)
+            // A regular one-line composer is 40pt including its outer padding. A tiny
+            // TextKit rounding/spelling-selection delta must not animate its glass height.
+            // Two lines, quotes, attachments and accessibility-sized fonts still measure naturally.
+            let plainSingleLine = !self.isAgentLayout && textFieldMinHeight == 31.0 && self.dictationStorage?.textFieldHeightFloor == nil &&
+                richTextInputNode.attributedText?.string.rangeOfCharacter(from: .newlines) == nil &&
+                ceil(Font.regular(chatTextInputBaseFontSize(for: interfaceState.fontSize)).lineHeight) <= textFieldMinHeight - 2.0
+            let settledHeight = plainSingleLine && correctedHeight <= textFieldMinHeight + 2.0 ? textFieldMinHeight : correctedHeight
+            let unboundTextFieldHeight = max(textFieldMinHeight, settledHeight)
             
             let maxNumberOfLines = max(1, min(12, (Int(fieldMaxHeight - 11.0) - 33) / 22))
             
@@ -3776,7 +3788,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         // The field's glass on the very curve its frame moves on (a custom spring stays that spring): what is in it (the
         // send button at its trailing end) moves on that curve, and would be cut off by a shape lagging behind.
         let textInputContainerBackgroundTransition = chatInputDictationComponentTransition(transition)
-        let isTextInputGlassInteractive = !(isAgentLayout && self.isAgentMenuActive)
+        let isTextInputGlassInteractive = isAgentLayout && !self.isAgentMenuActive
         self.textInputContainerBackgroundView.update(size: textInputContainerBackgroundFrame.size, cornerRadius: (isAgentLayout && !isAgentCollapsed) ? 20.0 : floor(minimalInputHeight * 0.5), isDark: interfaceState.theme.overallDarkAppearance, tintColor: defaultGlassTintColor, isInteractive: isTextInputGlassInteractive, transition: textInputContainerBackgroundTransition)
         if isTextInputGlassInteractive != self.isTextInputGlassInteractive {
             self.isTextInputGlassInteractive = isTextInputGlassInteractive
@@ -6060,7 +6072,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
             })
             
             let formatMenu = UIMenu(title: self.strings?.TextFormat_Format ?? "Format", image: nil, children: children)
-            actions.insert(formatMenu, at: 1)
+            actions.insert(formatMenu, at: min(1, actions.count))
         }
         return UIMenu(children: actions)
     }
@@ -7321,6 +7333,10 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
     private var switching = false
     public func ensureFocusedOnTap() {
         guard !self.vgInputSuspended, !self.sendingTextDisabled else { return }
+        if self.richTextInputNode?.isInputFirstResponder == true,
+           let state = self.presentationInterfaceState, case .text = state.inputMode {
+            return
+        }
         if self.richTextInputNode == nil {
             self.loadTextInputNode(useNative: self.alwaysUseNativeInput)
         }

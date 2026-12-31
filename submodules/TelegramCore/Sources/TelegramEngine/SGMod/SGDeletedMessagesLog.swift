@@ -834,6 +834,7 @@ public struct VGJournalBubble {
     public let message: Message
     public let source: MessageId
     public let revision: String?
+    public let kind: VGJournalEventAttribute.Kind
 }
 
 private func vgArchivedMessage(_ transaction: Transaction, _ entry: SGDeletedMessageLogEntry, ownId: PeerId?, fallback: String) -> Message {
@@ -892,7 +893,10 @@ public func vgJournalBubbles(account: Account, peerId: PeerId, deletedOnly: Bool
                     let label = kind.isEmpty && !entry.text.isEmpty ? "" : mediaLabel(kind)
                     message = vgArchivedMessage(transaction, entry, ownId: account.peerId, fallback: label)
                 }
-                result.append(VGJournalBubble(message: message, source: id, revision: nil))
+                let kind: VGJournalEventAttribute.Kind = entry.mediaKind.hasPrefix("expired_") ? .expirationDetected : .deletionDetected
+                let event = VGJournalEventAttribute(kind: kind, timestamp: entry.deletedDate, originalTimestamp: entry.date > 0 ? entry.date : nil)
+                let archived = message.withUpdatedAttributes(message.attributes + [event])
+                result.append(VGJournalBubble(message: archived, source: id, revision: nil, kind: kind))
             }
             var used = Set<Int32>()
             for row in edits.reversed() {
@@ -914,9 +918,9 @@ public func vgJournalBubbles(account: Account, peerId: PeerId, deletedOnly: Bool
                 let message = Message(stableId: UInt32(bitPattern: number), stableVersion: 0, id: id,
                     globallyUniqueId: nil, groupingKey: nil, groupInfo: nil, threadId: nil, timestamp: edit.date,
                     flags: [.Incoming], tags: [], globalTags: [], localTags: [], customTags: [], forwardInfo: nil,
-                    author: author, text: body, attributes: [], media: [], peers: peers, associatedMessages: .init(),
+                    author: author, text: body, attributes: [VGJournalEventAttribute(kind: .edited, timestamp: edit.date, originalTimestamp: transaction.getMessage(edit.messageId)?.timestamp)], media: [], peers: peers, associatedMessages: .init(),
                     associatedMessageIds: [], associatedMedia: [:], associatedThreadInfo: nil, associatedStories: [:])
-                result.append(VGJournalBubble(message: message, source: edit.messageId, revision: edit.revisionId))
+                result.append(VGJournalBubble(message: message, source: edit.messageId, revision: edit.revisionId, kind: .edited))
             }
             return result.sorted { $0.message.index < $1.message.index }
         }

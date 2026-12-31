@@ -514,6 +514,11 @@ extension ChatControllerImpl {
                 }
             })
         case .search:
+            if case let .customChatContents(contents) = self.presentationInterfaceState.subject,
+               let journal = contents as? VGJournalFilterableContents, journal.vgCanFilter {
+                journal.vgPresentFilter(in: self)
+                return
+            }
             self.interfaceInteraction?.beginMessageSearch(.everything, "")
         case .dismiss:
             if self.attemptNavigation({}) {

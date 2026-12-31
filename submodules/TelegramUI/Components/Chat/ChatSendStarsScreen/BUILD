@@ -23,6 +23,7 @@ swift_library(
         "//submodules/Components/ViewControllerComponent",
         "//submodules/Components/ComponentDisplayAdapters",
         "//submodules/TelegramCore",
+        "//Swiftgram/SGSimpleSettings:SGSimpleSettings",
         "//submodules/SSignalKit/SwiftSignalKit",
         "//submodules/Components/MultilineTextComponent",
         "//submodules/TelegramUI/Components/ButtonComponent",

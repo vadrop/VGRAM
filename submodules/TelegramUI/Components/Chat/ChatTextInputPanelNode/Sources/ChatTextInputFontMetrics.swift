@@ -58,5 +58,19 @@ public func chatTextInputFieldVerticalInsets(for fontSize: PresentationFontSize)
         top = 0.0
         bottom = 0.0
     }
-    return UIEdgeInsets(top: 4.5 + top, left: 0.0, bottom: 5.5 + bottom, right: 0.0)
+    let normalInsets = UIEdgeInsets(top: 4.5 + top, left: 0.0, bottom: 5.5 + bottom, right: 0.0)
+    return chatTextInputFitOneLineInsets(normalInsets, lineHeight: Font.regular(chatTextInputBaseFontSize(for: fontSize)).lineHeight, minimumHeight: chatTextInputFieldMinHeight(for: fontSize))
+}
+
+/// A selected typeface can have a taller line box than SF Pro at the same point size.
+/// Fit one line by reducing padding, not by clipping glyphs or capping multiline height.
+func chatTextInputFitOneLineInsets(_ insets: UIEdgeInsets, lineHeight: CGFloat, minimumHeight: CGFloat) -> UIEdgeInsets {
+    let available = max(0.0, insets.top - 1.0) + max(0.0, insets.bottom - 1.0)
+    guard available > 0.0 else { return insets }
+    let excess = max(0.0, ceil(lineHeight) + insets.top + insets.bottom - minimumHeight)
+    let fraction = min(1.0, excess / available)
+    var result = insets
+    result.top -= max(0.0, insets.top - 1.0) * fraction
+    result.bottom -= max(0.0, insets.bottom - 1.0) * fraction
+    return result
 }

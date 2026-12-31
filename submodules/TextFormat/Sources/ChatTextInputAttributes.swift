@@ -805,12 +805,22 @@ public func refreshChatTextInputAttributes(context: AnyObject, textView: UITextV
     refreshChatTextInputAttributes(context: context, textView: textView, primaryTextColor: theme.chat.inputPanel.primaryTextColor, accentTextColor: theme.chat.inputPanel.panelControlAccentColor, baseFontSize: baseFontSize, spoilersRevealed: spoilersRevealed, availableEmojis: availableEmojis, emojiViewProvider: emojiViewProvider, makeCollapsedQuoteAttachment: makeCollapsedQuoteAttachment)
 }
 
+// Only compare attributes this decorator owns. UIKit may keep private spelling,
+// selection and autocorrection metadata on the same string; it is not a style change.
+private func chatTextInputDecorationProjection(_ text: NSAttributedString) -> NSAttributedString {
+    let keys = Set(ChatTextInputAttributes.allAttributes + [.font, .foregroundColor, .backgroundColor, .underlineStyle, .strikethroughStyle])
+    let projection = NSMutableAttributedString(string: text.string)
+    text.enumerateAttributes(in: NSRange(location: 0, length: text.length), options: []) { attributes, range, _ in
+        projection.addAttributes(attributes.filter { keys.contains($0.key) }, range: range)
+    }
+    return projection
+}
+
 public func refreshChatTextInputAttributes(context: AnyObject, textView: UITextView, primaryTextColor: UIColor, accentTextColor: UIColor, baseFontSize: CGFloat, spoilersRevealed: Bool, availableEmojis: Set<String>, emojiViewProvider: ((ChatTextInputTextCustomEmojiAttribute) -> UIView)?, makeCollapsedQuoteAttachment: ((NSAttributedString, ChatInputTextCollapsedQuoteAttributes) -> ChatInputTextCollapsedQuoteAttachment)?) {
-    guard let initialAttributedText = textView.attributedText, initialAttributedText.length != 0 else {
+    guard textView.markedTextRange == nil, let initialAttributedText = textView.attributedText, initialAttributedText.length != 0 else {
         return
     }
     
-    textView.textStorage.beginEditing()
     
     var writingDirection: NSWritingDirection?
     if let style = initialAttributedText.attribute(NSAttributedString.Key.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle {
@@ -838,7 +848,9 @@ public func refreshChatTextInputAttributes(context: AnyObject, textView: UITextV
     
     resultAttributedText = textAttributedStringForStateText(context: context, stateText: attributedText, fontSize: baseFontSize, textColor: primaryTextColor, accentTextColor: accentTextColor, writingDirection: writingDirection, spoilersRevealed: spoilersRevealed, availableEmojis: availableEmojis, emojiViewProvider: emojiViewProvider, makeCollapsedQuoteAttachment: makeCollapsedQuoteAttachment)
     
-    if !resultAttributedText.isEqual(to: initialAttributedText) {
+    if !chatTextInputDecorationProjection(resultAttributedText).isEqual(to: chatTextInputDecorationProjection(initialAttributedText)) {
+        textView.textStorage.beginEditing()
+        defer { textView.textStorage.endEditing() }
         fullRange = NSRange(location: 0, length: textView.textStorage.length)
         
         textView.textStorage.removeAttribute(NSAttributedString.Key.font, range: fullRange)
@@ -944,7 +956,6 @@ public func refreshChatTextInputAttributes(context: AnyObject, textView: UITextV
         }
     }
     
-    textView.textStorage.endEditing()
 }
 
 public func refreshGenericTextInputAttributes(context: AnyObject, textView: UITextView, theme: PresentationTheme, baseFontSize: CGFloat, availableEmojis: Set<String>, emojiViewProvider: ((ChatTextInputTextCustomEmojiAttribute) -> UIView)?, makeCollapsedQuoteAttachment: ((NSAttributedString, ChatInputTextCollapsedQuoteAttributes) -> ChatInputTextCollapsedQuoteAttachment)?, spoilersRevealed: Bool = false) {
@@ -1067,7 +1078,11 @@ public func refreshChatTextInputTypingAttributes(_ textView: UITextView, textCol
             }
         }
     }
-    textView.typingAttributes = filteredAttributes
+    let ownedKeys = Set(ChatTextInputAttributes.allAttributes + [.font, .foregroundColor, .paragraphStyle])
+    let current = textView.typingAttributes.filter { ownedKeys.contains($0.key) }
+    if !NSDictionary(dictionary: current).isEqual(NSDictionary(dictionary: filteredAttributes)) {
+        textView.typingAttributes = filteredAttributes
+    }
 }
 
 public func refreshChatTextInputTypingAttributes(_ textView: UITextView, theme: PresentationTheme, baseFontSize: CGFloat) {
@@ -1092,7 +1107,11 @@ public func refreshChatTextInputTypingAttributes(_ textView: UITextView, theme: 
             }
         }
     }
-    textView.typingAttributes = filteredAttributes
+    let ownedKeys = Set(ChatTextInputAttributes.allAttributes + [.font, .foregroundColor, .paragraphStyle])
+    let current = textView.typingAttributes.filter { ownedKeys.contains($0.key) }
+    if !NSDictionary(dictionary: current).isEqual(NSDictionary(dictionary: filteredAttributes)) {
+        textView.typingAttributes = filteredAttributes
+    }
 }
 
 private func trimRangesForChatInputText(_ text: NSAttributedString) -> (Int, Int) {

@@ -492,6 +492,8 @@ public final class ItemListPeerItem: ListViewItem, ItemListItem, ItemListRevealO
     /// differ only in the text colours (`tintsText`'s look switch) passes the one they derive from: a new theme object
     /// makes the avatar load its image again and fade it in (`AvatarNode.setPeer`).
     public var avatarTheme: PresentationTheme?
+    /// Opt-in archive journal row: chat-list date and count occupy separate trailing lines.
+    public var vgArchiveDate: String?
 
     public var hasActiveRevealOptions: Bool {
         return self.editing.revealed == true
@@ -778,6 +780,7 @@ public class ItemListPeerItemNode: ItemListRevealOptionsItemNode, ItemListItemNo
     /// The transition the next update applies a change of the tints with (`ItemListPeerItem.tintsText`); used once.
     public var pendingTintTransition: ComponentTransition?
     private let labelNode: TextNodeWithEntities
+    private let vgArchiveDateNode: TextNode
     private lazy var vgBadgeCrystal = VGQuartz()
     private let labelBadgeNode: ASImageNode
     private var labelArrowNode: ASImageNode?
@@ -898,6 +901,9 @@ public class ItemListPeerItemNode: ItemListRevealOptionsItemNode, ItemListItemNo
         self.statusNode.contentsScale = UIScreen.main.scale
         
         self.labelNode = TextNodeWithEntities()
+        self.vgArchiveDateNode = TextNode()
+        self.vgArchiveDateNode.isUserInteractionEnabled = false
+        self.vgArchiveDateNode.isHidden = true
         
         self.labelBadgeNode = ASImageNode()
         self.labelBadgeNode.displayWithoutProcessing = true
@@ -917,6 +923,7 @@ public class ItemListPeerItemNode: ItemListRevealOptionsItemNode, ItemListItemNo
         self.containerNode.addSubnode(self.titleNode)
         self.containerNode.addSubnode(self.statusNode)
         self.containerNode.addSubnode(self.labelNode.textNode)
+        self.containerNode.addSubnode(self.vgArchiveDateNode)
 
         self.peerPresenceManager = PeerPresenceStatusManager(update: { [weak self] in
             if let strongSelf = self, let layoutParams = strongSelf.layoutParams {
@@ -952,6 +959,7 @@ public class ItemListPeerItemNode: ItemListRevealOptionsItemNode, ItemListItemNo
         let makeTitleLayout = TextNode.asyncLayout(self.titleNode)
         let makeStatusLayout = TextNode.asyncLayout(self.statusNode)
         let makeLabelLayout = TextNodeWithEntities.asyncLayout(self.labelNode)
+        let makeArchiveDateLayout = TextNode.asyncLayout(self.vgArchiveDateNode)
         let makeTitleEmojiLayout = TextNode.asyncLayout(self.titleTint.twin as? TextNode)
         let makeStatusEmojiLayout = TextNode.asyncLayout(self.statusTint.twin as? TextNode)
         let makeLabelEmojiLayout = TextNodeWithEntities.asyncLayout(self.labelTint.twin as? TextNodeWithEntities)
@@ -1246,9 +1254,9 @@ public class ItemListPeerItemNode: ItemListRevealOptionsItemNode, ItemListItemNo
                     }
                 }
                 verticalOffset = 0.0
-                avatarSize = 40.0
-                leftInset += 65.0
-                avatarFontSize = floor(40.0 * 16.0 / 37.0)
+                avatarSize = item.vgArchiveDate == nil ? 40.0 : 48.0
+                leftInset += item.vgArchiveDate == nil ? 65.0 : 73.0
+                avatarFontSize = floor(avatarSize * 16.0 / 37.0)
             }
             
             var editableControlSizeAndApply: (CGFloat, (CGFloat) -> ItemListEditableControlNode)?
@@ -1333,7 +1341,11 @@ public class ItemListPeerItemNode: ItemListRevealOptionsItemNode, ItemListItemNo
             let (labelLayout, labelApply) = makeLabelLayout(labelArguments)
             let labelEmojiApply = item.tintsText && labelLayout.hasEmojiContent ? makeLabelEmojiLayout(TextNodeTint.twinArguments(labelArguments)).1 : nil
             
-            let constrainedTitleSize = CGSize(width: params.width - leftInset - 12.0 - editingOffset - rightInset - labelLayout.size.width - labelInset - titleIconsWidth, height: CGFloat.greatestFiniteMagnitude)
+            let archiveDateString = item.vgArchiveDate.map { NSAttributedString(string: $0, font: Font.regular(12.0), textColor: item.presentationData.theme.chatList.dateTextColor) }
+            let archiveDateArgs = TextNodeLayoutArguments(attributedString: archiveDateString, backgroundColor: nil, maximumNumberOfLines: 1, truncationType: .end, constrainedSize: CGSize(width: max(0, min(115.0, params.width - leftInset - editingOffset - rightInset - 24.0)), height: CGFloat.greatestFiniteMagnitude), alignment: .right, cutout: nil, insets: .zero)
+            let (archiveDateLayout, archiveDateApply) = makeArchiveDateLayout(archiveDateArgs)
+            let trailingTitleWidth = item.vgArchiveDate == nil ? labelLayout.size.width + labelInset : archiveDateLayout.size.width + 15.0
+            let constrainedTitleSize = CGSize(width: max(1, params.width - leftInset - 12.0 - editingOffset - rightInset - trailingTitleWidth - titleIconsWidth), height: CGFloat.greatestFiniteMagnitude)
             let titleArguments = TextNodeLayoutArguments(attributedString: titleAttributedString, backgroundColor: nil, maximumNumberOfLines: 1, truncationType: .end, constrainedSize: constrainedTitleSize, alignment: .natural, cutout: nil, insets: UIEdgeInsets())
             let (titleLayout, titleApply) = makeTitleLayout(titleArguments)
             let titleEmojiApply = item.tintsText && titleLayout.hasEmojiContent ? makeTitleEmojiLayout(TextNodeTint.twinArguments(titleArguments)).1 : nil
@@ -1365,7 +1377,7 @@ public class ItemListPeerItemNode: ItemListRevealOptionsItemNode, ItemListItemNo
             let minHeight: CGFloat = titleLayout.size.height + verticalInset * 2.0
             let rawHeight: CGFloat = verticalInset * 2.0 + titleLayout.size.height + titleSpacing + statusLayout.size.height
             
-            let contentSize = CGSize(width: params.width, height: max(minHeight, rawHeight))
+            let contentSize = CGSize(width: params.width, height: max(item.vgArchiveDate == nil ? 0 : avatarSize + 12.0, max(minHeight, rawHeight)))
             let separatorHeight = UIScreenPixel
             let separatorRightInset: CGFloat = item.systemStyle == .glass ? 16.0 : 0.0
             
@@ -1399,6 +1411,7 @@ public class ItemListPeerItemNode: ItemListRevealOptionsItemNode, ItemListItemNo
                         combinedValues.append(labelString)
                     }
                     
+                    if let date = item.vgArchiveDate { combinedValues.append(date) }
                     strongSelf.accessibilityValue = combinedValues.joined(separator: ", ")
                     strongSelf.updateAccessibilityTraits(item: item)
                     
@@ -1531,6 +1544,8 @@ public class ItemListPeerItemNode: ItemListRevealOptionsItemNode, ItemListItemNo
                     
                     let _ = titleApply()
                     let _ = statusApply()
+                    let _ = archiveDateApply()
+                    strongSelf.vgArchiveDateNode.isHidden = item.vgArchiveDate == nil
                     if case let .account(context) = item.context {
                         let _ = labelApply(TextNodeWithEntities.Arguments(context: context, cache: item.context.animationCache, renderer: item.context.animationRenderer, placeholderColor: item.presentationData.theme.list.mediaPlaceholderColor, attemptSynchronous: false))
                     } else {
@@ -1760,6 +1775,10 @@ public class ItemListPeerItemNode: ItemListRevealOptionsItemNode, ItemListItemNo
                     
                     let badgeWidth = max(badgeDiameter, labelLayout.size.width + 12.0)
                     var labelFrame = CGRect(origin: CGPoint(x: revealOffset + params.width - labelLayout.size.width - rightLabelInset, y: floor((contentSize.height - labelLayout.size.height) / 2.0) + 1.0), size: labelLayout.size)
+                    if item.vgArchiveDate != nil {
+                        labelFrame.origin.y = verticalInset + verticalOffset + titleLayout.size.height + titleSpacing + max(0, (statusLayout.size.height - labelLayout.size.height) / 2)
+                        transition.updateFrame(node: strongSelf.vgArchiveDateNode, frame: CGRect(x: revealOffset + params.width - params.rightInset - 15.0 - archiveDateLayout.size.width, y: floorToScreenPixels(titleFrame.midY - archiveDateLayout.size.height / 2), width: archiveDateLayout.size.width, height: archiveDateLayout.size.height))
+                    }
                     if strongSelf.labelBadgeNode.image != nil {
                         labelFrame.origin.x -= 6.0
                     }
@@ -2063,12 +2082,18 @@ public class ItemListPeerItemNode: ItemListRevealOptionsItemNode, ItemListItemNo
             return
         }
         
+        let archiveSelectionInset: CGFloat
+        if item.vgArchiveDate != nil, let value = item.switchValue, case .leftCheck = value.style {
+            archiveSelectionInset = 40.0
+        } else {
+            archiveSelectionInset = 0.0
+        }
         let leftInset: CGFloat
         switch item.height {
         case .generic:
             leftInset = 59.0 + params.leftInset
         case .peerList:
-            leftInset = 65.0 + params.leftInset
+            leftInset = (item.vgArchiveDate == nil ? 65.0 : 73.0) + params.leftInset + archiveSelectionInset
         }
         
         let editingOffset: CGFloat
@@ -2114,10 +2139,15 @@ public class ItemListPeerItemNode: ItemListRevealOptionsItemNode, ItemListItemNo
         }
         
         transition.updateFrame(node: self.labelNode.textNode, frame: labelFrame)
+        if item.vgArchiveDate != nil {
+            var archiveDateFrame = self.vgArchiveDateNode.frame
+            archiveDateFrame.origin.x = offset + params.width - params.rightInset - 15.0 - archiveDateFrame.width
+            transition.updateFrame(node: self.vgArchiveDateNode, frame: archiveDateFrame)
+        }
         
         transition.updateFrame(node: self.labelBadgeNode, frame: CGRect(origin: CGPoint(x: floorToScreenPixels(labelFrame.midX - badgeWidth * 0.5), y: floorToScreenPixels(labelFrame.midY - badgeDiameter * 0.5)), size: CGSize(width: badgeWidth, height: badgeDiameter)))
         
-        let avatarFrame = CGRect(origin: CGPoint(x: revealOffset + editingOffset + params.leftInset + 15.0, y: self.avatarNode.frame.minY), size: self.avatarNode.bounds.size)
+        let avatarFrame = CGRect(origin: CGPoint(x: revealOffset + editingOffset + params.leftInset + archiveSelectionInset + 15.0, y: self.avatarNode.frame.minY), size: self.avatarNode.bounds.size)
         transition.updateFrame(node: self.avatarNode, frame: avatarFrame)
         if !self.avatarShadowNode.isHidden, let shadowImage = UIImage(bundleImageName: "Components/CommunityShadow") {
             let aspectRatio = shadowImage.size.width / shadowImage.size.height

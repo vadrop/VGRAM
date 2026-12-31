@@ -23,9 +23,9 @@ func sgMakeEditHistoryContextMenuAction(chatPresentationInterfaceState: ChatPres
     }
     let strings = chatPresentationInterfaceState.strings
     let lang = strings.baseLanguageCode
-    let dateTimeFormat = chatPresentationInterfaceState.dateTimeFormat
+    let ru = lang.hasPrefix("ru")
 
-    let currentDate = (message.attributes.first(where: { $0 is EditedMessageAttribute }) as? EditedMessageAttribute)?.date ?? message.timestamp
+    let currentDate = (message.attributes.first(where: { $0 is EditedMessageAttribute }) as? EditedMessageAttribute)?.date ?? 0
     var versions: [(text: String, date: Int32)] = attribute.entries.map { (text: $0.text, date: $0.date) }
     versions.append((text: message.text, date: currentDate))
 
@@ -43,12 +43,12 @@ func sgMakeEditHistoryContextMenuAction(chatPresentationInterfaceState: ChatPres
         let label: String
         if index == lastIndex {
             label = i18n("EditHistory.Current", lang)
-        } else if index == 0 {
+        } else if index == 0 && version.date == message.timestamp {
             label = i18n("EditHistory.Original", lang)
         } else {
             label = i18n("EditHistory.Edited", lang)
         }
-        let header = "\(label) · \(stringForFullDate(timestamp: version.date, strings: strings, dateTimeFormat: dateTimeFormat))"
+        let header = "\(label) · \(vgJournalTimestampText(version.date, ru: ru))"
 
         var displayText = version.text
         if displayText.isEmpty {
@@ -111,10 +111,9 @@ func sgMakeMessageDetailsContextMenuAction(context: AccountContext, chatPresenta
     let strings = chatPresentationInterfaceState.strings
     let lang = strings.baseLanguageCode
     
-    let dateFormatter = DateFormatter()
-    dateFormatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
+    let ru = lang.hasPrefix("ru")
     let formatDate: (Int32) -> String = { timestamp in
-        return dateFormatter.string(from: Date(timeIntervalSince1970: Double(timestamp)))
+        return vgJournalTimestampText(timestamp, ru: ru)
     }
     let formatPeerId: (EnginePeer.Id) -> String = { peerId in
         let rawId = peerId.id._internalGetInt64Value()
@@ -133,15 +132,29 @@ func sgMakeMessageDetailsContextMenuAction(context: AccountContext, chatPresenta
     if let author = message.author {
         lines.append("\(i18n("MessageDetails.AuthorId", lang)): \(formatPeerId(author.id))")
     }
-    lines.append("\(i18n("MessageDetails.Sent", lang)): \(formatDate(message.timestamp))")
-    if let editedAttribute = message.attributes.first(where: { $0 is EditedMessageAttribute }) as? EditedMessageAttribute {
+    let journalEvent = message.attributes.compactMap({ $0 as? VGJournalEventAttribute }).last
+    if let event = journalEvent {
+        if let original = event.originalTimestamp, original > 0 {
+            lines.append("\(i18n("MessageDetails.Sent", lang)): \(formatDate(original))")
+        }
+        let label: String
+        switch event.kind {
+        case .deletionDetected: label = ru ? "Удаление обнаружено" : "Deletion detected"
+        case .expirationDetected: label = ru ? "Истечение обнаружено" : "Expiration detected"
+        case .edited: label = i18n("MessageDetails.Edited", lang)
+        }
+        lines.append("\(label): \(formatDate(event.timestamp))")
+    } else {
+        lines.append("\(i18n("MessageDetails.Sent", lang)): \(formatDate(message.timestamp))")
+    }
+    if journalEvent == nil, let editedAttribute = message.attributes.first(where: { $0 is EditedMessageAttribute }) as? EditedMessageAttribute {
         lines.append("\(i18n("MessageDetails.Edited", lang)): \(formatDate(editedAttribute.date))")
     }
     if let editHistoryAttribute = message.attributes.first(where: { $0 is SGEditHistoryAttribute }) as? SGEditHistoryAttribute {
         lines.append("\(i18n("MessageDetails.SavedVersions", lang)): \(editHistoryAttribute.entries.count)")
     }
-    if let deletedAttribute = message.attributes.first(where: { $0 is SGDeletedMessageAttribute }) as? SGDeletedMessageAttribute, deletedAttribute.timestamp != 0 {
-        lines.append("\(i18n("MessageDetails.Deleted", lang)): \(formatDate(deletedAttribute.timestamp))")
+    if journalEvent == nil, let deletedAttribute = message.attributes.first(where: { $0 is SGDeletedMessageAttribute }) as? SGDeletedMessageAttribute {
+        lines.append((ru ? "Удаление обнаружено" : "Deletion detected") + ": " + formatDate(deletedAttribute.timestamp))
     }
     if let forwardInfo = message.forwardInfo {
         lines.append("\(i18n("MessageDetails.ForwardedDate", lang)): \(formatDate(forwardInfo.date))")

@@ -363,7 +363,7 @@
 "Ayu.AIModelChanged" = "Модель сменилась на «%@». Не устраивает? Нажмите, чтобы получить бесплатный ключ Gemini";
 "VadoGram.AI.Footer" = "Запросы идут прямо к выбранному провайдеру с твоим ключом. Бесплатные ключи дают Gemini, Groq и OpenRouter.";
 
-"Ayu.TerminatedNotice" = "AyuGram закрыт, уведомления приостановлены. Откройте его, чтобы вернуть их.";
+"Ayu.TerminatedNotice" = "VGRAM закрыт, уведомления приостановлены. Откройте его, чтобы вернуть их.";
 "Ayu.BackgroundMode.Header" = "РАБОТА В ФОНЕ";
 "Ayu.BackgroundMode" = "Удержание";
 "Ayu.BackgroundMode.Audio" = "Тихое аудио";

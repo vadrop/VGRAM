@@ -1653,6 +1653,7 @@ public func vgMessageMarkedDateString(_ text: String, font: UIFont, color: UICol
             markerColor = color
         }
         let combined = NSMutableAttributedString()
+        combined.append(vgMarkedString(String(text[..<start]), font: font, color: color))
         combined.append(vgMarkedString(label + (rest.isEmpty ? "" : " "), font: font, color: markerColor))
         combined.append(vgMarkedString(rest, font: font, color: color))
         return combined

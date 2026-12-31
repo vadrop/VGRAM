@@ -1,3 +1,4 @@
+import SGSimpleSettings
 import Foundation
 import UIKit
 import AsyncDisplayKit
@@ -1516,6 +1517,13 @@ private final class ChatSendStarsScreenComponent: Component {
                         }
                     }
                     
+                    // Initial local choice only. Keep existing reaction privacy truthful;
+                    // the user may change this choice, and the Send button still controls spending.
+                    if VadoGramSettings.anonymousPaidReactions, (reactData.currentSentAmount ?? 0) == 0,
+                       case .message = reactData.reactSubject, case let .channel(channel) = reactData.peer,
+                       case .broadcast = channel.info {
+                        self.privacyPeer = .anonymous
+                    }
                     switch reactData.reactSubject {
                     case .message:
                         self.channelsForPublicReactionDisposable = (component.context.engine.peers.channelsForPublicReaction(useLocalCache: false)

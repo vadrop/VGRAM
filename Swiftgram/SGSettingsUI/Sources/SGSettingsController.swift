@@ -305,6 +305,7 @@ private enum SGBoolSetting: String {
     case vgHideWallet
     case vgIgnoreChatWallpapers
     case vgHidePaidReactions
+    case vgAnonymousPaidReactions
     case vgHidePinBar
     case vgMediaInfoMenu
     case vgSquareAvatars
@@ -872,6 +873,7 @@ private func SGControllerEntries(presentationData: PresentationData, callListSet
     entries.append(.toggle(id: id.count, section: .vgHide, settingName: .vgHideShareButton, value: VadoGramSettings.hideShareButton, text: i18n("VGram.HideShareButton", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgHide, settingName: .vgHidePinBar, value: VadoGramSettings.hidePinBar, text: i18n("VGram.HidePinBar", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgHide, settingName: .vgHidePaidReactions, value: VadoGramSettings.hidePaidReactions, text: i18n("VGram.HidePaidReactions", lang), enabled: true))
+    entries.append(.toggle(id: id.count, section: .vgHide, settingName: .vgAnonymousPaidReactions, value: VadoGramSettings.anonymousPaidReactions, text: vgT("Платные реакции анонимно", "Anonymous paid reactions").string(lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgHide, settingName: .vgIgnoreChatWallpapers, value: VadoGramSettings.ignoreChatWallpapers, text: i18n("VGram.IgnoreChatWallpapers", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgHide, settingName: .vgHideWallet, value: VadoGramSettings.hideWallet, text: i18n("VGram.HideWallet", lang), enabled: true))
     entries.append(.toggle(id: id.count, section: .vgHide, settingName: .vgHideListTyping, value: VadoGramSettings.hideListTyping, text: i18n("VGram.HideListTyping", lang), enabled: true))
@@ -1442,6 +1444,8 @@ public func sgSettingsPageController(context: AccountContext, page: VadoGramSett
             VadoGramSettings.hidePinBar = value
         case .vgHidePaidReactions:
             VadoGramSettings.hidePaidReactions = value
+        case .vgAnonymousPaidReactions:
+            VadoGramSettings.anonymousPaidReactions = value
         case .vgIgnoreChatWallpapers:
             VadoGramSettings.ignoreChatWallpapers = value
         case .vgHideWallet:
@@ -2745,7 +2749,7 @@ private func vgLayout(_ page: VadoGramSettingsPage) -> [VGBlock] {
             VGBlock([.link(.pageMessageSending), .link(.pageMessageActions)]),
             VGBlock(vgT("Отображение", "Display"), [.bool(.secondsInMessages), .bool(.vgForwardDate), .bool(.vgStayOnLast), .bool(.wideChannelPosts), .bool(.vgHashtagInChat)]),
             VGBlock(vgT("Счётчики", "Counters"), [.bool(.vgExactCounters), .bool(.vgForwardCounter), .bool(.vgHideViews)]),
-            VGBlock(vgT("Реакции", "Reactions"), [.bool(.vgHidePaidReactions), .bool(.hideReactions), .bool(.vgHideChannelReactions), .bool(.vgConfirmReactionsNotJoined), .bool(.vgReactionGlow)]),
+            VGBlock(vgT("Реакции", "Reactions"), [.bool(.vgAnonymousPaidReactions), .bool(.vgHidePaidReactions), .bool(.hideReactions), .bool(.vgHideChannelReactions), .bool(.vgConfirmReactionsNotJoined), .bool(.vgReactionGlow)]),
             VGBlock(vgT("Вид чата", "Chat view"), [.bool(.vgPlainReplies), .bool(.vgHideHeaderTyping), .bool(.vgHideReplyEmoji), .bool(.vgIgnoreChatWallpapers), .bool(.vgHideShareButton), .bool(.hideChannelBottomButton), .bool(.vgHidePinBar), .bool(.vgHideCommentButton), .bool(.vgHideContactBar)]),
             VGBlock(vgT("Свайп к следующему", "Swipe to next"), [.bool(.disableScrollToNextChannel), .bool(.disableScrollToNextTopic)]),
             VGBlock(vgT("Боты и служебные сообщения", "Bots and service messages"), [.bool(.vgHideViaBot), .bool(.vgHideBusinessBotPanel), .bool(.vgHideGreeting), .bool(.vgCallbackData), .bool(.vgHideServiceMessages)]),
@@ -2993,6 +2997,7 @@ private let vgRowDescriptions: [VGRow: VGText] = [
     .bool(.vgHideShareButton): vgT("Убирает кнопку «Поделиться» рядом с постами каналов.", "Removes the share button next to channel posts."),
     .bool(.vgHidePinBar): vgT("Убирает плашку закреплённого сообщения вверху чата.", "Removes the pinned message bar at the top of a chat."),
     .bool(.vgHidePaidReactions): vgT("Убирает платные реакции со звёздами.", "Removes paid star reactions."),
+    .bool(.vgAnonymousPaidReactions): vgT("Новые платные реакции на посты каналов по умолчанию анонимны. Выбор можно изменить перед отправкой; уже отправленные реакции сохраняют свой прежний выбор.", "New paid reactions on channel posts are anonymous by default. You can change the choice before sending; existing reactions keep their previous choice."),
     .bool(.vgIgnoreChatWallpapers): vgT("Чаты не меняют твои обои и тему на свои.", "Chats don't replace your wallpaper and theme with theirs."),
     .bool(.vgHideWallet): vgT("Убирает TON-кошелёк из настроек и профиля.", "Removes the TON wallet from settings and the profile."),
     .bool(.vgHideListTyping): vgT("В списке чатов не показывается, кто печатает.", "The chat list doesn't show who is typing."),

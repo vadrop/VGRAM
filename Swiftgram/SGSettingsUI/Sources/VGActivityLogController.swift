@@ -14,6 +14,23 @@ import UIKit
 import ItemListPeerItem
 import PromptUI
 
+// Only the journal follows the active chat-list palette, not the global mod-settings style.
+private var vgArchivePaletteCache: (source: PresentationTheme, result: PresentationTheme)?
+private func vgArchivePresentation(_ data: PresentationData) -> PresentationData {
+    let theme = data.theme
+    if let cache = vgArchivePaletteCache, cache.source === theme { return data.withUpdated(theme: cache.result) }
+    let chats = theme.chatList
+    let canvas = chats.backgroundColor
+    let list = theme.list.withUpdated(blocksBackgroundColor: canvas, modalBlocksBackgroundColor: canvas, plainBackgroundColor: canvas, modalPlainBackgroundColor: canvas, itemPrimaryTextColor: chats.titleColor, itemSecondaryTextColor: chats.messageTextColor, itemBlocksBackgroundColor: canvas, itemModalBlocksBackgroundColor: canvas, itemHighlightedBackgroundColor: chats.itemHighlightedBackgroundColor, itemBlocksSeparatorColor: chats.itemSeparatorColor, itemPlainSeparatorColor: chats.itemSeparatorColor, sectionHeaderTextColor: chats.sectionHeaderTextColor)
+    let bar = theme.rootController.navigationBar.withUpdated(blurredBackgroundColor: canvas.withAlphaComponent(0.82), opaqueBackgroundColor: canvas, separatorColor: .clear)
+    let root = theme.rootController.withUpdated(navigationBar: bar)
+    let result = PresentationTheme(name: theme.name, index: theme.index, referenceTheme: theme.referenceTheme, overallDarkAppearance: theme.overallDarkAppearance, intro: theme.intro, passcode: theme.passcode, rootController: root, list: list, chatList: chats, chat: theme.chat, actionSheet: theme.actionSheet, contextMenu: theme.contextMenu, inAppNotification: theme.inAppNotification, chart: theme.chart, preview: theme.preview)
+    result.starGift = theme.starGift
+    result.forceSync = theme.forceSync
+    vgArchivePaletteCache = (theme, result)
+    return data.withUpdated(theme: result)
+}
+
 // MARK: VGram — "Deleted and edited", opened from the button in the chat list header: chats where messages were
 // deleted or edited, like the chat list, newest first, and chats where many messages vanished at once (someone
 // cleared or deleted the whole chat). A chat opens as a conversation of only its deleted and edited messages.
@@ -76,7 +93,7 @@ private enum VGActivityLogEntry: ItemListNodeEntry {
     case snapshots(String, Int)
     case empty(String)
     case row(index: Int, id: VGActivityLogEntryId, chat: EnginePeer?, messageId: EngineMessage.Id?, label: String, text: String)
-    case chat(index: Int, peer: EnginePeer, messageIds: [EngineMessage.Id], text: String, label: String, selecting: Bool, selected: Bool)
+    case chat(index: Int, peer: EnginePeer, messageIds: [EngineMessage.Id], text: String, label: String, date: String, selecting: Bool, selected: Bool)
     // MARK: VGRAM — item 310: the chats in sections — personal, groups, channels, secret chats
     case kindHeader(index: Int, kind: Int, text: String, folded: Bool)
     // MARK: VGRAM — save the whole journal as a text file (share sheet)
@@ -119,7 +136,7 @@ private enum VGActivityLogEntry: ItemListNodeEntry {
             return .empty
         case let .row(_, id, _, _, _, _):
             return id
-        case let .chat(_, peer, _, _, _, _, _):
+        case let .chat(_, peer, _, _, _, _, _, _):
             return .chat(peer.id)
         case let .kindHeader(_, kind, _, _):
             return .kindHeader(kind)
@@ -150,7 +167,7 @@ private enum VGActivityLogEntry: ItemListNodeEntry {
             return Int.max / 2 + 1
         case let .row(index, _, _, _, _, _):
             return Int.max / 2 + 2 + index
-        case let .chat(index, _, _, _, _, _, _):
+        case let .chat(index, _, _, _, _, _, _, _):
             return Int.max / 2 + 2 + index
         case let .kindHeader(index, _, _, _):
             return Int.max / 2 + 2 + index
@@ -177,11 +194,11 @@ private enum VGActivityLogEntry: ItemListNodeEntry {
             return li == ri && lid == rid && lc == rc && lm == rm && ll == rl && lt == rt
         case let (.row(li, lid, lc, lm, ll, lt), .row(ri, rid, rc, rm, rl, rt)):
             return li == ri && lid == rid && lc == rc && lm == rm && ll == rl && lt == rt
-        case let (.chat(li, lp, lm, lt, ll, ls, lsel), .chat(ri, rp, rm, rt, rl, rs, rsel)):
+        case let (.chat(li, lp, lm, lt, ll, ld, ls, lsel), .chat(ri, rp, rm, rt, rl, rd, rs, rsel)):
             if ls != rs || lsel != rsel {
                 return false
             }
-            return li == ri && lp == rp && lm == rm && lt == rt && ll == rl
+            return li == ri && lp == rp && lm == rm && lt == rt && ll == rl && ld == rd
         case let (.kindHeader(li, lk, lt, lf), .kindHeader(ri, rk, rt, rf)):
             return lf == rf && li == ri && lk == rk && lt == rt
         case let (.snapshots(lt, lc), .snapshots(rt, rc)):
@@ -202,13 +219,13 @@ private enum VGActivityLogEntry: ItemListNodeEntry {
         switch self {
         case let .empty(text):
             let ru = presentationData.strings.baseLanguageCode.hasPrefix("ru")
-            return VGControlItem(data:presentationData,sectionId:self.section,title:ru ? "Архив" : "Archive",subtitle:text,symbol:"tray",showIcon:true,journal:true)
+            return VGControlItem(data:presentationData,sectionId:self.section,title:ru ? "Архив" : "Archive",subtitle:text,symbol:"tray",showIcon:true,journal:true,fullWidthArchive:true)
         case let .info(text):
             return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
         case let .kindHeader(_, key, text, folded):
             let icons = ["person", "person.2", "megaphone", "lock", "person.3", "archivebox"]
             let glyph = icons.indices.contains(key) ? icons[key] : "calendar"
-            return VGControlItem(data:presentationData, sectionId:self.section, title:text, symbol:glyph, selectedValue:!folded, showIcon:true, open:{
+            return VGControlItem(data:presentationData, sectionId:self.section, title:text, symbol:glyph, selectedValue:!folded, showIcon:true, fullWidthArchive:true,open:{
                 arguments.toggleFold(key)
             }, foldExpanded: !folded)
         case let .clearedHeader(text), let .listHeader(text), let .accountsHeader(text):
@@ -216,21 +233,21 @@ private enum VGActivityLogEntry: ItemListNodeEntry {
         case let .account(index, peer, count):
             return ItemListPeerItem(presentationData: presentationData, dateTimeFormat: PresentationDateTimeFormat(), nameDisplayOrder: .firstLast, context: arguments.context, peer: peer, presence: nil, text: .text(presentationData.strings.baseLanguageCode.hasPrefix("ru") ? "Журнал аккаунта" : "Account journal", .secondary), label: .badge("\(count)"), editing: ItemListPeerItemEditing(editable: false, editing: false, revealed: nil), switchValue: nil, enabled: true, selectable: true, sectionId: self.section, action: {
                 arguments.openAccount(index)
-            }, setPeerIdWithRevealedOptions: { _, _ in }, removePeer: { _ in })
+            }, setPeerIdWithRevealedOptions: { _, _ in }, removePeer: { _ in }, hasTopStripe: false, hasBottomStripe: false, hasTopGroupInset: false, noInsets: true, noCorners: true, style: .plain)
         case let .snapshots(title, count):
-            return VGControlItem(data:presentationData,sectionId:self.section,title:title+"  ·  "+String(count),symbol:"archivebox",showIcon:true,open:{
+            return VGControlItem(data:presentationData,sectionId:self.section,title:title+"  ·  "+String(count),symbol:"archivebox",showIcon:true,fullWidthArchive:true,open:{
                 arguments.openSnapshots()
             })
         case let .clearedToggle(title, count, expanded):
             // MARK: VGRAM — the red badge counts only wiped chats not looked at yet (item 153); opening the list reads them
-            return VGControlItem(data:presentationData,sectionId:self.section,title:title+(count > 0 ? "  ·  "+String(count) : ""),symbol:expanded ? "folder.fill" : "folder",selectedValue:expanded,showIcon:true,open:{
+            return VGControlItem(data:presentationData,sectionId:self.section,title:title+(count > 0 ? "  ·  "+String(count) : ""),symbol:expanded ? "folder.fill" : "folder",selectedValue:expanded,showIcon:true,fullWidthArchive:true,open:{
                 arguments.toggleCleared()
             })
         case let .cleared(_, _, chat, messageId, label, text) where chat != nil:
             // A short row: avatar, name, «очищен · 274 сообщ.» and the date
             return ItemListPeerItem(presentationData: presentationData, dateTimeFormat: PresentationDateTimeFormat(), nameDisplayOrder: .firstLast, context: arguments.context, peer: chat!, presence: nil, text: .text(text, .secondary), label: .text(label, .standard, nil, false), editing: ItemListPeerItemEditing(editable: false, editing: false, revealed: nil), switchValue: nil, enabled: true, selectable: true, sectionId: self.section, action: {
                 arguments.open(chat, messageId)
-            }, setPeerIdWithRevealedOptions: { _, _ in }, removePeer: { _ in })
+            }, setPeerIdWithRevealedOptions: { _, _ in }, removePeer: { _ in }, hasTopStripe: false, hasBottomStripe: false, hasTopGroupInset: false, noInsets: true, noCorners: true, style: .plain)
         case let .cleared(_, key, chat, messageId, label, text), let .row(_, key, chat, messageId, label, text):
             let symbol: String
             switch key {
@@ -239,12 +256,14 @@ private enum VGActivityLogEntry: ItemListNodeEntry {
             case .chat: symbol = "person.crop.circle"
             default: symbol = "archivebox"
             }
-            return VGControlItem(data:presentationData,sectionId:self.section,title:label,subtitle:text,symbol:symbol,showIcon:true,journal:true,open:{
+            let isChatSummary: Bool
+            if case .chat = key { isChatSummary = true } else { isChatSummary = false }
+            return VGControlItem(data:presentationData,sectionId:self.section,title:label,subtitle:text,symbol:symbol,showIcon:true,journal:!isChatSummary,fullWidthArchive:true,open:{
                 if let inspect = arguments.inspect { inspect(key, messageId) }
                 else { arguments.open(chat, messageId) }
             })
-        case let .chat(_, peer, messageIds, text, label, selecting, selected):
-            return ItemListPeerItem(presentationData: presentationData, dateTimeFormat: PresentationDateTimeFormat(), nameDisplayOrder: .firstLast, context: arguments.context, peer: peer, presence: nil, text: .text(text, .secondary), label: (label.isEmpty || selecting) ? .none : .badge(label), // MARK: VGRAM — new since last opened, like unread messages
+        case let .chat(_, peer, messageIds, text, label, date, selecting, selected):
+            let row = ItemListPeerItem(presentationData: presentationData, dateTimeFormat: PresentationDateTimeFormat(), nameDisplayOrder: .firstLast, context: arguments.context, peer: peer, presence: nil, text: .text(text, .secondary), label: (label.isEmpty || selecting) ? .none : .badge(label), // MARK: VGRAM — new since last opened, like unread messages
  editing: ItemListPeerItemEditing(editable: !selecting, editing: false, revealed: nil), switchValue: selecting ? ItemListPeerItemSwitch(value: selected, style: .leftCheck) : nil, enabled: true, selectable: true, sectionId: self.section, action: {
                 // MARK: VGRAM — while choosing, a tap ticks the chat (item 222)
                 if selecting {
@@ -259,13 +278,15 @@ private enum VGActivityLogEntry: ItemListNodeEntry {
             }, contextAction: { _, _ in
                 // MARK: VGRAM — press and hold a chat: open it or delete just this chat from the journal
                 arguments.chatMenu(peer, messageIds)
-            })
+            }, hasTopStripe: false, hasBottomStripe: false, hasTopGroupInset: false, noInsets: true, noCorners: true, style: .plain)
+            row.vgArchiveDate = date
+            return row
         case let .export(text):
-            return VGControlItem(data:presentationData,sectionId:self.section,title:text,symbol:"square.and.arrow.up",showIcon:true,open:{
+            return VGControlItem(data:presentationData,sectionId:self.section,title:text,symbol:"square.and.arrow.up",showIcon:true,fullWidthArchive:true,open:{
                 arguments.export()
             })
         case let .clear(text):
-            return VGControlItem(data:presentationData,sectionId:self.section,title:text,symbol:"trash",showIcon:true,destructive:true,open:{
+            return VGControlItem(data:presentationData,sectionId:self.section,title:text,symbol:"trash",showIcon:true,destructive:true,fullWidthArchive:true,open:{
                 arguments.clear()
             })
         }
@@ -319,10 +340,6 @@ private func vgActivityLogEntries(presentationData: PresentationData, deleted: [
     let lang = strings.baseLanguageCode
     let ru = lang.hasPrefix("ru")
 
-    let dateFormatter = DateFormatter()
-    dateFormatter.dateStyle = .short
-    dateFormatter.timeStyle = .short
-
     func chatTitle(_ chat: EnginePeer?) -> String {
         return chat?.displayTitle(strings: strings, displayOrder: presentationData.nameDisplayOrder) ?? i18n("DeletedLog.UnknownChat", lang)
     }
@@ -343,7 +360,7 @@ private func vgActivityLogEntries(presentationData: PresentationData, deleted: [
     // Many messages of one chat deleted within a few seconds: the chat was cleared or deleted.
     var groups: [(chat: EnginePeer?, peerId: Int64, latest: SGDeletedMessageLogItem, count: Int, date: Int32)] = []
     var lastBatch: [Int64: Int] = [:]
-    for item in deleted where !item.entry.mediaKind.hasPrefix("expired_") {
+    for item in deleted where !item.entry.mediaKind.hasPrefix("expired_") && item.entry.deletedDate > 0 {
         let peerId = item.entry.messageId.peerId.toInt64()
         if let index = lastBatch[peerId], abs(Int64(groups[index].date) - Int64(item.entry.deletedDate)) <= 5 {
             groups[index].count += 1
@@ -358,10 +375,8 @@ private func vgActivityLogEntries(presentationData: PresentationData, deleted: [
         let unseenWiped = cleared.filter { $0.date > wipedSeen }.count
         entries.append(.clearedToggle(ru ? "Очищенные чаты" : "Cleared chats", unseenWiped, clearedExpanded))
         if clearedExpanded {
-            let shortDate = DateFormatter()
-            shortDate.dateFormat = "dd.MM HH:mm"
             for (index, group) in cleared.enumerated() {
-                let date = shortDate.string(from: Date(timeIntervalSince1970: Double(group.date)))
+                let date = vgJournalTimestampText(group.date, ru: ru, compact: true)
                 if group.chat != nil {
                     let text = ru ? "очищен · \(group.count) сообщ." : "cleared · \(group.count) msgs"
                     entries.append(.cleared(index: index, id: .cleared(group.peerId, group.date), chat: group.chat, messageId: group.latest.entry.messageId, label: date, text: text))
@@ -476,9 +491,6 @@ private func vgActivityLogEntries(presentationData: PresentationData, deleted: [
             entries.append(.clear(i18n("DeletedLog.Clear", lang)))
         }
     } else {
-        let timeFormatter = DateFormatter()
-        timeFormatter.dateStyle = .short
-        timeFormatter.timeStyle = .short
         let kindTitles = ru ? ["Личные", "Группы", "Каналы", "Секретные чаты", "Сообщества", "Архивные чаты"] : ["Personal", "Groups", "Channels", "Secret chats", "Communities", "Archived chats"]
         var lastKind = -1
         var running = 0
@@ -504,14 +516,15 @@ private func vgActivityLogEntries(presentationData: PresentationData, deleted: [
             }
             let preview = short(group.lastText.replacingOccurrences(of: "\n", with: " "))
             // MARK: VGRAM — the badge shows how many messages were deleted in this chat (or changed, if none were deleted)
-            let text = timeFormatter.string(from: Date(timeIntervalSince1970: Double(group.lastDate))) + " · " + counts.joined(separator: ", ") + " · " + preview
+            let date = vgJournalTimestampText(group.lastDate, ru: ru, compact: true)
+            let text = counts.joined(separator: ", ") + " · " + preview
             if let peer = group.peer {
-                entries.append(.chat(index: index, peer: peer, messageIds: group.ids, text: text, label: group.unseen > 0 ? String(group.unseen) : "", selecting: selecting, selected: selected.contains(peer.id)))
+                entries.append(.chat(index: index, peer: peer, messageIds: group.ids, text: text, label: group.unseen > 0 ? String(group.unseen) : "", date: date, selecting: selecting, selected: selected.contains(peer.id)))
             } else if let id = group.ids.first {
                 let fallback = (ru ? "Чат " : "Chat ") + String(id.peerId.toInt64())
                 let name = group.savedTitle.isEmpty ? fallback : group.savedTitle
                 let indicator = selecting && selected.contains(id.peerId) ? "✓  " : ""
-                entries.append(.row(index: index, id: .chat(id.peerId), chat: nil, messageId: id, label: indicator + name, text: text))
+                entries.append(.row(index: index, id: .chat(id.peerId), chat: nil, messageId: id, label: indicator + name, text: date + " · " + text))
             }
         }
         if selecting {
@@ -666,9 +679,6 @@ public func vgActivityLogController(context: AccountContext) -> ViewController {
     arguments.export = {
         let presentationData = context.sharedContext.currentPresentationData.with { $0 }
         let ru = presentationData.strings.baseLanguageCode.hasPrefix("ru")
-        let formatter = DateFormatter()
-        formatter.dateStyle = .short
-        formatter.timeStyle = .medium
         func title(_ chat: EnginePeer?) -> String {
             return chat?.displayTitle(strings: presentationData.strings, displayOrder: presentationData.nameDisplayOrder) ?? "?"
         }
@@ -676,7 +686,9 @@ public func vgActivityLogController(context: AccountContext) -> ViewController {
         let onlyChosen = selecting
         let chosen = selected
         for item in latestDeleted where !onlyChosen || chosen.contains(item.entry.messageId.peerId) {
-            var line = formatter.string(from: Date(timeIntervalSince1970: Double(item.entry.deletedDate))) + " · " + (ru ? "УДАЛЕНО" : "DELETED") + " · " + (item.chat == nil && !item.entry.chatTitle.isEmpty ? item.entry.chatTitle : title(item.chat))
+            let expired = item.entry.mediaKind.hasPrefix("expired_")
+            let kind = expired ? (ru ? "ИСТЕЧЕНИЕ ОБНАРУЖЕНО" : "EXPIRATION DETECTED") : (ru ? "УДАЛЕНИЕ ОБНАРУЖЕНО" : "DELETION DETECTED")
+            var line = vgJournalTimestampText(item.entry.deletedDate, ru: ru) + " · " + kind + " · " + (item.chat == nil && !item.entry.chatTitle.isEmpty ? item.entry.chatTitle : title(item.chat))
             if let author = item.author, author.id != item.chat?.id {
                 line += " · " + title(author)
             }
@@ -684,7 +696,7 @@ public func vgActivityLogController(context: AccountContext) -> ViewController {
             lines.append((item.entry.deletedDate, line))
         }
         for item in latestEdited where !onlyChosen || chosen.contains(item.entry.messageId.peerId) {
-            var line = formatter.string(from: Date(timeIntervalSince1970: Double(item.entry.date))) + " · " + (ru ? "ИЗМЕНЕНО" : "EDITED") + " · " + (item.chat == nil && !item.entry.chatTitle.isEmpty ? item.entry.chatTitle : title(item.chat))
+            var line = vgJournalTimestampText(item.entry.date, ru: ru) + " · " + (ru ? "ИЗМЕНЕНО" : "EDITED") + " · " + (item.chat == nil && !item.entry.chatTitle.isEmpty ? item.entry.chatTitle : title(item.chat))
             line += "\n" + (ru ? "Было: " : "Was: ") + item.entry.oldText + "\n" + (ru ? "Стало: " : "Now: ") + item.entry.newText
             lines.append((item.entry.date, line))
         }
@@ -706,7 +718,7 @@ public func vgActivityLogController(context: AccountContext) -> ViewController {
     // (the user asked not to see the other accounts here)
     let signal = combineLatest(queue: Queue.mainQueue(), context.sharedContext.presentationData, sgDeletedMessagesLog(account: context.account), vgEditLog(account: context.account), clearedExpandedPromise.get(), vgJournalSeenSignal(accountPeerId: context.account.peerId.toInt64()), selectionPromise.get())
     |> map { presentationData, deleted, edited, clearedExpanded, seen, selection -> (ItemListControllerState, (ItemListNodeState, Any)) in
-        let presentationData = vadoGramMonochrome(presentationData)
+        let presentationData = vgArchivePresentation(presentationData)
         let ru = presentationData.strings.baseLanguageCode.hasPrefix("ru")
         otherContexts = []
         latestDeleted = deleted
@@ -728,7 +740,7 @@ public func vgActivityLogController(context: AccountContext) -> ViewController {
             updateSelection()
         })
         let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(ru ? "Архив" : "Archive"), leftNavigationButton: nil, rightNavigationButton: selectButton, secondaryRightNavigationButton: selection.0 ? nil : searchButton, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
-        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks)
+        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .plain)
         return (controllerState, (listState, arguments))
     }
 
@@ -773,6 +785,7 @@ public func vgArchiveController(context: AccountContext, peerId: EnginePeer.Id?,
     var present: ((ViewController) -> Void)?
     let filter = ValuePromise<Int>(0, ignoreRepeated: true)
     var content: [VGActivityLogEntryId: String] = [:]
+    var metadata: [VGActivityLogEntryId: String] = [:]
     let arguments = VGActivityLogArguments(context: context, open: { _, _ in }, openTrashChat: { _, _, _ in }, clear: {})
     var days = Set<Int>()
     let dayFolds = ValuePromise<Set<Int>>([], ignoreRepeated: true)
@@ -813,21 +826,19 @@ public func vgArchiveController(context: AccountContext, peerId: EnginePeer.Id?,
             ]))
         }))
         actions.append(cancel)
-        present?(textAlertController(context: context, title: ru ? "Запись журнала" : "Journal entry", text: "", actions: actions, actionLayout: .vertical))
+        present?(textAlertController(context: context, title: ru ? "Запись журнала" : "Journal entry", text: metadata[key] ?? "", actions: actions, actionLayout: .vertical))
     }
 
     let needle = query.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
     let signal = combineLatest(queue: Queue.mainQueue(), context.sharedContext.presentationData, sgDeletedMessagesLog(account: context.account), vgEditLog(account: context.account), filter.get(), dayFolds.get())
     |> map { data, deleted, edited, mode, hiddenDays -> (ItemListControllerState, (ItemListNodeState, Any)) in
-        let data = vadoGramMonochrome(data)
+        let data = vgArchivePresentation(data)
         let lang = data.strings.baseLanguageCode
         let ru = lang.hasPrefix("ru")
-        let modes = ru ? ["Все", "Удалённые", "Изменённые"] : ["All", "Deleted", "Edited"]
+        let modes = ru ? ["Все", "Удалённые", "Изменённые", "Истёкшие"] : ["All", "Deleted", "Edited", "Expired"]
         let day = DateFormatter()
         day.locale = Locale(identifier: ru ? "ru_RU" : "en_US")
         day.dateFormat = ru ? "d MMMM yyyy" : "MMM d, yyyy"
-        let time = DateFormatter()
-        time.dateFormat = "HH:mm"
         func name(_ peer: EnginePeer?, _ saved: String) -> String {
             return peer?.displayTitle(strings: data.strings, displayOrder: data.nameDisplayOrder) ?? saved
         }
@@ -847,7 +858,7 @@ public func vgArchiveController(context: AccountContext, peerId: EnginePeer.Id?,
             var labels = [kind]
             if peerId == nil && !chat.isEmpty { labels.append(chat) }
             if !author.isEmpty && author != chat { labels.append(author) }
-            labels.append(time.string(from: Date(timeIntervalSince1970: Double(date))))
+            labels.append(vgJournalTimestampText(date, ru: ru))
             events.append(Event(date: date, key: key, id: id, label: labels.joined(separator: "  ·  "), body: body))
         }
         if mode != 2 {
@@ -855,6 +866,7 @@ public func vgArchiveController(context: AccountContext, peerId: EnginePeer.Id?,
                 if missingOnly && item.chat != nil && item.isKept { continue }
                 let e = item.entry
                 let expired = e.mediaKind.hasPrefix("expired_")
+                if (mode == 1 && expired) || (mode == 3 && !expired) { continue }
                 let kind = expired ? String(e.mediaKind.dropFirst(8)) : e.mediaKind
                 var body = e.text
                 if !kind.isEmpty {
@@ -862,11 +874,11 @@ public func vgArchiveController(context: AccountContext, peerId: EnginePeer.Id?,
                     body = body.isEmpty ? media : media + "\n" + body
                 }
                 if body.isEmpty { body = i18n("DeletedLog.NoText", lang) }
-                let label = expired ? (ru ? "Истекло" : "Expired") : (ru ? "Удалено" : "Deleted")
+                let label = expired ? (ru ? "Истечение обнаружено" : "Expiration detected") : (ru ? "Удаление обнаружено" : "Deletion detected")
                 add(e.messageId, .deleted(e.messageId), e.deletedDate, label, name(item.chat, e.chatTitle), name(item.author, e.authorTitle), body)
             }
         }
-        if mode != 1 {
+        if mode == 0 || mode == 2 {
             for item in edited where include(item.entry.messageId) {
                 if missingOnly && item.chat != nil && item.isKept { continue }
                 let e = item.entry
@@ -883,26 +895,29 @@ public func vgArchiveController(context: AccountContext, peerId: EnginePeer.Id?,
         var dayKey: Int?
         var index = 0
         var values: [VGActivityLogEntryId: String] = [:]
+        var eventMetadata: [VGActivityLogEntryId: String] = [:]
         let calendar = Calendar.current
         var totals: [Int:Int] = [:]
         for event in events {
             let when = Date(timeIntervalSince1970: Double(event.date))
-            totals[Int(calendar.startOfDay(for: when).timeIntervalSince1970), default: 0] += 1
+            totals[event.date > 0 ? Int(calendar.startOfDay(for: when).timeIntervalSince1970) : 0, default: 0] += 1
         }
         for event in events {
             let when = Date(timeIntervalSince1970: Double(event.date))
-            let start = Int(calendar.startOfDay(for: when).timeIntervalSince1970)
+            let start = event.date > 0 ? Int(calendar.startOfDay(for: when).timeIntervalSince1970) : 0
             if dayKey != start {
                 dayKey = start
-                entries.append(.kindHeader(index: index, kind: start, text: day.string(from: when) + "   ·   " + String(totals[start] ?? 0), folded: hiddenDays.contains(start)))
+                entries.append(.kindHeader(index: index, kind: start, text: (event.date > 0 ? day.string(from: when) : (ru ? "Дата неизвестна" : "Date unknown")) + "   ·   " + String(totals[start] ?? 0), folded: hiddenDays.contains(start)))
                 index += 1
             }
             if hiddenDays.contains(start) { continue }
             values[event.key] = event.body
+            eventMetadata[event.key] = event.label
             entries.append(.row(index: index, id: event.key, chat: nil, messageId: event.id, label: event.label, text: event.body))
             index += 1
         }
         content = values
+        metadata = eventMetadata
         if events.isEmpty { entries.append(.empty(ru ? "Нет записей по этому фильтру" : "No matching entries")) }
         let choose = ItemListNavigationButton(content: .text(ru ? "Фильтр" : "Filter"), style: .regular, enabled: true, action: {
             var choices = modes.enumerated().map { offset, name in
@@ -919,7 +934,7 @@ public func vgArchiveController(context: AccountContext, peerId: EnginePeer.Id?,
         })
         let presentation = ItemListPresentationData(data)
         let state = ItemListControllerState(presentationData: presentation, title: .text(title), leftNavigationButton: nil, rightNavigationButton: choose, secondaryRightNavigationButton: search, backNavigationButton: ItemListBackButton(title: data.strings.Common_Back))
-        return (state, (ItemListNodeState(presentationData: presentation, entries: entries, style: .blocks), arguments))
+        return (state, (ItemListNodeState(presentationData: presentation, entries: entries, style: .plain), arguments))
     }
     let controller = ItemListController(context: context, state: signal)
     navigate = { [weak controller] in controller?.navigationController as? NavigationController }

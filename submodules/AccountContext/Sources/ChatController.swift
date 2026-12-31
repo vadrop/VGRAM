@@ -1440,6 +1440,12 @@ public extension VGTitledChatContents {
     }
 }
 
+/// The local VGRAM journal can filter its own read-only history without changing source records.
+public protocol VGJournalFilterableContents: AnyObject {
+    var vgCanFilter: Bool { get }
+    func vgPresentFilter(in controller: ViewController)
+}
+
 public protocol ChatCustomContentsProtocol: AnyObject {
     var kind: ChatCustomContentsKind { get }
     var historyView: Signal<(EngineRawMessageHistoryView, EngineViewUpdateType), NoError> { get }
